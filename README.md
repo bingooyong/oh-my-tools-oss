@@ -25,6 +25,19 @@ ToolDock web dev server uses **port 5174** by default (`apps/desktop/src-tauri/t
 # or: pnpm tauri:dev
 ```
 
+### Quick actions (Alfred-style)
+
+`Cmd+K` (in-app) or shell focus still opens the command palette. For **direct use without opening a tool page**, type:
+
+| Keyword | Result |
+| --- | --- |
+| `pwd` / `pass` / `password` | Generate multiple passwords → Enter copies |
+| `uuid` | Generate UUID v4 candidates → Enter copies |
+| `token` | Generate API-style tokens → Enter copies |
+| `ts` / `now` / `epoch` | Unix / ISO timestamps → Enter copies |
+
+This mirrors Alfred workflow invocation (e.g. [alfred-pwd-gen](https://github.com/fedecalendino/alfred-pwd-gen)): keyword → candidates → copy.
+
 Desktop is an **Accessory** menubar app (no Dock icon). Look for the tray icon / `Cmd+Shift+T`.
 
 ## License

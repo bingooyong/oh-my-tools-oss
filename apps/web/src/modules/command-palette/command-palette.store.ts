@@ -10,6 +10,7 @@ import GithubIcon from '~icons/mdi/github';
 import BugIcon from '~icons/mdi/bug-outline';
 import DiceIcon from '~icons/mdi/dice-5';
 import InfoIcon from '~icons/mdi/information-outline';
+import { buildQuickActionOptions } from './quick-actions';
 
 export const useCommandPaletteStore = defineStore('command-palette', () => {
   const toolStore = useToolStore();
@@ -81,8 +82,26 @@ export const useCommandPaletteStore = defineStore('command-palette', () => {
     },
   });
 
-  const filteredSearchResult = computed(() =>
-    _.chain(searchResult.value).groupBy('category').mapValues(categoryOptions => _.take(categoryOptions, 5)).value());
+  const filteredSearchResult = computed(() => {
+    // Alfred-style quick invoke: when query is `pwd` / `uuid` / … surface
+    // generated copyable results first, instead of only navigating to a tool page.
+    const quick = buildQuickActionOptions(searchPrompt.value);
+    if (quick.length > 0) {
+      return {
+        'Quick Actions': quick,
+        // Keep a thin tool escape hatch (open full tool UI) below.
+        ..._.chain(searchResult.value)
+          .groupBy('category')
+          .mapValues(categoryOptions => _.take(categoryOptions, 3))
+          .value(),
+      } as Record<string, typeof quick>;
+    }
+
+    return _.chain(searchResult.value)
+      .groupBy('category')
+      .mapValues(categoryOptions => _.take(categoryOptions, 5))
+      .value();
+  });
 
   return {
     filteredSearchResult,
