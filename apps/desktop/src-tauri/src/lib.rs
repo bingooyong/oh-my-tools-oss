@@ -75,12 +75,18 @@ pub fn run() {
                 &[&open_i, &quick_i, &sep1, &browser_i, &settings_i, &sep2, &quit_i],
             )?;
 
+            // Dedicated monochrome tray mark (macOS template → auto light/dark).
+            let tray_icon = match tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon.png")) {
+                Ok(icon) => icon,
+                Err(_) => app
+                    .default_window_icon()
+                    .cloned()
+                    .expect("missing window icon"),
+            };
+
             let _tray = TrayIconBuilder::new()
-                .icon(
-                    app.default_window_icon()
-                        .cloned()
-                        .expect("missing window icon"),
-                )
+                .icon(tray_icon)
+                .icon_as_template(true)
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .tooltip("ToolDock")
@@ -91,7 +97,7 @@ pub fn run() {
                         // Full lifecycle store is residual; best-effort open of dev URL in debug.
                         #[cfg(debug_assertions)]
                         {
-                            let _ = tauri_plugin_shell::ShellExt::shell(app).open("http://localhost:5173", None);
+                            let _ = tauri_plugin_shell::ShellExt::shell(app).open("http://localhost:5174", None);
                         }
                         #[cfg(not(debug_assertions))]
                         {
