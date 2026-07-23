@@ -1,6 +1,6 @@
 [package]
 name = "tooldock"
-version = "0.0.0"
+version = "0.1.0"
 description = "ToolDock — macOS local developer toolbox"
 authors = ["bingooyong"]
 edition = "2021"

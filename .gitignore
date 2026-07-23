@@ -71,3 +71,6 @@ salt
 
 # Optional: local agent noise
 .omx/context/*obsidian*
+
+# Vite transient
+**/vite.config.ts.timestamp-*.mjs

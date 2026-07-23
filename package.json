@@ -1,8 +1,8 @@
 {
   "name": "oh-my-tools",
   "private": true,
-  "version": "0.0.0",
-  "description": "ToolDock — macOS local developer toolbox (IT-Tools fork monorepo).",
+  "version": "0.1.0",
+  "description": "ToolDock \u2014 macOS local developer toolbox (IT-Tools fork monorepo).",
   "license": "GPL-3.0-only",
   "engines": {
     "node": ">=18.18.0",
