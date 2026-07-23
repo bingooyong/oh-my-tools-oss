@@ -1,0 +1,18 @@
+ToolDock / oh-my-tools — third-party notices
+=============================================
+
+This repository is a monorepo fork/vendor path of IT-Tools for the ToolDock product.
+
+Upstream project
+----------------
+Name:       IT-Tools
+Author:     Corentin Thomasset (CorentinTh)
+Source:     https://github.com/CorentinTh/it-tools
+License:    GNU General Public License v3.0 (GPL-3.0)
+Pinned SHA: d505845f918e946ec300af7b36efc107e2f66e9e
+Commit:     d505845 chore(readme): remove sponsors section (#1733)
+Vendored:   apps/web/ (sources integrated without nested .git)
+
+The complete GPL-3.0 text is in LICENSE (repository root) and apps/web/LICENSE.
+
+ToolDock modifications live in this monorepo; preserve attribution when redistributing.

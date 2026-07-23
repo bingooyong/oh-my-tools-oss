@@ -1,0 +1,32 @@
+{
+  "name": "oh-my-tools",
+  "private": true,
+  "version": "0.0.0",
+  "description": "ToolDock — macOS local developer toolbox (IT-Tools fork monorepo).",
+  "license": "GPL-3.0-only",
+  "engines": {
+    "node": ">=18.18.0",
+    "pnpm": ">=9.11.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter it-tools dev",
+    "web:dev": "pnpm --filter it-tools dev",
+    "web:build": "pnpm --filter it-tools build",
+    "web:preview": "pnpm --filter it-tools preview",
+    "test": "pnpm --filter it-tools test",
+    "test:unit": "pnpm --filter it-tools exec vitest run --environment jsdom",
+    "test:e2e": "pnpm --filter it-tools test:e2e",
+    "typecheck": "pnpm --filter it-tools typecheck",
+    "lint": "pnpm --filter it-tools lint",
+    "coverage": "pnpm --filter it-tools coverage",
+    "tauri": "pnpm --filter @tooldock/desktop tauri",
+    "tauri:dev": "pnpm --filter @tooldock/desktop dev",
+    "tauri:build": "pnpm --filter @tooldock/desktop build",
+    "desktop:dev": "pnpm tauri:dev",
+    "desktop:build": "pnpm tauri:build",
+    "test:plugins": "pnpm --filter @tooldock/plugin-sdk test",
+    "test:all": "pnpm test:unit && pnpm test:plugins && cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib",
+    "plugin:test": "pnpm test:plugins",
+    "desktop:test": "cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib"
+  }
+}

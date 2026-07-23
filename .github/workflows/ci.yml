@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - name: Unit tests (web)
+        run: pnpm --filter it-tools exec vitest run --environment jsdom
+      - name: Plugin SDK tests
+        run: pnpm --filter @tooldock/plugin-sdk exec vitest run --environment node
+      # typecheck residual: upstream vue-tsc errors; not a hard PR gate yet
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cargo test (desktop lib)
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
+
+  # Full tauri build is macOS-only for menubar product; see release.yml

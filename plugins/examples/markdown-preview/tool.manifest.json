@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "markdown-preview",
+  "name": "Markdown Preview",
+  "version": "1.0.0",
+  "description": "Iframe sandbox example plugin",
+  "runtime": "iframe",
+  "entry": "index.html",
+  "keywords": [
+    "markdown",
+    "preview",
+    "iframe"
+  ],
+  "permissions": [],
+  "timeoutMs": 5000,
+  "license": "GPL-3.0-only"
+}

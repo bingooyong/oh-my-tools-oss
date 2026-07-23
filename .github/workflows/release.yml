@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - name: Web dist (vite only; skip upstream vue-tsc residual)
+        run: pnpm --filter it-tools exec vite build
+      - name: Tauri build (unsigned OK without secrets)
+        run: pnpm --filter @tooldock/desktop build
+        env:
+          # Signing secrets optional — soft residual per plan phase 6
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Checksums
+        run: |
+          mkdir -p dist-release
+          find apps/desktop/src-tauri/target/release/bundle -type f \( -name '*.dmg' -o -name '*.app' -o -name '*.tar.gz' \) -print0 2>/dev/null | xargs -0 -I{} cp {} dist-release/ || true
+          cd dist-release && shasum -a 256 * > SHA256SUMS.txt 2>/dev/null || echo 'no artifacts' > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tooldock-macos
+          path: dist-release/

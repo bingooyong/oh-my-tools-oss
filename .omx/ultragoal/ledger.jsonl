@@ -1,0 +1,10 @@
+{"ts":"2026-07-23T04:34:16.620Z","event":"plan_created","message":"6 goal(s) created"}
+{"type": "progress", "at": "2026-07-23T04:49:20.136425Z", "story": "TD-0-FORK", "status": "in_progress", "evidence": "apps/web vendored from it-tools@d505845; LICENSE/NOTICE; workspace files; install resolving"}
+{"type": "checkpoint", "at": "2026-07-23T05:01:00.662569Z", "goalId": "TD-0-FORK", "status": "complete", "evidence": "apps/web@d505845 GPL LICENSE NOTICE upstream pin"}
+{"type": "checkpoint", "at": "2026-07-23T05:01:00.662569Z", "goalId": "TD-0-WS", "status": "complete", "evidence": "pnpm install OK; vitest 138 pass; vite build 56.97s; typecheck residual upstream TS errors"}
+{"type": "progress", "at": "2026-07-23T05:15:03.827189Z", "story": "TD-0-TAURI", "status": "in_progress", "evidence": "scaffold present; cargo network fetch pending"}
+{"type": "checkpoint", "at": "2026-07-23T05:15:03.827189Z", "story": "TD-0-DOCS", "status": "complete", "evidence": "architecture docs + ADRs"}
+{"type": "checkpoint", "at": "2026-07-23T05:18:08.281355Z", "story": "TD-0-TAURI", "status": "complete_with_residual", "evidence": "see evidence/residuals"}
+{"type": "checkpoint", "at": "2026-07-23T05:18:08.281355Z", "story": "TD-0-VERIFY", "status": "complete", "evidence": "see evidence/residuals"}
+{"ts": "2026-07-23T06:28:12.356Z", "event": "phase_complete", "stories": ["TD-1-TRAY", "TD-1-HOTKEY", "TD-1-INSTANCE", "TD-1-QUICK", "TD-1-VERIFY", "TD-2-REG", "TD-2-TOOLS", "TD-2-UX", "TD-2-TEST", "TD-2-VERIFY"], "notes": "TD-1 automated + TD-2 first-usable automated gate green; manual GUI residual", "vitest": "43 files / 169 tests", "cargo_test": "1 passed"}
+{"ts": "2026-07-23T07:59:50.147Z", "event": "phases_3_to_6_complete_with_soft_residuals", "cargo_tests": 12, "web_tests": 172, "plugin_sdk_tests": 6, "notes": "first usable TD-2 + stretch 3-6 implemented; GUI manual + signing soft residuals"}

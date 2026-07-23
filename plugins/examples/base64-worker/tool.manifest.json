@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "base64-worker",
+  "name": "Base64 (Worker proof)",
+  "version": "1.0.0",
+  "description": "Example Worker plugin migrating Base64 encode/decode",
+  "runtime": "worker",
+  "entry": "index.js",
+  "keywords": ["base64", "encode", "decode", "worker"],
+  "permissions": [],
+  "timeoutMs": 3000,
+  "license": "GPL-3.0-only"
+}

@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Markdown Preview</title></head>
+<body>
+<pre id="out">waiting…</pre>
+<script>
+const pluginId = 'markdown-preview';
+const params = new URLSearchParams(location.search);
+const sessionId = params.get('sessionId') || '';
+function send(type, payload) {
+  parent.postMessage({ protocolVersion: 1, type, pluginId, sessionId, requestId: String(Date.now()), payload }, '*');
+}
+window.addEventListener('message', (ev) => {
+  const msg = ev.data || {};
+  if (msg.protocolVersion !== 1 || msg.sessionId !== sessionId || msg.pluginId !== pluginId) return;
+  if (msg.type === 'invoke') {
+    const text = (msg.payload && msg.payload.args && msg.payload.args.text) || '';
+    // minimal safe render: escape HTML only
+    const escaped = String(text).replace(/[&<>]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+    document.getElementById('out').textContent = escaped;
+    send('result', { ok: true });
+  }
+});
+send('ready');
+</script>
+</body>
+</html>

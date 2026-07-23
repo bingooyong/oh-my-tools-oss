@@ -1,0 +1,4 @@
+# ToolDock monorepo (strangler): web baseline first; packages/* when a second consumer appears.
+packages:
+  - 'apps/*'
+  - 'packages/*'
