@@ -4,8 +4,8 @@
   "version": "0.0.0",
   "identifier": "com.bingooyong.tooldock",
   "build": {
-    "beforeDevCommand": "pnpm --dir ../.. --filter it-tools exec vite --port 5173 --strictPort --host localhost",
-    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "pnpm --dir ../.. --filter it-tools exec vite --port 5174 --strictPort --host localhost",
+    "devUrl": "http://localhost:5174",
     "beforeBuildCommand": "pnpm --dir ../.. --filter it-tools exec vite build",
     "frontendDist": "../../web/dist"
   },
