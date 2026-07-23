@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1 — 2026-07-23
+
+### Added
+- macOS **universal** release build (`arm64` + `x86_64`) for Apple Silicon and Intel Macs
+- `scripts/build-macos-universal.sh` and `pnpm desktop:build:universal`
+- Release workflow installs both Rust Apple targets and packages a single DMG/app
+
+### Notes
+- Windows/Linux remain out of scope for the menu-bar product surface
+- Signing/notarization still optional (adhoc when secrets are absent)
+
 ## 0.1.0 — 2026-07-23
 
 ### Added

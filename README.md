@@ -33,6 +33,17 @@ This mirrors Alfred workflow invocation (e.g. [alfred-pwd-gen](https://github.co
 
 Desktop is an **Accessory** menubar app (no Dock icon). Look for the tray icon / `Cmd+Shift+T`.
 
+## macOS architectures
+
+Release builds are **universal** (`arm64` + `x86_64`) so one DMG works on Apple Silicon and Intel Macs.
+
+```bash
+./scripts/build-macos-universal.sh
+# or: pnpm desktop:build:universal
+```
+
+See [docs/05-release/macos-universal.md](./docs/05-release/macos-universal.md).
+
 ## License
 
 GPL-3.0（继承自 [IT-Tools](https://github.com/CorentinTh/it-tools)）。详见 `LICENSE`、`NOTICE`。

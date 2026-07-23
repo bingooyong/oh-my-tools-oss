@@ -1,13 +1,15 @@
 {
   "name": "@tooldock/desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "ToolDock Tauri 2 desktop shell",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
-    "build": "tauri build",
-    "info": "tauri info"
+    "build": "tauri build --target universal-apple-darwin",
+    "info": "tauri info",
+    "build:native": "tauri build",
+    "build:universal": "tauri build --target universal-apple-darwin"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

@@ -1,7 +1,7 @@
 {
   "name": "oh-my-tools",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "ToolDock \u2014 macOS local developer toolbox (IT-Tools fork monorepo).",
   "license": "GPL-3.0-only",
   "engines": {
@@ -27,6 +27,7 @@
     "test:plugins": "pnpm --filter @tooldock/plugin-sdk test",
     "test:all": "pnpm test:unit && pnpm test:plugins && cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib",
     "plugin:test": "pnpm test:plugins",
-    "desktop:test": "cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib"
+    "desktop:test": "cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib",
+    "desktop:build:universal": "pnpm --filter @tooldock/desktop build:universal"
   }
 }

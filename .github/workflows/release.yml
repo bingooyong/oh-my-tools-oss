@@ -24,6 +24,8 @@ jobs:
           cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile || pnpm install
@@ -31,8 +33,8 @@ jobs:
       - name: Web dist (vite only; skip upstream vue-tsc residual)
         run: pnpm --filter it-tools exec vite build
 
-      - name: Tauri build (unsigned OK without secrets)
-        run: pnpm --filter @tooldock/desktop build
+      - name: Tauri universal build (unsigned OK without secrets)
+        run: pnpm --filter @tooldock/desktop exec tauri build --target universal-apple-darwin --ci --config '{"build":{"beforeBuildCommand":""}}'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -47,14 +49,29 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist-release
-          # Prefer DMG / archives; .app is a directory so zip it if present
-          find apps/desktop/src-tauri/target/release/bundle -type f \( -name '*.dmg' -o -name '*.tar.gz' -o -name '*.zip' \) -print0 \
-            | xargs -0 -I{} cp {} dist-release/ || true
-          if [ -d apps/desktop/src-tauri/target/release/bundle/macos/ToolDock.app ]; then
-            ditto -c -k --sequesterRsrc --keepParent \
-              apps/desktop/src-tauri/target/release/bundle/macos/ToolDock.app \
-              dist-release/ToolDock.app.zip
+          find apps/desktop/src-tauri/target -type f \( -name '*.dmg' -o -name '*.tar.gz' -o -name '*.zip' \) \
+            \( -path '*/bundle/*' \) -print0 \
+            | xargs -0 -I{} cp -f {} dist-release/ || true
+
+          APP_DIR=""
+          for candidate in \
+            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/ToolDock.app \
+            apps/desktop/src-tauri/target/release/bundle/macos/ToolDock.app
+          do
+            if [ -d "$candidate" ]; then
+              APP_DIR="$candidate"
+              break
+            fi
+          done
+          if [ -n "$APP_DIR" ]; then
+            ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" dist-release/ToolDock.app.zip
+            BIN="$APP_DIR/Contents/MacOS/tooldock"
+            if [ -f "$BIN" ]; then
+              lipo -info "$BIN" | tee dist-release/ARCH.txt || true
+              file "$BIN" | tee -a dist-release/ARCH.txt || true
+            fi
           fi
+
           cd dist-release
           if ls -A >/dev/null 2>&1; then
             shasum -a 256 * > SHA256SUMS.txt
@@ -65,7 +82,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tooldock-macos
+          name: tooldock-macos-universal
           path: dist-release/
 
       - name: Create GitHub Release
@@ -81,14 +98,17 @@ jobs:
 
             macOS menu-bar developer toolbox (IT-Tools + Tauri 2).
 
-            ### Install (macOS Apple Silicon)
-            1. Download the `.dmg` asset
+            ### Install (macOS Universal)
+            One build for **Apple Silicon (arm64)** and **Intel (x86_64)**:
+            1. Download the universal `.dmg` asset
             2. Open and drag **ToolDock** to Applications
             3. First launch may require **System Settings → Privacy & Security** allow (unsigned/adhoc builds)
 
             ### Notes
+            - Binary is a **universal** macOS app (`arm64` + `x86_64`)
             - Default global hotkey: `Cmd+Shift+T`
             - In-app palette: `Cmd+K` — try `pwd` / `uuid` / `token` / `ts`
+            - Windows/Linux are intentionally out of scope for this product surface
             - Apple Developer signing/notarization is optional; this build may be adhoc/unsigned when secrets are not configured
           files: |
             dist-release/*
