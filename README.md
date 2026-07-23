@@ -6,23 +6,16 @@ macOS 本地开发者工具箱（菜单栏 + 本地工具 + 插件化）。
 
 ## Local development
 
-ToolDock web dev server uses **port 5174** by default (`apps/desktop/src-tauri/tauri.conf.json`).
-
-| Port | App |
-| --- | --- |
-| **5174** | ToolDock / IT-Tools (`apps/web`) |
-| **5173** | Often occupied by other local projects (for example AI_API_Atlas 数智质量中枢). Do not point ToolDock `devUrl` there. |
+ToolDock web / desktop dev server uses **port 5174** by default (`apps/desktop/src-tauri/tauri.conf.json` `devUrl`).
 
 ```bash
-# Preferred package manager helper (avoids Corepack pnpm hang)
-/Users/example/.local/bin/tooldock-pnpm install
+pnpm install
 
 # Web only
-/Users/example/.local/bin/tooldock-pnpm --filter it-tools exec vite --port 5174 --strictPort --host localhost
+pnpm --filter it-tools exec vite --port 5174 --strictPort --host localhost
 
 # Desktop shell (starts Vite on 5174 via beforeDevCommand)
-/Users/example/.local/bin/tooldock-pnpm --filter @tooldock/desktop tauri dev
-# or: pnpm tauri:dev
+pnpm tauri:dev
 ```
 
 ### Quick actions (Alfred-style)
