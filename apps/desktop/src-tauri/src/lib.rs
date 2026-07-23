@@ -67,7 +67,7 @@ pub fn run() {
             let browser_i =
                 MenuItem::with_id(app, "browser", "Open in browser…", true, None::<&str>)?;
             let settings_i =
-                MenuItem::with_id(app, "settings", "Settings…", false, None::<&str>)?;
+                MenuItem::with_id(app, "settings", "Workflows…", true, None::<&str>)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit ToolDock", true, None::<&str>)?;
             let menu = Menu::with_items(
@@ -92,6 +92,18 @@ pub fn run() {
                 .tooltip("ToolDock")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" | "quick" => show_main_window(app),
+                    "settings" => {
+                        show_main_window(app);
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.eval(
+                                "window.location.hash = ''; window.location.pathname = '/workflows';",
+                            );
+                            // history mode: navigate via vue router if available
+                            let _ = window.eval(
+                                "window.dispatchEvent(new CustomEvent('tooldock:navigate',{detail:{path:'/workflows'}})); if (window.__TOOLDOCK_ROUTER__) { window.__TOOLDOCK_ROUTER__.push('/workflows'); } else { window.location.assign('/workflows'); }",
+                            );
+                        }
+                    }
                     "browser" => {
                         // Phase 4: open loopback static server for packaged web dist if present.
                         // Full lifecycle store is residual; best-effort open of dev URL in debug.

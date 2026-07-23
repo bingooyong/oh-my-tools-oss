@@ -31,6 +31,15 @@ const router = createRouter({
       name: 'about',
       component: () => import('./pages/About.vue'),
     },
+    {
+      path: '/workflows',
+      name: 'workflows',
+      component: () => import('./pages/Workflows.page.vue'),
+    },
+    {
+      path: '/settings/workflows',
+      redirect: '/workflows',
+    },
     ...toolsRoutes,
     ...toolsRedirectRoutes,
     ...(config.app.env === 'development' ? demoRoutes : []),
@@ -55,3 +64,15 @@ router.afterEach((to) => {
   }
 });
 
+
+
+// Desktop tray / external navigation bridge
+if (typeof window !== 'undefined') {
+  (window as any).__TOOLDOCK_ROUTER__ = router;
+  window.addEventListener('tooldock:navigate', ((event: CustomEvent<{ path?: string }>) => {
+    const path = event.detail?.path;
+    if (path) {
+      void router.push(path);
+    }
+  }) as EventListener);
+}

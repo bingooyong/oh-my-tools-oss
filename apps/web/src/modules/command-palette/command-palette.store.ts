@@ -11,10 +11,12 @@ import BugIcon from '~icons/mdi/bug-outline';
 import DiceIcon from '~icons/mdi/dice-5';
 import InfoIcon from '~icons/mdi/information-outline';
 import { buildQuickActionOptions } from './quick-actions';
+import { useWorkflowsStore } from './workflows.store';
 
 export const useCommandPaletteStore = defineStore('command-palette', () => {
   const toolStore = useToolStore();
   const styleStore = useStyleStore();
+  const workflowsStore = useWorkflowsStore();
   const router = useRouter();
   const searchPrompt = ref('');
 
@@ -64,6 +66,14 @@ export const useCommandPaletteStore = defineStore('command-palette', () => {
       icon: BugIcon,
     },
     {
+      name: 'Workflows settings',
+      description: 'List and configure palette workflows (pwd, uuid, token, ts).',
+      to: '/workflows',
+      category: 'Actions',
+      keywords: ['workflows', 'settings', 'pwd', 'alfred', 'configure', 'quick'],
+      icon: InfoIcon,
+    },
+    {
       name: 'About',
       description: 'Learn more about IT-Tools.',
       to: '/about',
@@ -85,7 +95,7 @@ export const useCommandPaletteStore = defineStore('command-palette', () => {
   const filteredSearchResult = computed(() => {
     // Alfred-style quick invoke: when query is `pwd` / `uuid` / … surface
     // generated copyable results first, instead of only navigating to a tool page.
-    const quick = buildQuickActionOptions(searchPrompt.value);
+    const quick = buildQuickActionOptions(searchPrompt.value, workflowsStore.preferences);
     if (quick.length > 0) {
       return {
         'Quick Actions': quick,

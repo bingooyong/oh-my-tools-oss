@@ -10,6 +10,7 @@ import {
   strengthLabel,
   totalPasswordLength,
 } from './quick-actions';
+import { defaultPreferences } from './workflows.storage';
 
 describe('parsePasswordQuery / matchQuickAction (alfred-pwd-gen style)', () => {
   it('defaults to letters=10 digits=3 symbols=3', () => {
@@ -24,7 +25,7 @@ describe('parsePasswordQuery / matchQuickAction (alfred-pwd-gen style)', () => {
     expect(m?.passwordSpec).toEqual({ letters: 12, digits: 1, symbols: 1 });
   });
 
-  it('fills missing trailing args with defaults', () => {
+  it('fills missing trailing args with provided defaults', () => {
     expect(parsePasswordQuery('pwd 12')?.passwordSpec).toEqual({
       letters: 12,
       digits: 3,
@@ -47,6 +48,22 @@ describe('parsePasswordQuery / matchQuickAction (alfred-pwd-gen style)', () => {
     expect(matchQuickAction('uuid')?.kind).toBe('uuid');
     expect(matchQuickAction('token')?.kind).toBe('token');
     expect(matchQuickAction('ts')?.kind).toBe('timestamp');
+  });
+
+  it('respects disabled workflows', () => {
+    const prefs = defaultPreferences();
+    prefs.password.enabled = false;
+    expect(matchQuickAction('pwd', prefs)).toBeNull();
+    expect(buildQuickActionOptions('pwd', prefs)).toEqual([]);
+  });
+
+  it('uses configured password defaults for bare pwd', () => {
+    const prefs = defaultPreferences();
+    prefs.password.letters = 8;
+    prefs.password.digits = 2;
+    prefs.password.symbols = 0;
+    const m = matchQuickAction('pwd', prefs);
+    expect(m?.passwordSpec).toEqual({ letters: 8, digits: 2, symbols: 0 });
   });
 });
 

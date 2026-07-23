@@ -18,6 +18,10 @@ pnpm --filter it-tools exec vite --port 5174 --strictPort --host localhost
 pnpm tauri:dev
 ```
 
+### Workflows settings
+
+Open **`/workflows`** (navbar puzzle icon, or tray **Workflows…**) to list built-in palette workflows, enable/disable them, and edit `pwd` defaults.
+
 ### Quick actions (Alfred-style)
 
 `Cmd+K` (in-app) or shell focus still opens the command palette. For **direct use without opening a tool page**, type:
