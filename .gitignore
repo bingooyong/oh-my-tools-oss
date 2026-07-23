@@ -74,3 +74,6 @@ salt
 
 # Vite transient
 **/vite.config.ts.timestamp-*.mjs
+
+# local release staging
+dist-release*/
