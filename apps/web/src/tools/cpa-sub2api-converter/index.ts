@@ -1,4 +1,4 @@
-import { ArrowsExchange } from '@vicons/tabler';
+import { ArrowsLeftRight } from '@vicons/tabler';
 import { defineTool } from '../tool';
 
 export const tool = defineTool({
@@ -22,6 +22,6 @@ export const tool = defineTool({
     'grok',
   ],
   component: () => import('./cpa-sub2api-converter.vue'),
-  icon: ArrowsExchange,
+  icon: ArrowsLeftRight,
   createdAt: new Date('2026-07-23'),
 });

@@ -38,6 +38,12 @@ const outputHint = computed(() =>
     : '反向转换会生成 ZIP，解压后每个账号一个 CLIProxyAPI 原生 auth JSON。',
 );
 
+const sourcePlaceholder = computed(() =>
+  direction.value === 'cpa-to-sub'
+    ? '粘贴 CLIProxyAPI auth JSON，例如：\n{"type":"xai","email":"me@example.com","access_token":"..."}'
+    : '粘贴 sub2api-data JSON（含 accounts 数组）',
+);
+
 const outputText = computed(() => {
   if (!bundle.value?.outputText) {
     return direction.value === 'cpa-to-sub'
@@ -245,9 +251,7 @@ async function downloadSplit() {
           rows="14"
           raw-text
           monospace
-          :placeholder="direction === 'cpa-to-sub'
-            ? '粘贴 CLIProxyAPI auth JSON，例如：\n{\"type\":\"xai\",\"email\":\"me@example.com\",\"access_token\":\"...\"}'
-            : '粘贴 sub2api-data JSON（含 accounts 数组）'"
+          :placeholder="sourcePlaceholder"
         />
       </c-card>
 
