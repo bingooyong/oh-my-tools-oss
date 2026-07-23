@@ -24,7 +24,7 @@ pnpm tauri:dev
 
 | Keyword | Result |
 | --- | --- |
-| `pwd` / `pass` / `password` | Generate multiple passwords → Enter copies |
+| `pwd` / `pwd 12 1 1` | Generate passwords (letters digits symbols, alfred-pwd-gen style) → Enter copies |
 | `uuid` | Generate UUID v4 candidates → Enter copies |
 | `token` | Generate API-style tokens → Enter copies |
 | `ts` / `now` / `epoch` | Unix / ISO timestamps → Enter copies |

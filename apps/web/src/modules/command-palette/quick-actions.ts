@@ -1,63 +1,232 @@
 /**
  * Alfred-style quick actions for ToolDock command palette.
  *
- * Goal: type a short keyword (e.g. `pwd`, `uuid`) and get runnable results
- * that copy to clipboard — without navigating into the full tool page.
+ * Password syntax (aligned with alfred-pwd-gen):
+ *   pwd [letters=10] [digits=3] [symbols=3]
+ * Examples:
+ *   pwd
+ *   pwd 12
+ *   pwd 12 1 1
  */
 
 import { createToken } from '@/tools/token-generator/token-generator.service';
 import { generateUuidV4Bulk } from '@/tools/uuid-generator/uuid.models';
+import { shuffleString } from '@/utils/random';
 import type { PaletteOption } from './command-palette.types';
 
 export type QuickActionKind = 'password' | 'uuid' | 'token' | 'timestamp';
+
+export interface PasswordComposeSpec {
+  letters: number
+  digits: number
+  symbols: number
+}
 
 export interface QuickActionMatch {
   kind: QuickActionKind
   /** Normalized keyword that matched */
   keyword: string
+  /** Password composition when kind === 'password' */
+  passwordSpec?: PasswordComposeSpec
+  /** Original argument text after keyword (for UI) */
+  argsText?: string
 }
 
-const KEYWORD_MAP: Array<{ kind: QuickActionKind; keywords: string[] }> = [
-  {
-    kind: 'password',
-    keywords: ['pwd', 'pass', 'password', 'passwd', '密码'],
-  },
-  {
-    kind: 'uuid',
-    keywords: ['uuid', 'guid'],
-  },
-  {
-    kind: 'token',
-    keywords: ['token', 'secret', 'apikey', 'api-key'],
-  },
-  {
-    kind: 'timestamp',
-    keywords: ['ts', 'timestamp', 'epoch', 'now', 'unix'],
-  },
-];
+/** Alfred-pwd-gen defaults: letters=10, digits=3, symbols=3 (total 16). */
+export const DEFAULT_PASSWORD_SPEC: PasswordComposeSpec = {
+  letters: 10,
+  digits: 3,
+  symbols: 3,
+};
 
-/** Alfred-pwd-gen inspired length set for multi-candidate list. */
-export const PASSWORD_CANDIDATE_LENGTHS = [14, 14, 16, 18, 20, 24] as const;
+export const PASSWORD_CANDIDATE_COUNT = 6;
+const MAX_COMPONENT = 128;
+
+const LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const DIGITS = '0123456789';
+// Readable symbols close to common password generators / alfred-pwd-gen style.
+const SYMBOLS = '!@#$%^&*()-_=+[]{};:,.?';
+
+const PASSWORD_KEYWORDS = ['pwd', 'pass', 'password', 'passwd', '密码'] as const;
+const UUID_KEYWORDS = ['uuid', 'guid'] as const;
+const TOKEN_KEYWORDS = ['token', 'secret', 'apikey', 'api-key'] as const;
+const TS_KEYWORDS = ['ts', 'timestamp', 'epoch', 'now', 'unix'] as const;
+
+function clampCount(n: number): number {
+  if (!Number.isFinite(n)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(MAX_COMPONENT, Math.floor(n)));
+}
+
+export function normalizePasswordSpec(partial: Partial<PasswordComposeSpec> = {}): PasswordComposeSpec {
+  return {
+    letters: clampCount(partial.letters ?? DEFAULT_PASSWORD_SPEC.letters),
+    digits: clampCount(partial.digits ?? DEFAULT_PASSWORD_SPEC.digits),
+    symbols: clampCount(partial.symbols ?? DEFAULT_PASSWORD_SPEC.symbols),
+  };
+}
+
+export function totalPasswordLength(spec: PasswordComposeSpec): number {
+  return spec.letters + spec.digits + spec.symbols;
+}
+
+function pickChars(alphabet: string, count: number): string {
+  if (count <= 0 || alphabet.length === 0) {
+    return '';
+  }
+  let out = '';
+  for (let i = 0; i < count; i += 1) {
+    out += alphabet[Math.floor(Math.random() * alphabet.length)]!;
+  }
+  return out;
+}
+
+/**
+ * Generate one password with exact letter/digit/symbol counts, then shuffle.
+ * Matches alfred-pwd-gen composition model.
+ */
+export function generateComposedPassword(specInput: Partial<PasswordComposeSpec> = {}): string {
+  const spec = normalizePasswordSpec(specInput);
+  const raw = pickChars(LETTERS, spec.letters)
+    + pickChars(DIGITS, spec.digits)
+    + pickChars(SYMBOLS, spec.symbols);
+  if (!raw) {
+    return '';
+  }
+  return shuffleString(raw);
+}
+
+export function generatePasswordCandidates(
+  specInput: Partial<PasswordComposeSpec> = {},
+  count = PASSWORD_CANDIDATE_COUNT,
+): string[] {
+  const n = Math.max(1, Math.min(20, Math.floor(count)));
+  return Array.from({ length: n }, () => generateComposedPassword(specInput));
+}
+
+function parseNonNegativeInt(raw: string | undefined, fallback: number): number {
+  if (raw == null || raw === '') {
+    return fallback;
+  }
+  const n = Number.parseInt(raw, 10);
+  if (Number.isNaN(n)) {
+    return fallback;
+  }
+  return clampCount(n);
+}
+
+/**
+ * Parse `pwd [letters] [digits] [symbols]`.
+ * Missing trailing args fall back to alfred defaults (not zero).
+ */
+export function parsePasswordQuery(query: string): QuickActionMatch | null {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  // Support fullwidth spaces and collapse whitespace.
+  const normalized = trimmed.replace(/\s+/g, ' ');
+  const parts = normalized.split(' ');
+  const head = parts[0]?.toLowerCase() ?? '';
+
+  const keyword = PASSWORD_KEYWORDS.find(k => k === head);
+  if (!keyword) {
+    // Allow `pwd12` only as non-match; require space for args (alfred style).
+    return null;
+  }
+
+  // Only keyword → defaults
+  if (parts.length === 1) {
+    return {
+      kind: 'password',
+      keyword,
+      passwordSpec: { ...DEFAULT_PASSWORD_SPEC },
+      argsText: '',
+    };
+  }
+
+  // Reject non-numeric extra tokens so we don't steal tool search like "password strength"
+  const args = parts.slice(1);
+  if (args.some(a => !/^\d+$/.test(a))) {
+    return null;
+  }
+  if (args.length > 3) {
+    return null;
+  }
+
+  const letters = parseNonNegativeInt(args[0], DEFAULT_PASSWORD_SPEC.letters);
+  const digits = parseNonNegativeInt(args[1], DEFAULT_PASSWORD_SPEC.digits);
+  const symbols = parseNonNegativeInt(args[2], DEFAULT_PASSWORD_SPEC.symbols);
+
+  return {
+    kind: 'password',
+    keyword,
+    passwordSpec: normalizePasswordSpec({ letters, digits, symbols }),
+    argsText: args.join(' '),
+  };
+}
+
+function matchExactKeyword(query: string, keywords: readonly string[]): string | null {
+  const q = query.trim().toLowerCase();
+  return keywords.find(k => k === q) ?? null;
+}
 
 export function matchQuickAction(query: string): QuickActionMatch | null {
-  const q = query.trim().toLowerCase();
+  const q = query.trim();
   if (!q) {
     return null;
   }
 
-  // Exact keyword first (Alfred-like invocation)
-  for (const entry of KEYWORD_MAP) {
-    if (entry.keywords.includes(q)) {
-      return { kind: entry.kind, keyword: q };
-    }
+  // Password first (supports args)
+  const pwd = parsePasswordQuery(q);
+  if (pwd) {
+    return pwd;
   }
 
-  // Prefix match only when short (avoid stealing normal tool search)
-  if (q.length <= 6) {
-    for (const entry of KEYWORD_MAP) {
-      const hit = entry.keywords.find(k => k.startsWith(q) || q.startsWith(k));
-      if (hit) {
-        return { kind: entry.kind, keyword: hit };
+  const lower = q.toLowerCase();
+
+  const uuidKw = matchExactKeyword(lower, UUID_KEYWORDS);
+  if (uuidKw) {
+    return { kind: 'uuid', keyword: uuidKw };
+  }
+
+  const tokenKw = matchExactKeyword(lower, TOKEN_KEYWORDS);
+  if (tokenKw) {
+    return { kind: 'token', keyword: tokenKw };
+  }
+
+  const tsKw = matchExactKeyword(lower, TS_KEYWORDS);
+  if (tsKw) {
+    return { kind: 'timestamp', keyword: tsKw };
+  }
+
+  // Short prefix only for bare keywords (no args) to avoid stealing tool search.
+  if (lower.length <= 4 && !lower.includes(' ')) {
+    for (const k of UUID_KEYWORDS) {
+      if (k.startsWith(lower)) {
+        return { kind: 'uuid', keyword: k };
+      }
+    }
+    for (const k of TOKEN_KEYWORDS) {
+      if (k.startsWith(lower)) {
+        return { kind: 'token', keyword: k };
+      }
+    }
+    for (const k of TS_KEYWORDS) {
+      if (k.startsWith(lower)) {
+        return { kind: 'timestamp', keyword: k };
+      }
+    }
+    for (const k of PASSWORD_KEYWORDS) {
+      if (k.startsWith(lower)) {
+        return {
+          kind: 'password',
+          keyword: k,
+          passwordSpec: { ...DEFAULT_PASSWORD_SPEC },
+          argsText: '',
+        };
       }
     }
   }
@@ -85,6 +254,25 @@ export function strengthLabel(password: string): string {
   return 'weak';
 }
 
+export function countComposition(password: string): PasswordComposeSpec {
+  let letters = 0;
+  let digits = 0;
+  let symbols = 0;
+  for (const ch of password) {
+    if (/[A-Za-z]/.test(ch)) {
+      letters += 1;
+    }
+    else if (/\d/.test(ch)) {
+      digits += 1;
+    }
+    else {
+      symbols += 1;
+    }
+  }
+  return { letters, digits, symbols };
+}
+
+/** @deprecated kept for tests/compat — prefer generateComposedPassword */
 export function generatePasswordCandidate(length: number): string {
   return createToken({
     withUppercase: true,
@@ -95,18 +283,11 @@ export function generatePasswordCandidate(length: number): string {
   });
 }
 
-export function generatePasswordCandidates(
-  lengths: readonly number[] = PASSWORD_CANDIDATE_LENGTHS,
-): string[] {
-  return lengths.map(len => generatePasswordCandidate(len));
-}
-
 async function copyValue(value: string): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(value);
     return;
   }
-  // Legacy fallback
   const el = document.createElement('textarea');
   el.value = value;
   el.setAttribute('readonly', '');
@@ -119,9 +300,7 @@ async function copyValue(value: string): Promise<void> {
 }
 
 function notifyCopied(value: string, label: string) {
-  // Best-effort toast; palette still works if naive message is unavailable.
   try {
-    // Lazy require keeps this module unit-testable in pure node/jsdom.
     // eslint-disable-next-line @typescript-eslint/no-var-requires, ts/no-require-imports
     const { createDiscreteApi } = require('naive-ui') as typeof import('naive-ui');
     const { message } = createDiscreteApi(['message']);
@@ -138,6 +317,10 @@ export async function copyAndNotify(value: string, label: string): Promise<void>
   notifyCopied(value, label);
 }
 
+function formatSpec(spec: PasswordComposeSpec): string {
+  return `L${spec.letters} D${spec.digits} S${spec.symbols}`;
+}
+
 /**
  * Build palette options for the current prompt.
  * Returns empty when the query is not a quick-action invocation.
@@ -149,14 +332,17 @@ export function buildQuickActionOptions(query: string): PaletteOption[] {
   }
 
   if (match.kind === 'password') {
-    const candidates = generatePasswordCandidates();
+    const spec = match.passwordSpec ?? DEFAULT_PASSWORD_SPEC;
+    const total = totalPasswordLength(spec);
+    const candidates = generatePasswordCandidates(spec, PASSWORD_CANDIDATE_COUNT);
+
     return candidates.map((pwd, index) => {
       const strength = strengthLabel(pwd);
       return {
         name: pwd,
-        description: `Password · length ${pwd.length} · ${strength} · Enter to copy`,
+        description: `pwd ${spec.letters} ${spec.digits} ${spec.symbols} · len ${total} · ${strength} · Enter to copy`,
         category: 'Quick Actions',
-        keywords: ['pwd', 'password', 'pass', String(index + 1)],
+        keywords: ['pwd', 'password', 'pass', formatSpec(spec), String(index + 1)],
         closeOnSelect: true,
         action: () => {
           void copyAndNotify(pwd, 'Password');
@@ -189,7 +375,7 @@ export function buildQuickActionOptions(query: string): PaletteOption[] {
         length,
       }),
     );
-    return tokens.map((token, index) => ({
+    return tokens.map(token => ({
       name: token,
       description: `Token · length ${token.length} · Enter to copy`,
       category: 'Quick Actions',
@@ -201,7 +387,6 @@ export function buildQuickActionOptions(query: string): PaletteOption[] {
     }));
   }
 
-  // timestamp
   const now = Date.now();
   const sec = Math.floor(now / 1000);
   const iso = new Date(now).toISOString();
@@ -221,20 +406,3 @@ export function buildQuickActionOptions(query: string): PaletteOption[] {
     },
   }));
 }
-
-export const QUICK_ACTION_HINTS: PaletteOption[] = [
-  {
-    name: 'pwd · generate passwords',
-    description: 'Alfred-style: type pwd then Enter to copy a strong password',
-    category: 'Quick Actions',
-    keywords: ['pwd', 'password', 'pass', 'hint'],
-    closeOnSelect: false,
-  },
-  {
-    name: 'uuid · generate UUIDs',
-    description: 'Type uuid for copyable UUID v4 candidates',
-    category: 'Quick Actions',
-    keywords: ['uuid', 'guid', 'hint'],
-    closeOnSelect: false,
-  },
-];

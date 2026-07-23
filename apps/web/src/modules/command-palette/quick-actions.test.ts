@@ -1,39 +1,79 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PASSWORD_CANDIDATE_LENGTHS,
+  DEFAULT_PASSWORD_SPEC,
   buildQuickActionOptions,
+  countComposition,
+  generateComposedPassword,
   generatePasswordCandidates,
   matchQuickAction,
+  parsePasswordQuery,
   strengthLabel,
+  totalPasswordLength,
 } from './quick-actions';
 
-describe('matchQuickAction', () => {
-  it('matches exact alfred-style keywords', () => {
-    expect(matchQuickAction('pwd')?.kind).toBe('password');
-    expect(matchQuickAction('UUID')?.kind).toBe('uuid');
-    expect(matchQuickAction(' token ')?.kind).toBe('token');
-    expect(matchQuickAction('ts')?.kind).toBe('timestamp');
+describe('parsePasswordQuery / matchQuickAction (alfred-pwd-gen style)', () => {
+  it('defaults to letters=10 digits=3 symbols=3', () => {
+    const m = parsePasswordQuery('pwd');
+    expect(m?.kind).toBe('password');
+    expect(m?.passwordSpec).toEqual(DEFAULT_PASSWORD_SPEC);
+    expect(totalPasswordLength(m!.passwordSpec!)).toBe(16);
   });
 
-  it('does not steal long free-text tool searches', () => {
-    expect(matchQuickAction('password strength analyser')).toBeNull();
-    expect(matchQuickAction('json formatter')).toBeNull();
+  it('parses pwd 12 1 1', () => {
+    const m = parsePasswordQuery('pwd 12 1 1');
+    expect(m?.passwordSpec).toEqual({ letters: 12, digits: 1, symbols: 1 });
   });
 
-  it('allows short prefixes', () => {
-    expect(matchQuickAction('uu')?.kind).toBe('uuid');
-  });
-});
-
-describe('password candidates', () => {
-  it('generates one candidate per configured length', () => {
-    const list = generatePasswordCandidates();
-    expect(list).toHaveLength(PASSWORD_CANDIDATE_LENGTHS.length);
-    list.forEach((pwd, i) => {
-      expect(pwd).toHaveLength(PASSWORD_CANDIDATE_LENGTHS[i]);
+  it('fills missing trailing args with defaults', () => {
+    expect(parsePasswordQuery('pwd 12')?.passwordSpec).toEqual({
+      letters: 12,
+      digits: 3,
+      symbols: 3,
+    });
+    expect(parsePasswordQuery('pwd 12 1')?.passwordSpec).toEqual({
+      letters: 12,
+      digits: 1,
+      symbols: 3,
     });
   });
 
+  it('does not steal free-text tool searches', () => {
+    expect(parsePasswordQuery('password strength analyser')).toBeNull();
+    expect(matchQuickAction('json formatter')).toBeNull();
+    expect(matchQuickAction('base64')).toBeNull();
+  });
+
+  it('matches uuid/token/ts exact keywords', () => {
+    expect(matchQuickAction('uuid')?.kind).toBe('uuid');
+    expect(matchQuickAction('token')?.kind).toBe('token');
+    expect(matchQuickAction('ts')?.kind).toBe('timestamp');
+  });
+});
+
+describe('generateComposedPassword', () => {
+  it('honors exact composition counts', () => {
+    const spec = { letters: 12, digits: 1, symbols: 1 };
+    for (let i = 0; i < 20; i += 1) {
+      const pwd = generateComposedPassword(spec);
+      expect(pwd).toHaveLength(14);
+      expect(countComposition(pwd)).toEqual(spec);
+    }
+  });
+
+  it('default pwd total length is 16', () => {
+    const pwd = generateComposedPassword();
+    expect(pwd).toHaveLength(16);
+    expect(countComposition(pwd)).toEqual(DEFAULT_PASSWORD_SPEC);
+  });
+
+  it('returns multiple candidates', () => {
+    const list = generatePasswordCandidates({ letters: 10, digits: 3, symbols: 3 }, 6);
+    expect(list).toHaveLength(6);
+    expect(new Set(list).size).toBeGreaterThan(1);
+  });
+});
+
+describe('strengthLabel', () => {
   it('labels longer mixed passwords as stronger', () => {
     expect(strengthLabel('Aa1!Aa1!Aa1!Aa1!Aa1!')).toMatch(/strong|good/);
     expect(strengthLabel('short')).toBe('weak');
@@ -45,12 +85,23 @@ describe('buildQuickActionOptions', () => {
     expect(buildQuickActionOptions('base64')).toEqual([]);
   });
 
-  it('returns copyable password options for pwd', () => {
+  it('returns copyable password options for bare pwd', () => {
     const options = buildQuickActionOptions('pwd');
-    expect(options.length).toBeGreaterThanOrEqual(3);
+    expect(options.length).toBe(6);
     expect(options.every(o => o.category === 'Quick Actions')).toBe(true);
     expect(options.every(o => typeof o.action === 'function')).toBe(true);
-    expect(options[0].name.length).toBeGreaterThan(8);
+    expect(options[0].name).toHaveLength(16);
+    expect(options[0].description).toContain('pwd 10 3 3');
+  });
+
+  it('returns passwords matching pwd 12 1 1', () => {
+    const options = buildQuickActionOptions('pwd 12 1 1');
+    expect(options.length).toBe(6);
+    for (const opt of options) {
+      expect(opt.name).toHaveLength(14);
+      expect(countComposition(opt.name)).toEqual({ letters: 12, digits: 1, symbols: 1 });
+      expect(opt.description).toContain('pwd 12 1 1');
+    }
   });
 
   it('returns uuid options for uuid', () => {
