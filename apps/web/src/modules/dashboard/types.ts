@@ -14,7 +14,7 @@ export interface DashboardShortcut {
   openInNewTab?: boolean
 }
 
-export type WallpaperMode = 'solid' | 'gradient' | 'image';
+export type WallpaperMode = 'none' | 'solid' | 'gradient' | 'image';
 
 export interface DashboardAppearance {
   wallpaperMode: WallpaperMode

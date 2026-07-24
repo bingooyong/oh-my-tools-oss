@@ -9,13 +9,14 @@ export function createId(prefix = 'sc'): string {
 
 export function defaultAppearance(): DashboardAppearance {
   return {
-    wallpaperMode: 'gradient',
-    solidColor: '#0f172a',
-    gradientFrom: '#0f172a',
-    gradientTo: '#1d4ed8',
+    // Match IT-Tools shell: no immersive wallpaper by default.
+    wallpaperMode: 'none',
+    solidColor: '',
+    gradientFrom: '#18a058',
+    gradientTo: '#2080f0',
     imageUrl: '',
-    overlay: 0.35,
-    columns: 6,
+    overlay: 0,
+    columns: 4,
     showClock: true,
     showNotes: true,
     showSearchHint: true,
@@ -31,7 +32,7 @@ export function defaultShortcuts(): DashboardShortcut[] {
       target: '/password-generator',
       kind: 'route',
       icon: '🔑',
-      color: '#0ea5e9',
+      color: '',
     },
     {
       id: createId(),
@@ -39,7 +40,7 @@ export function defaultShortcuts(): DashboardShortcut[] {
       target: '/uuid-generator',
       kind: 'route',
       icon: '🧬',
-      color: '#8b5cf6',
+      color: '',
     },
     {
       id: createId(),
@@ -47,7 +48,7 @@ export function defaultShortcuts(): DashboardShortcut[] {
       target: '/json-viewer',
       kind: 'route',
       icon: '{}',
-      color: '#f59e0b',
+      color: '',
     },
     {
       id: createId(),
@@ -55,7 +56,7 @@ export function defaultShortcuts(): DashboardShortcut[] {
       target: '/cpa-sub2api-converter',
       kind: 'route',
       icon: '🔁',
-      color: '#10b981',
+      color: '',
     },
     {
       id: createId(),
@@ -63,7 +64,7 @@ export function defaultShortcuts(): DashboardShortcut[] {
       target: '/workflows',
       kind: 'route',
       icon: '⚡',
-      color: '#6366f1',
+      color: '',
     },
     {
       id: createId(),
@@ -71,7 +72,7 @@ export function defaultShortcuts(): DashboardShortcut[] {
       target: '/',
       kind: 'route',
       icon: '🧰',
-      color: '#64748b',
+      color: '',
     },
     {
       id: createId(),
@@ -79,7 +80,7 @@ export function defaultShortcuts(): DashboardShortcut[] {
       target: 'https://github.com',
       kind: 'url',
       icon: '🐙',
-      color: '#111827',
+      color: '',
       openInNewTab: true,
     },
     {
@@ -88,7 +89,7 @@ export function defaultShortcuts(): DashboardShortcut[] {
       target: 'https://chatgpt.com',
       kind: 'url',
       icon: '🤖',
-      color: '#10a37f',
+      color: '',
       openInNewTab: true,
     },
   ];

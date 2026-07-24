@@ -15,7 +15,11 @@ import {
   NSlider,
   NSwitch,
   NColorPicker,
+  NTag,
+  NAlert,
+  NEmpty,
   useMessage,
+  useThemeVars,
 } from 'naive-ui';
 import Draggable from 'vuedraggable';
 import { storeToRefs } from 'pinia';
@@ -26,12 +30,12 @@ useHead({ title: 'Dashboard - ToolDock' });
 
 const router = useRouter();
 const message = useMessage();
+const theme = useThemeVars();
 const store = useDashboardStore();
 const { shortcuts, appearance, notes, wallpaperStyle, columns } = storeToRefs(store);
 
 store.reload();
 
-// Local writable copy so vuedraggable can reorder without fighting readonly computed refs.
 const dialList = ref<DashboardShortcut[]>([]);
 watch(
   shortcuts,
@@ -43,13 +47,11 @@ watch(
 
 const now = ref(new Date());
 let clockTimer: number | undefined;
-
 onMounted(() => {
   clockTimer = window.setInterval(() => {
     now.value = new Date();
   }, 1000);
 });
-
 onUnmounted(() => {
   if (clockTimer) {
     window.clearInterval(clockTimer);
@@ -57,10 +59,10 @@ onUnmounted(() => {
 });
 
 const clockText = computed(() =>
-  now.value.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+  now.value.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
 );
 const dateText = computed(() =>
-  now.value.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
+  now.value.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }),
 );
 
 const settingsOpen = ref(false);
@@ -74,7 +76,7 @@ function emptyDraft(): ShortcutDraft {
     title: '',
     target: '',
     icon: '',
-    color: '#3b82f6',
+    color: '',
     openInNewTab: true,
   };
 }
@@ -91,7 +93,7 @@ function openEdit(item: DashboardShortcut) {
     title: item.title,
     target: item.target,
     icon: item.icon ?? '',
-    color: item.color ?? '#3b82f6',
+    color: item.color ?? '',
     openInNewTab: item.openInNewTab !== false,
   };
   editorOpen.value = true;
@@ -99,16 +101,14 @@ function openEdit(item: DashboardShortcut) {
 
 function saveEditor() {
   if (editingId.value) {
-    const ok = store.updateShortcut(editingId.value, draft.value);
-    if (!ok) {
+    if (!store.updateShortcut(editingId.value, draft.value)) {
       message.error('保存失败：请填写名称和链接');
       return;
     }
     message.success('已更新快捷方式');
   }
   else {
-    const created = store.addShortcut(draft.value);
-    if (!created) {
+    if (!store.addShortcut(draft.value)) {
       message.error('添加失败：请填写名称和链接');
       return;
     }
@@ -130,9 +130,8 @@ function onReorder() {
   store.reorderShortcuts(dialList.value);
 }
 
-function openShortcut(item: DashboardShortcut, event?: MouseEvent) {
+function openShortcut(item: DashboardShortcut) {
   if (editMode.value) {
-    event?.preventDefault();
     openEdit(item);
     return;
   }
@@ -140,21 +139,22 @@ function openShortcut(item: DashboardShortcut, event?: MouseEvent) {
     void router.push(item.target);
     return;
   }
-  const target = item.openInNewTab === false ? '_self' : '_blank';
-  window.open(item.target, target, 'noopener,noreferrer');
+  window.open(item.target, item.openInNewTab === false ? '_self' : '_blank', 'noopener,noreferrer');
 }
 
 const gridStyle = computed(() => ({
-  gridTemplateColumns: `repeat(${columns.value}, minmax(0, 1fr))`,
+  gridTemplateColumns: `repeat(auto-fill, minmax(${columns.value >= 6 ? 160 : 200}px, 1fr))`,
 }));
 
+const hasCustomWallpaper = computed(() => appearance.value.wallpaperMode !== 'none');
+
 const wallpaperModeOptions = [
-  { label: '渐变', value: 'gradient' },
+  { label: '跟随主题（推荐）', value: 'none' },
   { label: '纯色', value: 'solid' },
+  { label: '渐变', value: 'gradient' },
   { label: '图片 URL', value: 'image' },
 ];
 
-// Debounced notes persist while typing
 const notesLocal = ref(notes.value);
 watch(notes, (v) => {
   if (v !== notesLocal.value) {
@@ -166,110 +166,146 @@ watch(notesLocal, (v) => {
   if (notesTimer) {
     window.clearTimeout(notesTimer);
   }
-  notesTimer = window.setTimeout(() => {
-    store.setNotes(v);
-  }, 300);
+  notesTimer = window.setTimeout(() => store.setNotes(v), 300);
+});
+
+const isExternalDraft = computed(() => {
+  const t = draft.value.target.trim();
+  return /^https?:\/\//i.test(t) || (!t.startsWith('/') && t.includes('.'));
 });
 </script>
 
 <template>
-  <div class="dashboard" :style="wallpaperStyle">
-    <div class="dashboard-inner">
-      <header class="topbar">
-        <div class="brand">
-          <div class="brand-title">
-            ToolDock Dashboard
-          </div>
-          <div class="brand-sub">
-            自定义快捷方式 · 本地保存 · 支持 CRUD
-          </div>
+  <div
+    class="dashboard-page"
+    :class="{ 'has-wallpaper': hasCustomWallpaper }"
+    :style="hasCustomWallpaper ? wallpaperStyle : undefined"
+  >
+    <div class="page-shell">
+      <div class="page-header">
+        <div>
+          <h1 class="title">
+            Dashboard
+          </h1>
+          <p class="subtitle">
+            快捷方式起始页。支持添加、编辑、删除与拖拽排序，数据保存在本机。
+          </p>
         </div>
-        <div class="top-actions">
-          <NButton size="small" quaternary @click="editMode = !editMode">
+        <div class="header-actions">
+          <NButton secondary @click="editMode = !editMode">
             {{ editMode ? '完成编辑' : '编辑模式' }}
           </NButton>
-          <NButton size="small" type="primary" @click="openCreate">
+          <NButton type="primary" @click="openCreate">
             添加快捷方式
           </NButton>
-          <NButton size="small" secondary @click="settingsOpen = true">
-            外观设置
+          <NButton secondary @click="settingsOpen = true">
+            外观
           </NButton>
-          <NButton size="small" quaternary @click="router.push('/')">
+          <NButton quaternary @click="router.push('/')">
             全部工具
           </NButton>
         </div>
-      </header>
+      </div>
 
-      <section v-if="appearance.showClock" class="clock-block">
-        <div class="clock">
-          {{ clockText }}
-        </div>
-        <div class="date">
-          {{ dateText }}
-        </div>
-        <div v-if="appearance.showSearchHint" class="hint">
-          按 <kbd>⌘</kbd><kbd>K</kbd> 打开命令面板 · 点击磁贴打开 · 编辑模式可改删排序
-        </div>
-      </section>
+      <NAlert v-if="appearance.showSearchHint" type="info" class="mb-5" title="使用提示">
+        点击磁贴打开链接或工具；开启「编辑模式」可拖拽排序；右键或点编辑可改删。
+        命令面板仍用 <strong>Cmd+K</strong>。
+      </NAlert>
 
-      <section class="dial-section">
+      <div v-if="appearance.showClock" class="meta-row">
+        <div class="clock-chip">
+          <span class="clock">{{ clockText }}</span>
+          <span class="date">{{ dateText }}</span>
+        </div>
+        <NTag v-if="editMode" type="warning" size="small" :bordered="false">
+          编辑模式：拖拽排序 / 点击编辑
+        </NTag>
+      </div>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>快捷方式</h2>
+          <span class="muted">{{ dialList.length }} 个</span>
+        </div>
+
+        <NEmpty v-if="dialList.length === 0" description="还没有快捷方式">
+          <template #extra>
+            <NButton type="primary" size="small" @click="openCreate">
+              添加第一个
+            </NButton>
+          </template>
+        </NEmpty>
+
         <Draggable
+          v-else
           :list="dialList"
           item-key="id"
           class="dial-grid"
           :style="gridStyle"
           ghost-class="dial-ghost"
-          :animation="180"
+          :animation="160"
           :disabled="!editMode"
           @end="onReorder"
         >
           <template #item="{ element }">
-            <button
-              type="button"
-              class="dial-tile"
+            <div
+              class="dial-card-wrap"
               :class="{ editing: editMode }"
-              :style="{ '--tile-color': element.color || '#3b82f6' }"
-              :title="element.target"
-              @click="openShortcut(element, $event)"
+              @click="openShortcut(element)"
               @contextmenu.prevent="openEdit(element)"
             >
-              <div class="dial-icon">
-                <span>{{ element.icon || element.title.slice(0, 1) }}</span>
-              </div>
-              <div class="dial-title">
-                {{ element.title }}
-              </div>
-              <div v-if="editMode" class="dial-badge">
-                编辑
-              </div>
-            </button>
+              <c-card class="dial-card transition !border-2px !hover:border-primary">
+                <div class="dial-top">
+                  <div
+                    class="dial-icon"
+                    :style="element.color ? { backgroundColor: element.color, color: '#fff' } : {
+                      backgroundColor: theme.primaryColorSuppl || theme.primaryColor,
+                      color: '#fff',
+                    }"
+                  >
+                    {{ element.icon || element.title.slice(0, 1) }}
+                  </div>
+                  <NTag size="tiny" :bordered="false" :type="element.kind === 'route' ? 'info' : 'default'">
+                    {{ element.kind === 'route' ? '工具' : '链接' }}
+                  </NTag>
+                </div>
+                <div class="dial-title">
+                  {{ element.title }}
+                </div>
+                <div class="dial-target">
+                  {{ element.target }}
+                </div>
+                <div v-if="editMode" class="edit-hint">
+                  点击编辑 · 拖拽排序
+                </div>
+              </c-card>
+            </div>
           </template>
         </Draggable>
 
-        <button v-if="editMode || dialList.length === 0" type="button" class="add-tile" @click="openCreate">
-          <div class="add-plus">
-            +
-          </div>
-          <div>添加</div>
-        </button>
+        <div v-if="editMode" class="add-row">
+          <NButton dashed block @click="openCreate">
+            + 添加快捷方式
+          </NButton>
+        </div>
       </section>
 
-      <section v-if="appearance.showNotes" class="notes-card">
-        <div class="notes-head">
-          <strong>便签</strong>
-          <span class="op">本地自动保存</span>
+      <section v-if="appearance.showNotes" class="section">
+        <div class="section-head">
+          <h2>便签</h2>
+          <span class="muted">本地自动保存</span>
         </div>
-        <NInput
-          v-model:value="notesLocal"
-          type="textarea"
-          :rows="5"
-          placeholder="写点备忘…（仅保存在本机浏览器/应用）"
-          class="notes-input"
-        />
+        <c-card>
+          <NInput
+            v-model:value="notesLocal"
+            type="textarea"
+            :rows="5"
+            placeholder="写点备忘…"
+          />
+        </c-card>
       </section>
     </div>
 
-    <!-- Shortcut editor -->
     <NModal
       v-model:show="editorOpen"
       preset="card"
@@ -291,13 +327,13 @@ watch(notesLocal, (v) => {
         </NFormItem>
         <div class="form-row">
           <NFormItem label="图标（emoji 或短文本）" class="grow">
-            <NInput v-model:value="draft.icon" placeholder="🐙 / UUID" maxlength="16" />
+            <NInput v-model:value="draft.icon" placeholder="🐙 或 UUID" maxlength="16" />
           </NFormItem>
-          <NFormItem label="磁贴颜色">
+          <NFormItem label="强调色（可选）">
             <NColorPicker v-model:value="draft.color" :modes="['hex']" style="width: 140px" />
           </NFormItem>
         </div>
-        <NFormItem v-if="/^https?:\/\//i.test(draft.target.trim()) || (!draft.target.startsWith('/') && draft.target.includes('.'))" label="外链打开方式">
+        <NFormItem v-if="isExternalDraft" label="外链打开方式">
           <div class="switch-row">
             <span>新标签页打开</span>
             <NSwitch v-model:value="draft.openInNewTab" />
@@ -320,13 +356,12 @@ watch(notesLocal, (v) => {
       </template>
     </NModal>
 
-    <!-- Appearance drawer -->
     <NDrawer v-model:show="settingsOpen" :width="360" placement="right">
       <NDrawerContent title="外观与布局" closable>
         <div class="settings-stack">
           <div>
             <div class="label">
-              壁纸模式
+              背景模式
             </div>
             <NSelect
               :value="appearance.wallpaperMode"
@@ -340,7 +375,7 @@ watch(notesLocal, (v) => {
               纯色
             </div>
             <NColorPicker
-              :value="appearance.solidColor"
+              :value="appearance.solidColor || '#ffffff'"
               :modes="['hex']"
               @update:value="(v: string) => store.updateAppearance({ solidColor: v })"
             />
@@ -380,7 +415,7 @@ watch(notesLocal, (v) => {
             />
           </div>
 
-          <div>
+          <div v-if="appearance.wallpaperMode !== 'none'">
             <div class="label">
               遮罩浓度 {{ Math.round(appearance.overlay * 100) }}%
             </div>
@@ -395,13 +430,13 @@ watch(notesLocal, (v) => {
 
           <div>
             <div class="label">
-              快捷方式列数 {{ appearance.columns }}
+              网格密度（影响最小列宽）{{ appearance.columns }}
             </div>
             <NInputNumber
               :value="appearance.columns"
               :min="3"
               :max="10"
-              @update:value="(v: number | null) => store.updateAppearance({ columns: v ?? 6 })"
+              @update:value="(v: number | null) => store.updateAppearance({ columns: v ?? 4 })"
             />
           </div>
 
@@ -420,7 +455,7 @@ watch(notesLocal, (v) => {
             />
           </div>
           <div class="switch-row">
-            <span>显示快捷提示</span>
+            <span>显示使用提示</span>
             <NSwitch
               :value="appearance.showSearchHint"
               @update:value="(v: boolean) => store.updateAppearance({ showSearchHint: v })"
@@ -440,8 +475,8 @@ watch(notesLocal, (v) => {
           </div>
 
           <p class="settings-note">
-            数据保存在本机 <code>localStorage</code>（key: tooldock.dashboard.v1）。
-            不含账号同步、书签读取或 Gmail 等浏览器扩展能力。
+            默认跟随应用主题（与 Workflows / 工具页一致）。壁纸仅为可选增强，数据在
+            <code>tooldock.dashboard.v1</code>。
           </p>
         </div>
       </NDrawerContent>
@@ -450,198 +485,174 @@ watch(notesLocal, (v) => {
 </template>
 
 <style scoped lang="less">
-.dashboard {
-  min-height: calc(100vh - 70px);
-  margin: -12px -8px 0;
-  border-radius: 16px;
-  color: #f8fafc;
+.dashboard-page {
+  min-height: calc(100vh - 80px);
+}
+
+.dashboard-page.has-wallpaper {
+  margin: -8px -4px 0;
+  border-radius: 12px;
   overflow: hidden;
 }
 
-.dashboard-inner {
-  max-width: 1200px;
+.page-shell {
+  max-width: 1100px;
   margin: 0 auto;
-  padding: 28px 20px 48px;
+  padding: 32px 16px 48px;
 }
 
-.topbar {
+.page-header {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  margin-bottom: 16px;
 }
 
-.brand-title {
-  font-size: 22px;
+.title {
+  margin: 0;
+  font-size: 28px;
   font-weight: 700;
-  letter-spacing: 0.2px;
+  line-height: 1.2;
 }
 
-.brand-sub {
-  margin-top: 4px;
-  opacity: 0.75;
-  font-size: 13px;
+.subtitle {
+  margin: 8px 0 0;
+  opacity: 0.7;
+  max-width: 52ch;
+  line-height: 1.5;
 }
 
-.top-actions {
+.header-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.clock-block {
-  margin-top: 36px;
-  text-align: center;
+.meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.clock-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.28));
+  background: var(--n-color, transparent);
 }
 
 .clock {
-  font-size: clamp(42px, 8vw, 72px);
+  font-size: 18px;
   font-weight: 650;
-  letter-spacing: 1px;
-  line-height: 1.05;
-  text-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  font-variant-numeric: tabular-nums;
 }
 
 .date {
-  margin-top: 8px;
-  opacity: 0.8;
-  font-size: 15px;
-}
-
-.hint {
-  margin-top: 10px;
-  opacity: 0.7;
   font-size: 13px;
+  opacity: 0.65;
 }
 
-kbd {
-  display: inline-block;
-  min-width: 1.4em;
-  padding: 1px 6px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.08);
+.section {
+  margin-top: 8px;
+  margin-bottom: 28px;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.muted {
   font-size: 12px;
-}
-
-.dial-section {
-  margin-top: 34px;
-  position: relative;
+  opacity: 0.55;
 }
 
 .dial-grid {
   display: grid;
-  gap: 18px 14px;
+  gap: 12px;
 }
 
-.dial-tile {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: inherit;
+.dial-card-wrap {
   cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 6px;
-  border-radius: 16px;
-  transition: transform 0.15s ease, background 0.15s ease;
-  position: relative;
 }
 
-.dial-tile:hover {
-  transform: translateY(-2px);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.dial-tile.editing {
+.dial-card-wrap.editing {
   cursor: grab;
 }
 
+.dial-card {
+  height: 100%;
+  transition: border-color 0.2s ease, transform 0.15s ease;
+}
+
+.dial-card-wrap:hover .dial-card {
+  transform: translateY(-1px);
+}
+
+.dial-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .dial-icon {
-  width: 72px;
-  height: 72px;
-  border-radius: 20px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
-  font-size: 28px;
+  font-size: 18px;
   font-weight: 700;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--tile-color) 78%, white), var(--tile-color));
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
 }
 
 .dial-title {
-  max-width: 96px;
-  font-size: 13px;
-  text-align: center;
-  line-height: 1.25;
-  opacity: 0.92;
+  margin-top: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dial-badge {
-  position: absolute;
-  top: 2px;
-  right: 8px;
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+.dial-target {
+  margin-top: 4px;
+  font-size: 12px;
+  opacity: 0.55;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edit-hint {
+  margin-top: 10px;
+  font-size: 11px;
+  opacity: 0.55;
 }
 
 .dial-ghost {
-  opacity: 0.35;
+  opacity: 0.4;
 }
 
-.add-tile {
-  margin: 18px auto 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  appearance: none;
-  border: 1px dashed rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.05);
-  color: inherit;
-  width: 96px;
-  padding: 14px 8px;
-  border-radius: 16px;
-  cursor: pointer;
-}
-
-.add-plus {
-  font-size: 28px;
-  line-height: 1;
-}
-
-.notes-card {
-  margin-top: 34px;
-  padding: 14px 14px 12px;
-  border-radius: 16px;
-  background: rgba(15, 23, 42, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(10px);
-}
-
-.notes-head {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  font-size: 13px;
-}
-
-.notes-head .op {
-  opacity: 0.65;
-}
-
-.notes-input :deep(textarea) {
-  background: rgba(255, 255, 255, 0.06) !important;
-  color: #f8fafc !important;
+.add-row {
+  margin-top: 12px;
 }
 
 .form-row {
@@ -698,19 +709,12 @@ kbd {
 }
 
 @media (max-width: 700px) {
-  .dashboard-inner {
-    padding: 18px 12px 36px;
+  .page-shell {
+    padding: 20px 12px 36px;
   }
 
-  .dial-icon {
-    width: 60px;
-    height: 60px;
-    border-radius: 16px;
+  .title {
     font-size: 24px;
-  }
-
-  .clock {
-    font-size: 40px;
   }
 }
 </style>

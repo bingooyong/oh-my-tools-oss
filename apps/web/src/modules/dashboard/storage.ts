@@ -80,7 +80,7 @@ export function normalizeAppearance(partial?: Partial<DashboardAppearance> | nul
   }
   const mode = partial.wallpaperMode;
   return {
-    wallpaperMode: mode === 'solid' || mode === 'gradient' || mode === 'image' ? mode : base.wallpaperMode,
+    wallpaperMode: mode === 'none' || mode === 'solid' || mode === 'gradient' || mode === 'image' ? mode : base.wallpaperMode,
     solidColor: String(partial.solidColor ?? base.solidColor).slice(0, 32) || base.solidColor,
     gradientFrom: String(partial.gradientFrom ?? base.gradientFrom).slice(0, 32) || base.gradientFrom,
     gradientTo: String(partial.gradientTo ?? base.gradientTo).slice(0, 32) || base.gradientTo,
@@ -155,24 +155,37 @@ export function saveDashboardState(state: DashboardState): void {
 }
 
 export function wallpaperCss(appearance: DashboardAppearance): Record<string, string> {
-  const overlay = `linear-gradient(rgba(0,0,0,${appearance.overlay}), rgba(0,0,0,${appearance.overlay}))`;
+  if (appearance.wallpaperMode === 'none') {
+    return {};
+  }
+
+  const style: Record<string, string> = {};
+  const overlay = appearance.overlay > 0
+    ? `linear-gradient(rgba(0,0,0,${appearance.overlay}), rgba(0,0,0,${appearance.overlay}))`
+    : '';
+
   if (appearance.wallpaperMode === 'image' && appearance.imageUrl) {
-    return {
-      backgroundImage: `${overlay}, url(${JSON.stringify(appearance.imageUrl).slice(1, -1)})`,
-      backgroundSize: 'cover',
-      backgroundPosition: 'center',
-      backgroundRepeat: 'no-repeat',
-    };
+    const image = `url(${JSON.stringify(appearance.imageUrl).slice(1, -1)})`;
+    style.backgroundImage = overlay ? `${overlay}, ${image}` : image;
+    style.backgroundSize = 'cover';
+    style.backgroundPosition = 'center';
+    style.backgroundRepeat = 'no-repeat';
+    return style;
   }
+
   if (appearance.wallpaperMode === 'solid') {
-    return {
-      backgroundImage: overlay,
-      backgroundColor: appearance.solidColor,
-    };
+    if (appearance.solidColor) {
+      style.backgroundColor = appearance.solidColor;
+    }
+    if (overlay) {
+      style.backgroundImage = overlay;
+    }
+    return style;
   }
-  return {
-    backgroundImage: `${overlay}, linear-gradient(135deg, ${appearance.gradientFrom}, ${appearance.gradientTo})`,
-    backgroundSize: 'cover',
-    backgroundPosition: 'center',
-  };
+
+  const gradient = `linear-gradient(135deg, ${appearance.gradientFrom}, ${appearance.gradientTo})`;
+  style.backgroundImage = overlay ? `${overlay}, ${gradient}` : gradient;
+  style.backgroundSize = 'cover';
+  style.backgroundPosition = 'center';
+  return style;
 }

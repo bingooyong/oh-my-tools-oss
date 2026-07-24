@@ -88,8 +88,18 @@ describe('dashboard.storage', () => {
     expect(normalized.appearance.columns).toBe(4);
   });
 
-  it('builds wallpaper css for gradient mode', () => {
+  it('uses empty wallpaper css in theme-follow mode', () => {
     const css = wallpaperCss(defaultDashboardState().appearance);
+    expect(css).toEqual({});
+  });
+
+  it('builds wallpaper css for gradient mode', () => {
+    const css = wallpaperCss({
+      ...defaultDashboardState().appearance,
+      wallpaperMode: 'gradient',
+      gradientFrom: '#111',
+      gradientTo: '#222',
+    });
     expect(css.backgroundImage).toContain('linear-gradient');
   });
 });
