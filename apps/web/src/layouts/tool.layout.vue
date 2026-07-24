@@ -66,20 +66,32 @@ const toolDescription = computed<string>(() => t(`tools.${i18nKey.value}.descrip
   align-items: flex-start;
   flex-wrap: wrap;
   gap: 16px;
+  width: 100%;
+  max-width: min(1400px, 100%);
+  margin: 0 auto;
+  padding: 0 16px;
+  box-sizing: border-box;
 
+  // Let tools use full available width; individual tools may still self-limit.
   ::v-deep(& > *) {
-    flex: 0 1 600px;
+    flex: 1 1 100%;
+    max-width: 100%;
+    width: 100%;
+    min-width: 0;
   }
 }
 
 .tool-layout {
-  max-width: 600px;
+  width: 100%;
+  max-width: min(1400px, 100%);
   margin: 0 auto;
+  padding: 0 16px;
   box-sizing: border-box;
 
   .tool-header {
     padding: 40px 0;
     width: 100%;
+    max-width: 900px;
 
     .n-h1 {
       opacity: 0.9;
@@ -103,6 +115,21 @@ const toolDescription = computed<string>(() => t(`tools.${i18nKey.value}.descrip
 
       opacity: 0.7;
     }
+  }
+}
+
+@media (max-width: 700px) {
+  .tool-layout .tool-header {
+    padding: 24px 0;
+
+    .n-h1 {
+      font-size: 28px;
+    }
+  }
+
+  .tool-content,
+  .tool-layout {
+    padding: 0 12px;
   }
 }
 </style>

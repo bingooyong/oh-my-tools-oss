@@ -397,10 +397,26 @@ async function downloadSplit() {
 </template>
 
 <style scoped lang="less">
+.cvt-tool {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
 .cvt-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: 1fr;
   gap: 16px;
+  width: 100%;
+  align-items: stretch;
+}
+
+// Side-by-side on wide viewports (after tool shell expands beyond ~960px).
+@media (min-width: 960px) {
+  .cvt-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
 }
 
 .dropzone {
@@ -428,6 +444,12 @@ async function downloadSplit() {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
+}
+
+@media (max-width: 700px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .stat {
@@ -464,5 +486,26 @@ async function downloadSplit() {
 .preview-table th {
   opacity: 0.65;
   font-weight: 600;
+}
+
+/* Keep long JSON editors usable in either stack or side-by-side layout. */
+.cvt-grid :deep(textarea) {
+  min-height: 280px;
+}
+
+@media (min-width: 960px) {
+  .cvt-grid :deep(textarea) {
+    min-height: 360px;
+  }
+}
+
+@media (max-width: 700px) {
+  .cvt-grid :deep(textarea) {
+    min-height: 220px;
+  }
+
+  .preview-table {
+    font-size: 12px;
+  }
 }
 </style>
