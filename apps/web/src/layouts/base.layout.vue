@@ -106,6 +106,12 @@ const tools = computed<ToolCategory[]>(() => [
           </c-button>
         </c-tooltip>
 
+        <c-tooltip tooltip="Dashboard" position="bottom">
+          <c-button to="/dashboard" circle variant="text" aria-label="Dashboard">
+            <icon-mdi-view-dashboard-outline text-20px />
+          </c-button>
+        </c-tooltip>
+
         <c-tooltip tooltip="Workflows" position="bottom">
           <c-button to="/workflows" circle variant="text" aria-label="Workflows">
             <icon-mdi-puzzle-outline text-20px />

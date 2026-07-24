@@ -66,13 +66,15 @@ pub fn run() {
             let sep1 = PredefinedMenuItem::separator(app)?;
             let browser_i =
                 MenuItem::with_id(app, "browser", "Open in browser…", true, None::<&str>)?;
+            let dashboard_i =
+                MenuItem::with_id(app, "dashboard", "Dashboard…", true, None::<&str>)?;
             let settings_i =
                 MenuItem::with_id(app, "settings", "Workflows…", true, None::<&str>)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit ToolDock", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&open_i, &quick_i, &sep1, &browser_i, &settings_i, &sep2, &quit_i],
+                &[&open_i, &quick_i, &sep1, &browser_i, &dashboard_i, &settings_i, &sep2, &quit_i],
             )?;
 
             // Dedicated monochrome tray mark (macOS template → auto light/dark).
@@ -92,6 +94,14 @@ pub fn run() {
                 .tooltip("ToolDock")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" | "quick" => show_main_window(app),
+                    "dashboard" => {
+                        show_main_window(app);
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.eval(
+                                "window.dispatchEvent(new CustomEvent('tooldock:navigate',{detail:{path:'/dashboard'}})); if (window.__TOOLDOCK_ROUTER__) { window.__TOOLDOCK_ROUTER__.push('/dashboard'); } else { window.location.assign('/dashboard'); }",
+                            );
+                        }
+                    }
                     "settings" => {
                         show_main_window(app);
                         if let Some(window) = app.get_webview_window("main") {

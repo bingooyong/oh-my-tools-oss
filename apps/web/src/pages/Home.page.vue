@@ -24,6 +24,14 @@ function onUpdateFavoriteTools() {
 <template>
   <div class="pt-50px">
     <div class="grid-wrapper">
+      <div mb-4 flex flex-wrap items-center justify-between gap-2>
+        <div text-sm op-70>
+          需要 Infinity 风格的快捷方式起始页？
+        </div>
+        <c-button size="small" type="primary" to="/dashboard">
+          打开 Dashboard
+        </c-button>
+      </div>
       <div class="grid grid-cols-1 gap-12px lg:grid-cols-3 md:grid-cols-3 sm:grid-cols-2 xl:grid-cols-4">
         <ColoredCard v-if="config.showBanner" :title="$t('home.follow.title')" :icon="IconHeart">
           {{ $t('home.follow.p1') }}
