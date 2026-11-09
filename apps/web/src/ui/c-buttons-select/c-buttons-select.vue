@@ -5,12 +5,11 @@ import type { CButtonSelectOption } from './c-buttons-select.types';
 
 const props = withDefaults(
   defineProps<{
-    options?: CButtonSelectOption<T>[] | string[] | Record<string, T>
+    options?: readonly CButtonSelectOption<T>[] | readonly string[] | Record<string, T>
     value?: T
     size?: 'small' | 'medium' | 'large'
   } & CLabelProps >(),
   {
-    options: () => [],
     value: undefined,
     labelPosition: 'left',
     size: 'medium',
@@ -22,8 +21,10 @@ const emits = defineEmits(['update:value']);
 const { options: rawOptions, size } = toRefs(props);
 
 const options = computed<CButtonSelectOption<T>[]>(() => {
-  if (_.isArray(rawOptions.value)) {
-    return rawOptions.value.map((option: string | CButtonSelectOption<T>) => {
+  const normalizedOptions = rawOptions.value ?? [];
+
+  if (_.isArray(normalizedOptions)) {
+    return normalizedOptions.map((option: string | CButtonSelectOption<T>) => {
       if (typeof option === 'string') {
         return { label: option, value: option };
       }
@@ -32,7 +33,7 @@ const options = computed<CButtonSelectOption<T>[]>(() => {
     }) as CButtonSelectOption<T>[];
   }
 
-  return _.map(rawOptions.value, (value, label) => ({ label, value })) as CButtonSelectOption<T>[];
+  return _.map(normalizedOptions, (value, label) => ({ label, value })) as CButtonSelectOption<T>[];
 });
 
 const value = useVModel(props, 'value', emits);
@@ -47,11 +48,11 @@ function selectOption(option: CButtonSelectOption<T>) {
   <c-label v-bind="props">
     <div class="flex gap-2">
       <c-tooltip
-        v-for="option in options" :key="option.value"
+        v-for="option in options" :key="String(option.value)"
         :tooltip="option.tooltip"
       >
         <c-button
-          :test-id="option.value"
+          :test-id="String(option.value)"
           :size="size"
           :type="option.value === value ? 'primary' : 'default'"
           @click="selectOption(option)"

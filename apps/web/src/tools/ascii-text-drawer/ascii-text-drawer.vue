@@ -14,8 +14,8 @@ figlet.defaults({ fontPath: '//unpkg.com/figlet@1.6.0/fonts/' });
 watchEffect(async () => {
   processing.value = true;
   try {
-    const options: figlet.Options = {
-      font: font.value as figlet.Fonts,
+    const options = {
+      font: font.value as ReturnType<typeof figlet.defaults>['font'],
       width: width.value,
       whitespaceBreak: true,
     };
@@ -31,7 +31,7 @@ watchEffect(async () => {
         })));
     errored.value = false;
   }
-  catch (e: any) {
+  catch {
     errored.value = true;
   }
   processing.value = false;
@@ -60,7 +60,7 @@ const fonts = ['1Row', '3-D', '3D Diagonal', '3D-ASCII', '3x5', '4Max', '5 Line 
           label-position="top"
           label="Font:"
           :options="fonts"
-          searchable="true"
+          searchable
           placeholder="Select font to use"
         />
       </n-gi>

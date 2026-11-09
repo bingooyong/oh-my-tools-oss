@@ -8,7 +8,7 @@ import { useFuzzySearch } from '@/composable/fuzzySearch';
 
 const props = withDefaults(
   defineProps<{
-    options?: CSelectOption<T>[] | string[]
+    options?: readonly CSelectOption<T>[] | readonly string[]
     value?: T
     placeholder?: string
     size?: 'small' | 'medium' | 'large'
@@ -151,7 +151,7 @@ function onSearchInput() {
       >
         <div flex-1 truncate>
           <slot name="displayed-value">
-            <input v-if="searchable && isOpen" ref="searchInputRef" v-model="searchQuery" type="text" placeholder="Search..." class="search-input" w-full lh-normal color-current @input="onSearchInput">
+            <input v-if="searchable && isOpen" ref="searchInputRef" v-model="searchQuery" type="text" placeholder="Search..." class="search-input" w-full color-current lh-normal @input="onSearchInput">
             <span v-else-if="selectedOption" lh-normal>
               {{ selectedOption.label }}
             </span>

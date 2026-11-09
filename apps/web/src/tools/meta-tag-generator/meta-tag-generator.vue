@@ -4,6 +4,7 @@ import _ from 'lodash';
 import { image, ogSchemas, twitter, website } from './og-schemas';
 import type { OGSchemaType, OGSchemaTypeElementSelect } from './OGSchemaType.type';
 import TextareaCopyable from '@/components/TextareaCopyable.vue';
+import type { CSelectOption } from '@/ui/c-select/c-select.types';
 
 // Since type guards do not work in template
 
@@ -48,6 +49,18 @@ const metaTags = computed(() => {
 
   return generateMeta({ ...otherMeta, twitter: twitterMeta }, { generateTwitterCompatibleMeta: true });
 });
+
+function flattenSelectOptions(options: OGSchemaTypeElementSelect['options']): CSelectOption<unknown>[] {
+  return options.flatMap((option) => {
+    if ('children' in option && Array.isArray(option.children)) {
+      return flattenSelectOptions(option.children as OGSchemaTypeElementSelect['options']);
+    }
+    if (!('value' in option)) {
+      return [];
+    }
+    return [{ label: String(option.label ?? option.value), value: option.value }];
+  });
+}
 </script>
 
 <template>
@@ -77,7 +90,7 @@ const metaTags = computed(() => {
           v-model:value="metadata[key]"
           w-full
           :placeholder="placeholder"
-          :options="(element as OGSchemaTypeElementSelect).options"
+          :options="flattenSelectOptions((element as OGSchemaTypeElementSelect).options)"
         />
       </n-input-group>
     </div>

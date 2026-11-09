@@ -3,6 +3,15 @@ import type { SignatureInfo } from '../pdf-signature-checker.types';
 
 const props = defineProps<{ signature: SignatureInfo }>();
 const { signature } = toRefs(props);
+type Certificate = SignatureInfo['meta']['certs'][number];
+
+function asValidityPeriod(value: unknown): Certificate['validityPeriod'] {
+  return value as Certificate['validityPeriod'];
+}
+
+function asCertificateParty(value: unknown): Certificate['issuedBy'] {
+  return value as Certificate['issuedBy'];
+}
 
 const tableHeaders = {
   validityPeriod: 'Validity period',
@@ -29,10 +38,10 @@ const certs = computed(() => signature.value.meta.certs.map((certificate, index)
         <c-key-value-list
           :items="[{
             label: 'Not before',
-            value: value.notBefore,
+            value: asValidityPeriod(value).notBefore,
           }, {
             label: 'Not after',
-            value: value.notAfter,
+            value: asValidityPeriod(value).notAfter,
           }]"
         />
       </template>
@@ -41,22 +50,22 @@ const certs = computed(() => signature.value.meta.certs.map((certificate, index)
         <c-key-value-list
           :items="[{
             label: 'Common name',
-            value: value.commonName,
+            value: asCertificateParty(value).commonName,
           }, {
             label: 'Organization name',
-            value: value.organizationName,
+            value: asCertificateParty(value).organizationName,
           }, {
             label: 'Country name',
-            value: value.countryName,
+            value: asCertificateParty(value).countryName,
           }, {
             label: 'Locality name',
-            value: value.localityName,
+            value: asCertificateParty(value).localityName,
           }, {
             label: 'Organizational unit name',
-            value: value.organizationalUnitName,
+            value: asCertificateParty(value).organizationalUnitName,
           }, {
             label: 'State or province name',
-            value: value.stateOrProvinceName,
+            value: asCertificateParty(value).stateOrProvinceName,
           }]"
         />
       </template>
@@ -65,28 +74,28 @@ const certs = computed(() => signature.value.meta.certs.map((certificate, index)
         <c-key-value-list
           :items="[{
             label: 'Common name',
-            value: value.commonName,
+            value: asCertificateParty(value).commonName,
           }, {
             label: 'Organization name',
-            value: value.organizationName,
+            value: asCertificateParty(value).organizationName,
           }, {
             label: 'Country name',
-            value: value.countryName,
+            value: asCertificateParty(value).countryName,
           }, {
             label: 'Locality name',
-            value: value.localityName,
+            value: asCertificateParty(value).localityName,
           }, {
             label: 'Organizational unit name',
-            value: value.organizationalUnitName,
+            value: asCertificateParty(value).organizationalUnitName,
           }, {
             label: 'State or province name',
-            value: value.stateOrProvinceName,
+            value: asCertificateParty(value).stateOrProvinceName,
           }]"
         />
       </template>
 
       <template #pemCertificate="{ value }">
-        <c-modal-value :value="value" label="View PEM cert">
+        <c-modal-value :value="String(value)" label="View PEM cert">
           <template #value>
             <div break-all text-xs>
               {{ value }}
