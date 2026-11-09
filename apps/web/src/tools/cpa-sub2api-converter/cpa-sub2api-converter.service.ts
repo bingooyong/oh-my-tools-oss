@@ -7,8 +7,8 @@ import {
   buildCPA as buildCPARaw,
   buildSub2API as buildSub2APIRaw,
   buildZip as buildZipRaw,
-  parseInputText as parseInputTextRaw,
   collectEntries as collectEntriesRaw,
+  parseInputText as parseInputTextRaw,
   validateSub2APIDataHeader as validateSub2APIDataHeaderRaw,
 } from './converter.core';
 
@@ -61,7 +61,7 @@ export interface ConvertBundle {
   /** CPA -> sub2api per-account files */
   sub2apiFiles: Array<{ name: string; content: string }>
   /** sub2api -> CPA per-account auth files */
-  cpaFiles: Array<{ name: string; content: string; data: unknown }>
+  cpaFiles: Array<{ name: string; content: string; data: Record<string, unknown> }>
 }
 
 function asPreviewRows(previews: any[] = [], skipped: SkippedRecord[] = []): PreviewRow[] {
@@ -99,7 +99,11 @@ export function collectEntries(
   const textResult = text.trim()
     ? parseInputText(text, '粘贴输入')
     : { entries: [] as InputEntry[], errors: [] as ParseError[] };
-  return collectEntriesRaw(textResult, files) as {
+  const collect = collectEntriesRaw as unknown as (
+    input: { entries: InputEntry[]; errors: ParseError[] },
+    inputFiles: Array<{ name: string; text: string }>,
+  ) => { entries: InputEntry[]; errors: ParseError[] };
+  return collect(textResult, files) as {
     entries: InputEntry[]
     errors: ParseError[]
   };
@@ -136,7 +140,7 @@ export function convertEntries(direction: ConvertDirection, entries: InputEntry[
   const skipped: SkippedRecord[] = result.skipped ?? [];
   const cpaFiles = (result.cpaFiles ?? []).map((f: any) => ({
     name: String(f.name),
-    data: f.data,
+    data: f.data as Record<string, unknown>,
     content: JSON.stringify(f.data, null, 2),
   }));
   return {

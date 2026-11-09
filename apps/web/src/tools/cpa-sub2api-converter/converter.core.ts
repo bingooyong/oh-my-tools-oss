@@ -320,6 +320,33 @@ const PROVIDER_TO_PLATFORM = {
       };
     }
 
+    function convertExistingSub2APIAccount(entry) {
+      const account = entry.value;
+      if (!account || typeof account !== "object" || Array.isArray(account)) return null;
+
+      const platform = firstString(account, ["platform"]).toLowerCase();
+      const type = firstString(account, ["type"]).toLowerCase();
+      const credentials = account.credentials && typeof account.credentials === "object" && !Array.isArray(account.credentials)
+        ? account.credentials
+        : null;
+      const accessToken = credentials && firstString(credentials, ["access_token", "accessToken"]);
+      if (!platform || type !== "oauth" || !accessToken) return null;
+
+      const name = firstString(account, ["name"]) || firstString(credentials, ["email"]) || entry.name;
+      const expiresAt = firstString(account, ["expires_at"]) || firstString(credentials, ["expires_at", "expired"]);
+      return {
+        account,
+        preview: {
+          name,
+          platform,
+          type,
+          expires: expiresAt || "0",
+          status: "已是 sub2api account"
+        },
+        issues: []
+      };
+    }
+
     function convertSubAccount(entry) {
       const account = entry.value;
       if (!account || typeof account !== "object" || Array.isArray(account)) {
@@ -467,9 +494,10 @@ const PROVIDER_TO_PLATFORM = {
       const skipped = [];
       const sub2apiFiles = [];
       const usedNames = new Set();
+      const accountEntries = expandSub2APIAccountEntries(entries);
 
-      for (const entry of entries) {
-        const result = convertCPARecord(entry);
+      for (const entry of accountEntries) {
+        const result = convertExistingSub2APIAccount(entry) || convertCPARecord(entry);
         if (result.skipped) {
           skipped.push({ source: entry.name, reason: result.reason });
           continue;

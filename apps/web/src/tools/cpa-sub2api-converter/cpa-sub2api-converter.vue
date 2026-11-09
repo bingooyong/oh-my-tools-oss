@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NTag, NSwitch } from 'naive-ui';
-import { useCopy } from '@/composable/copy';
+import { NSwitch, NTag } from 'naive-ui';
 import {
+  type ConvertBundle,
+  type ConvertDirection,
+  type ParseError,
   SAMPLE_CPA_JSON,
   SAMPLE_SUB2API_JSON,
+  downloadBlob,
   downloadText,
   runConversion,
   zipTextFiles,
-  downloadBlob,
-  type ConvertDirection,
-  type ConvertBundle,
-  type ParseError,
 } from './cpa-sub2api-converter.service';
+import { useCopy } from '@/composable/copy';
 
 const direction = ref<ConvertDirection>('cpa-to-sub');
 const sourceText = ref('');
@@ -22,11 +22,11 @@ const parseErrors = ref<ParseError[]>([]);
 const bundle = ref<ConvertBundle | null>(null);
 
 const inputTitle = computed(() =>
-  direction.value === 'cpa-to-sub' ? '输入 CPA auth JSON' : '输入 sub2api DataPayload',
+  direction.value === 'cpa-to-sub' ? '输入 CPA auth / sub2api account JSON' : '输入 sub2api DataPayload',
 );
 const inputHint = computed(() =>
   direction.value === 'cpa-to-sub'
-    ? '支持单个对象、数组、NDJSON、连续粘贴多个 JSON 对象，也支持多选 .json 文件。'
+    ? '支持 CPA auth、GPTSession2CPAandSub2API 账号对象、数组、NDJSON、说明文字后连续 JSON，以及多选文件。'
     : '粘贴 sub2api 导出的 DataPayload（type=sub2api-data），或选择 JSON 文件。',
 );
 const outputTitle = computed(() =>
@@ -40,7 +40,7 @@ const outputHint = computed(() =>
 
 const sourcePlaceholder = computed(() =>
   direction.value === 'cpa-to-sub'
-    ? '粘贴 CLIProxyAPI auth JSON，例如：\n{"type":"xai","email":"me@example.com","access_token":"..."}'
+    ? '粘贴 CPA auth 或 sub2api account JSON；可包含“=== 卡密内容 ===”等说明文字。'
     : '粘贴 sub2api-data JSON（含 accounts 数组）',
 );
 
@@ -246,11 +246,8 @@ async function downloadSplit() {
 
         <c-input-text
           v-model:value="sourceText"
-          mt-3
-          multiline
           rows="14"
-          raw-text
-          monospace
+          raw-text multiline monospace mt-3
           :placeholder="sourcePlaceholder"
         />
       </c-card>
@@ -374,13 +371,9 @@ async function downloadSplit() {
         </div>
 
         <c-input-text
-          mt-2
           :value="outputText"
-          multiline
           rows="14"
-          raw-text
-          monospace
-          readonly
+          multiline raw-text monospace readonly mt-2
         />
       </c-card>
     </div>

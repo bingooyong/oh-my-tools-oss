@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SAMPLE_CPA_JSON,
+  SAMPLE_SUB2API_JSON,
   convertEntries,
   parseInputText,
   runConversion,
-  SAMPLE_CPA_JSON,
-  SAMPLE_SUB2API_JSON,
 } from './cpa-sub2api-converter.service';
 
 describe('cpa-sub2api-converter', () => {
@@ -70,5 +70,81 @@ describe('cpa-sub2api-converter', () => {
     expect(bundle?.stats.accounts).toBe(2);
     const platforms = (bundle?.output as any).accounts.map((a: any) => a.platform).sort();
     expect(platforms).toEqual(['anthropic', 'openai']);
+  });
+
+  it('wraps consecutive sub2api account objects pasted after instruction text', () => {
+    const accounts = [
+      {
+        name: 'alpha@example.com',
+        platform: 'openai',
+        type: 'oauth',
+        credentials: {
+          access_token: 'access-alpha',
+          refresh_token: 'refresh-alpha',
+          email: 'alpha@example.com',
+        },
+        model_mapping: { 'gpt-test': 'gpt-test' },
+        concurrency: 10,
+        priority: 1,
+        rate_multiplier: 1,
+        auto_pause_on_expired: true,
+      },
+      {
+        name: 'beta@example.com',
+        platform: 'openai',
+        type: 'oauth',
+        credentials: {
+          access_token: 'access-beta',
+          email: 'beta@example.com',
+        },
+      },
+      {
+        name: 'gamma@example.com',
+        platform: 'openai',
+        type: 'oauth',
+        credentials: {
+          access_token: 'access-gamma',
+          email: 'gamma@example.com',
+        },
+      },
+    ];
+    const pasted = [
+      '=== 使用说明 ===',
+      '转格式到：convert.example.test',
+      '',
+      '=== 卡密内容 ===',
+      ...accounts.map(account => JSON.stringify(account)),
+    ].join('\n');
+
+    const { bundle, parseErrors } = runConversion('cpa-to-sub', pasted);
+
+    expect(parseErrors).toEqual([]);
+    expect(bundle?.stats.accounts).toBe(3);
+    expect(bundle?.stats.skipped).toBe(0);
+    expect(bundle?.sub2apiFiles).toHaveLength(3);
+    expect((bundle?.output as any).accounts).toEqual(accounts);
+  });
+
+  it('accepts a GPTSession2CPAandSub2API document without type and version fields', () => {
+    const account = {
+      name: 'session@example.com',
+      platform: 'openai',
+      type: 'oauth',
+      credentials: {
+        access_token: 'access-session',
+        email: 'session@example.com',
+      },
+    };
+    const input = {
+      exported_at: '2026-08-07T00:00:00.000Z',
+      proxies: [],
+      accounts: [account],
+    };
+
+    const { bundle, parseErrors } = runConversion('cpa-to-sub', JSON.stringify(input));
+
+    expect(parseErrors).toEqual([]);
+    expect(bundle?.stats.accounts).toBe(1);
+    expect((bundle?.output as any).accounts).toEqual([account]);
   });
 });
