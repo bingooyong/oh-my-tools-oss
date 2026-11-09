@@ -1,0 +1,37 @@
+{
+  "id": "dp-10-local-delivery",
+  "name": "dp-10-local-delivery",
+  "title": "DP-10 本地应用交付与条件发布",
+  "description": "先交付本地可运行 .app、构建/诊断指南；签名、公证和 DMG 作为显式条件分发项。",
+  "status": "planning",
+  "dev_type": "fullstack",
+  "scope": "mac-devpilot",
+  "package": null,
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-09",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-09-mac-devpilot",
+  "relatedFiles": [
+    "apps/mac-devpilot/build/MacDevPilot.app",
+    "apps/mac-devpilot/scripts/build-app.sh",
+    "apps/mac-devpilot/scripts/package.sh",
+    "apps/mac-devpilot/README.md",
+    "apps/mac-devpilot/docs/DELIVERY.md"
+  ],
+  "notes": "仅规划；未运行 task.py start。前置依赖需人工核验，Trellis 父子关系不负责 DAG 调度。",
+  "meta": {
+    "task_id": "DP-10",
+    "depends_on": "DP-09",
+    "planning_only": "true",
+    "planned_root": "apps/mac-devpilot"
+  }
+}

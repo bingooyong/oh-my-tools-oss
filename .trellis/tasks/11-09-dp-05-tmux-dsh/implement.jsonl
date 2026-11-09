@@ -1,0 +1,7 @@
+{"file": "AGENTS.md", "reason": "仓库约束与已有工作树保护"}
+{"file": "docs/mac-devpilot/Mac-DevPilot-PRD-SDD-V1.0.md", "reason": "权威 PRD/SDD 与 G-01～G-12"}
+{"file": "docs/mac-devpilot/Mac-DevPilot-Codex-Trellis-Execution-Prompt.md", "reason": "WP0 只读边界与执行证据规则"}
+{"file": "docs/mac-devpilot/planning/SECURITY.md", "reason": "跨任务不可降低的安全要求"}
+{"file": "docs/mac-devpilot/planning/ADR/003-task-order-and-scope.md", "reason": "对原始 DAG 和范围冲突的显式决策"}
+{"file": "docs/mac-devpilot/devpilot.example.yaml", "reason": "仅示例，不作为已核验运行事实"}
+{"file": "docs/mac-devpilot/planning/ADR/004-config-contract.md", "reason": "配置 parser、未知字段与写回规则"}

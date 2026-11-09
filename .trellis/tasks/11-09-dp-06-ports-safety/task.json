@@ -1,0 +1,37 @@
+{
+  "id": "dp-06-ports-safety",
+  "name": "dp-06-ports-safety",
+  "title": "DP-06 TCP 监听识别与安全终止",
+  "description": "可靠显示 TCP listener 与进程身份，并将信号限制在再次核验且已确认的目标。",
+  "status": "planning",
+  "dev_type": "fullstack",
+  "scope": "mac-devpilot",
+  "package": null,
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-09",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-09-mac-devpilot",
+  "relatedFiles": [
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/Infrastructure/PortInspector.swift",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/Security/ProcessIdentity.swift",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/Security/SafeTerminator.swift",
+    "apps/mac-devpilot/Tests/CoreTests/",
+    "apps/mac-devpilot/Tests/IntegrationTests/"
+  ],
+  "notes": "仅规划；未运行 task.py start。前置依赖需人工核验，Trellis 父子关系不负责 DAG 调度。",
+  "meta": {
+    "task_id": "DP-06",
+    "depends_on": "DP-03",
+    "planning_only": "true",
+    "planned_root": "apps/mac-devpilot"
+  }
+}
