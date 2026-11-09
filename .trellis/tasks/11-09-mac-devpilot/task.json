@@ -1,0 +1,47 @@
+{
+  "id": "mac-devpilot",
+  "name": "mac-devpilot",
+  "title": "Mac DevPilot — 原生菜单栏工具规划",
+  "description": "按四份输入文档规划 DP-00～DP-10、依赖、验收与安全边界；本轮不实施。",
+  "status": "planning",
+  "dev_type": "docs",
+  "scope": "mac-devpilot",
+  "package": null,
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-09",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-09-dp-00-baseline",
+    "11-09-dp-01-native-scaffold",
+    "11-09-dp-02-domain-contracts",
+    "11-09-dp-03-process-executor",
+    "11-09-dp-04-colima-adapter",
+    "11-09-dp-05-tmux-dsh",
+    "11-09-dp-06-ports-safety",
+    "11-09-dp-07-swiftui",
+    "11-09-dp-08-config-repository",
+    "11-09-dp-09-acceptance",
+    "11-09-dp-10-local-delivery"
+  ],
+  "parent": null,
+  "relatedFiles": [
+    "docs/mac-devpilot/TRELLIS-PLAN.md",
+    "docs/mac-devpilot/planning/",
+    "tasks/plan.md",
+    "tasks/todo.md"
+  ],
+  "notes": "父任务管理产品范围与整体验收；11 个子任务均处 planning，不代表产品已实现。",
+  "meta": {
+    "planning_only": "true",
+    "planned_root": "apps/mac-devpilot",
+    "dag": "docs/mac-devpilot/planning/dag.json"
+  }
+}

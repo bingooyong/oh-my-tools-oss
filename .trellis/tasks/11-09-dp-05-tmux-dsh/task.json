@@ -1,0 +1,36 @@
+{
+  "id": "dp-05-tmux-dsh",
+  "name": "dp-05-tmux-dsh",
+  "title": "DP-05 Runner、tmux 所有权与 dsh 生命周期",
+  "description": "以启动记录和实时身份双重证明管理 tmux 服务，并结合端口与 HTTP 判定健康。",
+  "status": "planning",
+  "dev_type": "fullstack",
+  "scope": "mac-devpilot",
+  "package": null,
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-09",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-09-mac-devpilot",
+  "relatedFiles": [
+    "apps/mac-devpilot/Tools/DevPilotRunner/",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/Adapters/TmuxProcessAdapter.swift",
+    "apps/mac-devpilot/Tests/IntegrationTests/",
+    "apps/mac-devpilot/Tests/Fixtures/Runner/"
+  ],
+  "notes": "仅规划；未运行 task.py start。前置依赖需人工核验，Trellis 父子关系不负责 DAG 调度。",
+  "meta": {
+    "task_id": "DP-05",
+    "depends_on": "DP-03,DP-06,DP-08",
+    "planning_only": "true",
+    "planned_root": "apps/mac-devpilot"
+  }
+}
