@@ -71,6 +71,112 @@ tools:
     text: '文本'
     data: '数据'
 
+  2fa:
+    title: 2FA 多账号验证器
+    description: 在浏览器本地管理多个 TOTP 账号并生成验证码。
+    localOnly: 仅在本地处理
+    authenticator: 验证器
+    accountFallback: 账号
+    defaultLabel: '账号 {line}'
+    accountCountOne: '{count} 个账号'
+    accountCountMany: '{count} 个账号'
+    search: 搜索账号
+    clearAll: 全部清空
+    empty: 暂无 2FA 账号
+    noMatches: 没有匹配的账号
+    cancel: 取消
+    save: 保存
+    import:
+      title: 导入账号
+      hintBefore: 每行粘贴一个 Base32 密钥或
+      hintAfter: 格式的账号。
+      inputLabel: 待导入账号
+      button: 导入账号
+      qr: 二维码图片
+      json: 导入 JSON
+      skippedTitle: 部分行已跳过
+      lineError: '第 {line} 行：{reason}'
+    export:
+      json: 导出 JSON
+      title: 导出明文密钥？
+      warning: 此 JSON 备份包含明文 TOTP 密钥，任何拿到文件的人都能生成验证码。
+      confirm: 导出明文 JSON
+    storage:
+      title: 已保存账号需要处理
+      loadError: 无法读取已保存账号，浏览器中的原始数据未被修改。
+      reset: 重置已保存数据
+      warning: 账号保存在当前浏览器中。清除站点数据、更改应用来源或卸载应用都可能删除账号，请按需导出备份。
+    table:
+      account: 账号
+      secret: 密钥
+      code: 验证码
+      refresh: 刷新
+      actions: 操作
+    actions:
+      copy: 复制验证码
+      edit: 编辑账号
+      delete: 删除账号
+      copyFor: 复制 {label} 的验证码
+      editFor: 编辑 {label}
+      deleteFor: 删除 {label}
+    edit:
+      title: 编辑 2FA 账号
+      label: 账号名称
+      email: 邮箱（可选）
+      secret: Base32 密钥
+    deleteAll:
+      title: 删除全部账号？
+      warning: 这将删除当前浏览器中保存的全部 2FA 账号。
+      confirm: 全部删除
+    messages:
+      imported: '已导入 {count} 个'
+      duplicates: '已跳过 {count} 个重复项'
+      invalid: '{count} 个无效项'
+      qrDuplicates: 此二维码中的账号均已存在。
+      qrImportedOne: '已导入 {count} 个账号。'
+      qrImportedMany: '已导入 {count} 个账号。'
+      qrImportedWithDuplicates: '已导入 {imported} 个账号，跳过 {duplicates} 个重复项。'
+      jsonImportedOne: '已导入 {count} 个账号'
+      jsonImportedMany: '已导入 {count} 个账号'
+      jsonImportedWithDuplicates: '已导入 {imported} 个账号，跳过 {duplicates} 个重复项'
+      reset: 已重置 2FA 保存数据
+    errors:
+      save: 无法将账号保存到本地存储
+      duplicateSecret: 另一个账号已使用此密钥
+      invalidOtpUri: otpauth URI 无效
+      migrationSecretMissing: Google Authenticator 账号缺少密钥
+      migrationLabelMissing: Google Authenticator 账号名称缺失
+      migrationNoAccounts: Google Authenticator 迁移数据中没有账号
+      migrationTooManyAccounts: Google Authenticator 迁移数据中的账号过多
+      migrationDataMissing: 缺少 Google Authenticator 迁移数据
+      migrationPayloadTooLarge: Google Authenticator 迁移数据过大
+      migrationDataInvalid: Google Authenticator 迁移数据无效
+      migrationPayloadInvalid: Google Authenticator 迁移载荷无效
+      migrationUriInvalid: Google Authenticator 迁移 URI 无效
+      migrationDigitsUnsupported: 仅支持 6 位 Google Authenticator 账号
+      migrationAlgorithmUnsupported: 仅支持 SHA1 Google Authenticator 账号
+      migrationTypeUnsupported: 仅支持 TOTP Google Authenticator 账号
+      migrationPayloadTruncated: Google Authenticator 迁移载荷不完整
+      migrationFieldUnsupported: Google Authenticator 迁移载荷包含不支持的字段
+      imageDimensionsMismatch: 图片尺寸与文件头不一致
+      secretMissing: 缺少 TOTP 密钥
+      qrNotFound: 图片中未找到二维码
+      totpOnly: 仅支持 otpauth://totp/ URI
+      profileUnsupported: 仅支持 SHA1、6 位、30 秒周期的 TOTP 配置
+      qrDimensions: 二维码图片尺寸过大
+      qrFileSize: 二维码图片不能超过 10 MB
+      base32: 密钥必须是有效的 Base32 值
+      imageOnly: 请选择图片文件
+      labelMissing: TOTP 账号名称缺失
+      imageProcess: 无法处理所选图片
+      imageRead: 无法读取所选图片
+      backupFormat: 不支持的 2FA 备份格式
+      imageFormat: 图片格式不受支持或文件已损坏
+      jsonImport: 无法导入备份
+      qrImport: 无法导入二维码
+      update: 无法更新账号
+      invalidLine: 账号数据无效
+
   password-strength-analyser:
     title: 密码强度分析仪
     description: 使用此密码强度分析器和破解时间估计工具来发现密码的强度。

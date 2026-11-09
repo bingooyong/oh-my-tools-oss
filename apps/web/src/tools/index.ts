@@ -72,6 +72,7 @@ import { tool as mathEvaluator } from './math-evaluator';
 import { tool as metaTagGenerator } from './meta-tag-generator';
 import { tool as mimeTypes } from './mime-types';
 import { tool as otpCodeGeneratorAndValidator } from './otp-code-generator-and-validator';
+import { tool as twoFactorAuthenticator } from './2fa';
 import { tool as qrCodeGenerator } from './qr-code-generator';
 import { tool as wifiQrCodeGenerator } from './wifi-qr-code-generator';
 import { tool as randomPortGenerator } from './random-port-generator';
@@ -129,6 +130,7 @@ export const toolsByCategory: ToolCategory[] = [
       basicAuthGenerator,
       metaTagGenerator,
       otpCodeGeneratorAndValidator,
+      twoFactorAuthenticator,
       mimeTypes,
       jwtParser,
       keycodeInfo,

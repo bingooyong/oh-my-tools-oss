@@ -71,6 +71,112 @@ tools:
     text: Text
     data: Data
 
+  2fa:
+    title: 2FA multi-account authenticator
+    description: Manage multiple TOTP accounts and generate codes locally in your browser.
+    localOnly: Local only
+    authenticator: Authenticator
+    accountFallback: Account
+    defaultLabel: 'Account {line}'
+    accountCountOne: '{count} account'
+    accountCountMany: '{count} accounts'
+    search: Search accounts
+    clearAll: Clear all
+    empty: No 2FA accounts yet
+    noMatches: No matching accounts
+    cancel: Cancel
+    save: Save
+    import:
+      title: Import accounts
+      hintBefore: Paste one Base32 secret or
+      hintAfter: per line.
+      inputLabel: Accounts to import
+      button: Import accounts
+      qr: QR image
+      json: Import JSON
+      skippedTitle: Some lines were skipped
+      lineError: 'Line {line}: {reason}'
+    export:
+      json: Export JSON
+      title: Export plaintext secrets?
+      warning: This JSON backup contains plaintext TOTP secrets. Anyone with the file can generate your codes.
+      confirm: Export plaintext JSON
+    storage:
+      title: Saved accounts need attention
+      loadError: Saved accounts could not be loaded. The original browser data was left unchanged.
+      reset: Reset saved data
+      warning: Accounts are stored in this browser. Clearing site data, changing the app origin, or uninstalling the app can remove them; export a backup when needed.
+    table:
+      account: Account
+      secret: Secret
+      code: Code
+      refresh: Refresh
+      actions: Actions
+    actions:
+      copy: Copy code
+      edit: Edit account
+      delete: Delete account
+      copyFor: Copy code for {label}
+      editFor: Edit {label}
+      deleteFor: Delete {label}
+    edit:
+      title: Edit 2FA account
+      label: Account label
+      email: Email (optional)
+      secret: Base32 secret
+    deleteAll:
+      title: Delete all accounts?
+      warning: This removes every saved 2FA account from this browser.
+      confirm: Delete all
+    messages:
+      imported: '{count} imported'
+      duplicates: '{count} duplicate entries skipped'
+      invalid: '{count} invalid'
+      qrDuplicates: All accounts in this QR code already exist.
+      qrImportedOne: '{count} account imported.'
+      qrImportedMany: '{count} accounts imported.'
+      qrImportedWithDuplicates: '{imported} accounts imported, {duplicates} duplicate entries skipped.'
+      jsonImportedOne: '{count} account imported'
+      jsonImportedMany: '{count} accounts imported'
+      jsonImportedWithDuplicates: '{imported} accounts imported, {duplicates} duplicate entries skipped'
+      reset: Saved 2FA data was reset
+    errors:
+      save: Unable to save accounts in local storage
+      duplicateSecret: Another account already uses this secret
+      invalidOtpUri: Invalid otpauth URI
+      migrationSecretMissing: Google Authenticator account is missing a secret
+      migrationLabelMissing: Google Authenticator account label is missing
+      migrationNoAccounts: Google Authenticator migration contains no accounts
+      migrationTooManyAccounts: Google Authenticator migration contains too many accounts
+      migrationDataMissing: Google Authenticator migration data is missing
+      migrationPayloadTooLarge: Google Authenticator migration payload is too large
+      migrationDataInvalid: Google Authenticator migration data is invalid
+      migrationPayloadInvalid: Google Authenticator migration payload is invalid
+      migrationUriInvalid: Google Authenticator migration URI is invalid
+      migrationDigitsUnsupported: Only 6-digit Google Authenticator accounts are supported
+      migrationAlgorithmUnsupported: Only SHA1 Google Authenticator accounts are supported
+      migrationTypeUnsupported: Only TOTP Google Authenticator accounts are supported
+      migrationPayloadTruncated: Google Authenticator migration payload is truncated
+      migrationFieldUnsupported: Google Authenticator migration payload contains an unsupported field
+      imageDimensionsMismatch: Image dimensions do not match its file header
+      secretMissing: Missing TOTP secret
+      qrNotFound: No QR code was found in the image
+      totpOnly: Only otpauth://totp/ URIs are supported
+      profileUnsupported: Only SHA1, 6-digit, 30-second TOTP profiles are supported
+      qrDimensions: QR image dimensions are too large
+      qrFileSize: QR image must be 10 MB or smaller
+      base32: Secret must be a valid Base32 value
+      imageOnly: Select an image file
+      labelMissing: TOTP account label is missing
+      imageProcess: Unable to process the selected image
+      imageRead: Unable to read the selected image
+      backupFormat: Unsupported 2FA backup format
+      imageFormat: Unsupported or corrupt image file
+      jsonImport: Unable to import backup
+      qrImport: Unable to import QR code
+      update: Unable to update account
+      invalidLine: Invalid account data
+
   password-strength-analyser:
     title: Password strength analyser
     description: Discover the strength of your password with this client-side-only password strength analyser and crack time estimation tool.
