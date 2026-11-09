@@ -1,0 +1,51 @@
+# Mac DevPilot v1 example; no commands are run when this file is merely loaded.
+# The workspace path is an example from the requested specification; edit it in Settings.
+schemaVersion: 1
+settings:
+  refreshSeconds: 10
+  launchAtLogin: false
+  retainManagedServicesOnQuit: true
+  scanPortsOnlyWhenVisible: true
+  requireConfirmationForTerminate: true
+  enableForceKill: false
+  maxOperationOutputBytes: 1048576
+  portStopGraceSeconds: 5
+toolPaths:
+  colima: auto
+  tmux: auto
+  pnpm: auto
+services:
+  - id: colima.default
+    kind: colima
+    name: Colima (default)
+    enabled: true
+    profile: default
+  - id: dsh.web
+    kind: tmuxProcess
+    name: dsh Web
+    enabled: true
+    tmuxSession: dshweb
+    workingDirectory: /Users/example/Code/01Code/github.com/bingooyong/deepseek-harness
+    executable: pnpm
+    arguments:
+      - run
+      - dev:web
+      - --skip-build
+      - --
+      - --patch
+      - '${workingDirectory}/tmp/fix-connection.patch.yml'
+    unsetEnvironment:
+      - PNPM_HOME
+    environment:
+      npm_config_verify_deps_before_run: 'false'
+    logFile: '${workingDirectory}/tmp/dev-web.log'
+    expectedPorts: [3080]
+    health:
+      type: http
+      url: http://127.0.0.1:3080/
+      allowedStatusRanges: ['200-399']
+      startupTimeoutSeconds: 90
+      probeIntervalSeconds: 2
+    safety:
+      requireManagedOwnershipForStop: true
+      rejectExternalPortOccupant: true

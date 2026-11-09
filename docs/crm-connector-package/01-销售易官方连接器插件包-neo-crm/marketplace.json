@@ -1,0 +1,12 @@
+{
+  "description": "",
+  "name": "workbuddy-connector-plugins-official",
+  "plugins": [
+    {
+      "description": "用自然语言查客户、推商机、盘线索、领公海、写跟进，一句话打通销售工作闭环。",
+      "name": "neo-crm",
+      "source": ".",
+      "version": "1.5.0+wb.1866b92522e3adf0"
+    }
+  ]
+}

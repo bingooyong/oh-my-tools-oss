@@ -1,0 +1,391 @@
+{
+  "version": 1,
+  "status": "planning",
+  "source": "docs/mac-devpilot/Mac-DevPilot-PRD-SDD-V1.0.md",
+  "parent_task": ".trellis/tasks/11-09-mac-devpilot",
+  "note": "Trellis 0.6.17 父子链接不调度依赖；以下图用于实施前核验。",
+  "tasks": [
+    {
+      "id": "DP-00",
+      "task_dir": ".trellis/tasks/11-09-dp-00-baseline",
+      "depends_on": [],
+      "gates": [
+        "G-09",
+        "G-12"
+      ],
+      "priority": "P0",
+      "slices": [
+        {
+          "id": "00.1",
+          "description": "采集 OS、架构、Xcode/Swift、工具路径和版本；每条命令独立记录退出码。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "00.2",
+          "description": "只读审阅 dsh package.json 的 dev:web 调用链、pnpm/Node 配置与补丁结构；验证外层双引号中 PWD 提前展开的纯字符串实验。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "00.3",
+          "description": "只读采集 Colima profiles、tmux session 标识和 TCP LISTEN；提交脱敏 baseline 与风险清单。",
+          "status": "planned",
+          "conditional": false
+        }
+      ]
+    },
+    {
+      "id": "DP-01",
+      "task_dir": ".trellis/tasks/11-09-dp-01-native-scaffold",
+      "depends_on": [
+        "DP-00"
+      ],
+      "gates": [
+        "G-01",
+        "G-12"
+      ],
+      "priority": "P0",
+      "slices": [
+        {
+          "id": "01.1",
+          "description": "创建 Swift 6/macOS 14 的 Package、App 与 Runner target；固定 App Scheme 为 MacDevPilot。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "01.2",
+          "description": "配置 LSUIElement、Debug/Release、arm64/x86_64 编译和 helper bundle 路径；不引入 XcodeGen 等未授权依赖。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "01.3",
+          "description": "建立本地 verify/doctor/build-app 命令入口、CI 定义和文档入口；注册 Trellis 原生包与规范，绑定规划 ADR。",
+          "status": "planned",
+          "conditional": false
+        }
+      ]
+    },
+    {
+      "id": "DP-02",
+      "task_dir": ".trellis/tasks/11-09-dp-02-domain-contracts",
+      "depends_on": [
+        "DP-01"
+      ],
+      "gates": [
+        "G-02",
+        "G-08",
+        "G-10"
+      ],
+      "priority": "P0",
+      "slices": [
+        {
+          "id": "02.1",
+          "description": "定义 ServiceDefinition、ServiceConfiguration、ProbeEvidence、OperationResult、错误域与 Adapter 协议。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "02.2",
+          "description": "先写完整状态表和 FakeClock 测试，再实现状态归约、同服务 actor single-flight 与 Reconciling。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "02.3",
+          "description": "定义 schemaVersion=1、范围/唯一 ID/token/loopback 校验和信任摘要；核验 Yams 许可证与 Swift 6 兼容版本后精确锁定依赖。",
+          "status": "planned",
+          "conditional": false
+        }
+      ]
+    },
+    {
+      "id": "DP-03",
+      "task_dir": ".trellis/tasks/11-09-dp-03-process-executor",
+      "depends_on": [
+        "DP-02"
+      ],
+      "gates": [
+        "G-03",
+        "G-07",
+        "G-09",
+        "G-12"
+      ],
+      "priority": "P0",
+      "slices": [
+        {
+          "id": "03.1",
+          "description": "先写路径/参数攻击样例、工具缺失与 GUI PATH 测试，再实现 ToolLocator 与 CommandPolicy。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "03.2",
+          "description": "实现 Process argv、双流持续消费、总量 1 MiB 上限、超时/取消/回收，仅处理持有的子进程。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "03.3",
+          "description": "建立 OperationJournal、日志轮转、敏感键/query/日志内容脱敏及诊断预览模型。",
+          "status": "planned",
+          "conditional": false
+        }
+      ]
+    },
+    {
+      "id": "DP-04",
+      "task_dir": ".trellis/tasks/11-09-dp-04-colima-adapter",
+      "depends_on": [
+        "DP-03"
+      ],
+      "gates": [
+        "G-02",
+        "G-09",
+        "G-10"
+      ],
+      "priority": "P0",
+      "slices": [
+        {
+          "id": "04.1",
+          "description": "建立 DP-00 版本对应、脱敏且含坏数据的 list/status fixtures 与 parser。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "04.2",
+          "description": "实现 per-profile 操作锁、start/stop 进度、120s 默认超时与状态复探；动作通过 fake executor 测试。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "04.3",
+          "description": "只读比较目标 Mac list/status 结果和 UI 快照；真实 start/stop 列为另行授权的手工验收。",
+          "status": "planned",
+          "conditional": false
+        }
+      ]
+    },
+    {
+      "id": "DP-05",
+      "task_dir": ".trellis/tasks/11-09-dp-05-tmux-dsh",
+      "depends_on": [
+        "DP-03",
+        "DP-06",
+        "DP-08"
+      ],
+      "gates": [
+        "G-02",
+        "G-03",
+        "G-04",
+        "G-05",
+        "G-09",
+        "G-10"
+      ],
+      "priority": "P0",
+      "slices": [
+        {
+          "id": "05.1",
+          "description": "实现私有权限的启动请求、Runner 握手、operationID/sessionID/cwd/uid/PID/start-time/path 记录与重启协调。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "05.2",
+          "description": "隔离 socket 验证 tmux 多 argv 直启 helper、精确 session 匹配、端口冲突拒绝与并发单飞。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "05.3",
+          "description": "实现 loopback 健康探测、日志、stop/restart 与残留/重生判定；App 退出默认保留服务。",
+          "status": "planned",
+          "conditional": false
+        }
+      ]
+    },
+    {
+      "id": "DP-06",
+      "task_dir": ".trellis/tasks/11-09-dp-06-ports-safety",
+      "depends_on": [
+        "DP-03"
+      ],
+      "gates": [
+        "G-04",
+        "G-06",
+        "G-07"
+      ],
+      "priority": "P0",
+      "slices": [
+        {
+          "id": "06.1",
+          "description": "先完成只读 lsof 结构化解析、IPv4/IPv6/FD 区分、部分可见状态与完整 ProcessIdentity。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "06.2",
+          "description": "以 fake signal sender 覆盖 PID reuse、UID/path/start-time/port 变化、系统/当前 App/未知进程拒绝。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "06.3",
+          "description": "在测试创建的进程上验证 TERM、等待、重新扫描、独立 KILL 确认及 respawn；接口接受绑定身份的确认凭据。",
+          "status": "planned",
+          "conditional": false
+        }
+      ]
+    },
+    {
+      "id": "DP-07",
+      "task_dir": ".trellis/tasks/11-09-dp-07-swiftui",
+      "depends_on": [
+        "DP-02",
+        "DP-04",
+        "DP-05",
+        "DP-06",
+        "DP-08"
+      ],
+      "gates": [
+        "G-10",
+        "G-11"
+      ],
+      "priority": "P0",
+      "slices": [
+        {
+          "id": "07.1",
+          "description": "用 mock 实现服务/Colima/dsh 详情与八画板状态，复核临时 DESIGN 合同与 340/380pt 约束。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "07.2",
+          "description": "连接 Ports/详情/TERM-KILL 独立确认以及 Settings 的已知类型配置、工具路径和日志诊断。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "07.3",
+          "description": "接入 MainActor ViewModel 与 single-flight scheduler；完成键盘、VoiceOver、多屏焦点、明暗和不越界验证。",
+          "status": "planned",
+          "conditional": false
+        }
+      ]
+    },
+    {
+      "id": "DP-08",
+      "task_dir": ".trellis/tasks/11-09-dp-08-config-repository",
+      "depends_on": [
+        "DP-02",
+        "DP-03"
+      ],
+      "gates": [
+        "G-03",
+        "G-08",
+        "G-10"
+      ],
+      "priority": "P0",
+      "slices": [
+        {
+          "id": "08.1",
+          "description": "将 Yams 映射为严格 Codable schema；校验重复 ID、未知字段/kind、范围、路径/token 和 loopback。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "08.2",
+          "description": "实现私有权限目录、验证后临时写入、备份、同卷原子替换与失败恢复；文件路径和符号链接边界测试。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "08.3",
+          "description": "实现热加载 debounce、外部冲突、last-known-good 与授权摘要失效；提供 UI 可注入模型，Settings 接线交 DP-07。",
+          "status": "planned",
+          "conditional": false
+        }
+      ]
+    },
+    {
+      "id": "DP-09",
+      "task_dir": ".trellis/tasks/11-09-dp-09-acceptance",
+      "depends_on": [
+        "DP-04",
+        "DP-05",
+        "DP-06",
+        "DP-07",
+        "DP-08"
+      ],
+      "gates": [
+        "G-01",
+        "G-02",
+        "G-03",
+        "G-04",
+        "G-05",
+        "G-06",
+        "G-07",
+        "G-08",
+        "G-09",
+        "G-10",
+        "G-11",
+        "G-12"
+      ],
+      "priority": "P0",
+      "slices": [
+        {
+          "id": "09.1",
+          "description": "完整执行领域/契约/隔离 tmux 与动态端口测试，覆盖交叉并发、失效所有权、IO 压力和配置中断。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "09.2",
+          "description": "执行原生 UI、多屏键盘/VoiceOver、退出恢复、资源泄漏及硬件标注的性能测量。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "09.3",
+          "description": "汇总需求→代码行→用例→命令→证据，单列真实 Colima/dsh 授权测试，给出聚合结论。",
+          "status": "planned",
+          "conditional": false
+        }
+      ]
+    },
+    {
+      "id": "DP-10",
+      "task_dir": ".trellis/tasks/11-09-dp-10-local-delivery",
+      "depends_on": [
+        "DP-09"
+      ],
+      "gates": [
+        "G-01",
+        "G-10",
+        "G-12"
+      ],
+      "priority": "P0",
+      "slices": [
+        {
+          "id": "10.1",
+          "description": "建立可复现本地 Debug/ad-hoc .app 构建，确认 Runner 打包、版本、许可证与双架构。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "10.2",
+          "description": "在目标 Mac 验证首次启动、配置、诊断、升级/回滚与退出保留；整理 README 和验收证据。",
+          "status": "planned",
+          "conditional": false
+        },
+        {
+          "id": "10.3",
+          "description": "条件项：具备证书且获得分发/上传授权后再执行 Developer ID、公证、DMG；未具备时明确 BLOCKED，不伪造签名。",
+          "status": "planned",
+          "conditional": true
+        }
+      ]
+    }
+  ]
+}
