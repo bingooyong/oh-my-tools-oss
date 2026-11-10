@@ -1,0 +1,57 @@
+{
+  "reviewType": "read-only source audit",
+  "workspace": "/Users/example/Code/01Code/github.com/bingooyong/deepseek-harness",
+  "reviewer": "explore subagent",
+  "startupExecuted": false,
+  "sourceFacts": [
+    {
+      "file": "package.json",
+      "fact": "Node >=24.9.0; packageManager pnpm@11.28.5; dev:web = tsx scripts/dev-web.ts --poll"
+    },
+    {
+      "file": "scripts/dev-web.ts",
+      "lines": [
+        22,
+        105,
+        366,
+        420
+      ],
+      "fact": "Consumes --skip-build/--poll/--no-serve, discards bare --, forwards other argv to dsh web; child launch uses argv"
+    },
+    {
+      "file": "apps/cli/src/args.ts",
+      "lines": [
+        111
+      ],
+      "fact": "Parses repeatable --patch path"
+    },
+    {
+      "file": "packages/bundle/web-app/src/startup.ts",
+      "lines": [
+        64
+      ],
+      "fact": "Default loopback listener on port 3080; no dedicated health endpoint located"
+    },
+    {
+      "file": "tmp/start-dsh-web.sh",
+      "lines": [
+        24,
+        28
+      ],
+      "fact": "Existing helper embeds shell quoting and kills listeners on 3080; MUST NOT reuse"
+    },
+    {
+      "file": "tmp/fix-connection.patch.yml",
+      "fact": "Exists, 441 bytes, mode 0644; values not read; patch semantics Pending to avoid secret access"
+    }
+  ],
+  "constraints": [
+    "Target AGENTS forbids launching package-bin/demo apps; no dsh command was run",
+    "Existing startup log not read because it may contain process credentials"
+  ],
+  "pending": [
+    "Patch semantics without accessing secret values",
+    "Runtime health endpoint and response status",
+    "Actual pnpm resolution inside dsh cwd; observed host pnpm 12.15.0 differs from declared 11.28.5"
+  ]
+}

@@ -19,3 +19,7 @@
 DP-01 覆盖 Debug/Release × arm64/x86_64；交叉编译和目标硬件运行分开记录。DP-07 若复现 MenuBarExtra 焦点/生命周期缺陷，增加 ADR 后切到 NSStatusItem + NSPopover，保留 SwiftUI 内容。
 
 本地 Debug/ad-hoc 与正式签名公证分别报告，不从编译通过推断可分发。
+
+## DP-01 实施细化（2026-11-09）
+
+Core 测试放在 Packages/DevPilotCore/Tests 内并由 SPM testTarget 引用，避免 SwiftPM 禁止包外 target 路径的问题；根 Tests 保留 App/集成测试布局。此目录细化不改变测试覆盖或门禁。构建脚本和 CI 直接使用已签入的 Xcode 工程，不引入生成器。

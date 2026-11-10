@@ -56,3 +56,5 @@ P0 设置支持 colima/tmuxProcess。任意 command 编辑/运行与登录项注
 DP-07 使用 mock 的 Prototype Data 生成明暗、340/380pt、空/错/加载状态证据；DP-09 在目标 Mac 复核多屏右边缘、焦点恢复、键盘和 VoiceOver。截图不得含真实凭据。
 
 未拿到 Stitch 产物不阻塞 Core 模块；若最终要声明与指定画板一致，则必须在获得画板后逐项比对。MenuBarExtra 出现可复现生命周期缺陷时，先记录 ADR 再改 AppKit 外壳。
+
+Open Web 归 DP-07，经 NSWorkspace.open 打开已校验 loopback HTTP/HTTPS URL；P0 仅受管 Running 启用，Unhealthy/External/Conflict/Unknown 等禁用并说明原因，Logs/Details 仍可诊断。配置 Import/Export 归 Settings，导出预览不包含运行态或授权材料。

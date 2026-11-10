@@ -1,0 +1,158 @@
+{
+  "summary": {
+    "timestamp_utc": "2026-11-09T03:34:37.193627+00:00",
+    "trellis_version": "0.6.17",
+    "native_validations": 12,
+    "native_warnings": 0,
+    "planning_statuses": 12,
+    "children": 11,
+    "slices": 33,
+    "original_cases": 18,
+    "supplemental_cases": 20,
+    "gates": 12,
+    "requirements": 14,
+    "local_links": 39,
+    "topological_order": [
+      "DP-00",
+      "DP-01",
+      "DP-02",
+      "DP-03",
+      "DP-04",
+      "DP-06",
+      "DP-08",
+      "DP-05",
+      "DP-07",
+      "DP-09",
+      "DP-10"
+    ],
+    "baseline_files": 633,
+    "unchanged_baseline_files": 632,
+    "concurrent_external_changes": [
+      "pnpm-workspace.yaml"
+    ],
+    "git_diff_check_exit_code": 0,
+    "result": "PASS (planning structure only)"
+  },
+  "tasks": [
+    {
+      "task": ".trellis/tasks/11-09-mac-devpilot",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/11-09-mac-devpilot"
+      ],
+      "exitCode": 0
+    },
+    {
+      "task": ".trellis/tasks/11-09-dp-00-baseline",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/11-09-dp-00-baseline"
+      ],
+      "exitCode": 0
+    },
+    {
+      "task": ".trellis/tasks/11-09-dp-01-native-scaffold",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/11-09-dp-01-native-scaffold"
+      ],
+      "exitCode": 0
+    },
+    {
+      "task": ".trellis/tasks/11-09-dp-02-domain-contracts",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/11-09-dp-02-domain-contracts"
+      ],
+      "exitCode": 0
+    },
+    {
+      "task": ".trellis/tasks/11-09-dp-03-process-executor",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/11-09-dp-03-process-executor"
+      ],
+      "exitCode": 0
+    },
+    {
+      "task": ".trellis/tasks/archive/2026-11/11-09-dp-04-colima-adapter",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/archive/2026-11/11-09-dp-04-colima-adapter"
+      ],
+      "exitCode": 0
+    },
+    {
+      "task": ".trellis/tasks/11-09-dp-05-tmux-dsh",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/11-09-dp-05-tmux-dsh"
+      ],
+      "exitCode": 0
+    },
+    {
+      "task": ".trellis/tasks/11-09-dp-06-ports-safety",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/11-09-dp-06-ports-safety"
+      ],
+      "exitCode": 0
+    },
+    {
+      "task": ".trellis/tasks/11-09-dp-07-swiftui",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/11-09-dp-07-swiftui"
+      ],
+      "exitCode": 0
+    },
+    {
+      "task": ".trellis/tasks/11-09-dp-08-config-repository",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/11-09-dp-08-config-repository"
+      ],
+      "exitCode": 0
+    },
+    {
+      "task": ".trellis/tasks/11-09-dp-09-acceptance",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/11-09-dp-09-acceptance"
+      ],
+      "exitCode": 0
+    },
+    {
+      "task": ".trellis/tasks/11-09-dp-10-local-delivery",
+      "command": [
+        "python3",
+        ".trellis/scripts/task.py",
+        "validate",
+        ".trellis/tasks/11-09-dp-10-local-delivery"
+      ],
+      "exitCode": 0
+    }
+  ]
+}

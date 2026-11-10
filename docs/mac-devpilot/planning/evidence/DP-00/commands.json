@@ -1,0 +1,179 @@
+[
+  {
+    "command": [
+      "sw_vers"
+    ],
+    "executable": "/usr/bin/sw_vers",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:45:58.875600+00:00",
+    "exitCode": 0,
+    "stdout": "ProductName:\t\tmacOS\nProductVersion:\t\t26.6.2\nBuildVersion:\t\t25G83\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "uname",
+      "-m"
+    ],
+    "executable": "/opt/homebrew/opt/coreutils/libexec/gnubin/uname",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:45:58.900023+00:00",
+    "exitCode": 0,
+    "stdout": "arm64\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "xcode-select",
+      "-p"
+    ],
+    "executable": "/usr/bin/xcode-select",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:45:58.906655+00:00",
+    "exitCode": 0,
+    "stdout": "/Applications/Xcode.app/Contents/Developer\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "xcodebuild",
+      "-version"
+    ],
+    "executable": "/usr/bin/xcodebuild",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:45:58.917129+00:00",
+    "exitCode": 0,
+    "stdout": "Xcode 27.2\nBuild version 27B52\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "swift",
+      "--version"
+    ],
+    "executable": "/usr/bin/swift",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:45:59.412501+00:00",
+    "exitCode": 0,
+    "stdout": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx26.0\n",
+    "stderr": "swift-driver version: 1.168.6 "
+  },
+  {
+    "command": [
+      "colima",
+      "version"
+    ],
+    "executable": "/opt/homebrew/bin/colima",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:45:59.959893+00:00",
+    "exitCode": 0,
+    "stdout": "colima version 0.10.1\ngit commit: ed905203afdbc6fd4eae6cc301918099ff31e86e\n\nruntime: docker\narch: aarch64\nclient: v29.1.2\nserver: v28.4.0\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "tmux",
+      "-V"
+    ],
+    "executable": "/opt/homebrew/bin/tmux",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:46:01.100755+00:00",
+    "exitCode": 0,
+    "stdout": "tmux 3.6a\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "pnpm",
+      "--version"
+    ],
+    "executable": "/Users/example/.nvm/versions/node/v24.14.0/bin/pnpm",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:46:01.111609+00:00",
+    "exitCode": 0,
+    "stdout": "12.15.0\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "node",
+      "--version"
+    ],
+    "executable": "/Users/example/.local/bin/node",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:46:01.231943+00:00",
+    "exitCode": 0,
+    "stdout": "v26.8.1\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "colima",
+      "list",
+      "--json"
+    ],
+    "executable": "/opt/homebrew/bin/colima",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:46:01.256127+00:00",
+    "exitCode": 0,
+    "stdout": "{\"name\":\"default\",\"status\":\"Running\",\"arch\":\"aarch64\",\"cpus\":6,\"memory\":12884901888,\"disk\":107374182400,\"runtime\":\"docker\"}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "colima",
+      "status",
+      "--profile",
+      "default"
+    ],
+    "executable": "/opt/homebrew/bin/colima",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:46:01.863023+00:00",
+    "exitCode": 0,
+    "stdout": "",
+    "stderr": "time=\"2026-11-09T11:46:02+08:00\" level=info msg=\"colima is running using macOS Virtualization.Framework\"\ntime=\"2026-11-09T11:46:02+08:00\" level=info msg=\"arch: aarch64\"\ntime=\"2026-11-09T11:46:02+08:00\" level=info msg=\"runtime: docker\"\ntime=\"2026-11-09T11:46:02+08:00\" level=info msg=\"mountType: virtiofs\"\ntime=\"2026-11-09T11:46:02+08:00\" level=info msg=\"docker socket: unix:///Users/example/.colima/default/docker.sock\"\ntime=\"2026-11-09T11:46:02+08:00\" level=info msg=\"containerd socket: unix:///Users/example/.colima/default/containerd.sock\"\n"
+  },
+  {
+    "command": [
+      "tmux",
+      "list-sessions",
+      "-F",
+      "#{session_id} #{session_name}"
+    ],
+    "executable": "/opt/homebrew/bin/tmux",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:46:02.789183+00:00",
+    "exitCode": 0,
+    "stdout": "{\"sessionCount\": 1, \"dshwebPresent\": true, \"otherSessionNames\": \"omitted\"}",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "lsof",
+      "-nP",
+      "-iTCP",
+      "-sTCP:LISTEN",
+      "-Fpcun"
+    ],
+    "executable": "/usr/sbin/lsof",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:46:02.814699+00:00",
+    "exitCode": 0,
+    "stdout": "{\"processRecords\": 38, \"listenerRecords\": 68, \"port3080\": [[\"p2119\", \"cnode\", \"u501\", \"f21\", \"n127.0.0.1:3080\"]], \"visibility\": \"current-user observation; not guaranteed complete\", \"otherListeners\": \"omitted\"}",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "/bin/zsh",
+      "-f",
+      "-c",
+      "set -- \"cd /tmp && echo '$PWD/tmp/fix-connection.patch.yml'\"; printf '%s\\n' \"$1\""
+    ],
+    "executable": "/bin/zsh",
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T03:46:02.876548+00:00",
+    "exitCode": 0,
+    "stdout": "cd /tmp && echo '/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/tmp/fix-connection.patch.yml'\n",
+    "stderr": ""
+  }
+]
