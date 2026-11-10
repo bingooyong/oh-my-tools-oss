@@ -77,3 +77,12 @@ salt
 
 # local release staging
 dist-release*/
+
+# mac-devpilot (Swift/Xcode build artifacts)
+apps/mac-devpilot/build/
+**/.build/
+**/.swiftpm/
+**/xcuserdata/
+**/__pycache__/
+*.xcuserstate
+*.xcworkspace/xcuserdata/
