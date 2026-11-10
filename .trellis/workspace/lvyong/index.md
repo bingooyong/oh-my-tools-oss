@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 0
-- **Last Active**: -
+- **Total Sessions**: 7
+- **Last Active**: 2026-11-10
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~0 | Active |
+| `journal-1.md` | ~244 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,13 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 7 | 2026-11-10 | DevPilot lifecycle controls, settings and installed App | - | `feat/mac-devpilot` |
+| 6 | 2026-11-10 | Colima/dsh maintenance and compact native UI delivered | - | `feat/mac-devpilot` |
+| 5 | 2026-11-10 | DP-05 authorization/read-only slice and verification regressions | - | `feat/mac-devpilot` |
+| 4 | 2026-11-09 | DP-04 Colima adapter verified | - | `feat/mac-devpilot` |
+| 3 | 2026-11-09 | DP-03 executor verified and icon-only App packaged | - | `feat/mac-devpilot` |
+| 2 | 2026-11-09 | Mac DevPilot DP-02 contracts and native UI verification | - | `feat/mac-devpilot` |
+| 1 | 2026-11-09 | Mac DevPilot review, baseline and native scaffold | - | `feat/mac-devpilot` |
 <!-- @@@/auto:session-history -->
 
 ---

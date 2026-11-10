@@ -159,6 +159,8 @@ channel:
 
 # Auto-detected monorepo packages
 packages:
+  mac-devpilot:
+    path: apps/mac-devpilot
   desktop:
     path: apps/desktop
   it-tools:

@@ -1,0 +1,37 @@
+{
+  "id": "dp-04-colima-adapter",
+  "name": "dp-04-colima-adapter",
+  "title": "DP-04 Colima 多 profile 发现与生命周期",
+  "description": "通过 fixture 契约和只读实机探测验证多 profile 适配器，不将 CLI 退出码当作运行状态。",
+  "status": "completed",
+  "dev_type": "fullstack",
+  "scope": "mac-devpilot",
+  "package": null,
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-09",
+  "completedAt": "2026-11-09",
+  "branch": "feat/mac-devpilot",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-09-mac-devpilot",
+  "relatedFiles": [
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/Adapters/ColimaAdapter.swift",
+    "apps/mac-devpilot/Tests/AdapterTests/",
+    "apps/mac-devpilot/Tests/Fixtures/Colima/"
+  ],
+  "notes": "DP-04 验证完成：Colima 12/12、Core 全量72 tests/7 suites、Swift6 warnings-as-errors、四组合构建与独立复核通过。无真实 Colima/dsh/3080 操作。",
+  "meta": {
+    "task_id": "DP-04",
+    "depends_on": "DP-03",
+    "planning_only": "false",
+    "planned_root": "apps/mac-devpilot",
+    "implementation": "verified",
+    "verification": "apps/mac-devpilot/docs/evidence/DP-04/verification.json"
+  }
+}

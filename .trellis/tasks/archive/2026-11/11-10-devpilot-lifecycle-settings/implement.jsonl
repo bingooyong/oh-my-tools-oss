@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Applicable native/runtime/safety contract"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "Applicable native/runtime/safety contract"}
+{"file": ".trellis/spec/mac-devpilot/native/domain.md", "reason": "Applicable native/runtime/safety contract"}
+{"file": ".trellis/spec/mac-devpilot/native/processes.md", "reason": "Applicable native/runtime/safety contract"}
+{"file": ".trellis/spec/mac-devpilot/native/colima.md", "reason": "Applicable native/runtime/safety contract"}
+{"file": ".trellis/spec/mac-devpilot/native/tmux-authorization.md", "reason": "Applicable native/runtime/safety contract"}
+{"file": ".trellis/spec/mac-devpilot/native/maintenance.md", "reason": "Applicable native/runtime/safety contract"}
+{"file": ".trellis/tasks/11-10-devpilot-lifecycle-settings/research/settings-login.md", "reason": "Official API and current repository evidence"}
+{"file": ".trellis/tasks/11-10-devpilot-lifecycle-settings/research/dsh-lifecycle.md", "reason": "Scoped launch/stop decision and source-backed evidence"}
+{"file": "docs/mac-devpilot/planning/ADR/007-fixed-service-controls.md", "reason": "Scoped launch/stop decision and source-backed evidence"}

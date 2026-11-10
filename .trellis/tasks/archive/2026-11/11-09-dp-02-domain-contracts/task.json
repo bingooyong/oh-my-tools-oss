@@ -1,0 +1,39 @@
+{
+  "id": "dp-02-domain-contracts",
+  "name": "dp-02-domain-contracts",
+  "title": "DP-02 领域模型、状态机与配置契约",
+  "description": "冻结类型化领域与可注入接口，使用独立证据决定状态并为并行实现提供 mock。",
+  "status": "completed",
+  "dev_type": "fullstack",
+  "scope": "mac-devpilot",
+  "package": "mac-devpilot",
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-09",
+  "completedAt": "2026-11-09",
+  "branch": "feat/mac-devpilot",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-09-mac-devpilot",
+  "relatedFiles": [
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/",
+    "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/",
+    "apps/mac-devpilot/Packages/DevPilotCore/Package.swift",
+    "apps/mac-devpilot/Packages/DevPilotCore/Package.resolved",
+    "apps/mac-devpilot/docs/licenses/"
+  ],
+  "notes": "DP-02 验收通过：29 tests、Swift6 warnings-as-errors、Xcode四组合、App/helper smoke、本地通用ad-hoc包；独立复核无阻断项。DP-01 UI 按 ADR-005 保留未验。",
+  "meta": {
+    "task_id": "DP-02",
+    "depends_on": "DP-01",
+    "planning_only": "false",
+    "planned_root": "apps/mac-devpilot",
+    "implementation": "verified",
+    "verification": "apps/mac-devpilot/docs/evidence/DP-02/verification.json"
+  }
+}

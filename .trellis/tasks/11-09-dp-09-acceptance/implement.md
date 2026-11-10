@@ -30,6 +30,6 @@ xcodebuild -project apps/mac-devpilot/MacDevPilot.xcodeproj -scheme MacDevPilot 
 ## 完成与回滚
 
 - [ ] Given/When/Then 全部有证据；检查 G-01, G-02, G-03, G-04, G-05, G-06, G-07, G-08, G-09, G-10, G-11, G-12 对应项。
-- [ ] 写入 `apps/mac-devpilot/docs/TRACEABILITY.md`（DP-00 使用 planning/baseline.md），并完成独立复核。
+- [ ] 写入 `apps/mac-devpilot/docs/TRACEABILITY.md`（DP-00 使用 planning/baseline.md），并完成独立复核。子任务仅验收本阶段证据贡献；完整 Gate 由 DP-09 聚合，不能要求未来模块先通过。
 - [ ] 将失败能力降为禁用/只读，保留证据与复现 fixture；清理只限测试自有资源，不掩盖失败或绕过 Gate。
 - [ ] 只处理本任务改动；不得批量撤回或提交其他工作树内容。

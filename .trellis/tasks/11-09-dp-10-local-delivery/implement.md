@@ -31,6 +31,6 @@ lipo -archs apps/mac-devpilot/build/MacDevPilot.app/Contents/MacOS/MacDevPilot
 ## 完成与回滚
 
 - [ ] Given/When/Then 全部有证据；检查 G-01, G-10, G-12 对应项。
-- [ ] 写入 `apps/mac-devpilot/docs/TRACEABILITY.md`（DP-00 使用 planning/baseline.md），并完成独立复核。
+- [ ] 写入 `apps/mac-devpilot/docs/TRACEABILITY.md`（DP-00 使用 planning/baseline.md），并完成独立复核。子任务仅验收本阶段证据贡献；完整 Gate 由 DP-09 聚合，不能要求未来模块先通过。
 - [ ] 保留上一版本 .app 与兼容配置备份；仅更换本地包，不删除用户数据或真实服务。
 - [ ] 只处理本任务改动；不得批量撤回或提交其他工作树内容。

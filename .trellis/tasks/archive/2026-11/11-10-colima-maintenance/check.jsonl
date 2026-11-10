@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "原生约束"}
+{"file": ".trellis/spec/mac-devpilot/native/processes.md", "reason": "执行与最小环境"}
+{"file": ".trellis/spec/mac-devpilot/native/domain.md", "reason": "状态与snapshot"}
+{"file": ".trellis/spec/mac-devpilot/native/colima.md", "reason": "Colima命令合同"}
+{"file": ".trellis/spec/mac-devpilot/native/tmux-authorization.md", "reason": "tmux精确目标与External"}
+{"file": "docs/mac-devpilot/planning/SECURITY.md", "reason": "日志token与所有权"}
+{"file": "docs/mac-devpilot/planning/ADR/006-usable-maintenance-features.md", "reason": "最新用户两项功能的可用交付边界与旧生命周期门禁区分"}

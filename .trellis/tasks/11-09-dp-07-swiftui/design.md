@@ -21,3 +21,9 @@
 ## 回滚策略
 
 回到 mock/只读呈现，禁用有风险的动作；只有出现可复现 MenuBarExtra 焦点缺陷才以 ADR 切换 NSStatusItem/NSPopover。
+
+## Open Web
+
+DP-02 定义 openWeb action/URL policy；DP-07 通过可注入 BrowserOpening（生产 NSWorkspace.open）打开经过校验的 HTTP/HTTPS loopback URL，不执行 shell/CLI。
+P0 仅在 Running 且 listener 已验证为受管服务时启用 Open。Starting/Stopped/Unhealthy/PortConflict/External/Unknown 显示禁用原因；因此不会误开外部占用服务。Logs/Details 可继续用于诊断。
+X-UI-02 验证正确 URL 单次打开、非 loopback/自定义协议拒绝、禁用态 opener 零调用；使用 fake opener，UI 自动化不打开真实业务浏览器。

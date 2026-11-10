@@ -21,3 +21,9 @@ lsof 字段是否足以区分 FD/address family 必须在 macOS 验证，可扩�
 ## 回滚策略
 
 关闭终止入口、保留只读扫描；只回收本次测试创建且身份未变的资源。
+
+## 保护进程分类器
+
+ProcessProtectionPolicy 独立于 View/信号实现。拒绝 PID<=1、当前 App/控制进程、不同 UID、身份不完整；拒绝 realpath 位于受保护系统目录（至少 /System/Library、/usr/libexec）的关键服务和已核验的系统服务标识。不能仅用可伪造进程名判断允许。
+分类输出 protected/unprotected/unknown 及原因；unknown 不可终止。测试 fixtures 覆盖当前 App、同 UID 系统路径、其他 UID、路径不可见、伪装名字、普通用户测试 helper；安全允许用例必须显式可证明。运行中的服务 Runner 走管理器 Stop，通用端口面板不绕过此路由。
+X-PROTECT-01 验证拒绝分支信号调用为零；集成只使用测试 helper，不向真实系统进程发送信号。

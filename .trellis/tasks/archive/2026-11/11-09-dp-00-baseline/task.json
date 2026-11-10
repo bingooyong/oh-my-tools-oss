@@ -1,0 +1,36 @@
+{
+  "id": "dp-00-baseline",
+  "name": "dp-00-baseline",
+  "title": "DP-00 本机只读基线审计",
+  "description": "建立可复现的 macOS、Xcode、CLI 和 dsh 配置事实，区分已确认与待核验项。",
+  "status": "completed",
+  "dev_type": "docs",
+  "scope": "mac-devpilot",
+  "package": null,
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-09",
+  "completedAt": "2026-11-09",
+  "branch": "feat/mac-devpilot",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-09-mac-devpilot",
+  "relatedFiles": [
+    "docs/mac-devpilot/planning/baseline.md",
+    "docs/mac-devpilot/planning/evidence/DP-00/"
+  ],
+  "notes": "DP-00 已完成并经独立复核：14 条只读命令及 dsh 静态审查；未知项已标注。未执行真实服务动作。",
+  "meta": {
+    "task_id": "DP-00",
+    "depends_on": "",
+    "planning_only": "false",
+    "planned_root": "apps/mac-devpilot",
+    "authorization": "User: review and start (2026-11-09)",
+    "verification": "docs/mac-devpilot/planning/baseline.md"
+  }
+}
