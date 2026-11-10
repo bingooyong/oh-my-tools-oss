@@ -1,0 +1,652 @@
+{
+  "recordedAtUTC": "2026-11-09T04:23:05.335478+00:00",
+  "milestone": "DP-01 native scaffold",
+  "implementation": "implemented",
+  "taskStatus": "in_progress; interactive UI acceptance pending",
+  "buildAndSmoke": "PASS",
+  "uiInteraction": "BLOCKED: AXIsProcessTrusted=false; no menu/Settings/VoiceOver claim",
+  "testCount": 2,
+  "architecturesBuilt": [
+    "arm64",
+    "x86_64"
+  ],
+  "configurations": [
+    "Debug",
+    "Release"
+  ],
+  "sourceRefs": {
+    "Apps/MacDevPilot/MacDevPilotApp.swift": 7,
+    "Packages/DevPilotCore/Sources/DevPilotCore/RunnerRequest.swift": 15,
+    "Tools/DevPilotRunner/main.swift": 11,
+    "scripts/verify.sh": 23,
+    "scripts/smoke.py": 14
+  },
+  "sourceSHA256": {
+    "apps/mac-devpilot/README.md": "09aabad1f7c59c6c90eea76ea2ad09037785d10b30230e1cee4e43d3c877e46b",
+    "apps/mac-devpilot/.gitignore": "a7a1e82128f44658c725cfb71c80a09069886a8892d0981c49dcc7006f814a09",
+    "apps/mac-devpilot/MacDevPilot.xcodeproj/project.pbxproj": "99120655d8e111a9b1d601722186a4b4f0d04cf080eda8c616f0b8a7fe050f25",
+    "apps/mac-devpilot/Tests/README.md": "23312adc126b366de15185a295918bdefeea2b613f63f8f1b1e734f92a94f610",
+    "apps/mac-devpilot/scripts/build-app.sh": "463026acc0aeceb4ea9c0a1ac4c3660c6c0a0d64c6f831ec011da27596aa8e96",
+    "apps/mac-devpilot/scripts/verify.sh": "f342a3587b980b9c8ea262eb581e264efe4beab20025e249f97873912d2d07d0",
+    "apps/mac-devpilot/scripts/doctor.sh": "0af396dc8d2801c864548975815573a52de3ed5beaf476ecc0b42abf8cae0b76",
+    "apps/mac-devpilot/scripts/record-command.py": "22ddf6a4e8af02ab3332f2fe224d0ba8b49c743ecbe28f8b1b1023401cc9a7b4",
+    "apps/mac-devpilot/scripts/smoke.py": "4fcd041ceeec61e96bb8fa3b5d102a430ca0bd11f78809c4b572a75344cc52f3",
+    "apps/mac-devpilot/Apps/MacDevPilot/MacDevPilotApp.swift": "3e79200d3e7ecd529457ee31a272481da5618bc973287cb414112c104017a1d5",
+    "apps/mac-devpilot/Apps/MacDevPilot/Info.plist": "f4eeaedc9ad5c9a71478e0987186dd0189b00ede48841b0f6205c96281f5b807",
+    "apps/mac-devpilot/Packages/DevPilotCore/Package.swift": "718fa5bf3af86c3745535cffad9052f964e11f06557fa2ca75dc6ba50bbdab44",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/RunnerRequest.swift": "55b3312ee78669f13193f52a85d8059f90cf8b1d94c2d450ae7359aad5aa5dca",
+    "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/RunnerRequestTests.swift": "0458d5d11b122abad7512e066a263bd5250fb50b427a514e95a55d36a4af9678",
+    "apps/mac-devpilot/MacDevPilot.xcodeproj/xcshareddata/xcschemes/MacDevPilot.xcscheme": "190c51e0d8dd2875193b6d2d13eb08cd9c71c5f71215619d3edb761fafc3415c",
+    "apps/mac-devpilot/Tools/DevPilotRunner/main.swift": "11c46c78b84890442a366cf293bd00f2edd1d40d33984811c3a683bc67dab7ed"
+  },
+  "environmentEvidence": "docs/mac-devpilot/planning/evidence/DP-00/commands.json",
+  "checks": {
+    "unit": {
+      "command": [
+        "swift",
+        "test",
+        "--package-path",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore",
+        "-Xswiftc",
+        "-warnings-as-errors"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-09T04:11:57.141098+00:00",
+      "durationSeconds": 9.074,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/unit.txt",
+      "outputSHA256": "99b5e012a52eede3610d48641116fba385fd5fea241cf6cafbaa1e2f5e96399e",
+      "outputTail": [
+        "[1 / 5]",
+        "[2 / 6] DevPilotCore",
+        "[3 / 7] DevPilotCore",
+        "[8 / 11] DevPilotCore",
+        "[11 / 15] DevPilotCoreTests-product",
+        "[13 / 17] DevPilotCoreTests-product",
+        "[18 / 20] DevPilotCoreTests-product",
+        "[21 / 21] DevPilotCore-product",
+        "Build complete! (2.89秒)",
+        "Test Suite 'All tests' started at 2026-11-09 12:12:06.018.",
+        "Test Suite 'All tests' passed at 2026-11-09 12:12:06.029.",
+        "\t Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.011) seconds",
+        "◇ Test run started.",
+        "↳ Testing Library Version: 2403",
+        "↳ Target Platform: arm64e-apple-macos14.0",
+        "◇ Test \"runner rejects empty, launch, shell-shaped, and combined requests\" started.",
+        "◇ Test \"runner accepts only exact metadata request forms\" started.",
+        "✔ Test \"runner accepts only exact metadata request forms\" passed after 0.001 seconds.",
+        "✔ Test \"runner rejects empty, launch, shell-shaped, and combined requests\" passed after 0.001 seconds.",
+        "✔ Test run with 2 tests in 0 suites passed after 0.001 seconds."
+      ]
+    },
+    "build-Debug-arm64": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Debug",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64",
+        "ARCHS=arm64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "build"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-09T04:16:29.382477+00:00",
+      "durationSeconds": 58.45,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/build-Debug-arm64.txt",
+      "outputSHA256": "b74fbb191ce17799c070532740d0116620beb342195c99be289fc47455495bf7",
+      "outputTail": [
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/SDKStatCaches.noindex/macosx27.2-26B118-a7ff82d74745d5ef33555b35c4238456.sdkstatcache",
+        "",
+        "CopySwiftLibs /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app (in target 'MacDevPilot' from project 'MacDevPilot')",
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+        "    builtin-swiftStdLibTool --copy --verbose --scan-executable /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app/Contents/MacOS/MacDevPilot --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app/Contents/Frameworks --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app/Contents/PlugIns --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app/Contents/Library/SystemExtensions --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app/Contents/Extensions --platform macosx --toolchain /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --destination /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app/Contents/Frameworks --strip-bitcode --strip-bitcode-tool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/bitcode_strip --emit-dependency-info /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Intermediates.noindex/MacDevPilot.build/Debug/MacDevPilot.build/SwiftStdLibToolInputDependencies.dep --filter-for-swift-os --back-deploy-swift-span",
+        "Ignoring --strip-bitcode because --sign was not passed",
+        "",
+        "ProcessInfoPlistFile /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app/Contents/Info.plist /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Apps/MacDevPilot/Info.plist (in target 'MacDevPilot' from project 'MacDevPilot')",
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+        "    builtin-infoPlistUtility /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Apps/MacDevPilot/Info.plist -producttype com.apple.product-type.application -genpkginfo /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app/Contents/PkgInfo -expandbuildsettings -platform macosx -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app/Contents/Info.plist",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Intermediates.noindex/ExplicitPrecompiledModules",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/SDKExplicitPrecompiledModules",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules",
+        "",
+        "** BUILD SUCCEEDED **",
+        ""
+      ]
+    },
+    "build-Debug-x86_64": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Debug",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64",
+        "ARCHS=x86_64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "build"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-09T04:17:28.044463+00:00",
+      "durationSeconds": 9.332,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/build-Debug-x86_64.txt",
+      "outputSHA256": "ae804b7dd3c0c4bf6e22a1f59118eeb235de7978f5a87650ace97bddfc93828e",
+      "outputTail": [
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/SDKStatCaches.noindex/macosx27.2-26B118-a7ff82d74745d5ef33555b35c4238456.sdkstatcache",
+        "",
+        "CopySwiftLibs /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Products/Debug/MacDevPilot.app (in target 'MacDevPilot' from project 'MacDevPilot')",
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+        "    builtin-swiftStdLibTool --copy --verbose --scan-executable /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Products/Debug/MacDevPilot.app/Contents/MacOS/MacDevPilot --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Products/Debug/MacDevPilot.app/Contents/Frameworks --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Products/Debug/MacDevPilot.app/Contents/PlugIns --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Products/Debug/MacDevPilot.app/Contents/Library/SystemExtensions --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Products/Debug/MacDevPilot.app/Contents/Extensions --platform macosx --toolchain /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --destination /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Products/Debug/MacDevPilot.app/Contents/Frameworks --strip-bitcode --strip-bitcode-tool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/bitcode_strip --emit-dependency-info /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Intermediates.noindex/MacDevPilot.build/Debug/MacDevPilot.build/SwiftStdLibToolInputDependencies.dep --filter-for-swift-os --back-deploy-swift-span",
+        "Ignoring --strip-bitcode because --sign was not passed",
+        "",
+        "ProcessInfoPlistFile /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Products/Debug/MacDevPilot.app/Contents/Info.plist /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Apps/MacDevPilot/Info.plist (in target 'MacDevPilot' from project 'MacDevPilot')",
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+        "    builtin-infoPlistUtility /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Apps/MacDevPilot/Info.plist -producttype com.apple.product-type.application -genpkginfo /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Products/Debug/MacDevPilot.app/Contents/PkgInfo -expandbuildsettings -platform macosx -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Products/Debug/MacDevPilot.app/Contents/Info.plist",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Intermediates.noindex/ExplicitPrecompiledModules",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/SDKExplicitPrecompiledModules",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules",
+        "",
+        "** BUILD SUCCEEDED **",
+        ""
+      ]
+    },
+    "build-Release-arm64": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Release",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-arm64",
+        "ARCHS=arm64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "build"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-09T04:17:37.451875+00:00",
+      "durationSeconds": 4.537,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/build-Release-arm64.txt",
+      "outputSHA256": "c6acaf6e6b8b5a678cbdd337a8e726f4e0067fdb3f81d2fc8e626a57844dc00b",
+      "outputTail": [
+        "ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ld -version_details",
+        "",
+        "Build description signature: 17e805a4a1f7858994097149405bcb24",
+        "Build description path: /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-arm64/Build/Intermediates.noindex/XCBuildData/17e805a4a1f7858994097149405bcb24.xcbuilddata",
+        "ClangStatCache /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-arm64/SDKStatCaches.noindex/macosx27.2-26B118-a7ff82d74745d5ef33555b35c4238456.sdkstatcache",
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-arm64/SDKStatCaches.noindex/macosx27.2-26B118-a7ff82d74745d5ef33555b35c4238456.sdkstatcache",
+        "",
+        "ProcessInfoPlistFile /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-arm64/Build/Products/Release/MacDevPilot.app/Contents/Info.plist /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Apps/MacDevPilot/Info.plist (in target 'MacDevPilot' from project 'MacDevPilot')",
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+        "    builtin-infoPlistUtility /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Apps/MacDevPilot/Info.plist -producttype com.apple.product-type.application -genpkginfo /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-arm64/Build/Products/Release/MacDevPilot.app/Contents/PkgInfo -expandbuildsettings -platform macosx -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-arm64/Build/Products/Release/MacDevPilot.app/Contents/Info.plist",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-arm64/Build/Intermediates.noindex/ExplicitPrecompiledModules",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-arm64/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-arm64/SDKExplicitPrecompiledModules",
+        "",
+        "** BUILD SUCCEEDED **",
+        ""
+      ]
+    },
+    "build-Release-x86_64": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Release",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64",
+        "ARCHS=x86_64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "build"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-09T04:17:42.114252+00:00",
+      "durationSeconds": 25.549,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/build-Release-x86_64.txt",
+      "outputSHA256": "eecf0d7c76d43ddd7b2f803a1266e31205c95ea28e293f5527b916eb48b90729",
+      "outputTail": [
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/SDKStatCaches.noindex/macosx27.2-26B118-a7ff82d74745d5ef33555b35c4238456.sdkstatcache",
+        "",
+        "CopySwiftLibs /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Products/Release/MacDevPilot.app (in target 'MacDevPilot' from project 'MacDevPilot')",
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+        "    builtin-swiftStdLibTool --copy --verbose --scan-executable /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Products/Release/MacDevPilot.app/Contents/MacOS/MacDevPilot --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Products/Release/MacDevPilot.app/Contents/Frameworks --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Products/Release/MacDevPilot.app/Contents/PlugIns --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Products/Release/MacDevPilot.app/Contents/Library/SystemExtensions --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Products/Release/MacDevPilot.app/Contents/Extensions --platform macosx --toolchain /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --destination /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Products/Release/MacDevPilot.app/Contents/Frameworks --strip-bitcode --strip-bitcode-tool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/bitcode_strip --emit-dependency-info /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Intermediates.noindex/MacDevPilot.build/Release/MacDevPilot.build/SwiftStdLibToolInputDependencies.dep --filter-for-swift-os --back-deploy-swift-span",
+        "Ignoring --strip-bitcode because --sign was not passed",
+        "",
+        "ProcessInfoPlistFile /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Products/Release/MacDevPilot.app/Contents/Info.plist /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Apps/MacDevPilot/Info.plist (in target 'MacDevPilot' from project 'MacDevPilot')",
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+        "    builtin-infoPlistUtility /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Apps/MacDevPilot/Info.plist -producttype com.apple.product-type.application -genpkginfo /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Products/Release/MacDevPilot.app/Contents/PkgInfo -expandbuildsettings -platform macosx -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Products/Release/MacDevPilot.app/Contents/Info.plist",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Intermediates.noindex/ExplicitPrecompiledModules",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64/SDKExplicitPrecompiledModules",
+        "",
+        "** BUILD SUCCEEDED **",
+        ""
+      ]
+    },
+    "bundle": {
+      "command": [
+        "python3",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/smoke.py",
+        "--bundle-only",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-09T04:14:06.944114+00:00",
+      "durationSeconds": 0.114,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/bundle.txt",
+      "outputSHA256": "bcbf943c1fb28bd9cc29632d4b2dd45e856e11af0b17d821c7b99f67ef8f36f8",
+      "outputTail": [
+        "{\"bundleChecked\": true, \"helperVersion\": \"DevPilotRunner 0.1.0\", \"LSUIElement\": true, \"appLaunched\": false}"
+      ]
+    },
+    "smoke": {
+      "command": [
+        "python3",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/smoke.py",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-09T04:12:30.580073+00:00",
+      "durationSeconds": 3.104,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/smoke.txt",
+      "outputSHA256": "000ca329bcc13f4f5a71ee856d343a69a3f3376044c178e964e5b7b8368855ba",
+      "outputTail": [
+        "{\"appLaunched\": true, \"ownedPID\": 43545, \"helperVersion\": \"DevPilotRunner 0.1.0\", \"LSUIElement\": true, \"serviceActions\": \"none\", \"uiInteraction\": \"not tested\"}"
+      ]
+    },
+    "local-package": {
+      "command": [
+        "apps/mac-devpilot/scripts/build-app.sh",
+        "--configuration",
+        "Debug",
+        "--local"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-09T04:18:25.066829+00:00",
+      "durationSeconds": 24.427,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/local-package.txt",
+      "outputSHA256": "ff7c90c9f65fd8aec6783ccdba28c08b9dfc4a6cb3159af6add208e0dece0c18",
+      "outputTail": [
+        "Running: xcodebuild (evidence: /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/local-Debug.json)",
+        "Exit: 0",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/local-package.Xr2yUL/MacDevPilot.app/Contents/Helpers/DevPilotRunner: replacing existing signature",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/local-package.Xr2yUL/MacDevPilot.app: replacing existing signature",
+        "Local ad-hoc app: /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/MacDevPilot.app"
+      ]
+    },
+    "local-Debug": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Debug",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug",
+        "ARCHS=arm64 x86_64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "build"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-09T04:18:25.133225+00:00",
+      "durationSeconds": 24.147,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/local-Debug.txt",
+      "outputSHA256": "ed71556399803a4281cd42949adc6a51ffce31ab46da62c2cd53a7c8e5a3f377",
+      "outputTail": [
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/SDKStatCaches.noindex/macosx27.2-26B118-a7ff82d74745d5ef33555b35c4238456.sdkstatcache",
+        "",
+        "CopySwiftLibs /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Products/Debug/MacDevPilot.app (in target 'MacDevPilot' from project 'MacDevPilot')",
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+        "    builtin-swiftStdLibTool --copy --verbose --scan-executable /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Products/Debug/MacDevPilot.app/Contents/MacOS/MacDevPilot --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Products/Debug/MacDevPilot.app/Contents/Frameworks --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Products/Debug/MacDevPilot.app/Contents/PlugIns --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Products/Debug/MacDevPilot.app/Contents/Library/SystemExtensions --scan-folder /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Products/Debug/MacDevPilot.app/Contents/Extensions --platform macosx --toolchain /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --destination /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Products/Debug/MacDevPilot.app/Contents/Frameworks --strip-bitcode --strip-bitcode-tool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/bitcode_strip --emit-dependency-info /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Intermediates.noindex/MacDevPilot.build/Debug/MacDevPilot.build/SwiftStdLibToolInputDependencies.dep --filter-for-swift-os --back-deploy-swift-span",
+        "Ignoring --strip-bitcode because --sign was not passed",
+        "",
+        "ProcessInfoPlistFile /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Products/Debug/MacDevPilot.app/Contents/Info.plist /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Apps/MacDevPilot/Info.plist (in target 'MacDevPilot' from project 'MacDevPilot')",
+        "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+        "    builtin-infoPlistUtility /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Apps/MacDevPilot/Info.plist -producttype com.apple.product-type.application -genpkginfo /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Products/Debug/MacDevPilot.app/Contents/PkgInfo -expandbuildsettings -platform macosx -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Products/Debug/MacDevPilot.app/Contents/Info.plist",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/Build/Intermediates.noindex/ExplicitPrecompiledModules",
+        "",
+        "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Debug/SDKExplicitPrecompiledModules",
+        "",
+        "** BUILD SUCCEEDED **",
+        ""
+      ]
+    },
+    "local-app-smoke": {
+      "command": [
+        "python3",
+        "apps/mac-devpilot/scripts/smoke.py",
+        "apps/mac-devpilot/build/MacDevPilot.app"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-09T04:19:51.487102+00:00",
+      "durationSeconds": 3.672,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/local-app-smoke.txt",
+      "outputSHA256": "4dcbd52464086d0b616f5da3c0a5d77a5bdf1bb7725ff36a8c787f6a1ea40351",
+      "outputTail": [
+        "{\"appLaunched\": true, \"ownedPID\": 57501, \"helperVersion\": \"DevPilotRunner 0.1.0\", \"LSUIElement\": true, \"serviceActions\": \"none\", \"uiInteraction\": \"not tested\"}"
+      ]
+    },
+    "package-validation": {
+      "result": "PASS",
+      "version": "0.1.0",
+      "checks": [
+        {
+          "command": [
+            "codesign",
+            "--verify",
+            "--deep",
+            "--strict",
+            "apps/mac-devpilot/build/MacDevPilot.app"
+          ],
+          "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+          "startedAtUTC": "2026-11-09T04:19:52.669557+00:00",
+          "exitCode": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "lipo",
+            "-archs",
+            "apps/mac-devpilot/build/MacDevPilot.app/Contents/MacOS/MacDevPilot"
+          ],
+          "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+          "startedAtUTC": "2026-11-09T04:19:52.692955+00:00",
+          "exitCode": 0,
+          "stdout": "x86_64 arm64\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "lipo",
+            "-archs",
+            "apps/mac-devpilot/build/MacDevPilot.app/Contents/Helpers/DevPilotRunner"
+          ],
+          "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+          "startedAtUTC": "2026-11-09T04:19:52.806675+00:00",
+          "exitCode": 0,
+          "stdout": "x86_64 arm64\n",
+          "stderr": ""
+        },
+        {
+          "command": [
+            "codesign",
+            "--display",
+            "--verbose=2",
+            "apps/mac-devpilot/build/MacDevPilot.app"
+          ],
+          "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+          "startedAtUTC": "2026-11-09T04:19:52.829699+00:00",
+          "exitCode": 0,
+          "stdout": "",
+          "stderr": "Executable=/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/MacDevPilot.app/Contents/MacOS/MacDevPilot\nIdentifier=com.bingooyong.mac-devpilot\nFormat=app bundle with Mach-O universal (x86_64 arm64)\nCodeDirectory v=20400 size=468 flags=0x2(adhoc) hashes=8+3 location=embedded\nSignature=adhoc\nInfo.plist entries=20\nTeamIdentifier=not set\nSealed Resources version=2 rules=13 files=1\nInternal requirements count=0 size=12\n"
+        }
+      ]
+    },
+    "script-contract-checks": {
+      "result": "PASS",
+      "cases": [
+        {
+          "command": [
+            "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/verify.sh",
+            "all"
+          ],
+          "exitCode": 2,
+          "expectedExitCode": 2,
+          "output": "BLOCKED: 'all' is not complete at DP-01. Run 'scaffold' for the implemented baseline."
+        },
+        {
+          "command": [
+            "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/verify.sh",
+            "invalid"
+          ],
+          "exitCode": 64,
+          "expectedExitCode": 64,
+          "output": "Unknown suite: invalid"
+        },
+        {
+          "command": [
+            "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/build-app.sh",
+            "--configuration",
+            "invalid"
+          ],
+          "exitCode": 64,
+          "expectedExitCode": 64,
+          "output": "Expected Debug or Release."
+        },
+        {
+          "command": [
+            "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/smoke.py"
+          ],
+          "exitCode": 64,
+          "expectedExitCode": 64,
+          "output": "usage: smoke.py MacDevPilot.app"
+        },
+        {
+          "command": [
+            "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/doctor.sh",
+            "--unknown"
+          ],
+          "exitCode": 64,
+          "expectedExitCode": 64,
+          "output": "doctor.sh accepts only --help."
+        }
+      ],
+      "failureExitPreserved": true
+    },
+    "build-failure-contract": {
+      "result": "PASS",
+      "method": "isolated temporary copy of verifier with fake xcodebuild exit 7",
+      "combinationsRecorded": 4,
+      "aggregateExitCode": 1,
+      "perCommandExitCodes": [
+        7,
+        7,
+        7,
+        7
+      ]
+    },
+    "swift-format": {
+      "command": [
+        "xcrun",
+        "swift-format",
+        "lint",
+        "--strict",
+        "--recursive",
+        "apps/mac-devpilot/Apps",
+        "apps/mac-devpilot/Tools",
+        "apps/mac-devpilot/Packages/DevPilotCore/Sources",
+        "apps/mac-devpilot/Packages/DevPilotCore/Tests",
+        "apps/mac-devpilot/Packages/DevPilotCore/Package.swift"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-09T04:21:16.362329+00:00",
+      "durationSeconds": 0.188,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/swift-format.txt",
+      "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outputTail": []
+    },
+    "shellcheck": {
+      "command": [
+        "shellcheck",
+        "apps/mac-devpilot/scripts/verify.sh",
+        "apps/mac-devpilot/scripts/doctor.sh",
+        "apps/mac-devpilot/scripts/build-app.sh"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-09T04:21:16.362398+00:00",
+      "durationSeconds": 0.221,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/shellcheck.txt",
+      "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outputTail": []
+    },
+    "ruff": {
+      "command": [
+        "ruff",
+        "check",
+        "apps/mac-devpilot/scripts/record-command.py",
+        "apps/mac-devpilot/scripts/smoke.py"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-09T04:21:16.362327+00:00",
+      "durationSeconds": 0.097,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/ruff.txt",
+      "outputSHA256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "outputTail": [
+        "All checks passed!"
+      ]
+    },
+    "ruff-format": {
+      "command": [
+        "ruff",
+        "format",
+        "--check",
+        "apps/mac-devpilot/scripts/record-command.py",
+        "apps/mac-devpilot/scripts/smoke.py"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-09T04:21:16.362327+00:00",
+      "durationSeconds": 0.08,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/ruff-format.txt",
+      "outputSHA256": "3bc53bf3e981a98a34a852e175bf9b77af841edea74fca595d9aedcbaf9a4938",
+      "outputTail": [
+        "2 files already formatted"
+      ]
+    },
+    "accessibility-preflight": {
+      "command": [
+        "osascript",
+        "-l",
+        "JavaScript",
+        "-e",
+        "ObjC.import(\"ApplicationServices\"); $.AXIsProcessTrusted()"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-09T04:19:08.388958+00:00",
+      "exitCode": 0,
+      "stdout": "false",
+      "stderr": "",
+      "result": "BLOCKED",
+      "scope": "GUI automation through this process",
+      "note": "No permission prompt requested; launch smoke does not prove menu clicks, Settings interaction or VoiceOver."
+    }
+  },
+  "review": {
+    "result": "APPROVE scaffold code",
+    "blockingIssues": 0,
+    "resolved": [
+      "Build loop records all four failures",
+      "CI checks embedded helper without GUI",
+      "ALWAYS_SEARCH_USER_PATHS=NO removes project headermap warnings"
+    ],
+    "limitations": [
+      "UI interaction pending",
+      "Intel and macOS 14 runtime not exercised",
+      "Hosted CI definition created but not run remotely"
+    ]
+  }
+}

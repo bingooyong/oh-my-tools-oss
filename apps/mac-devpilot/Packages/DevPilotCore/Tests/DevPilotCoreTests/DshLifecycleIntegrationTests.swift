@@ -1,0 +1,200 @@
+import Darwin
+import Foundation
+import Testing
+
+@testable import DevPilotCore
+
+private let supervisedNodeFixture = #"""
+  #!/usr/bin/env node
+  const fs = require('node:fs');
+  const net = require('node:net');
+  const { spawn } = require('node:child_process');
+  const path = require('node:path');
+  const config = JSON.parse(fs.readFileSync('fixture.json', 'utf8'));
+  if (process.argv[2] === '--child') {
+    const server = net.createServer(socket => socket.end('HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n'));
+    server.listen(config.port, '127.0.0.1', () => {
+      fs.writeFileSync('listener-ready.json', JSON.stringify({pid: process.pid}));
+    });
+    process.on('SIGINT', () => server.close(() => process.exit(0)));
+    setTimeout(() => server.close(() => process.exit(0)), 6000);
+  } else {
+    const args = process.argv.slice(2);
+    fs.writeFileSync('launch-receipt.json', JSON.stringify({
+      argv: args, pnpmHome: process.env.PNPM_HOME || null,
+      staleMarker: process.env.DEVPILOT_STALE_FIXTURE || null,
+      verifyDeps: process.env.npm_config_verify_deps_before_run,
+      corepackNetwork: process.env.COREPACK_ENABLE_NETWORK,
+      corepackPrompt: process.env.COREPACK_ENABLE_DOWNLOAD_PROMPT,
+      directory: process.cwd(), pid: process.pid,
+    }));
+    const child = spawn(process.execPath, [__filename, '--child'], { stdio: 'inherit' });
+    process.on('SIGINT', () => {});
+    child.on('exit', () => process.exit(0));
+    setTimeout(() => process.exit(0), 8000);
+  }
+  """#
+
+private struct IntegrationTools {
+  let tmux: URL
+  let node: URL
+  let lsof: URL
+
+  static func find() throws -> Self? {
+    let locator = try ToolLocator()
+    guard let tmux = try? locator.locate("tmux"), let node = try? locator.locate("node") else {
+      return nil
+    }
+    return Self(
+      tmux: tmux.executableURL, node: node.executableURL,
+      lsof: URL(fileURLWithPath: "/usr/sbin/lsof"))
+  }
+}
+
+private func availableFixturePort() throws -> UInt16 {
+  let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+  guard descriptor >= 0 else { throw DshLifecycleError.queryFailed }
+  defer { close(descriptor) }
+  var address = sockaddr_in()
+  address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+  address.sin_family = sa_family_t(AF_INET)
+  address.sin_addr.s_addr = inet_addr("127.0.0.1")
+  let bound = withUnsafePointer(to: &address) {
+    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+      bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+    }
+  }
+  guard bound == 0 else { throw DshLifecycleError.queryFailed }
+  var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+  let queried = withUnsafeMutablePointer(to: &address) {
+    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(descriptor, $0, &length) }
+  }
+  guard queried == 0 else { throw DshLifecycleError.queryFailed }
+  let port = UInt16(bigEndian: address.sin_port)
+  guard port > 0, port != 3080 else { throw DshLifecycleError.invalidConfiguration }
+  return port
+}
+
+private func isolatedTmuxCommand(_ tool: URL, socket: String, _ arguments: [String]) -> CommandSpec
+{
+  .init(
+    executableURL: tool, arguments: ["-f", "/dev/null", "-L", socket] + arguments,
+    workingDirectoryURL: URL(fileURLWithPath: "/"), timeout: .seconds(3), outputLimit: 65_536)
+}
+
+@Suite("Isolated real dsh lifecycle", .serialized)
+struct DshLifecycleIntegrationTests {
+  @Test func fixedLaunchClearsStaleServerEnvironmentAndConfirmedStopPreservesSibling() async throws
+  {
+    let tools = try #require(
+      try IntegrationTools.find(), "This macOS integration requires installed tmux and node")
+    let requestedRoot = URL(fileURLWithPath: "/tmp").appendingPathComponent(
+      "dpl-" + UUID().uuidString.prefix(8), isDirectory: true
+    )
+    try FileManager.default.createDirectory(
+      at: requestedRoot.appendingPathComponent("service ' literal/tmp"),
+      withIntermediateDirectories: true)
+    let root = requestedRoot.resolvingSymlinksInPath().standardizedFileURL
+    let directory = root.appendingPathComponent("service ' literal", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let fixture = directory.appendingPathComponent("pnpm-fixture.js")
+    try Data(supervisedNodeFixture.utf8).write(to: fixture)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fixture.path)
+    try Data(#"{"scripts":{"dev:web":"fixture"}}"#.utf8).write(
+      to: directory.appendingPathComponent("package.json"))
+    try Data("synthetic: true\n".utf8).write(
+      to: directory.appendingPathComponent("tmp/fix-connection.patch.yml"))
+    let port = try availableFixturePort()
+    try JSONSerialization.data(withJSONObject: ["port": port]).write(
+      to: directory.appendingPathComponent("fixture.json"))
+    let searchPaths = [
+      tools.node.deletingLastPathComponent(), URL(fileURLWithPath: "/usr/bin"),
+      URL(fileURLWithPath: "/bin"),
+    ]
+    var environment = try ControlledEnvironment.make(
+      homeDirectory: root, temporaryDirectory: root, userName: "fixture",
+      searchDirectories: searchPaths)
+    environment["TMUX_TMPDIR"] = root.path
+    environment["PNPM_HOME"] = "/synthetic/stale/pnpm"
+    environment["DEVPILOT_STALE_FIXTURE"] = "must-not-reach-child"
+    let executor = ProcessExecutor(
+      policy: try CommandPolicy(allowedExecutableURLs: [tools.tmux, tools.lsof]),
+      baseEnvironment: environment)
+    let socketName = "lifecycle"
+    let sibling = try await executor.execute(
+      isolatedTmuxCommand(
+        tools.tmux, socket: socketName,
+        [
+          "new-session", "-d", "-s", "sibling", "-P", "-F", "#{session_id}|#{pane_id}|#{pane_pid}",
+          "--", "/bin/sleep", "5",
+        ]))
+    #expect(sibling.termination == .exited(0))
+    let siblingIdentity = sibling.stdout
+    var options = DshLifecycleOptions()
+    options.socketName = socketName
+    options.sessionName = "fixture"
+    options.port = port
+    options.tmuxURL = tools.tmux
+    options.nodeURL = tools.node
+    options.pnpmURL = fixture
+    options.startTimeout = .seconds(4)
+    options.stopTimeout = .seconds(4)
+    options.pollInterval = .milliseconds(30)
+    let controller = DshLifecycleController(
+      executor: executor, locator: try ToolLocator(searchDirectories: searchPaths),
+      environment: environment,
+      inspector: NativeProcessInspector(), options: options)
+    let configuration = try DshLaunchConfiguration(workingDirectory: directory.path)
+    let start = await controller.start(configuration: configuration)
+    #expect(start == .succeeded)
+    if start == .succeeded {
+      let receipt = try #require(
+        try JSONSerialization.jsonObject(
+          with: Data(contentsOf: directory.appendingPathComponent("launch-receipt.json")))
+          as? [String: Any])
+      #expect(receipt["pnpmHome"] is NSNull)
+      #expect(receipt["staleMarker"] is NSNull)
+      #expect(receipt["verifyDeps"] as? String == "false")
+      #expect(receipt["corepackNetwork"] as? String == "0")
+      #expect(receipt["corepackPrompt"] as? String == "0")
+      let reportedDirectory = try #require(receipt["directory"] as? String)
+      // Foundation can shorten /private/tmp to /tmp; Node reports the physical cwd.
+      // Compare the directory itself instead of these equivalent path spellings.
+      var reportedIdentity = stat()
+      var expectedIdentity = stat()
+      try #require(stat(reportedDirectory, &reportedIdentity) == 0)
+      try #require(stat(directory.path, &expectedIdentity) == 0)
+      #expect(reportedIdentity.st_dev == expectedIdentity.st_dev)
+      #expect(reportedIdentity.st_ino == expectedIdentity.st_ino)
+      #expect(
+        receipt["argv"] as? [String] == [
+          "run", "dev:web", "--skip-build", "--", "--patch",
+          directory.appendingPathComponent("tmp/fix-connection.patch.yml").path,
+        ])
+      let confirmation = try await controller.prepareStop(configuration: configuration)
+      #expect(!confirmation.listenerPIDs.isEmpty)
+      #expect(await controller.stop(confirmation, configuration: configuration) == .succeeded)
+      let preserved = try await executor.execute(
+        isolatedTmuxCommand(
+          tools.tmux, socket: socketName,
+          ["-N", "list-panes", "-t", "=sibling", "-F", "#{session_id}|#{pane_id}|#{pane_pid}"]))
+      #expect(preserved.termination == .exited(0))
+      #expect(preserved.stdout == siblingIdentity)
+    }
+    // Every fixture has a finite lifetime. No cleanup command can target a user server/process.
+    let deadline = ContinuousClock.now.advanced(by: .seconds(9))
+    var vanished = false
+    repeat {
+      let sessions = try await executor.execute(
+        isolatedTmuxCommand(
+          tools.tmux, socket: socketName,
+          ["-N", "list-sessions"]))
+      if sessions.termination == .exited(1) {
+        vanished = true
+        break
+      }
+      try await Task.sleep(for: .milliseconds(100))
+    } while ContinuousClock.now < deadline
+    #expect(vanished)
+  }
+}

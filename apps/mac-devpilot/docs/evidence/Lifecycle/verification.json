@@ -1,0 +1,846 @@
+{
+  "schemaVersion": 1,
+  "scope": "ADR-007 known Colima/dsh Start/Stop, native Settings, login/service startup and visible components",
+  "result": "PASS for scoped deliverables; general menu-bar automation and full-product gates remain pending",
+  "recordedAtUTC": "2026-11-10T08:38:10.359620+00:00",
+  "platform": {
+    "os": "26.6.2",
+    "architecture": "arm64",
+    "swift": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx26.0",
+    "xcode": "Xcode 27.2\nBuild version 27B52"
+  },
+  "tests": {
+    "focused": 100,
+    "focusedSuites": 11,
+    "full": 196,
+    "fullSuites": 20,
+    "warningsAsErrors": true,
+    "isolatedTmuxLifecycle": "PASS; real synthetic service start/stop, sibling unchanged",
+    "nativeSettings": {
+      "applicationActive": true,
+      "bundleID": "com.bingooyong.devpilot.settings-harness",
+      "menuClickAutomated": false,
+      "preferencesRetained": true,
+      "previewCount": 8,
+      "previewsUseSyntheticData": true,
+      "realLoginActions": false,
+      "realServiceActions": false,
+      "stopCancellationVerified": true,
+      "stopConfirmationActionVerified": true,
+      "windowKey": true,
+      "windowReusedAfterClose": true,
+      "windowVisible": true
+    },
+    "productionMenuBarUITests": "compile-only; runtime explicitly BLOCKED before production App launch"
+  },
+  "commands": {
+    "controls-focused-verified": {
+      "command": [
+        "swift",
+        "test",
+        "--package-path",
+        "apps/mac-devpilot/Packages/DevPilotCore",
+        "-Xswiftc",
+        "-warnings-as-errors",
+        "--no-parallel",
+        "--filter",
+        "Colima|Dsh|NativeProcess|ServiceDashboard|MaintenancePreferences|LoginItem"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T07:55:17.387245+00:00",
+      "durationSeconds": 26.328,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-focused-verified.txt",
+      "outputSHA256": "522f9f524ac41327c6fb0fafe7803f668dd532df6f275437dd962c0884dd5c3b"
+    },
+    "controls-core-full": {
+      "command": [
+        "swift",
+        "test",
+        "--package-path",
+        "apps/mac-devpilot/Packages/DevPilotCore",
+        "-Xswiftc",
+        "-warnings-as-errors",
+        "--no-parallel"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T07:56:00.574818+00:00",
+      "durationSeconds": 49.235,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-core-full.txt",
+      "outputSHA256": "2dc427f3e1dbb082119566791da5e8ecfdcf93e5703bad20dc68b87269f4886d"
+    },
+    "controls-native-settings-verified": {
+      "command": [
+        "python3",
+        "apps/mac-devpilot/scripts/verify-settings-window.py",
+        "--output-dir",
+        "apps/mac-devpilot/docs/evidence/Lifecycle/UI"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T08:19:24.109314+00:00",
+      "durationSeconds": 21.092,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-native-settings-verified.txt",
+      "outputSHA256": "5d667d4dc5b3e6a673c1d629f9ab3c0db5cffbbed37384eb2c11ed921d61a2be"
+    },
+    "controls-runtime-final": {
+      "command": [
+        "apps/mac-devpilot/build/evidence/controls-readonly-smoke"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T07:58:38.563332+00:00",
+      "durationSeconds": 5.395,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-runtime-final.txt",
+      "outputSHA256": "5ae1bc7e122f7541dbeed0505b6ab1d89964e007e98c53d94b312c5ae695121b"
+    },
+    "build-Debug-arm64": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Debug",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64",
+        "-clonedSourcePackagesDirPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SourcePackages",
+        "-skipPackageUpdates",
+        "ARCHS=arm64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "SDK_STAT_CACHE_ENABLE=NO",
+        "build"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-10T08:20:20.480933+00:00",
+      "durationSeconds": 16.207,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/build-Debug-arm64.txt",
+      "outputSHA256": "86112c569d0e9746897e19ae76f9a00837b21f82082050ca156448a84c80b206"
+    },
+    "build-Debug-x86_64": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Debug",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-x86_64",
+        "-clonedSourcePackagesDirPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SourcePackages",
+        "-skipPackageUpdates",
+        "ARCHS=x86_64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "SDK_STAT_CACHE_ENABLE=NO",
+        "build"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-10T08:20:36.826461+00:00",
+      "durationSeconds": 16.587,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/build-Debug-x86_64.txt",
+      "outputSHA256": "3851ee568a5fa8787782576ebba3d455c9b58fe4b0ef54025e8139622cd6a8c7"
+    },
+    "build-Release-arm64": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Release",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-arm64",
+        "-clonedSourcePackagesDirPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SourcePackages",
+        "-skipPackageUpdates",
+        "ARCHS=arm64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "SDK_STAT_CACHE_ENABLE=NO",
+        "build"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-10T08:20:53.557388+00:00",
+      "durationSeconds": 26.027,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/build-Release-arm64.txt",
+      "outputSHA256": "884fe62d42f6b43adeabdd8a5e610dedb82690307cfff804bc0bae4050ea1f10"
+    },
+    "build-Release-x86_64": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Release",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Release-x86_64",
+        "-clonedSourcePackagesDirPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SourcePackages",
+        "-skipPackageUpdates",
+        "ARCHS=x86_64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "SDK_STAT_CACHE_ENABLE=NO",
+        "build"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-10T08:21:19.809342+00:00",
+      "durationSeconds": 44.331,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/build-Release-x86_64.txt",
+      "outputSHA256": "f536a6c874cffc26fb7bf75b530d857441ce7b939b894cb9e7312fa48f48347e"
+    },
+    "controls-uitest-build": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Debug",
+        "-destination",
+        "platform=macOS,arch=arm64",
+        "-derivedDataPath",
+        "apps/mac-devpilot/build/DerivedData/native-ui",
+        "-clonedSourcePackagesDirPath",
+        "apps/mac-devpilot/build/SourcePackages",
+        "-skipPackageUpdates",
+        "ARCHS=arm64",
+        "ONLY_ACTIVE_ARCH=YES",
+        "SDK_STAT_CACHE_ENABLE=NO",
+        "build-for-testing"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T08:22:48.286436+00:00",
+      "durationSeconds": 98.762,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-uitest-build.txt",
+      "outputSHA256": "13b80cd75cc94005938c6869c9547b6b02b7efdfcf9b6b694a4394d52106d3a8"
+    },
+    "bundle": {
+      "command": [
+        "python3",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/smoke.py",
+        "--bundle-only",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-10T08:22:49.238888+00:00",
+      "durationSeconds": 0.867,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/bundle.txt",
+      "outputSHA256": "f396935238d528eccfd086ee15d5d91df07b4802a5bc4aace9a56e3cb8cfb96a"
+    },
+    "controls-universal-package": {
+      "command": [
+        "python3",
+        "apps/mac-devpilot/build/evidence/package-controls.py"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T08:25:44.500719+00:00",
+      "durationSeconds": 135.101,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-universal-package.txt",
+      "outputSHA256": "698c5d9e00061b84b3688b66779009af2a089b4c0c30622f42f5eb288f8f39b7"
+    },
+    "controls-swift-format": {
+      "command": [
+        "xcrun",
+        "swift-format",
+        "lint",
+        "--strict",
+        "--recursive",
+        "apps/mac-devpilot/Apps",
+        "apps/mac-devpilot/Packages/DevPilotCore/Sources",
+        "apps/mac-devpilot/Packages/DevPilotCore/Tests",
+        "apps/mac-devpilot/Tests",
+        "apps/mac-devpilot/Tools"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T08:20:59.600576+00:00",
+      "durationSeconds": 2.553,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-swift-format.txt",
+      "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "controls-ruff": {
+      "command": [
+        "ruff",
+        "check",
+        "apps/mac-devpilot/scripts"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T08:20:59.598309+00:00",
+      "durationSeconds": 0.108,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-ruff.txt",
+      "outputSHA256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18"
+    },
+    "controls-ruff-format": {
+      "command": [
+        "ruff",
+        "format",
+        "--check",
+        "apps/mac-devpilot/scripts"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T08:20:59.598245+00:00",
+      "durationSeconds": 0.108,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-ruff-format.txt",
+      "outputSHA256": "177f260a5645724013185e4b140c7045cc39e56c0c97b120f5cb23599f85f0de"
+    },
+    "controls-shellcheck": {
+      "command": [
+        "shellcheck",
+        "apps/mac-devpilot/scripts/build-app.sh",
+        "apps/mac-devpilot/scripts/doctor.sh",
+        "apps/mac-devpilot/scripts/verify-native-ui.sh",
+        "apps/mac-devpilot/scripts/verify.sh"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T08:34:24.101103+00:00",
+      "durationSeconds": 0.84,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-shellcheck.txt",
+      "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "controls-plist": {
+      "command": [
+        "plutil",
+        "-lint",
+        "apps/mac-devpilot/Apps/MacDevPilot/Info.plist",
+        "apps/mac-devpilot/MacDevPilot.xcodeproj/project.pbxproj"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T08:20:59.598589+00:00",
+      "durationSeconds": 0.041,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-plist.txt",
+      "outputSHA256": "f0f0f7b89451c823b9b6de23175fab1e69f4fad481d9ee695be7b22fecf35152"
+    },
+    "controls-diff": {
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T08:34:24.066104+00:00",
+      "durationSeconds": 0.348,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-diff.txt",
+      "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "controls-install": {
+      "command": [
+        "python3",
+        "apps/mac-devpilot/build/evidence/install-controls.py"
+      ],
+      "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+      "startedAtUTC": "2026-11-10T08:29:06.693669+00:00",
+      "durationSeconds": 5.994,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/controls-install.txt",
+      "outputSHA256": "4cfaef949f1ddb685eed745fcb5d56e148ea274a8ef4398c2b7d99f2fe191ffa"
+    }
+  },
+  "readOnlyRuntime": {
+    "colima": "running",
+    "dshPort": "present",
+    "dshSession": "present",
+    "httpStatus": 401,
+    "listenerCount": 1,
+    "serviceMutations": false,
+    "stopPreparation": "ready",
+    "stopSubmitted": false
+  },
+  "artifact": {
+    "app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Controls-20261110-162544/MacDevPilot.app",
+    "zip": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Controls-20261110-162544/MacDevPilot-0.1.0-macos-universal.zip",
+    "executables": {
+      "Contents/Helpers/DevPilotRunner": {
+        "architectures": [
+          "arm64",
+          "x86_64"
+        ],
+        "sha256": "08798faa2e510827565bfa9ab9bd3ff0935918b9becc939364d748b9abf8237b"
+      },
+      "Contents/MacOS/MacDevPilot": {
+        "architectures": [
+          "arm64",
+          "x86_64"
+        ],
+        "sha256": "4ccae321c9e2697d368deeab7027b36c701749ed1f23354f4191ad2cc82bca57"
+      }
+    },
+    "zipSHA256": "69052508582c7a7a2c57f9685728fe478cf82e2128d00c9d60463fd3c0c4ee2b",
+    "adHocSignatureVerified": true,
+    "licensesVerified": true,
+    "bundleOnlySmokePassed": true,
+    "replacedLiveApp": false
+  },
+  "installation": {
+    "activationPolicy": "accessory",
+    "forcedTermination": false,
+    "installedApp": "/Applications/MacDevPilot.app",
+    "pid": 88072,
+    "priorAppQuitNormally": true,
+    "priorPIDs": [
+      4754
+    ],
+    "registeredLoginItem": false,
+    "serviceAutostartEnabled": false,
+    "survivedSeconds": 4,
+    "signatureVerified": true,
+    "installedExecutablesMatchPackage": true,
+    "previousInstallationBackup": null,
+    "retainedPriorBuild": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Maintenance-20261110-142126/MacDevPilot.app",
+    "retainedNewBuild": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Controls-20261110-162544/MacDevPilot.app"
+  },
+  "sourceSnapshots": [
+    {
+      "path": "apps/mac-devpilot/Apps/MacDevPilot/Info.plist",
+      "line": 1,
+      "sha256": "19362802e8df8c8518b389fac52adfe2482409e00b7d22229d196f5425d7f4b2"
+    },
+    {
+      "path": "apps/mac-devpilot/Apps/MacDevPilot/MacDevPilotApp.swift",
+      "line": 1,
+      "sha256": "4a23cf6395bef757ce644758051157549d345f1e85aa0170a073fc2157d41021"
+    },
+    {
+      "path": "apps/mac-devpilot/Apps/MacDevPilot/ServiceMenuView.swift",
+      "line": 1,
+      "sha256": "30551d23090caa718172d71c8cc9d2d9fdd79ae67e7c5536ba5836ee45528e6c"
+    },
+    {
+      "path": "apps/mac-devpilot/Apps/MacDevPilot/SettingsWindowController.swift",
+      "line": 1,
+      "sha256": "46ac4a309a260963eac9159c5b1d6aed939d55b746b6b7023863e469ee724b5d"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ColimaAdapter.swift",
+      "line": 1,
+      "sha256": "11c531f803151b69f030657a2987b959daf4b7873b2d8a099968fee325336d31"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ColimaMaintenance.swift",
+      "line": 1,
+      "sha256": "4b00f6e852d58d2c9f807a6c0cfb0a4073f5886c0dfdcbbc5d9fc92691501191"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/CommandPolicy.swift",
+      "line": 1,
+      "sha256": "6be20b8166bf3b4733b43a546bd4617e9d22f852d3edbb12b06ed362bbe462c0"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigurationCodec.swift",
+      "line": 1,
+      "sha256": "2440aee48707628f138f45561eb8c7b42cdd032189a8e6714e0f76c3b6dc8897"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigurationModels.swift",
+      "line": 1,
+      "sha256": "3e10713b1a84c7a67dae82a32bd0257182d2fc55d652c288e3085cfe3dd3ac8f"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigurationValidation.swift",
+      "line": 1,
+      "sha256": "24385b6ed757bda47014261e5f5f1b867dd12f67e211094516a9facb51c4285d"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DiagnosticRedactor.swift",
+      "line": 1,
+      "sha256": "bc4a5185ed1ebac23a209cedc4de24a50ad396fbeea623154ed1b4ce74db6463"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DomainModels.swift",
+      "line": 1,
+      "sha256": "de0852ef74b77fef5db1fbcbb329c69ae580a1b299e8fd237541e0309976488f"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DshLifecycleController.swift",
+      "line": 1,
+      "sha256": "241aba13820889f4083ece26649a87f4d0dab903d96643a60872124090e83cbd"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DshLifecycleModels.swift",
+      "line": 1,
+      "sha256": "c6570a8906106cb5a167bf4de78a52d69aef1dae599ffb388fb68e8dc86dbd99"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DshStatusMonitor.swift",
+      "line": 1,
+      "sha256": "d820926cc15f310ac84b4ea97ac6d2d066f21bda960c82f2164e7bdc115f5e34"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LaunchAuthorizationBroker.swift",
+      "line": 1,
+      "sha256": "0e622e6b9ee8d0a45c00553f448a4cb9baa2ed74c5e9bade8682bdfd89d6b598"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LoginItemModel.swift",
+      "line": 1,
+      "sha256": "9948545fc944bc75216d349cc10691c59d20194311c29a8998126e30261f8913"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LoopbackHTTPProbe.swift",
+      "line": 1,
+      "sha256": "6631da74204cd9a6ae30776c7aeabbbc23cf83c4d0c6e926fbb08624bc8da3de"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/MaintenancePreferences.swift",
+      "line": 1,
+      "sha256": "75a14495ba95ebd280f60fa3901fe756eb0f150850e2697cab4c62911b9ad4a7"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/NativeProcessInspector.swift",
+      "line": 1,
+      "sha256": "317e49e8db7042dd872345e1a3c43c8ea440e30af131b85f1b3578a8796f95ee"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/OperationCoordinator.swift",
+      "line": 1,
+      "sha256": "2505dcca1970fecbb4d12861c085d12cdffc669c598f4fa93722c2f1e7a0d330"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/OperationJournal.swift",
+      "line": 1,
+      "sha256": "9b40f088c31fb086837d50ed9d15c904b9550a66db7450c254128bca1e2cbf4f"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PathResolver.swift",
+      "line": 1,
+      "sha256": "42dde93aed004f6b14f881c34aea1291c4135584ee033d71853c37dfe9e9f403"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ProcessExecutor.swift",
+      "line": 1,
+      "sha256": "9e279c47aacb44d3359d68a3c4954949cd72bac96440a44c79f9ac458268ecfc"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/RunnerRequest.swift",
+      "line": 1,
+      "sha256": "55b3312ee78669f13193f52a85d8059f90cf8b1d94c2d450ae7359aad5aa5dca"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceContracts.swift",
+      "line": 1,
+      "sha256": "8c754b88244e027479c79995f8b97489a2249f88642e9b818fecf4bd75bfd8f7"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceDashboardModel.swift",
+      "line": 1,
+      "sha256": "74638b8d5e9e05171f054e79f3fb294fa8ae5673881bd00c52eab9c0bac2919e"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/StateReducer.swift",
+      "line": 1,
+      "sha256": "5fb396333c94aade17dbbd38a489955b78f64afc6e3c8286b2bb817066cd5b33"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/TmuxProcessAdapter.swift",
+      "line": 1,
+      "sha256": "a6dc980f35e0a3046ae8deebb75edeb713419be3d281b846ccdb84d06009d83a"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ToolLocator.swift",
+      "line": 1,
+      "sha256": "e71718c49e22674f45869a99038662236b037d42b84035af49901577c6b45c5c"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ColimaAdapterTests.swift",
+      "line": 1,
+      "sha256": "756db6583abc515a4b427a72ea0898f16fdd2deb0b8c665cebb537034457c4ed"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ColimaMaintenanceTests.swift",
+      "line": 1,
+      "sha256": "4583f3ec1a28fc6b19550c5b8b372c0f859a09dcd9abc0ac427f01cfa07ff0f8"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ConfigSchemaTests.swift",
+      "line": 1,
+      "sha256": "bf042d12705086616042407bdaaaecbddbb9da981c9aba74f8b1a8c644c396a7"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/DomainOperationTests.swift",
+      "line": 1,
+      "sha256": "3a735d25de1963164a76cb254fcda455b3ea4fd847b1fe2da9b8c5d059021496"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/DomainStateTests.swift",
+      "line": 1,
+      "sha256": "225f9855ba3c2e592237cce66b0ff06d930ebd280fb453e6e5dd810f3404d706"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/DshLifecycleIntegrationTests.swift",
+      "line": 1,
+      "sha256": "211a091106ac1a07930ae4ba923bc51e8875cdb58f88ca316a230a4334e5a894"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/DshLifecycleTests.swift",
+      "line": 1,
+      "sha256": "5f51018787b3d14dda0d5592e270ff9374516c500e013748ca9689125e9c291b"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/DshStatusMonitorTests.swift",
+      "line": 1,
+      "sha256": "e0a9be932c1f5cb0097d93a49e6a10fc939876b9e4c9bf8301d820d2bc554fa8"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/LaunchAuthorizationBrokerTests.swift",
+      "line": 1,
+      "sha256": "103e930d8688746420b362385ae5763df3081c3318f8f61cb79e63f6499e3c40"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/LoginItemModelTests.swift",
+      "line": 1,
+      "sha256": "6caa4b72e9afd210825027f6d30ed5c29f3b6221f7c82ecdfb0c6a47dcca1965"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/LoopbackHTTPProbeTests.swift",
+      "line": 1,
+      "sha256": "ea8c391a124b17db4e9ae5e1bcf6bd7fe9defa811e36a560ab952870314ff36a"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/MaintenancePreferencesTests.swift",
+      "line": 1,
+      "sha256": "c8289524e7302270dae63342ac4380e6ac8ebed53c87c3ac56e30b991e27f75b"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ProcessExecutorTests.swift",
+      "line": 1,
+      "sha256": "fa4d10318fc65cced8d73ed0de3ad61e8f0cd1b1e7542c3bf9dbd91c77726f52"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/RedactionTests.swift",
+      "line": 1,
+      "sha256": "2a378a6628f568239fc21e063d06c3db25c7a47dc2344d7b2c9589181e7e6609"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/RunnerRequestTests.swift",
+      "line": 1,
+      "sha256": "0458d5d11b122abad7512e066a263bd5250fb50b427a514e95a55d36a4af9678"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ServiceDashboardModelTests.swift",
+      "line": 1,
+      "sha256": "45e08fbc997d8a93743f6a6e0b13b3fbc9bdc2e3ed585432e607ea48f7276b91"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/TmuxProcessAdapterTests.swift",
+      "line": 1,
+      "sha256": "f890f241fa126b835a153b1bddb07514c99a2f3ca0bb432b65d85283fd10fec7"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ToolLocatorTests.swift",
+      "line": 1,
+      "sha256": "ffccfe6c4ef15f36fa4576af0085f65b9c9dacd65d4d7ea06c57f5c130e6d2e8"
+    },
+    {
+      "path": "apps/mac-devpilot/Packages/DevPilotCore/Tests/ProcessFixture/main.c",
+      "line": 1,
+      "sha256": "42a61e204c184579c315c45d1f658cda877a13d43ff685da6f7c11b5e24cb527"
+    },
+    {
+      "path": "apps/mac-devpilot/Tools/DevPilotRunner/main.swift",
+      "line": 1,
+      "sha256": "11c46c78b84890442a366cf293bd00f2edd1d40d33984811c3a683bc67dab7ed"
+    },
+    {
+      "path": "apps/mac-devpilot/Tests/Fixtures/Runner/argv_fixture.py",
+      "line": 1,
+      "sha256": "424e8639eb4ce340683dd2bb79244ea20b18e3ced1ac1ac85122f2ab7b596c36"
+    },
+    {
+      "path": "apps/mac-devpilot/Tests/NativeSettingsHarness/NativeSettingsHarness.swift",
+      "line": 1,
+      "sha256": "766cec70fa3c24c342e4a66fb61720ccdd7bbf67262905fd10933219232f54cd"
+    },
+    {
+      "path": "apps/mac-devpilot/Tests/UITests/MacDevPilotUITests.swift",
+      "line": 1,
+      "sha256": "f7bf471c0c5fe743ce422aabcd7e82fb84d614e3db5ba2dedf241bd888e5f5e3"
+    },
+    {
+      "path": "apps/mac-devpilot/scripts/build-app.sh",
+      "line": 1,
+      "sha256": "be8ea2994751aef1ff430d70b4e9ed1eb30cd9fd2ca5bbc6638ba991a3910184"
+    },
+    {
+      "path": "apps/mac-devpilot/scripts/doctor.sh",
+      "line": 1,
+      "sha256": "0af396dc8d2801c864548975815573a52de3ed5beaf476ecc0b42abf8cae0b76"
+    },
+    {
+      "path": "apps/mac-devpilot/scripts/record-command.py",
+      "line": 1,
+      "sha256": "22ddf6a4e8af02ab3332f2fe224d0ba8b49c743ecbe28f8b1b1023401cc9a7b4"
+    },
+    {
+      "path": "apps/mac-devpilot/scripts/smoke.py",
+      "line": 1,
+      "sha256": "c45e221004076cb85dba1d6921edf66d8acc9ca1033e6d5bf340253bc3776353"
+    },
+    {
+      "path": "apps/mac-devpilot/scripts/verify-native-ui.sh",
+      "line": 1,
+      "sha256": "275c6d009453e4b2a5d3e675b56e864de781943d908ecca7d928be0c5c937f7f"
+    },
+    {
+      "path": "apps/mac-devpilot/scripts/verify-settings-window.py",
+      "line": 1,
+      "sha256": "cc23795dc4d3e490bfe55ffee104aa25fe881b6cb9e89161a008edba67e5c4d0"
+    },
+    {
+      "path": "apps/mac-devpilot/scripts/verify-tmux-argv.py",
+      "line": 1,
+      "sha256": "ae23ce2a7e799497d2a36e63edf17d1cf3c12d7f0dcfc27afd099b5dfa47c3b6"
+    },
+    {
+      "path": "apps/mac-devpilot/scripts/verify.sh",
+      "line": 1,
+      "sha256": "1c4a7d5749f5c2e125a2eaf78a9eb075996355d6f3d25d6d69c0987aa119e709"
+    }
+  ],
+  "previews": [
+    {
+      "path": "apps/mac-devpilot/docs/evidence/Lifecycle/UI/menu-all-hidden.png",
+      "sha256": "680906710434790d841d2ffe1d95f4ebcc304b42d5799de91f290b62a4285e0f"
+    },
+    {
+      "path": "apps/mac-devpilot/docs/evidence/Lifecycle/UI/menu-running-dark.png",
+      "sha256": "138920a71101b7cc0bc8f3fd0a70109baeda611490569b1fb598dbb92e1cc8d6"
+    },
+    {
+      "path": "apps/mac-devpilot/docs/evidence/Lifecycle/UI/menu-running-light.png",
+      "sha256": "a038b6ee2ce863ce53e96f00e3e9b39541c7d3ee4e20446eb859b5913771728e"
+    },
+    {
+      "path": "apps/mac-devpilot/docs/evidence/Lifecycle/UI/menu-stopped-light.png",
+      "sha256": "cd62f812316d6cd6c09c9d3e4de07effff6e93928d2f4cf8add340c1020d91b5"
+    },
+    {
+      "path": "apps/mac-devpilot/docs/evidence/Lifecycle/UI/settings-dsh-dark.png",
+      "sha256": "6a2368aa2031f98e9eee561b797c9bce10dcdc007f31d2d98d2617ed8cdda302"
+    },
+    {
+      "path": "apps/mac-devpilot/docs/evidence/Lifecycle/UI/settings-dsh-light.png",
+      "sha256": "1c0e7f98f42e540356309ceef62953e7b0340735154146fbd973dded6bdb3ff2"
+    },
+    {
+      "path": "apps/mac-devpilot/docs/evidence/Lifecycle/UI/settings-general-dark.png",
+      "sha256": "a943e0124d124a6c4fccf1ab31f2016bafbf6fe58d889feebb0710b09685d18b"
+    },
+    {
+      "path": "apps/mac-devpilot/docs/evidence/Lifecycle/UI/settings-general-light.png",
+      "sha256": "a085e5bce2fbbf39a9519bb50627a01ae898d9783141654b565a8918ab1d2f82"
+    }
+  ],
+  "review": "apps/mac-devpilot/docs/evidence/Lifecycle/review.md",
+  "resolvedFailures": [
+    "Darwin unavailable macro replaced with documented proc path bound; missing inner try corrected.",
+    "Physical /private/tmp vs Foundation /tmp fixture comparison now verifies device/inode; runtime NVM bin URLs normalized.",
+    "Stop alert dismissal binding no longer clears confirmation before the action consumes it; native Stop/Cancel both tested.",
+    "Shared menu refresh publishes before completing so startup sees a joined query result; cancellation races covered.",
+    "Controlled tool discovery includes valid user/NVM tools; Stop-only standalone pnpm proof recognizes current external session.",
+    "Cooperative accessory activation left a visible non-key window; explicit documented activation after fronting passes exact production presenter harness.",
+    "Bundle smoke no longer launches production App; UI harness uses isolated preferences/login/services and fresh completion reports."
+  ],
+  "limitations": [
+    "Actual menu-bar click and VoiceOver not automated; native settings presenter and native Stop/Cancel actions are verified in an isolated fake-backed accessory App.",
+    "Real SMAppService registration is not exercised or enabled; UI reports the actual OS state when the user toggles it.",
+    "No real Colima or dsh lifecycle mutation; real existing service only receives read-only prepareStop.",
+    "Failed dsh start without an associated listener cannot be safely stopped through this controller; unknown session preserved.",
+    "Residual OS process/path check-to-action races remain; proof rechecks narrow them but are not atomic.",
+    "Intel and macOS 14 runtime unverified; both architectures are compiled. Local ad-hoc package only, no notarization/publication.",
+    "Generic Runner authenticated IPC, ownership persistence, arbitrary YAML lifecycle and full DP-05/06/08 gates remain incomplete."
+  ],
+  "sideEffects": {
+    "realServiceActions": false,
+    "loginRegistered": false,
+    "businessLogsRead": false,
+    "dshSourceOrProfilesModified": false,
+    "committed": false,
+    "pushed": false,
+    "published": false
+  }
+}

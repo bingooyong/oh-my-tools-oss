@@ -1,0 +1,32 @@
+name: Mac DevPilot
+
+on:
+  pull_request:
+    paths:
+      - 'apps/mac-devpilot/**'
+      - '.github/workflows/mac-devpilot.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/mac-devpilot/**'
+      - '.github/workflows/mac-devpilot.yml'
+
+jobs:
+  native-scaffold:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record native toolchain
+        run: apps/mac-devpilot/scripts/doctor.sh
+      - name: Core tests
+        run: apps/mac-devpilot/scripts/verify.sh unit
+      - name: Debug and Release for both architectures
+        run: apps/mac-devpilot/scripts/verify.sh build
+      - name: Verify bundle and fail-closed helper without a GUI session
+        run: apps/mac-devpilot/scripts/verify.sh bundle
+      - name: Upload local verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-devpilot-scaffold-evidence
+          path: apps/mac-devpilot/build/evidence/
