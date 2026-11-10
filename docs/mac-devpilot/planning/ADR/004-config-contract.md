@@ -1,10 +1,14 @@
 # ADR-004：类型化 YAML、只读未知版本与安全写回
 
-状态：规划决策。参考 PRD/SDD §2.6、§5 和示例 YAML。
+状态：实施中，2026-11-09。参考 PRD/SDD §2.6、§5 和示例 YAML。
 
 ## 决策
 
-使用 Codable + 真正 YAML parser；按原 PRD 评估 Yams YAMLDecoder/YAMLEncoder。候选 6.2.2 不是已锁定版本；DP-02 先核验官方 release、MIT 许可证、Swift 6/macOS 14 兼容性，随后精确锁定并保存 Package.resolved/许可证证据。本轮不安装依赖。
+使用 Codable + Yams YAMLDecoder/YAMLEncoder。DP-02 已核实官方 6.2.2 release 和 MIT 许可证，精确锁定提交 `a27b21e0c81c5bf42049b897a62aaf387e80f279` 并生成 Package.resolved；编译/测试证据由阶段验收记录提供。许可证副本在 `apps/mac-devpilot/docs/licenses/`。
+
+采用两遍解析：先用该固定版本随附的 CYaml 事件接口限制输入 1 MiB、嵌套 32 层和 50,000 个事件，并拒绝 alias/anchor/显式 tag/多文档；再用 Yams Node 校验与严格 Codable 解码。固定版本 CYaml 自带进程全局的 1000 层默认限制，本应用不修改它；产品的更低深度限制由每次解析独立计算。不能用树生成后的深度检查防止树生成期间栈耗尽。允许示例中的 flow arrays 和带引号的普通参数，不用字符串黑名单代替 YAML parser。
+
+Yams 不公开事件 API，且 CYaml 不是独立公开 product。本阶段有意使用 `internal import CYaml`，只耦合固定提交中的内部模块，不引用 `.build` 路径或泄露 CYaml 类型到公共接口。SwiftPM 和 Xcode 编译必须验证模块可见性；任何 Yams/Xcode 升级必须重验此边界。详见 DP-02 `research/yams.md`。
 
 schemaVersion=1 采用严格字段集合、区分 kind 的 enum、唯一 serviceID、合法端口/时间范围和白名单变量。P0 只允许 colima/tmuxProcess；未知 kind 不进入可执行路径。
 
@@ -22,4 +26,9 @@ schemaVersion=1 采用严格字段集合、区分 kind 的 enum、唯一 service
 
 ## 验证
 
-DP-02 测 schema/token/URL/信任摘要；DP-08 测真实 YAML parser、重复键、未知字段、写入中断、备份恢复、外部冲突与新版本只读。DP-07 的 UI 不自行解释配置。
+DP-02 提前交付真实 YAML parser、重复键/未知字段拒绝、schema/token/URL/信任摘要；DP-08 在此基础上测试文件写入中断、备份恢复、外部冲突与新版本只读保留。DP-07 的 UI 不自行解释配置。
+
+## 版本基线与配置导出
+
+v1 无历史版本，不能编造 v0 迁移。提供明确版本分派接口；只有登记且测试过的迁移可写回，写前备份、失败恢复。未支持的新旧版本均保持只读。
+导出为可移植 YAML，预览敏感 env 替换项；不包含 state/ownership/nonce/信任材料。重新导入需要校验和重新授权，不能直接启动。DP-08 建模型，DP-07 做文件选择/预览交互。

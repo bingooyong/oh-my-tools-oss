@@ -2,7 +2,7 @@
 
 日期：2026-11-09。规划基于用户指定的四份输入文件，使用本机 Trellis 0.6.17。
 
-本轮交付是可执行计划：1 个父任务、DP-00～DP-10 共 11 个子任务、33 个实施切片。任务均为 `planning`；尚未运行 WP0 审计、编写产品代码或执行产品测试。
+规划基线包含 1 个父任务、DP-00～DP-10 共 11 个子任务、33 个实施切片。2026-11-09 用户要求 `review and start` 后已进入实施：DP-00 只读基线、DP-02 领域/配置契约、DP-03 受控执行与诊断、DP-04 Colima 适配器完成并归档；DP-01 构建、启动与 accessory policy 通过，菜单/设置点击验收仍未通过。DP-05 纯 Core 授权/只读切片已开始；ADR-005 不解除 ADR-003 的身份/配置前置，完整生命周期仍需 DP-06、DP-08。
 
 ## 阅读入口
 
@@ -17,6 +17,7 @@
 | [安全合同](planning/SECURITY.md) | 进程、配置、命令与测试隔离约束 |
 | [视觉合同草案](planning/DESIGN.md) | 八画板到 SwiftUI 的映射；不是 Stitch 生成稿 |
 | [验收账本](planning/ACCEPTANCE.md) | G-01～G-12 的证据格式与当前状态 |
+| [规划校验记录](planning/PLAN-VALIDATION.md) | Trellis、DAG、覆盖与独立复核结果 |
 
 ## 产品目标与范围
 
@@ -82,8 +83,8 @@ Trellis 父子任务只表达归属，**不会自动阻止依赖未完成的任�
 
 | 事项 | 当前结论 | 关闭任务 |
 | --- | --- | --- |
-| macOS、Xcode、Swift、CLI 版本与安装状态 | 未运行 WP0，待探测 | DP-00 |
-| dsh 目录、脚本参数、补丁语义、真实端口/health endpoint | 示例信息，非已验证事实 | DP-00；真实运行验证 DP-09 |
+| macOS、Xcode、Swift、CLI 版本与安装状态 | macOS 26.6.2 arm64、Xcode 27.2、Swift 6.4.2；详见 baseline.md | DP-00 已完成 |
+| dsh 目录、脚本参数、补丁语义、真实端口/health endpoint | 目录/参数/补丁存在已查；现有 3080 外部占用；补丁语义/health 运行结果待确认 | DP-00；后续 DP-05/09 |
 | tmux 多 argv 是否直接执行 Runner | 必须对目标版本做隔离实验 | DP-05 |
 | Yams 版本、MIT 许可证及 Swift 6 兼容性 | 文档指定候选；未安装、未锁定 | DP-02 |
 | Stitch 画板与 CC Switch 截图 | 本轮未提供可读取产物 | DP-07；先用明确标注的视觉合同草案 |
@@ -94,11 +95,11 @@ Trellis 父子任务只表达归属，**不会自动阻止依赖未完成的任�
 
 ## 后续入口
 
-实施从 [DP-00](../../.trellis/tasks/11-09-dp-00-baseline/prd.md) 开始。先查看任务并验证上下文：
+基线审计已完成：[DP-00](../../.trellis/tasks/archive/2026-11/11-09-dp-00-baseline/prd.md)。当前从 DP-01 继续，查看任务和上下文：
 
 ```sh
 python3 .trellis/scripts/task.py list
-python3 .trellis/scripts/task.py validate .trellis/tasks/11-09-dp-00-baseline
+python3 .trellis/scripts/task.py validate .trellis/tasks/11-09-dp-01-native-scaffold
 ```
 
-本轮不执行 `task.py start`，不将产品父任务归档为 completed。规划完成与产品完成分别报告。
+已执行 DP-00/DP-01 的 task.py start；父任务在完整产品验收前不归档。DP-00 归档未触发提交；规划、骨架和产品的验证结论分别报告。
