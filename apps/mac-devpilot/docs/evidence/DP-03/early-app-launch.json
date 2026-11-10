@@ -1,0 +1,97 @@
+{
+  "recordedAtUTC": "2026-11-09T07:13:05.731110+00:00",
+  "scope": "User-requested early Release build/package/launch checkpoint; DP-03 tests still in progress",
+  "artifact": {
+    "app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/MacDevPilot.app",
+    "zip": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/MacDevPilot-0.1.0-macos-universal-20261109-150909.zip",
+    "sha256": "ccf923d3c802c5897afc4552327b2d64230d734fe06749d63630b3f027ed40cf",
+    "signature": "ad-hoc verified",
+    "architectures": [
+      "arm64",
+      "x86_64"
+    ],
+    "configuration": "Release",
+    "scope": "launchable menu bar scaffold; DP-03 not yet fully tested"
+  },
+  "build": {
+    "command": [
+      "xcodebuild",
+      "-project",
+      "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+      "-scheme",
+      "MacDevPilot",
+      "-configuration",
+      "Release",
+      "-destination",
+      "generic/platform=macOS",
+      "-derivedDataPath",
+      "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release",
+      "-clonedSourcePackagesDirPath",
+      "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SourcePackages",
+      "-skipPackageUpdates",
+      "ARCHS=arm64 x86_64",
+      "ONLY_ACTIVE_ARCH=NO",
+      "CODE_SIGNING_ALLOWED=NO",
+      "SDK_STAT_CACHE_ENABLE=NO",
+      "build"
+    ],
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+    "startedAtUTC": "2026-11-09T07:05:27.235890+00:00",
+    "durationSeconds": 137.752,
+    "os": "26.6.2",
+    "arch": "arm64",
+    "exitCode": 0,
+    "result": "PASS",
+    "outputFile": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/local-Release.txt",
+    "outputSHA256": "013692385c417c7805f04de8363d7f71334a2448aaf54b1cfd91c48ec485bfa0",
+    "outputTail": [
+      "Validate /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release/Build/Products/Release/MacDevPilot.app (in target 'MacDevPilot' from project 'MacDevPilot')",
+      "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "    builtin-validationUtility /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release/Build/Products/Release/MacDevPilot.app -no-validate-extension -infoplist-subpath Contents/Info.plist",
+      "",
+      "Touch /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release/Build/Products/Release/MacDevPilot.app (in target 'MacDevPilot' from project 'MacDevPilot')",
+      "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "    /usr/bin/touch -c /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release/Build/Products/Release/MacDevPilot.app",
+      "",
+      "RegisterWithLaunchServices /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release/Build/Products/Release/MacDevPilot.app (in target 'MacDevPilot' from project 'MacDevPilot')",
+      "    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot",
+      "    builtin-lsregisterurl --record-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release/Build/Intermediates.noindex/XCBuildData/registered-launchservices.txt -- /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister -f -R -trusted /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release/Build/Products/Release/MacDevPilot.app",
+      "",
+      "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release/Build/Intermediates.noindex/ExplicitPrecompiledModules",
+      "",
+      "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules",
+      "",
+      "PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release/SDKExplicitPrecompiledModules",
+      "",
+      "** BUILD SUCCEEDED **",
+      ""
+    ]
+  },
+  "helperRetry": {
+    "command": [
+      "python3",
+      "-c",
+      "import subprocess; r=subprocess.run([\"apps/mac-devpilot/build/MacDevPilot.app/Contents/Helpers/DevPilotRunner\",\"--version\"],capture_output=True,text=True,timeout=30); print(r.stdout); print(r.stderr); raise SystemExit(r.returncode)"
+    ],
+    "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+    "startedAtUTC": "2026-11-09T07:11:24.386345+00:00",
+    "durationSeconds": 0.081,
+    "os": "26.6.2",
+    "arch": "arm64",
+    "exitCode": 0,
+    "result": "PASS",
+    "outputFile": "apps/mac-devpilot/build/evidence/menu-app-helper-retry.txt",
+    "outputSHA256": "05dabf093078a0b9ed06e8385e528e18ee0596c1ada390e0a1e662b36cf08b98",
+    "outputTail": [
+      "DevPilotRunner 0.1.0",
+      "",
+      ""
+    ]
+  },
+  "launchedProcess": {
+    "pid": 3329,
+    "path": "apps/mac-devpilot/build/MacDevPilot.app/Contents/MacOS/MacDevPilot"
+  },
+  "menuLabel": "hammer icon and DevPilot text",
+  "interactiveValidation": "Not claimed; packaged App launched via open, process confirmed; prior XCUITest click gap remains"
+}
