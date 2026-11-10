@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/mac-devpilot/native/processes.md", "reason": "进程回收与严格路径校验合同"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "原生构建和隔离边界"}

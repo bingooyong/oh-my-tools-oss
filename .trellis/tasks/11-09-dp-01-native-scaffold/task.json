@@ -3,16 +3,16 @@
   "name": "dp-01-native-scaffold",
   "title": "DP-01 Swift 原生工程与构建基建",
   "description": "在 apps/mac-devpilot 建立与 ToolDock 隔离的 macOS 原生应用、Core Package 和 Runner target。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": "fullstack",
   "scope": "mac-devpilot",
-  "package": null,
+  "package": "mac-devpilot",
   "priority": "P0",
   "creator": "lvyong",
   "assignee": "lvyong",
   "createdAt": "2026-11-09",
   "completedAt": null,
-  "branch": null,
+  "branch": "feat/mac-devpilot",
   "base_branch": "main",
   "worktree_path": null,
   "commit": null,
@@ -29,11 +29,14 @@
     "apps/mac-devpilot/docs/",
     "原生 macOS CI 工作流"
   ],
-  "notes": "仅规划；未运行 task.py start。前置依赖需人工核验，Trellis 父子关系不负责 DAG 调度。",
+  "notes": "构建、启动、Dock accessory policy 通过；原生菜单项匹配但不可点击（0×0/not hittable），设置交互未通过。ADR-005 允许纯 Core 独立推进。",
   "meta": {
     "task_id": "DP-01",
     "depends_on": "DP-00",
-    "planning_only": "true",
-    "planned_root": "apps/mac-devpilot"
+    "planning_only": "false",
+    "planned_root": "apps/mac-devpilot",
+    "implementation": "scaffold-verified",
+    "verification": "apps/mac-devpilot/docs/ACCEPTANCE.md",
+    "pending": "XCUITest exit 65: matched MenuBarItem has zero frame and is not hittable; Settings unverified"
   }
 }

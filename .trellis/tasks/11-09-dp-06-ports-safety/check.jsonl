@@ -1,6 +1,9 @@
 {"file": "AGENTS.md", "reason": "仓库约束与已有工作树保护"}
-{"file": "docs/mac-devpilot/Mac-DevPilot-PRD-SDD-V1.0.md", "reason": "权威 PRD/SDD 与 G-01～G-12"}
+{"file": ".trellis/tasks/11-09-mac-devpilot/research/source-01-requirements.md", "reason": "原文 §0～3：目标、功能、生命周期、安全与 UI；完整原文分段，无截断"}
+{"file": ".trellis/tasks/11-09-mac-devpilot/research/source-02-sdd-and-dag.md", "reason": "原文 §4～6：架构、配置与原始 DAG；完整原文分段，无截断"}
+{"file": ".trellis/tasks/11-09-mac-devpilot/research/source-03-acceptance.md", "reason": "原文 §7～11：完整门禁、测试、性能与资料；完整原文分段，无截断"}
 {"file": "docs/mac-devpilot/Mac-DevPilot-Codex-Trellis-Execution-Prompt.md", "reason": "WP0 只读边界与执行证据规则"}
 {"file": "docs/mac-devpilot/planning/SECURITY.md", "reason": "跨任务不可降低的安全要求"}
 {"file": "docs/mac-devpilot/planning/ADR/003-task-order-and-scope.md", "reason": "对原始 DAG 和范围冲突的显式决策"}
 {"file": "docs/mac-devpilot/planning/TRACEABILITY.md", "reason": "需求、用例与门禁覆盖索引"}
+{"file": "docs/mac-devpilot/planning/ADR/002-process-ownership.md", "reason": "一次性启动授权与按动作的所有权证据矩阵"}

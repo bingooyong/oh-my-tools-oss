@@ -1,0 +1,31 @@
+{
+  "id": "dp05-runtime-regressions",
+  "name": "dp05-runtime-regressions",
+  "title": "DP-05 验证回归：管道回收与文件URL",
+  "description": "修复正常执行完成早于DispatchIO关闭FD的竞态；拒绝文件URL中的编码NUL且保留合法字面百分号文件名。独立回归验证，不改真实服务。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P2",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-10",
+  "completedAt": "2026-11-10",
+  "branch": "feat/mac-devpilot",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-09-dp-05-tmux-dsh",
+  "relatedFiles": [
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ProcessExecutor.swift",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PathResolver.swift",
+    "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ProcessExecutorTests.swift",
+    "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ToolLocatorTests.swift"
+  ],
+  "notes": "Final 100 tests / 9 suites, four builds, bundle, static checks and independent review passed. Evidence: apps/mac-devpilot/docs/evidence/DP-05/verification.json",
+  "meta": {}
+}
