@@ -1,0 +1,566 @@
+{
+  "schemaVersion": 1,
+  "feature": "Smart Break inside Mac DevPilot",
+  "recordedAtUTC": "2026-11-12T11:17:10.082417+00:00",
+  "delivery": "local-candidate; physical-scenario acceptance pending",
+  "taskStatus": "in_progress",
+  "platform": {
+    "macOS": "26.6.2",
+    "architecture": "arm64",
+    "xcode": "27.2",
+    "swift": "6.4.2",
+    "realDisplayCount": 1
+  },
+  "core": {
+    "tests": 494,
+    "suites": 47,
+    "smartBreakTests": 32,
+    "smartBreakSuites": 3,
+    "result": "PASS"
+  },
+  "commands": {
+    "smart-break-core-all": {
+      "command": [
+        "swift",
+        "test",
+        "--package-path",
+        "apps/mac-devpilot/Packages/DevPilotCore",
+        "-Xswiftc",
+        "-warnings-as-errors",
+        "--no-parallel"
+      ],
+      "cwd": "<repo>",
+      "startedAtUTC": "2026-11-12T10:48:34.407628+00:00",
+      "durationSeconds": 53.386,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/smart-break-core-all.txt",
+      "outputSHA256": "de881833a6468441a7a4010995870879477bb3003c7d795af2a6b14239b2d892"
+    },
+    "local-Debug": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "<repo>/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Debug",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "<repo>/apps/mac-devpilot/build/Local-Debug",
+        "-clonedSourcePackagesDirPath",
+        "<repo>/apps/mac-devpilot/build/SourcePackages",
+        "-skipPackageUpdates",
+        "ARCHS=arm64 x86_64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "SDK_STAT_CACHE_ENABLE=NO",
+        "build"
+      ],
+      "cwd": "<repo>/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-12T11:04:40.901179+00:00",
+      "durationSeconds": 15.468,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "<repo>/apps/mac-devpilot/build/evidence/local-Debug.txt",
+      "outputSHA256": "fdc7f9f232b651a8807ab59d8ea8806f232b6ae9e01b7131036e2966187c752d"
+    },
+    "local-Release": {
+      "command": [
+        "xcodebuild",
+        "-project",
+        "<repo>/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Release",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "<repo>/apps/mac-devpilot/build/Local-Release",
+        "-clonedSourcePackagesDirPath",
+        "<repo>/apps/mac-devpilot/build/SourcePackages",
+        "-skipPackageUpdates",
+        "ARCHS=arm64 x86_64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "SDK_STAT_CACHE_ENABLE=NO",
+        "build"
+      ],
+      "cwd": "<repo>/apps/mac-devpilot",
+      "startedAtUTC": "2026-11-12T10:55:24.139953+00:00",
+      "durationSeconds": 87.657,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "<repo>/apps/mac-devpilot/build/evidence/local-Release.txt",
+      "outputSHA256": "aea5f9d5732916261ac8a00a22afc6bbad3c6bda003aca665eecf58619da7dda"
+    },
+    "smart-break-native-final": {
+      "command": [
+        "python3",
+        "apps/mac-devpilot/scripts/verify-smart-break.py",
+        "--output-dir",
+        "apps/mac-devpilot/build/evidence/smart-break-final"
+      ],
+      "cwd": "<repo>",
+      "startedAtUTC": "2026-11-12T11:15:16.985269+00:00",
+      "durationSeconds": 20.732,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/smart-break-native-final.txt",
+      "outputSHA256": "4c2815240b2ae3e28e5c3ddaf942c8b150b52015aedef3419ac66dd4a0435f58"
+    },
+    "smart-break-full-durations": {
+      "command": [
+        "python3",
+        "apps/mac-devpilot/scripts/verify-smart-break.py",
+        "--full-durations",
+        "--output-dir",
+        "apps/mac-devpilot/build/evidence/smart-break-durations"
+      ],
+      "cwd": "<repo>",
+      "startedAtUTC": "2026-11-12T11:10:07.365269+00:00",
+      "durationSeconds": 263.882,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/smart-break-full-durations.txt",
+      "outputSHA256": "410c9f61a7e9681280cfedaa1b2e5048aa3359dc02daaaff101e3289d2d7da68"
+    },
+    "smart-break-settings-regression": {
+      "command": [
+        "python3",
+        "apps/mac-devpilot/scripts/verify-settings-window.py"
+      ],
+      "cwd": "<repo>",
+      "startedAtUTC": "2026-11-12T11:04:22.224942+00:00",
+      "durationSeconds": 22.732,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/smart-break-settings-regression.txt",
+      "outputSHA256": "42465d873a96c70bb2f49a937e95b3fb6948c00ef2b6d1aaee6bf1f6508e0222"
+    },
+    "smart-break-package": {
+      "command": [
+        "python3",
+        "apps/mac-devpilot/scripts/package-release.py",
+        "--output-dir",
+        "apps/mac-devpilot/build/SmartBreakCandidate-20261112"
+      ],
+      "cwd": "<repo>",
+      "startedAtUTC": "2026-11-12T11:04:11.459236+00:00",
+      "durationSeconds": 14.772,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputFile": "apps/mac-devpilot/build/evidence/smart-break-package.txt",
+      "outputSHA256": "3a02b41e5f783d644475f973365fef0927ed8c410e76e62b994271d30e70a87c"
+    }
+  },
+  "staticChecks": {
+    "startedAtUTC": "2026-11-12T11:16:43.137903+00:00",
+    "result": "PASS",
+    "checks": [
+      {
+        "command": [
+          "xcrun",
+          "swift-format",
+          "lint",
+          "--strict",
+          "apps/mac-devpilot/Apps/MacDevPilot/BreakOverlayCoordinator.swift",
+          "apps/mac-devpilot/Apps/MacDevPilot/SmartBreakController.swift",
+          "apps/mac-devpilot/Apps/MacDevPilot/SmartBreakDetectors.swift",
+          "apps/mac-devpilot/Apps/MacDevPilot/SmartBreakViews.swift",
+          "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakPreferences.swift",
+          "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakScheduler.swift",
+          "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakSettings.swift",
+          "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartPauseEngine.swift",
+          "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/SmartBreakPreferencesTests.swift",
+          "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/SmartBreakSchedulerTests.swift",
+          "apps/mac-devpilot/Tests/NativeSmartBreakHarness/NativeSmartBreakHarness.swift",
+          "apps/mac-devpilot/Apps/MacDevPilot/MacDevPilotApp.swift",
+          "apps/mac-devpilot/Apps/MacDevPilot/ServiceMenuView.swift",
+          "apps/mac-devpilot/Apps/MacDevPilot/SettingsWindowController.swift"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 0.398,
+        "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "command": [
+          "ruff",
+          "check",
+          "apps/mac-devpilot/scripts/verify-smart-break.py",
+          "apps/mac-devpilot/scripts/package-release.py",
+          "apps/mac-devpilot/scripts/verify-ports-ui.py",
+          "apps/mac-devpilot/scripts/verify-settings-window.py"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 0.059,
+        "outputSHA256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18"
+      },
+      {
+        "command": [
+          "ruff",
+          "format",
+          "--check",
+          "apps/mac-devpilot/scripts/verify-smart-break.py",
+          "apps/mac-devpilot/scripts/package-release.py",
+          "apps/mac-devpilot/scripts/verify-ports-ui.py",
+          "apps/mac-devpilot/scripts/verify-settings-window.py"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 0.015,
+        "outputSHA256": "177f260a5645724013185e4b140c7045cc39e56c0c97b120f5cb23599f85f0de"
+      },
+      {
+        "command": [
+          "plutil",
+          "-lint",
+          "apps/mac-devpilot/MacDevPilot.xcodeproj/project.pbxproj",
+          "apps/mac-devpilot/Apps/MacDevPilot/Info.plist"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 0.01,
+        "outputSHA256": "b607d25100f09e06b4b6c76f4b32dba963f49a3823bc10a73985e15140f2026b"
+      },
+      {
+        "command": [
+          "git",
+          "diff",
+          "--check"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 0.02,
+        "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "command": [
+          "python3",
+          ".trellis/scripts/task.py",
+          "validate",
+          ".trellis/tasks/11-12-smart-break"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 0.095,
+        "outputSHA256": "e9de9e9b78bb653b2e20df8cf7a8c0735cdefee2ac5a1fd8f65c149025428b6d"
+      }
+    ]
+  },
+  "native": {
+    "assertions": [
+      "SB001 disabled without observers",
+      "SB001 no startup overlay",
+      "SB019 camera metadata does not request authorization",
+      "real workspace/display observer registration",
+      "real observer teardown",
+      "SB002 enable schedules",
+      "SB003 real native full-screen overlay visible",
+      "SB018 real primary display frame",
+      "SB020 repeated request retains one native session",
+      "simulated topology: awake primary can present",
+      "simulated topology: sleeping primary is not silently replaced",
+      "simulated topology: all displays uses awake secondary",
+      "simulated topology: final mirror guard always refuses",
+      "early finish disabled preserves overlay",
+      "native focused-window Escape remains emergency exit",
+      "SB006 disable synchronously dismisses and stops",
+      "SB017 re-enable starts full work cycle",
+      "SB007 meeting mode prevents manual and automatic presentation",
+      "SB013 pause freezes remaining work",
+      "SB012 resume grace",
+      "SB012 no immediate recovery pop-up",
+      "SB009 injected camera closes native overlay",
+      "SB010 injected mirror blocks presentation",
+      "restart preserves indefinite pause without restoring break",
+      "SB016 termination absorbs stale callbacks and actions",
+      "fresh signal regression setup",
+      "delayed zero-warning tick rechecks camera before opening",
+      "real timer starts native break",
+      "real production timer advances countdown",
+      "active countdown does not poll sensors each second",
+      "disabled remains stopped after timer wake",
+      "disabled performs no background sampling",
+      "real controller owns observers at App termination"
+    ],
+    "defaultPreferencesUsed": false,
+    "notRunRealScenarios": [
+      "camera-in-use transition",
+      "physical display mirroring",
+      "external display hotplug/multiple screens",
+      "system sleep/wake and lock",
+      "Intel and macOS14 runtime",
+      "real meeting application transition"
+    ],
+    "performanceSample": {
+      "additionalSensorSamples": 0,
+      "note": "Owned native overlay with real timer; injected sensor, short sample, not a device benchmark.",
+      "processCPUSeconds": 0.016573,
+      "wallSeconds": 2.349589208344696
+    },
+    "realServicesOrLoginMutated": false,
+    "realSystemProbe": {
+      "cameraAuthorizationAfter": 0,
+      "cameraAuthorizationBefore": 0,
+      "cameraInUse": false,
+      "cameraKnown": true,
+      "displayMirroring": false,
+      "externalDisplay": false,
+      "frontmostAvailable": true,
+      "idleReadable": true,
+      "mediaCapturePerformed": false,
+      "observerCountWhileEnabled": 13,
+      "screenCount": 1,
+      "standardFullScreen": false
+    },
+    "result": "PASS",
+    "simulatedTransitions": [
+      "camera-in-use",
+      "display-mirroring",
+      "elapsed work",
+      "manual deadlines"
+    ],
+    "terminationBefore": {
+      "idleDetectionDisabledInTestOnly": true,
+      "observerCount": 13,
+      "phase": "breakActive",
+      "realSystemMonitor": true,
+      "windowCount": 1
+    },
+    "terminationClosedWindows": true,
+    "terminationRemovedObservers": true,
+    "terminationStoppedScheduler": true
+  },
+  "fullDurations": {
+    "assertions": [
+      "SB001 disabled without observers",
+      "SB001 no startup overlay",
+      "SB019 camera metadata does not request authorization",
+      "real workspace/display observer registration",
+      "real observer teardown",
+      "SB002 enable schedules",
+      "SB003 real native full-screen overlay visible",
+      "SB018 real primary display frame",
+      "SB020 repeated request retains one native session",
+      "simulated topology: awake primary can present",
+      "simulated topology: sleeping primary is not silently replaced",
+      "simulated topology: all displays uses awake secondary",
+      "simulated topology: final mirror guard always refuses",
+      "early finish disabled preserves overlay",
+      "native focused-window Escape remains emergency exit",
+      "SB006 disable synchronously dismisses and stops",
+      "SB017 re-enable starts full work cycle",
+      "SB007 meeting mode prevents manual and automatic presentation",
+      "SB013 pause freezes remaining work",
+      "SB012 resume grace",
+      "SB012 no immediate recovery pop-up",
+      "SB009 injected camera closes native overlay",
+      "SB010 injected mirror blocks presentation",
+      "restart preserves indefinite pause without restoring break",
+      "SB016 termination absorbs stale callbacks and actions",
+      "fresh signal regression setup",
+      "delayed zero-warning tick rechecks camera before opening",
+      "real timer starts native break",
+      "real production timer advances countdown",
+      "active countdown does not poll sensors each second",
+      "disabled remains stopped after timer wake",
+      "disabled performs no background sampling",
+      "real 1-minute break starts with one native window",
+      "real 1-minute break completes and closes automatically",
+      "real 3-minute break starts with one native window",
+      "real 3-minute break completes and closes automatically"
+    ],
+    "defaultPreferencesUsed": false,
+    "fullDurationRuns": [
+      {
+        "completedHistory": true,
+        "configuredSeconds": 60,
+        "elapsedSeconds": 60.220815583335934,
+        "signals": "injected; real monotonic clock, production timer and AppKit windows",
+        "windowCountAfterCompletion": 0
+      },
+      {
+        "completedHistory": true,
+        "configuredSeconds": 180,
+        "elapsedSeconds": 180.81257237499813,
+        "signals": "injected; real monotonic clock, production timer and AppKit windows",
+        "windowCountAfterCompletion": 0
+      }
+    ],
+    "notRunRealScenarios": [
+      "camera-in-use transition",
+      "physical display mirroring",
+      "external display hotplug/multiple screens",
+      "system sleep/wake and lock",
+      "Intel and macOS14 runtime",
+      "real meeting application transition"
+    ],
+    "performanceSample": {
+      "additionalSensorSamples": 0,
+      "note": "Owned native overlay with real timer; injected sensor, short sample, not a device benchmark.",
+      "processCPUSeconds": 0.050936,
+      "wallSeconds": 2.3310115833301097
+    },
+    "realServicesOrLoginMutated": false,
+    "realSystemProbe": {
+      "cameraAuthorizationAfter": 0,
+      "cameraAuthorizationBefore": 0,
+      "cameraInUse": false,
+      "cameraKnown": true,
+      "displayMirroring": false,
+      "externalDisplay": false,
+      "frontmostAvailable": true,
+      "idleReadable": true,
+      "mediaCapturePerformed": false,
+      "observerCountWhileEnabled": 13,
+      "screenCount": 1,
+      "standardFullScreen": false
+    },
+    "result": "PASS",
+    "simulatedTransitions": [
+      "camera-in-use",
+      "display-mirroring",
+      "elapsed work",
+      "manual deadlines"
+    ],
+    "terminationClosedWindows": true,
+    "terminationRemovedObservers": true,
+    "terminationStoppedScheduler": true
+  },
+  "interactiveExit": {
+    "terminationClosedWindows": true,
+    "terminationRemovedObservers": true,
+    "terminationStoppedScheduler": true
+  },
+  "computerUse": {
+    "surface": "isolated native SettingsView with synthetic sensors/preferences",
+    "verified": [
+      "enable switch -> working",
+      "60-minute work preset",
+      "3-minute break preset",
+      "meeting15 -> paused",
+      "resume -> grace",
+      "disable -> disabled; pause menus disabled"
+    ],
+    "notVerified": [
+      "fixture Command-Q had no effect (no standard main menu)",
+      "closing settings produced AX timeout; not counted as process-exit proof",
+      "production MenuBarExtra hit testing and rendered status badge"
+    ]
+  },
+  "package": {
+    "schemaVersion": 1,
+    "product": "Mac DevPilot",
+    "version": "0.1.0",
+    "buildNumber": "1",
+    "tag": null,
+    "sourceCommit": "92e18a43847a1efdc418bd3d3293b3c7f0fc1b77",
+    "sourceDirty": true,
+    "createdAtUTC": "2026-11-12T11:04:26.169018+00:00",
+    "minimumMacOS": "14.0",
+    "signing": "ad-hoc",
+    "notarized": false,
+    "executables": {
+      "Contents/MacOS/MacDevPilot": {
+        "architectures": [
+          "arm64",
+          "x86_64"
+        ],
+        "sha256": "83dff6c6812347c14055ad96ed46b61ddcdb13cc656ae5b246492e15fb530fd6"
+      },
+      "Contents/Helpers/DevPilotRunner": {
+        "architectures": [
+          "arm64",
+          "x86_64"
+        ],
+        "sha256": "b9698ef991d46729545be95a945cbdce46d870d9b2384ac974c5c01b39f78ddd"
+      }
+    },
+    "payload": [
+      "Applications",
+      "INSTALL.md",
+      "MacDevPilot-Service-Configuration-AI-Prompt.md",
+      "MacDevPilot.app",
+      "SERVICE-CATALOG.md",
+      "SMART-BREAK.md",
+      "devpilot.example.yaml"
+    ],
+    "dmg": {
+      "file": "MacDevPilot-0.1.0-macos-universal.dmg",
+      "sha256": "2d0ac308df8a5191d05e5b535eae2e26b90ea5f9e9c94bcdebc9f37ae42a67f2"
+    },
+    "verification": {
+      "signature": true,
+      "universalArchitectures": true,
+      "helperRefusesUnsupportedRequests": true,
+      "dmgReadOnlyMount": true,
+      "mountedPayloadMatchesSource": true,
+      "appLaunched": false
+    }
+  },
+  "packageDirectory": "apps/mac-devpilot/build/SmartBreakCandidate-20261112",
+  "sourceSnapshot": {
+    "baseCommit": "92e18a43847a1efdc418bd3d3293b3c7f0fc1b77",
+    "builtFromDirtyFeatureBranch": true,
+    "note": "Production App/Core source unchanged after final Release; later edits only strengthen harness and record evidence. Full-duration runs predate addition of independent real-monitor termination probe; duration loop unchanged.",
+    "fileSHA256": {
+      "apps/mac-devpilot/Apps/MacDevPilot/BreakOverlayCoordinator.swift": "292ce4bbe878750869a46a43541458188c96ea05ca962bfdda5abc1a1c72a410",
+      "apps/mac-devpilot/Apps/MacDevPilot/MacDevPilotApp.swift": "8e594118ec498afd95d6786a458d5d3299e4fa1c0c466dc8ae9e9709127921d9",
+      "apps/mac-devpilot/Apps/MacDevPilot/ServiceMenuView.swift": "d24826ae9fa132503422dfcf4289d6d472e825a0cee04b3977084b9faa9e0f20",
+      "apps/mac-devpilot/Apps/MacDevPilot/SettingsWindowController.swift": "de248a1b4766882e388d3729a15ab47e4d67fe24eda5be55864d323115797d11",
+      "apps/mac-devpilot/Apps/MacDevPilot/SmartBreakController.swift": "c4f52f27711841c6c589ac3fde82dbfffc70460af58f8cb33a0d161b9cb87874",
+      "apps/mac-devpilot/Apps/MacDevPilot/SmartBreakDetectors.swift": "e3196677b025938da02b444d5b1d544a251030f3dfa4c0d51cd79b0293e6a07a",
+      "apps/mac-devpilot/Apps/MacDevPilot/SmartBreakViews.swift": "74c7f10807d89657037170382343640e32edec8534d3dd3c43f23a2fdb75a9a5",
+      "apps/mac-devpilot/MacDevPilot.xcodeproj/project.pbxproj": "410ef54e8f5cb9bdc6ea6623ead07d6fff9d70982e5157ab79a3652ca8ae1211",
+      "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakPreferences.swift": "c1b47c1d9f0e23391d94e3d25373d4f2a463c33a0db38285215db37b75230185",
+      "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakScheduler.swift": "a8c1659834d5660f58ee5efc778ad9ab598ea4812d5404f66d5b6b96d852e9ff",
+      "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakSettings.swift": "3a480215efe1f5002f842bf09ed614570a1cc88404aec43b5919523e0c141184",
+      "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartPauseEngine.swift": "6f09a0e7b97a54ab9893890b28de48b3ebe6ae8347e8b3b0a62d1d5657bf59b3",
+      "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/SmartBreakPreferencesTests.swift": "4cdba74399a50bb0a303d7835e58505fd9eaef50fcc228ac70cda1a221b00aa1",
+      "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/SmartBreakSchedulerTests.swift": "2f023307acbe78813bdd29f606e0e82ef4201340819feb95ebd65c5047a0edab",
+      "apps/mac-devpilot/Tests/NativeSmartBreakHarness/NativeSmartBreakHarness.swift": "2ba71df5e4dec96cbaae1cfef7620fd78f00bd25edc41238104cb9a54ce33607",
+      "apps/mac-devpilot/scripts/package-release.py": "e61214a701bc06bc5555abb5e6cfced69355ea9438fdbcb2f02f16fb4db3ca31",
+      "apps/mac-devpilot/scripts/verify-ports-ui.py": "bbf52cea6af23a22709b7bd0ceaef78efdf0669a20df007f96df276c176bfe8e",
+      "apps/mac-devpilot/scripts/verify-settings-window.py": "ffedb67f62787dcaea9ab1208a8d742a322a9c93fa7c5feed327a9ed364dd058",
+      "apps/mac-devpilot/scripts/verify-smart-break.py": "4946280f73db982e8e769dc50b247e2fb25b7e9e0570eba3dd02d27ac6b7c102"
+    }
+  },
+  "safety": {
+    "productionAppLaunchedOrInstalled": false,
+    "productionServicesMutated": false,
+    "loginChanged": false,
+    "mediaCapture": false,
+    "permissionRequested": false,
+    "pushedOrPublished": false
+  },
+  "remainingAcceptance": [
+    "physical camera-use transition",
+    "actual meeting app foreground/background and end",
+    "physical mirroring and external/multiple-display hotplug",
+    "system sleep/wake",
+    "real standard fullscreen transition",
+    "production menu quit/restart interaction",
+    "long-duration power/memory benchmark",
+    "Intel/macOS14 runtime"
+  ],
+  "unsupportedUniversalDetection": [
+    "all third-party screen sharing",
+    "Focus/Do Not Disturb",
+    "all lock/screensaver states"
+  ],
+  "report": ".trellis/tasks/11-12-smart-break/acceptance.md"
+}

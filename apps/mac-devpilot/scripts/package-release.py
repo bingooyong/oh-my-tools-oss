@@ -21,6 +21,7 @@ EXECUTABLES = ("Contents/MacOS/MacDevPilot", "Contents/Helpers/DevPilotRunner")
 DOCUMENTS = (
     APP_ROOT / "docs/INSTALL.md",
     APP_ROOT / "docs/SERVICE-CATALOG.md",
+    APP_ROOT / "docs/SMART-BREAK.md",
     REPOSITORY / "docs/mac-devpilot/MacDevPilot-Service-Configuration-AI-Prompt.md",
     REPOSITORY / "docs/mac-devpilot/devpilot.example.yaml",
 )

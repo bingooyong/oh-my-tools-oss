@@ -8,17 +8,19 @@ struct ServiceMenuView: View {
   @ObservedObject var model: ServiceCatalogModel
   let onOpenSettings: @MainActor () -> Void
   let ports: PortsViewModel?
+  let smartBreak: SmartBreakController?
   @State private var isMenuVisible = false
   @State private var selectedTab: MenuTab = .services
   @State private var portsConfirmation: PortActionConfirmation?
 
   init(
     model: ServiceCatalogModel, onOpenSettings: @escaping @MainActor () -> Void,
-    ports: PortsViewModel? = nil
+    ports: PortsViewModel? = nil, smartBreak: SmartBreakController? = nil
   ) {
     self.model = model
     self.onOpenSettings = onOpenSettings
     self.ports = ports
+    self.smartBreak = smartBreak
   }
 
   var body: some View {
@@ -27,6 +29,7 @@ struct ServiceMenuView: View {
       Picker("页面", selection: $selectedTab) {
         Text("服务").tag(MenuTab.services)
         Text("端口").tag(MenuTab.ports)
+        if smartBreak != nil { Text("休息").tag(MenuTab.smartBreak) }
       }
       .pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 6)
       .accessibilityIdentifier("devpilot.menu.tabs")
@@ -36,6 +39,8 @@ struct ServiceMenuView: View {
         } else {
           Text("端口扫描不可用").font(.caption).foregroundStyle(.secondary).padding(16)
         }
+      } else if selectedTab == .smartBreak, let smartBreak {
+        SmartBreakMenuView(controller: smartBreak)
       } else {
         servicesContent
       }
@@ -214,8 +219,12 @@ struct ServiceMenuView: View {
     VStack(spacing: 0) {
       Divider()
       HStack {
-        Text("展开时每 \(model.configuration?.settings.refreshSeconds ?? 10) 秒刷新")
-          .font(.system(size: 10)).foregroundStyle(.secondary)
+        Text(
+          selectedTab == .smartBreak
+            ? "暂停不会累积待执行的提醒"
+            : "展开时每 \(model.configuration?.settings.refreshSeconds ?? 10) 秒刷新"
+        )
+        .font(.system(size: 10)).foregroundStyle(.secondary)
         Spacer()
         Button {
           NSApplication.shared.terminate(nil)
@@ -229,7 +238,7 @@ struct ServiceMenuView: View {
   }
 }
 
-private enum MenuTab: Hashable { case services, ports }
+private enum MenuTab: Hashable { case services, ports, smartBreak }
 
 /// MenuBarExtra can retain its SwiftUI content after ordering its window out.
 /// Observe the actual window instead of treating view construction as visibility.

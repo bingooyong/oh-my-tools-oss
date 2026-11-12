@@ -48,16 +48,18 @@ final class SettingsWindowController: NSWindowController {
   private let login: LoginItemModel
   private let portsPreferences: PortsPreferencesStore
   private let catalog: ServiceCatalogModel?
+  private let smartBreak: SmartBreakController?
 
   init(
     preferences: MaintenancePreferencesStore, login: LoginItemModel,
     portsPreferences: PortsPreferencesStore = PortsPreferencesStore(),
-    catalog: ServiceCatalogModel? = nil
+    catalog: ServiceCatalogModel? = nil, smartBreak: SmartBreakController? = nil
   ) {
     self.preferences = preferences
     self.login = login
     self.portsPreferences = portsPreferences
     self.catalog = catalog
+    self.smartBreak = smartBreak
     super.init(window: nil)
   }
 
@@ -77,7 +79,7 @@ final class SettingsWindowController: NSWindowController {
       settingsWindow.contentView = NSHostingView(
         rootView: SettingsView(
           preferences: preferences, login: login, portsPreferences: portsPreferences,
-          catalog: catalog))
+          catalog: catalog, smartBreak: smartBreak))
       settingsWindow.center()
       window = settingsWindow
     }
@@ -93,6 +95,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
   case general = "通用"
   case services = "服务"
   case ports = "端口"
+  case smartBreak = "智能休息"
   var id: Self { self }
 }
 
@@ -102,6 +105,7 @@ struct SettingsView: View {
   @ObservedObject var portsPreferences: PortsPreferencesStore
   let catalog: ServiceCatalogModel?
   let servicesEditor: ServicesSettingsEditor?
+  let smartBreak: SmartBreakController?
   @StateObject private var portsDraft: PortsSettingsDraft
   @State private var pane: SettingsPane
 
@@ -109,12 +113,13 @@ struct SettingsView: View {
     preferences: MaintenancePreferencesStore, login: LoginItemModel,
     portsPreferences: PortsPreferencesStore = PortsPreferencesStore(),
     catalog: ServiceCatalogModel? = nil, initialPane: SettingsPane = .services,
-    servicesEditor: ServicesSettingsEditor? = nil
+    servicesEditor: ServicesSettingsEditor? = nil, smartBreak: SmartBreakController? = nil
   ) {
     self.login = login
     self.portsPreferences = portsPreferences
     self.catalog = catalog
     self.servicesEditor = servicesEditor
+    self.smartBreak = smartBreak
     _portsDraft = StateObject(wrappedValue: PortsSettingsDraft(store: portsPreferences))
     _pane = State(initialValue: initialPane)
   }
@@ -125,7 +130,7 @@ struct SettingsView: View {
         ServiceIcon(symbol: "slider.horizontal.3", tint: .blue)
         VStack(alignment: .leading, spacing: 4) {
           Text("DevPilot 设置").font(.system(size: 18, weight: .semibold))
-          Text("管理本机服务、菜单显示与启动方式。")
+          Text("管理本机服务、菜单显示与工作节奏。")
             .font(.system(size: 12)).foregroundStyle(.secondary)
         }
         Spacer()
@@ -133,7 +138,7 @@ struct SettingsView: View {
           ForEach(SettingsPane.allCases) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
-        .frame(width: 245)
+        .frame(width: 310)
         .accessibilityIdentifier("devpilot.settings.pane")
       }
       Group {
@@ -155,6 +160,13 @@ struct SettingsView: View {
               switch pane {
               case .general: generalSettings
               case .ports: PortsSettingsPane(store: portsPreferences, draft: portsDraft)
+              case .smartBreak:
+                if let smartBreak {
+                  SmartBreakSettingsView(controller: smartBreak)
+                } else {
+                  Text("智能休息暂不可用，请重新打开 DevPilot。")
+                    .font(.caption).foregroundStyle(.secondary)
+                }
               case .services: EmptyView()
               }
             }
@@ -237,6 +249,7 @@ struct SettingsView: View {
     case .general: "登录启动由 macOS 管理。"
     case .services: "服务配置需保存；显示偏好即时保存。自启在下次打开 App 时生效。"
     case .ports: "端口设置保存后立即影响下一次扫描和操作入口。"
+    case .smartBreak: "设置即时保存，仅保存在本机。退出 DevPilot 后停止提醒。"
     }
   }
 

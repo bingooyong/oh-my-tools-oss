@@ -127,7 +127,7 @@ jobs:
           assert info['sourceDirty'] is False
           expected = {
               'MacDevPilot-' + info['version'] + '-macos-universal.dmg',
-              'INSTALL.md', 'SERVICE-CATALOG.md',
+              'INSTALL.md', 'SERVICE-CATALOG.md', 'SMART-BREAK.md',
               'MacDevPilot-Service-Configuration-AI-Prompt.md', 'devpilot.example.yaml',
               'release-provenance.json', 'SHA256SUMS.txt',
           }

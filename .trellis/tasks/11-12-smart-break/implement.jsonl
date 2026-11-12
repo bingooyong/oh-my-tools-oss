@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Native build and verification gates"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "Native security/lifecycle constraints"}
+{"file": ".trellis/spec/mac-devpilot/native/lifecycle-settings.md", "reason": "Existing settings and isolated harness constraints"}
+{"file": ".trellis/tasks/11-12-smart-break/research/interfaces.md", "reason": "Shared Smart Break interface and ownership contract"}

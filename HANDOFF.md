@@ -1,5 +1,17 @@
 # ToolDock Handoff
 
+## 2026-11-12 - Smart Break integrated; local candidate delivered
+
+- Branch `feat/smart-break`; active task `.trellis/tasks/11-12-smart-break` remains **in_progress** for hardware acceptance. WP0–WP5 and local WP6 checks are implemented in the existing DevPilot App. PRD, SDD, UI, API research and SB-001–020 report live in that task; usage is `apps/mac-devpilot/docs/SMART-BREAK.md`.
+- Default disabled. Configurable work/break/warning, full-screen rest with emergency Escape, manual pause/meeting/snooze, primary-only default/all-screen opt-in, local bounded history. Public camera metadata, NSWorkspace rules, online mirror checks, standard fullscreen, idle/sleep/session signals. Mirror always suppresses; external extension alone does not. No global screen-sharing/DND/precise lock claim; no new runtime/helper, capture or permission request. Icon-only menu retained with pause badge.
+- Verified: **494 Core tests /47 suites**, **33 native assertions plus real App termination cleanup**, final Debug/Release × arm64/x86_64, existing50-service settings regression, Swift-format/Ruff/plist/diff/context checks. Full-duration run passed36 assertions: actual60.22s/180.81s production timers automatically closed native windows and wrote matching completion history; clear sensors were injected. Separate final termination probe had a real system monitor,13 observations and1 active window immediately before App exit; all were synchronously cleared.
+- Actual CUA on isolated settings verified enable,60min/3min presets, meeting15, resume grace and disable. Fixture Command-Q did not work because it lacks a standard menu; close AX timed out, neither counted as exit proof. Native noninteractive App termination is the exit evidence. Owned screenshots and sanitized metadata: `apps/mac-devpilot/docs/evidence/SmartBreak/`; raw logs remain ignored under build.
+- Candidate: `apps/mac-devpilot/build/SmartBreakCandidate-20261112/MacDevPilot-0.1.0-macos-universal.dmg`, SHA256 `2d0ac308df8a5191d05e5b535eae2e26b90ea5f9e9c94bcdebc9f37ae42a67f2`. Ad-hoc universal Release, not notarized; package/signature/helper/read-only mount/payload checks PASS. Development version0.1.0 is not a replacement for published0.1.0. Five docs/example assets include Smart Break guide. Current `build/MacDevPilot.app` is the later Debug build; use the candidate DMG for Release.
+- **NOT RUN physical gates:** camera-use transitions, actual meeting/fullscreen changes, physical mirroring/extended/multiple displays/hotplug, sleep/wake, Intel/macOS14. Production menu hit-test/restart and long-term resource measurement also pending. Do not archive or claim full acceptance. See task `acceptance.md` for exact scopes/retest steps.
+- No installation, remote push/publication, production Colima/DeepSeek Harness or login changes. Preserve the unrelated untracked `.trellis/tasks/11-12-github-secret-audit/`; it is excluded from this feature. All test Apps are temporary isolated fixtures; never use the installed user App for verification.
+
+---
+
 ## 2026-11-12 - Merged main and published Mac DevPilot 0.1.0
 
 - User authorized merge, push and GitHub release, and approved Trellis release task. Committed prior Ports/icon/catalog work as `3d06e6c` and independent release infrastructure as `443fd12`; fast-forwarded main and pushed. Annotated immutable tag `mac-devpilot-v0.1.0` points to `443fd12894fcea073e2ac4c8c0f536d2139f4448`. Subsequent main changes are release evidence/bookkeeping only.

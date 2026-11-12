@@ -1,0 +1,35 @@
+{
+  "id": "smart-break",
+  "name": "smart-break",
+  "title": "Smart Break 原生智能休息",
+  "description": "在现有 DevPilot 中集成默认关闭的智能休息调度、公开 API 场景抑制、全屏 UI、设置与本地历史，并交付测试证据与构建产物。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-12",
+  "completedAt": null,
+  "branch": "feat/smart-break",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "apps/mac-devpilot/docs/SMART-BREAK.md",
+    ".trellis/tasks/11-12-smart-break/acceptance.md",
+    "apps/mac-devpilot/docs/evidence/SmartBreak/verification.json",
+    ".trellis/spec/mac-devpilot/native/smart-break.md"
+  ],
+  "notes": "WP0–WP5 implemented/reviewed. Core494/47; Debug/Release universal; native33 assertions + active real-monitor App exit; real60.22s/180.81s windows complete (36 assertions); CUA/settings regression and candidate DMG verified. WP6 remains in_progress for physical camera/mirroring/external/multi-display/sleep/meeting/fullscreen/platform acceptance. No installation/push/publication. See acceptance.md.",
+  "meta": {
+    "implementation_authorized": "true",
+    "delivery": "local_candidate",
+    "hardware_acceptance": "pending"
+  }
+}
