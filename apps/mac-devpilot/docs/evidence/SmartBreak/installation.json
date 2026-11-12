@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "installedAtUTC": "2026-11-12T11:29:55.559632+00:00",
+  "installedPath": "/Applications/MacDevPilot.app",
+  "runningPID": 85076,
+  "sourceBranch": "feat/smart-break",
+  "sourceCommit": "4b05d67526ba54f6bdaf072a22ae60b25b09108a",
+  "dmgSHA256": "2d0ac308df8a5191d05e5b535eae2e26b90ea5f9e9c94bcdebc9f37ae42a67f2",
+  "fullBundleMatchesDMG": true,
+  "signatureVerified": true,
+  "architectures": [
+    "arm64",
+    "x86_64"
+  ],
+  "backupPath": "apps/mac-devpilot/build/SmartBreakInstall-20261112T112725Z/rollback",
+  "oldAppWasRunning": false,
+  "fullPreferencesUnchanged": true,
+  "changedPreferenceKeyCount": 0,
+  "applicationSupportBytesUnchanged": true,
+  "changedApplicationSupportFileCount": 0,
+  "observedUI": {
+    "settingsVisible": true,
+    "pane": "Smart Break",
+    "enabled": false,
+    "workMinutes": 60,
+    "breakMinutes": 1,
+    "warningSeconds": 10
+  },
+  "serviceOrLoginControlsInvoked": false,
+  "hardwareAcceptanceStillPending": true
+}

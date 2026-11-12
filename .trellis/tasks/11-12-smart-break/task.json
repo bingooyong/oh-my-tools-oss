@@ -24,12 +24,13 @@
     "apps/mac-devpilot/docs/SMART-BREAK.md",
     ".trellis/tasks/11-12-smart-break/acceptance.md",
     "apps/mac-devpilot/docs/evidence/SmartBreak/verification.json",
-    ".trellis/spec/mac-devpilot/native/smart-break.md"
+    ".trellis/spec/mac-devpilot/native/smart-break.md",
+    "apps/mac-devpilot/docs/evidence/SmartBreak/installation.json"
   ],
-  "notes": "WP0–WP5 implemented/reviewed. Core494/47; Debug/Release universal; native33 assertions + active real-monitor App exit; real60.22s/180.81s windows complete (36 assertions); CUA/settings regression and candidate DMG verified. WP6 remains in_progress for physical camera/mirroring/external/multi-display/sleep/meeting/fullscreen/platform acceptance. No installation/push/publication. See acceptance.md.",
+  "notes": "WP0–WP5 implemented/reviewed. Core494/47; Debug/Release universal; native33 assertions + active real-monitor App exit; real60.22s/180.81s windows complete (36 assertions); CUA/settings regression and candidate DMG verified. WP6 remains in_progress for physical camera/mirroring/external/multi-display/sleep/meeting/fullscreen/platform acceptance. Candidate subsequently installed/launched at explicit user request; preferences/support bytes unchanged. No push/publication. See acceptance.md.",
   "meta": {
     "implementation_authorized": "true",
-    "delivery": "local_candidate",
+    "delivery": "installed_local_candidate",
     "hardware_acceptance": "pending"
   }
 }

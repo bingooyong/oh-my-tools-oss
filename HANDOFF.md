@@ -1,5 +1,13 @@
 # ToolDock Handoff
 
+## 2026-11-12 - Latest Smart Break candidate installed and running
+
+- User explicitly requested installation and launch. Installed the verified Smart Break Release DMG at `/Applications/MacDevPilot.app`; App running PID85076. No old App process was running during replacement. Source snapshot matches current feature code; later commit4b05d67 changes specs only.
+- Actual CUA observed the installed App's Settings → Smart Break page: disabled, work60min, break1min, warning10s. Full preferences and Application Support file bytes are unchanged. No service/login controls were invoked. This was an authorized user launch, not use of the installed App as a test fixture.
+- Evidence: `apps/mac-devpilot/docs/evidence/SmartBreak/installation.json`. Private rollback of App, preferences and Application Support: `apps/mac-devpilot/build/SmartBreakInstall-20261112T112725Z/rollback`. Full installed bundle matches candidate DMG; signature and both architectures verified. Hardware acceptance gaps remain open; task stays in_progress.
+
+---
+
 ## 2026-11-12 - Smart Break integrated; local candidate delivered
 
 - Branch `feat/smart-break`; active task `.trellis/tasks/11-12-smart-break` remains **in_progress** for hardware acceptance. WP0–WP5 and local WP6 checks are implemented in the existing DevPilot App. PRD, SDD, UI, API research and SB-001–020 report live in that task; usage is `apps/mac-devpilot/docs/SMART-BREAK.md`.
