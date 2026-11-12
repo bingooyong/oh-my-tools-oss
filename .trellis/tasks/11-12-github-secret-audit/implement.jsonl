@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/mac-devpilot/native/release.md", "reason": "Release payload, signatures, provenance and no-private-state contract"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "Native repository execution and sensitive-data safety constraints"}

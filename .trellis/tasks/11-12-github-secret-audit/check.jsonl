@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/mac-devpilot/native/release.md", "reason": "Validate GitHub release assets and publication boundaries"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "Validate no credentials, user config or service actions"}

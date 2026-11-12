@@ -1,0 +1,28 @@
+{
+  "id": "github-secret-audit",
+  "name": "github-secret-audit",
+  "title": "GitHub 敏感信息审计",
+  "description": "只读检查 Git 历史、main、GitHub Release 和 Actions 公开内容是否包含凭据、私有配置、业务日志、真实 token 或其他敏感信息，生成审计证据与处置建议。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-12",
+  "completedAt": null,
+  "branch": "main",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "implementation_authorized": "false"
+  }
+}
