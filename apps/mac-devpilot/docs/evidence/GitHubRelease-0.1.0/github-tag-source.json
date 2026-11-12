@@ -1,0 +1,8 @@
+{
+  "sourceCommit": "443fd12894fcea073e2ac4c8c0f536d2139f4448",
+  "tag": "mac-devpilot-v0.1.0",
+  "clean": true,
+  "source": "local exact-tag checkout",
+  "remoteMain": "443fd12894fcea073e2ac4c8c0f536d2139f4448",
+  "localBranch": "main"
+}

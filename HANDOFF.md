@@ -1,5 +1,15 @@
 # ToolDock Handoff
 
+## 2026-11-12 - Merged main and published Mac DevPilot 0.1.0
+
+- User authorized merge, push and GitHub release, and approved Trellis release task. Committed prior Ports/icon/catalog work as `3d06e6c` and independent release infrastructure as `443fd12`; fast-forwarded main and pushed. Annotated immutable tag `mac-devpilot-v0.1.0` points to `443fd12894fcea073e2ac4c8c0f536d2139f4448`. Subsequent main changes are release evidence/bookkeeping only.
+- Published release: https://github.com/bingooyong/oh-my-tools/releases/tag/mac-devpilot-v0.1.0 . Seven assets include 8.9 MiB universal DMG, AI configuration prompt, INSTALL/SERVICE-CATALOG, disabled YAML, provenance and checksums. All seven GitHub server digests and downloaded files matched local artifacts. DMG SHA256 `aa5a269492d45ba8fac7ff14a206b7f11a1e7013d64a10ef03181dd33a11934d`.
+- GitHub Actions Release/native/web-rust runs 43165362827/43165363040/43165363067 could not start any steps because account billing/spending limit rejected jobs. No hosted CI PASS claim, billing change or self-hosted runner registration. Built locally from clean exact tag, re-ran Core 462/44, universal Release, signature/helper/DMG/hash checks. First Core run had one old Dashboard scheduling-sensitive timeout; unchanged targeted and full reruns passed. Root cause unproven, retained all results.
+- Release infrastructure: `.github/workflows/mac-devpilot-release.yml`, `apps/mac-devpilot/scripts/package-release.py`, `apps/mac-devpilot/docs/RELEASE.md`; native CI now explicitly provisions tmux/node. Explicit payload, read-only mount, clean/tag/version guards, draft-before-publication, no overwrite, independent tag prefix. Original ToolDock `v*` workflow unchanged; Latest remains ToolDock v0.1.1. Repository remains private. Ad-hoc signature; no Developer ID/notarization.
+- Evidence: `apps/mac-devpilot/docs/evidence/GitHubRelease-0.1.0/verification.json`; prior local installed App remains untouched by publishing. No service mutations. Broader DP tasks keep their own outstanding contracts.
+
+---
+
 ## 2026-11-12 - Generic service catalog and shareable DMG delivered
 
 - User's service architecture, naming and distribution requests are implemented and delivered. Settings is General / Services / Ports; YAML drives every service entry, typed editor and menu card. Display name **DeepSeek Harness** with stable ID `dsh.web`; icon-only menu label retained. Compiled Colima/tmux dispatch, generic owned tmux Start/confirmed Stop and exact legacy dsh compatibility are active. The legacy Dashboard is only an internal Ports/dsh bridge, not the production UI model.

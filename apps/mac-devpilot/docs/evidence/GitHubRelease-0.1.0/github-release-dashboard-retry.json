@@ -1,0 +1,38 @@
+{
+  "command": [
+    "swift",
+    "test",
+    "--package-path",
+    "apps/mac-devpilot/Packages/DevPilotCore",
+    "-Xswiftc",
+    "-warnings-as-errors",
+    "--no-parallel",
+    "--filter",
+    "startupJoiningMenuOwnedQueriesStartsBothServicesOnce"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-12T06:08:03.498870+00:00",
+  "durationSeconds": 47.338,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/github-release-dashboard-retry.txt",
+  "outputSHA256": "39451312dfe0b74c8e87949393e26c50d17cb9290cb85b5729cdcc0cffa032eb",
+  "outputTail": [
+    "Building for debugging...",
+    "[Computing dependencies]",
+    "[1 / 1]",
+    "Build complete! (7.66秒)",
+    "◇ Test run started.",
+    "↳ Testing Library Version: 2403",
+    "↳ Target Platform: arm64e-apple-macos14.0",
+    "◇ Suite \"Service dashboard\" started.",
+    "◇ Test startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) started.",
+    "◇ Test case passing 1 argument cancelMenu → false to startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) started.",
+    "◇ Test case passing 1 argument cancelMenu → true to startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) started.",
+    "✔ Test startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) with 2 test cases passed after 0.351 seconds.",
+    "✔ Suite \"Service dashboard\" passed after 0.351 seconds.",
+    "✔ Test run with 1 test in 1 suite passed after 0.352 seconds."
+  ]
+}

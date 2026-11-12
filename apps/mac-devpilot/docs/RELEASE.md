@@ -37,3 +37,7 @@ Release 附件为 universal DMG、`INSTALL.md`、`SERVICE-CATALOG.md`、`MacDevP
 当前流程使用 **ad-hoc 签名，未 Developer ID 签名或 Apple 公证**。首次打开方式见 [INSTALL.md](INSTALL.md)。不能把构建成功等同于 macOS Gatekeeper 放行、所有 Intel/macOS 14 实机兼容或 VoiceOver 验收；这些需要独立证据。发布流程不要求也不读取 Apple 签名凭据。
 
 工作流遵循仓库原有可见性，不把私有仓库改为公开仓库。若 GitHub 托管 Runner 因账户配额等原因不可用，应如实记录失败；可在准确的干净标签提交本地执行相同构建/打包校验后由发布者上传，不冒称已通过托管 CI。
+
+## 已发布 0.1.0
+
+[Mac DevPilot 0.1.0](https://github.com/bingooyong/oh-my-tools/releases/tag/mac-devpilot-v0.1.0) 对应 `443fd12894fcea073e2ac4c8c0f536d2139f4448`。该次托管 Runner 被账户付款/消费额度限制拒绝启动，采用准确干净标签本地重建；Core 462/44 完整复测通过，7 份附件均经远端摘要及下载哈希核验。初次完整测试的一次旧 Dashboard 并发超时及后续通过记录均保留，未称已修复。具体结果见 [发布证据](evidence/GitHubRelease-0.1.0/verification.json)。

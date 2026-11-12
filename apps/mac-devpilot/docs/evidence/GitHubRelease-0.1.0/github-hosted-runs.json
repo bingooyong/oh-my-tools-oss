@@ -1,0 +1,187 @@
+[
+  {
+    "conclusion": "failure",
+    "databaseId": 43165362827,
+    "headSha": "443fd12894fcea073e2ac4c8c0f536d2139f4448",
+    "jobs": [
+      {
+        "completedAt": "2026-11-12T06:02:39Z",
+        "conclusion": "failure",
+        "databaseId": 131005861763,
+        "name": "build",
+        "startedAt": "2026-11-12T06:02:37Z",
+        "status": "completed",
+        "steps": [],
+        "url": "https://github.com/bingooyong/oh-my-tools/actions/runs/43165362827/job/131005861763",
+        "annotations": [
+          {
+            "path": ".github",
+            "blob_href": "https://github.com/bingooyong/oh-my-tools/blob/443fd12894fcea073e2ac4c8c0f536d2139f4448/.github",
+            "start_line": 1,
+            "start_column": null,
+            "end_line": 1,
+            "end_column": null,
+            "annotation_level": "failure",
+            "title": "",
+            "message": "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings",
+            "raw_details": ""
+          },
+          {
+            "path": ".github",
+            "blob_href": "https://github.com/bingooyong/oh-my-tools/blob/443fd12894fcea073e2ac4c8c0f536d2139f4448/.github",
+            "start_line": 1,
+            "start_column": null,
+            "end_line": 1,
+            "end_column": null,
+            "annotation_level": "notice",
+            "title": "",
+            "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.",
+            "raw_details": ""
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-12T06:02:39Z",
+        "conclusion": "skipped",
+        "databaseId": 131005877827,
+        "name": "publish",
+        "startedAt": "2026-11-12T06:02:40Z",
+        "status": "completed",
+        "steps": [],
+        "url": "https://github.com/bingooyong/oh-my-tools/actions/runs/43165362827/job/131005877827",
+        "annotations": []
+      }
+    ],
+    "status": "completed",
+    "url": "https://github.com/bingooyong/oh-my-tools/actions/runs/43165362827",
+    "workflowName": "Mac DevPilot Release"
+  },
+  {
+    "conclusion": "failure",
+    "databaseId": 43165363040,
+    "headSha": "443fd12894fcea073e2ac4c8c0f536d2139f4448",
+    "jobs": [
+      {
+        "completedAt": "2026-11-12T06:02:39Z",
+        "conclusion": "failure",
+        "databaseId": 131005861388,
+        "name": "native-scaffold",
+        "startedAt": "2026-11-12T06:02:37Z",
+        "status": "completed",
+        "steps": [],
+        "url": "https://github.com/bingooyong/oh-my-tools/actions/runs/43165363040/job/131005861388",
+        "annotations": [
+          {
+            "path": ".github",
+            "blob_href": "https://github.com/bingooyong/oh-my-tools/blob/443fd12894fcea073e2ac4c8c0f536d2139f4448/.github",
+            "start_line": 1,
+            "start_column": null,
+            "end_line": 1,
+            "end_column": null,
+            "annotation_level": "failure",
+            "title": "",
+            "message": "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings",
+            "raw_details": ""
+          },
+          {
+            "path": ".github",
+            "blob_href": "https://github.com/bingooyong/oh-my-tools/blob/443fd12894fcea073e2ac4c8c0f536d2139f4448/.github",
+            "start_line": 1,
+            "start_column": null,
+            "end_line": 1,
+            "end_column": null,
+            "annotation_level": "notice",
+            "title": "",
+            "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.",
+            "raw_details": ""
+          }
+        ]
+      }
+    ],
+    "status": "completed",
+    "url": "https://github.com/bingooyong/oh-my-tools/actions/runs/43165363040",
+    "workflowName": "Mac DevPilot"
+  },
+  {
+    "conclusion": "failure",
+    "databaseId": 43165363067,
+    "headSha": "443fd12894fcea073e2ac4c8c0f536d2139f4448",
+    "jobs": [
+      {
+        "completedAt": "2026-11-12T06:02:40Z",
+        "conclusion": "failure",
+        "databaseId": 131005861623,
+        "name": "rust",
+        "startedAt": "2026-11-12T06:02:37Z",
+        "status": "completed",
+        "steps": [],
+        "url": "https://github.com/bingooyong/oh-my-tools/actions/runs/43165363067/job/131005861623",
+        "annotations": [
+          {
+            "path": ".github",
+            "blob_href": "https://github.com/bingooyong/oh-my-tools/blob/443fd12894fcea073e2ac4c8c0f536d2139f4448/.github",
+            "start_line": 1,
+            "start_column": null,
+            "end_line": 1,
+            "end_column": null,
+            "annotation_level": "failure",
+            "title": "",
+            "message": "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings",
+            "raw_details": ""
+          },
+          {
+            "path": ".github",
+            "blob_href": "https://github.com/bingooyong/oh-my-tools/blob/443fd12894fcea073e2ac4c8c0f536d2139f4448/.github",
+            "start_line": 1,
+            "start_column": null,
+            "end_line": 1,
+            "end_column": null,
+            "annotation_level": "notice",
+            "title": "",
+            "message": "\"The ubuntu-latest label will migrate to Ubuntu 26 beginning October 19, 2026. For more information, see https://github.com/actions/runner-images/issues/14748\"",
+            "raw_details": ""
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-12T06:02:40Z",
+        "conclusion": "failure",
+        "databaseId": 131005861831,
+        "name": "web",
+        "startedAt": "2026-11-12T06:02:37Z",
+        "status": "completed",
+        "steps": [],
+        "url": "https://github.com/bingooyong/oh-my-tools/actions/runs/43165363067/job/131005861831",
+        "annotations": [
+          {
+            "path": ".github",
+            "blob_href": "https://github.com/bingooyong/oh-my-tools/blob/443fd12894fcea073e2ac4c8c0f536d2139f4448/.github",
+            "start_line": 1,
+            "start_column": null,
+            "end_line": 1,
+            "end_column": null,
+            "annotation_level": "failure",
+            "title": "",
+            "message": "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings",
+            "raw_details": ""
+          },
+          {
+            "path": ".github",
+            "blob_href": "https://github.com/bingooyong/oh-my-tools/blob/443fd12894fcea073e2ac4c8c0f536d2139f4448/.github",
+            "start_line": 1,
+            "start_column": null,
+            "end_line": 1,
+            "end_column": null,
+            "annotation_level": "notice",
+            "title": "",
+            "message": "\"The ubuntu-latest label will migrate to Ubuntu 26 beginning October 19, 2026. For more information, see https://github.com/actions/runner-images/issues/14748\"",
+            "raw_details": ""
+          }
+        ]
+      }
+    ],
+    "status": "completed",
+    "url": "https://github.com/bingooyong/oh-my-tools/actions/runs/43165363067",
+    "workflowName": "CI"
+  }
+]

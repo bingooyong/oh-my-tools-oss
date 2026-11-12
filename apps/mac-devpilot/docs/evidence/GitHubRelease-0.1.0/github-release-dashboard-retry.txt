@@ -1,0 +1,14 @@
+Building for debugging...
+[Computing dependencies]
+[1 / 1]
+Build complete! (7.66秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Service dashboard" started.
+◇ Test startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) started.
+◇ Test case passing 1 argument cancelMenu → false to startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) started.
+◇ Test case passing 1 argument cancelMenu → true to startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) started.
+✔ Test startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) with 2 test cases passed after 0.351 seconds.
+✔ Suite "Service dashboard" passed after 0.351 seconds.
+✔ Test run with 1 test in 1 suite passed after 0.352 seconds.
