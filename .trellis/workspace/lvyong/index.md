@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 10
+- **Total Sessions**: 11
 - **Last Active**: 2026-11-12
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~335 | Active |
+| `journal-1.md` | ~360 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 11 | 2026-11-12 | Merged main and published Mac DevPilot 0.1.0 | `3d06e6c`, `443fd12`, `2ef1572` | `main` |
 | 10 | 2026-11-12 | Generic service catalog and shareable DMG delivered | - | `feat/devpilot-ports` |
 | 9 | 2026-11-11 | Ports local release and menu icon design | - | `feat/devpilot-ports` |
 | 8 | 2026-11-10 | DevPilot Ports planning and source audit | - | `main` |
