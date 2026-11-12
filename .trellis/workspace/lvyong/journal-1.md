@@ -333,3 +333,28 @@ Completed service catalog task and archived without commit; preserved mixed work
 ### Status
 
 [OK] **Completed**
+
+
+## Session 11: Merged main and published Mac DevPilot 0.1.0
+<!-- trellis-session: v=2 fp=455b767ae2dfbd2d -->
+
+**Date**: 2026-11-12
+**Task**: Merged main and published Mac DevPilot 0.1.0
+**Package**: mac-devpilot
+**Branch**: `main`
+
+### Summary
+
+Merged completed Ports/icon/service catalog to main and pushed mac-devpilot-v0.1.0 at443fd12. Published7 verified Release assets; universal DMG, AI prompt and docs downloaded and SHA256 matched. Hosted jobs rejected before steps by account billing/spending limit; exact clean-tag local Core462/44, universal Release and package checks passed. Initial one legacy Dashboard timeout retained; focused/full unchanged reruns passed. Private repo and ToolDock latest preserved. Release https://github.com/bingooyong/oh-my-tools/releases/tag/mac-devpilot-v0.1.0
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3d06e6c` | feat(mac-devpilot): add service catalog and safe port controls |
+| `443fd12` | build(mac-devpilot): add verified GitHub release pipeline |
+| `2ef1572` | docs(mac-devpilot): record verified 0.1.0 release |
+
+### Status
+
+[OK] **Completed**
