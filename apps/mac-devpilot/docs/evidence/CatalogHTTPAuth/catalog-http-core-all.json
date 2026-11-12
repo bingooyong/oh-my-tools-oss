@@ -1,0 +1,19 @@
+{
+  "command": [
+    "swift",
+    "test",
+    "--package-path",
+    "apps/mac-devpilot/Packages/DevPilotCore",
+    "-Xswiftc",
+    "-warnings-as-errors",
+    "--no-parallel"
+  ],
+  "startedAtUTC": "2026-11-12T11:49:59.741025+00:00",
+  "durationSeconds": 33.91,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/catalog-http-core-all.txt",
+  "outputSHA256": "96e1b1f367b773979a717fd56bb01a35cf4405b9bbd7fd41322155cadd403471"
+}

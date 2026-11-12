@@ -141,8 +141,11 @@ struct ServiceMenuView: View {
           Text(service.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
           HStack(spacing: 5) {
             StatusDot(color: observation?.status == .running ? .green : .secondary)
-            Text(service.enabled ? (busy ? "操作中" : title(observation?.status)) : "已禁用")
-              .accessibilityIdentifier("devpilot.service.\(service.id).status")
+            Text(
+              service.enabled
+                ? (busy ? "操作中" : observation?.statusTitle ?? "等待检查") : "已禁用"
+            )
+            .accessibilityIdentifier("devpilot.service.\(service.id).status")
           }.font(.system(size: 11)).foregroundStyle(.secondary)
         }
         Spacer(minLength: 0)
@@ -171,7 +174,7 @@ struct ServiceMenuView: View {
       }
       if let message = model.operationMessages[service.id], !message.isEmpty {
         Text(message).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
-      } else if let message = observation?.message, !message.isEmpty {
+      } else if let message = observation?.detailMessage, !message.isEmpty {
         Text(message).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
       } else if !trusted && service.enabled {
         Text("启动前请在服务设置中信任配置").font(.system(size: 10)).foregroundStyle(.secondary)
@@ -196,23 +199,6 @@ struct ServiceMenuView: View {
     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.service.\(service.id)")
-  }
-
-  private func title(_ status: ServiceStatus?) -> String {
-    switch status {
-    case .running: "运行中"
-    case .stopped: "未运行"
-    case .starting: "启动中"
-    case .stopping: "停止中"
-    case .unhealthy: "健康检查异常"
-    case .notInstalled: "工具未安装"
-    case .external: "外部服务"
-    case .portConflict: "端口冲突"
-    case .failed, .broken: "运行异常"
-    case .reconciling: "检查中"
-    case .unknown: "状态未知"
-    case nil: "等待检查"
-    }
   }
 
   private var footer: some View {

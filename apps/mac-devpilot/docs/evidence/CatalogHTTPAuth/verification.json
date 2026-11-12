@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "recordedAtUTC": "2026-11-12T12:04:04.025912+00:00",
+  "scope": "HTTP diagnostic propagation and local installation; includes existing Smart Break code for main integration",
+  "result": "PASS with explicit UI/hardware limitations",
+  "rootCause": {
+    "loopbackURL": "http://127.0.0.1:3080/",
+    "anonymousHEADStatus": 401,
+    "anonymousGETStatus": 401,
+    "curlExitCode": 0,
+    "responseBodyOrCredentialsRead": false,
+    "legacyBridgeDiscardedHTTPDiagnostics": true
+  },
+  "behavior": {
+    "unhealthy401Title": "需要认证",
+    "unhealthy403Title": "访问受限",
+    "healthPolicyUnchanged": true,
+    "ownershipAndActionCapabilitiesUnchanged": true,
+    "noCredentialOrGETFallbackAdded": true
+  },
+  "checks": {
+    "coreTests": 497,
+    "coreSuites": 48,
+    "nativeSyntheticServiceCount": 50,
+    "nativePreviews": 15,
+    "native401And403Verified": true,
+    "realOwnedManagedHTTP204ThroughStartAndProbe": true,
+    "realOwnedManagedHTTP503ThroughTimeout": true,
+    "debugAndReleaseArchitectures": [
+      "arm64",
+      "x86_64"
+    ],
+    "strictSwiftFormat": "PASS",
+    "pythonRuffAndSyntax": "PASS",
+    "taskContextAndDiff": "PASS",
+    "independentReview": "No confirmed P0/P1 findings"
+  },
+  "installationEvidence": "installation.json",
+  "packageEvidence": "package-provenance.json",
+  "limitations": [
+    "Installed App Settings observed; actual menu-bar popover not exposed by CUA. Native synthetic cards and runtime paths were verified separately.",
+    "Smart Break physical camera/mirroring/multidisplay/sleep and Intel/macOS14 runtime gates remain open in the Smart Break task.",
+    "Local ad-hoc candidate; no new GitHub Release or replacement of the existing 0.1.0 tag.",
+    "Hosted CI previously could not start because of account billing; no hosted CI PASS claim."
+  ],
+  "productionServiceLifecycleActions": false,
+  "testEvidenceFiles": [
+    "catalog-http-core-all",
+    "catalog-http-focused",
+    "catalog-http-managed",
+    "catalog-http-native",
+    "local-Debug",
+    "local-Release"
+  ]
+}

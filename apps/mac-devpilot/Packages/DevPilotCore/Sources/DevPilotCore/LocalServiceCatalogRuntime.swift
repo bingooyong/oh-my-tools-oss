@@ -125,7 +125,8 @@ public actor LocalServiceCatalogRuntime: ServiceCatalogControlling {
       status: result.state, message: result.error.map(Self.message) ?? "",
       canStart: result.state == .stopped,
       canStop: result.owned && [.running, .unhealthy, .starting].contains(result.state),
-      listenerPIDs: result.listenerPIDs, conflictingPorts: result.conflictingPorts)
+      listenerPIDs: result.listenerPIDs, conflictingPorts: result.conflictingPorts,
+      http: result.http)
   }
 
   public func start(service: ServiceDefinition, snapshot: ConfigSnapshot) async
@@ -317,7 +318,8 @@ public actor LocalServiceCatalogRuntime: ServiceCatalogControlling {
     return .init(
       status: status, message: "", canStart: dashboard.canStartDsh,
       canStop: dashboard.canStopDsh, checkedAt: result.checkedAt, listenerPIDs: result.listenerPIDs,
-      conflictingPorts: status == .portConflict ? [3080] : [])
+      conflictingPorts: status == .portConflict ? [3080] : [],
+      http: .init(statusCode: result.httpStatus, error: result.httpError))
   }
 
   private static func outcome(_ result: OperationOutcome) -> CatalogOperationOutcome {

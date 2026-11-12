@@ -1,0 +1,23 @@
+{
+  "applicationActive": true,
+  "bundleID": "com.bingooyong.devpilot.settings-harness",
+  "configurationConflictVerified": true,
+  "httpAuthenticationDiagnosticsVerified": true,
+  "independentDraftsVerified": true,
+  "interactiveReview": false,
+  "kindFilterVerified": true,
+  "menuClickAutomated": false,
+  "preferencesRetained": true,
+  "previewCount": 15,
+  "previewsUseSyntheticData": true,
+  "realLoginActions": false,
+  "realServiceActions": false,
+  "saveDoesNotExecuteVerified": true,
+  "serviceCount": 50,
+  "stopCancellationVerified": true,
+  "stopConfirmationActionVerified": true,
+  "stopKeyboardVerified": true,
+  "windowKey": true,
+  "windowReusedAfterClose": true,
+  "windowVisible": true
+}

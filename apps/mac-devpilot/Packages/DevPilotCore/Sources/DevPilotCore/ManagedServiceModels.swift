@@ -16,9 +16,11 @@ public struct ManagedServiceObservation: Equatable, Sendable {
   public let processID: Int32?
   public let conflictingPorts: [UInt16]
   public let listenerPIDs: [Int32]
+  public let http: LoopbackHTTPObservation?
   public init(
     state: ServiceStatus, owned: Bool = false, error: ManagedServiceError? = nil,
-    processID: Int32? = nil, conflictingPorts: [UInt16] = [], listenerPIDs: [Int32] = []
+    processID: Int32? = nil, conflictingPorts: [UInt16] = [], listenerPIDs: [Int32] = [],
+    http: LoopbackHTTPObservation? = nil
   ) {
     self.state = state
     self.owned = owned
@@ -26,6 +28,7 @@ public struct ManagedServiceObservation: Equatable, Sendable {
     self.processID = processID
     self.conflictingPorts = conflictingPorts
     self.listenerPIDs = listenerPIDs
+    self.http = http
   }
 }
 

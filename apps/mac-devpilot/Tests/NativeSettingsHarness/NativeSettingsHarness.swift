@@ -4,17 +4,26 @@ import SwiftUI
 
 private actor HarnessCatalogRuntime: ServiceCatalogControlling {
   let running: Bool
+  let httpStatus: Int?
   private(set) var probeCalls = 0
   private(set) var startCalls = 0
   private(set) var stopCalls = 0
   private(set) var cancelCalls = 0
 
-  init(running: Bool = true) { self.running = running }
+  init(running: Bool = true, httpStatus: Int? = nil) {
+    self.running = running
+    self.httpStatus = httpStatus
+  }
   func updateConfiguration(_ snapshot: ConfigSnapshot?) async {}
   func observe(service: ServiceDefinition, snapshot: ConfigSnapshot) async
     -> CatalogServiceObservation
   {
     probeCalls += 1
+    if service.id == "dsh.web", let httpStatus {
+      return .init(
+        status: .unhealthy, canStart: false, canStop: true,
+        http: .init(statusCode: httpStatus))
+    }
     return .init(
       status: running ? .running : .stopped, message: "Synthetic service status",
       canStart: !running, canStop: running)
@@ -155,12 +164,15 @@ private enum HarnessFailure: Error { case assertion(String) }
     original.close()
     try await verifyStopConfirmation(catalog: catalog, runtime: runtime, openSettings: openSettings)
 
-    for (name, color, running) in [
-      ("menu-running-light", ColorScheme.light, true),
-      ("menu-running-dark", ColorScheme.dark, true),
-      ("menu-stopped-light", ColorScheme.light, false),
-    ] {
-      let menuRuntime = HarnessCatalogRuntime(running: running)
+    let scenarios: [(String, ColorScheme, Bool, Int?)] = [
+      ("menu-running-light", .light, true, nil),
+      ("menu-running-dark", .dark, true, nil),
+      ("menu-stopped-light", .light, false, nil),
+      ("menu-auth-required-dark", .dark, true, 401),
+      ("menu-access-denied-light", .light, true, 403),
+    ]
+    for (name, color, running, httpStatus) in scenarios {
+      let menuRuntime = HarnessCatalogRuntime(running: running, httpStatus: httpStatus)
       let model = ServiceCatalogModel(
         repository: repository, preferences: uiPreferences, runtime: menuRuntime)
       await model.load()
@@ -169,6 +181,16 @@ private enum HarnessFailure: Error { case assertion(String) }
       model.refresh(serviceID: "colima.default")
       model.refresh(serviceID: "dsh.web")
       try await waitUntil("synthetic menu observations") { model.observations.count == 2 }
+      if let httpStatus {
+        guard let observation = model.observations["dsh.web"],
+          observation.statusTitle == (httpStatus == 401 ? "需要认证" : "访问受限"),
+          observation.detailMessage.contains(String(httpStatus)),
+          observation.status == .unhealthy, !observation.canStart, observation.canStop
+        else {
+          throw HarnessFailure.assertion(
+            "Authentication diagnostics lost evidence or changed controls")
+        }
+      }
       try render(
         ServiceMenuView(model: model, onOpenSettings: openSettings),
         size: NSSize(width: 370, height: 700),
@@ -209,7 +231,10 @@ private enum HarnessFailure: Error { case assertion(String) }
       "independentDraftsVerified": true, "saveDoesNotExecuteVerified": true,
       "configurationConflictVerified": true, "kindFilterVerified": true,
       "realServiceActions": false, "realLoginActions": false,
-      "menuClickAutomated": false, "previewsUseSyntheticData": true, "previewCount": 11,
+      "menuClickAutomated": false, "previewsUseSyntheticData": true,
+      "httpAuthenticationDiagnosticsVerified": true,
+      "previewCount": try FileManager.default.contentsOfDirectory(atPath: output.path)
+        .filter { $0.hasSuffix(".png") }.count,
     ]
     var finalReport = report
     finalReport["interactiveReview"] = interactive

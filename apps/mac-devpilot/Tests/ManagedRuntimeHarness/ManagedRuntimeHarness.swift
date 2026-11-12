@@ -78,6 +78,10 @@ struct ManagedRuntimeHarness {
         observation = await controller.probe(service: service)
       }
       try require(observation.state == .running && observation.owned, "running-" + service.id)
+      try require(
+        start.observation.http == .init(statusCode: 204)
+          && observation.http == .init(statusCode: 204), "http-evidence-" + service.id)
+      results[service.id + "-http-evidence"] = true
       let footprint = try await controller.footprint(service: service, snapshot: snapshot)
       try require(
         footprint.root.pid == observation.processID && !footprint.sockets.isEmpty,
@@ -145,6 +149,10 @@ struct ManagedRuntimeHarness {
     try require(
       timeoutResult.submitted && timeoutResult.error == .healthTimedOut
         && timeoutResult.observation.owned, "unhealthy-startup-keeps-ownership")
+    try require(
+      timeoutResult.observation.http == .init(statusCode: 503),
+      "unhealthy-startup-preserves-http-evidence")
+    results["unhealthy-startup-http-evidence"] = true
     try require(
       beganTimeout.duration(to: .now) >= .seconds(4)
         && beganTimeout.duration(to: .now) < .seconds(10), "startup-timeout-bound")

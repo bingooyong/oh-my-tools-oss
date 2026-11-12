@@ -33,6 +33,8 @@ ManagedTmuxController.protectedFootprints()
 
 The code uses compiled `ServiceKind` dispatch and `ServiceEditorDescriptor`, not the planning draft's proposed `ServiceDriverRegistry` protocol. `ServiceCatalogModel` owns ID-indexed observations/busy state, immutable operation snapshots and the per-App startup batch. Keep view drafts separate from active definitions and from service authority.
 
+`CatalogServiceObservation` and `ManagedServiceObservation` carry optional `http: LoopbackHTTPObservation? = nil`. It is display evidence (`statusCode: Int?`, `error: DomainError?`), never a credential or operation grant. The catalog exposes `statusTitle` and `detailMessage` so the native card uses one diagnostic mapping.
+
 ## 3. Configuration, trust and migration contracts
 
 - The sole service-definition file is `~/Library/Application Support/MacDevPilot/config.yaml`. The same directory contains `config.previous.yaml`, `config.last-good.yaml` and `service-trust.json`. UI preferences use only `devpilot.services.preferences`; Ports preferences and SMAppService login state remain independent.
@@ -54,6 +56,7 @@ The code uses compiled `ServiceKind` dispatch and `ServiceEditorDescriptor`, not
 - Arguments/environment values are masked by default; explicit local editing can reveal them. A command preview shows only program name and counts. Keep this distinct from Ports process details, which never publish raw argv/environment.
 - Services definition edits require Save. Display/autostart/favorite/order preferences save immediately. External updates leave dirty drafts intact and conflicting; reload/discard must be explicit. Delete/disable/hide never sends Stop or removes project/log files. Orphaned running service records remain protected.
 - App startup captures enabled + opted-in IDs once after initial load, then uses the normal trust/runtime Start path. A later preference change, save or import cannot join that startup batch. Explicit action tasks outlive menu dismissal; stale observations cannot overwrite a newer catalog generation.
+- Preserve HTTP diagnostics across both the legacy dsh bridge and managed probe/start-wait results. Only `.unhealthy` with an error-free HTTP401/403 changes its display title to “需要认证”/“访问受限”. Keep the underlying state, configured allowed-status ranges and `canStart`/`canStop` unchanged. A browser's authenticated GET may work while the anonymous HEAD receives401; do not read browser credentials or silently accept401 as healthy. Port conflict/external/unknown and transport errors take precedence; explicit runtime/operation messages take precedence over generated HTTP detail. Configuration trust is separate from server authentication.
 
 ## 5. Runtime and exact dsh compatibility
 
@@ -87,7 +90,14 @@ Unreadable/contradictory managed records or incomplete associations cannot estab
 | Invalid audit storage before stop | Zero stop submission |
 | Deleted/disabled managed service | No implicit stop; private footprint remains protected from ordinary Ports TERM |
 | Export | Disabled, all argv/env values redacted, no authority/runtime state |
+| Unhealthy HTTP401 /403 | Authentication/access explanation; no new Start/Stop/ownership authority |
+| HTTP405 /500 /timeout | Preserve HTTP status or typed timeout; no GET fallback or response-body diagnostics |
+| Port conflict with stale HTTP401 | Keep conflict title; HTTP evidence cannot override it |
 
 Required regression surfaces: `ConfigRepositoryTests`, `ServiceCatalogStorageTests`, `ServiceCatalogModelTests`, `ServiceEditorTests`, `ManagedRuntimeTests`, `CatalogServiceAssociationsTests` and isolated `Tests/ManagedRuntimeHarness/`. Keep real lifecycle tests on private tmux/dynamic ports/finite owned fixtures. Validate the published YAML with the production codec, not just a permissive YAML parser. Full Swift6 tests, four architecture/configuration builds, bundle/helper refusal and actual isolated native UI evidence remain separate gates; existence of tests/docs is not a PASS record.
+
+HTTP diagnostics regressions must exercise the actual `LocalServiceCatalogRuntime.observe` legacy bridge using injected session/listener/HTTP providers, plus401/403/405/500, no response, timeout, message precedence and unchanged action flags. Native settings harness renders synthetic401/403 service cards. The real owned managed-runtime harness must retain HTTP204 through start and probe, and HTTP503 through startup timeout. These tests use private fixtures, never production service lifecycle actions.
+
+Good case: unhealthy401 preserves the HTTP observation and displays its authentication meaning. Base case: absent HTTP evidence retains the existing status title and runtime message. Bad case: stale401 accompanying a port conflict cannot hide that conflict or grant Stop. Wrong: map all401 responses to `.running`. Correct: retain `.unhealthy` unless the configured health policy accepts that response, and separately display its authentication meaning.
 
 No new schema version is introduced merely for UI preferences. The broader original Runner/configuration tasks stay open until their own requirements are proven. No force, root elevation, remote driver/plugin download or cloud sync. Intel/macOS14 runtime and actual VoiceOver acceptance require their own evidence; the user deferred VoiceOver for the prior local release, not a fabricated pass.

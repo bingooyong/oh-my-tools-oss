@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "installedAtUTC": "2026-11-12T12:03:08.738799+00:00",
+  "installedPath": "/Applications/MacDevPilot.app",
+  "runningPID": 8234,
+  "dmgSHA256": "3d82411cded9f417cc6697cde6c7378b5bee98ce02217599b5ddc26b3e29aa0d",
+  "fullBundleMatchesDMG": true,
+  "signatureVerified": true,
+  "architectures": [
+    "arm64",
+    "x86_64"
+  ],
+  "backupPath": "apps/mac-devpilot/build/CatalogHTTPAuthInstall-20261112T115927Z/rollback",
+  "oldAppQuitNormally": true,
+  "fullPreferencesUnchanged": true,
+  "changedPreferenceKeyCount": 0,
+  "applicationSupportBytesUnchanged": true,
+  "changedApplicationSupportFileCount": 0,
+  "observedUI": {
+    "settingsVisible": true,
+    "pane": "Services",
+    "serviceCount": 2,
+    "actualMenuPopoverObserved": false,
+    "menuLimitation": "Native automation exposes the Settings window, not the status item; Ctrl-F8 did not expose it and SystemUIServer access timed out. Synthetic native menu rendering is verified separately."
+  },
+  "serviceOrLoginControlsInvoked": false
+}

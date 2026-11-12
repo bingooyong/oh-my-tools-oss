@@ -1,0 +1,21 @@
+{
+  "command": [
+    "swift",
+    "test",
+    "--package-path",
+    "apps/mac-devpilot/Packages/DevPilotCore",
+    "-Xswiftc",
+    "-warnings-as-errors",
+    "--no-parallel",
+    "--filter",
+    "CatalogHTTPObservationTests|LoopbackHTTPProbeTests|ServiceCatalogModelTests|ManagedRuntimeTests"
+  ],
+  "startedAtUTC": "2026-11-12T11:47:33.208333+00:00",
+  "durationSeconds": 14.089,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/catalog-http-focused.txt",
+  "outputSHA256": "6682988b2073074e7ccbddfd20b7952703b136c869d72afff97a0f7179670592"
+}

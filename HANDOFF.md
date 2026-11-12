@@ -1,5 +1,15 @@
 # ToolDock Handoff
 
+## 2026-11-12 - HTTP authentication diagnostic fixed and installed
+
+- User requested all current code committed/merged to main and reported reachable DeepSeek Harness as unhealthy. Anonymous HEAD and GET to loopback3080 both returned401; the catalog bridge discarded this diagnostic. Catalog/managed observations now preserve HTTP evidence; unhealthy401/403 display authentication/access explanations. Health policy, config trust, ownership, Start/Stop capabilities and credential-free HEAD behavior are unchanged.
+- Latest installed Release App: `/Applications/MacDevPilot.app`, PID8234. Old PID85076 quit normally. Complete bundle matches verified universal DMG; all preference values and Application Support file bytes unchanged. CUA observed Settings; actual menu status item was not exposed to automation. Synthetic native401/403 cards and real owned managed204/503 forwarding passed separately. No production dsh/Colima or login controls invoked.
+- Verification: **497 Core tests /48 suites**, native50-service/15-preview regression, real owned lifecycle, Debug/Release × arm64/x86_64, strict Swift-format/Ruff/context/diff, independent review and package integrity PASS. Evidence: `apps/mac-devpilot/docs/evidence/CatalogHTTPAuth/verification.json`; precise UI/hardware limits retained in the task acceptance report.
+- DMG: `apps/mac-devpilot/build/CatalogHTTPAuthCandidate-20261112/MacDevPilot-0.1.0-macos-universal.dmg`, SHA256 `3d82411cded9f417cc6697cde6c7378b5bee98ce02217599b5ddc26b3e29aa0d`. Private rollback: `apps/mac-devpilot/build/CatalogHTTPAuthInstall-20261112T115927Z/rollback`. Preserve it. Local ad-hoc candidate, no new release/tag or overwrite of published0.1.0.
+- All feature work is ready for main integration; commit/merge outcome is recorded in the Trellis session journal. Existing local devpilot/ports branches are already ancestors of main. Historical sensitive-data audit artifacts were separately committed as `c6884a3`; this is not a new audit. Smart Break and audit tasks retain their own open acceptance scope; archive only the completed HTTP diagnostic fix.
+
+---
+
 ## 2026-11-12 - Latest Smart Break candidate installed and running
 
 - User explicitly requested installation and launch. Installed the verified Smart Break Release DMG at `/Applications/MacDevPilot.app`; App running PID85076. No old App process was running during replacement. Source snapshot matches current feature code; later commit4b05d67 changes specs only.

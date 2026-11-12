@@ -1,0 +1,28 @@
+{
+  "id": "catalog-http-auth-status",
+  "name": "catalog-http-auth-status",
+  "title": "服务健康检查认证状态说明",
+  "description": "保留无凭据 HEAD 探测与健康/控制边界，将本机服务返回的 401/403 及 HTTP 诊断透传到通用服务卡片，避免误显示成笼统故障；验证后提交并合并当前全部工作到 main。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-12",
+  "completedAt": null,
+  "branch": "feat/smart-break",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "implementation_authorized": "true"
+  }
+}
