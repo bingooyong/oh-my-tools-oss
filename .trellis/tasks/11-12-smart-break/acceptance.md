@@ -2,6 +2,8 @@
 
 日期：2026-11-12。结论：现有 DevPilot 中的增量实现、自动化验证及本地 universal DMG 已交付；**真实硬件场景尚未全部验收，任务保留 in_progress**。没有另建产品或休息后台进程。
 
+后续安装：用户明确要求后，已于同日将该候选 Release 安装并启动于 `/Applications/MacDevPilot.app`。安装前备份完整，安装后偏好与 Application Support 文件内容不变；实际看到 Smart Break 设置页且功能关闭。见 `apps/mac-devpilot/docs/evidence/SmartBreak/installation.json`。下文“未安装”描述的是最初候选交付边界，硬件验收结果未因安装而改变。
+
 ## 交付索引
 
 - [PRD](prd.md)、[SDD / 状态机 / 迁移](design.md)、[组件接口](research/interfaces.md)、[UI 规范](ui-design.md)、[实施计划](implement.md)。
