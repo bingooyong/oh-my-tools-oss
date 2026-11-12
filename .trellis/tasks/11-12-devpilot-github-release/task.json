@@ -1,0 +1,28 @@
+{
+  "id": "devpilot-github-release",
+  "name": "devpilot-github-release",
+  "title": "Mac DevPilot 合并 main 与 GitHub Release",
+  "description": "提交并合并已验收的 Mac DevPilot 端口/图标/通用目录到 main，推送远端，建立独立标签的 GitHub Actions 通用 DMG 发布并验证 Release 附件。用户已明确授权合并、推送、发布。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-12",
+  "completedAt": null,
+  "branch": "feat/devpilot-ports",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "implementation_authorized": "true"
+  }
+}

@@ -19,3 +19,5 @@ Root: `apps/mac-devpilot/`. Swift 6, macOS 14+, SwiftUI/AppKit, a local SPM Core
 - Never use production dsh/Colima/3080 for automated lifecycle tests.
 - Record actual command, UTC, platform/tool versions, exit code and evidence path. Build success does not imply native UI/Intel runtime verification.
 - Product gaps remain explicit. Do not report unfinished service controls or UI as complete.
+
+For GitHub tags, packaging and publication, read [release contracts](release.md).
