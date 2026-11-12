@@ -1,0 +1,2 @@
+apps/mac-devpilot/Apps/MacDevPilot/Info.plist: OK
+apps/mac-devpilot/MacDevPilot.xcodeproj/project.pbxproj: OK

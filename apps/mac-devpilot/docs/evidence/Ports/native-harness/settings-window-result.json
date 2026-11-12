@@ -1,0 +1,15 @@
+{
+  "applicationActive" : true,
+  "bundleID" : "com.bingooyong.devpilot.settings-harness",
+  "menuClickAutomated" : false,
+  "preferencesRetained" : true,
+  "previewCount" : 10,
+  "previewsUseSyntheticData" : true,
+  "realLoginActions" : false,
+  "realServiceActions" : false,
+  "stopCancellationVerified" : true,
+  "stopConfirmationActionVerified" : true,
+  "windowKey" : true,
+  "windowReusedAfterClose" : true,
+  "windowVisible" : true
+}

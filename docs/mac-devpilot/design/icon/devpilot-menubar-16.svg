@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>DevPilot — D console, 16pt optical size</title>
+  <desc>Small-size monochrome template with an optically strengthened terminal prompt.</desc>
+  <g fill="none" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3.75 2.75H8.75C11.65 2.75 14 5.1 14 8S11.65 13.25 8.75 13.25H3.75C2.78 13.25 2 12.47 2 11.5V4.5C2 3.53 2.78 2.75 3.75 2.75Z"/>
+    <path d="M4.75 6 6.75 8 4.75 10M8.75 10H10.5"/>
+  </g>
+</svg>

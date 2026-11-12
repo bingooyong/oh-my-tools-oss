@@ -1,0 +1,285 @@
+Building for debugging...
+[Using on-disk description]
+[1 / 13] DevPilotCoreTests-product
+[2 / 13] DevPilotCore
+[5 / 16] DevPilotCore
+[9 / 19] DevPilotCore
+[10 / 20] DevPilotCore
+[14 / 19] DevPilotCoreTests-product
+[19 / 24] DevPilotCoreTests-product
+[23 / 26] DevPilotCoreTests-product
+[25 / 29] DevPilotCoreTests-product
+[27 / 29] DevPilotCoreTests-product
+Build complete! (6.09秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Isolated real dsh lifecycle" started.
+◇ Test fixedLaunchClearsStaleServerEnvironmentAndConfirmedStopPreservesSibling() started.
+✔ Test fixedLaunchClearsStaleServerEnvironmentAndConfirmedStopPreservesSibling() passed after 5.127 seconds.
+✔ Suite "Isolated real dsh lifecycle" passed after 5.128 seconds.
+◇ Suite "Fixed dsh lifecycle" started.
+◇ Test configurationPreservesLiteralPathsAndRejectsTmuxSyntax() started.
+✔ Test configurationPreservesLiteralPathsAndRejectsTmuxSyntax() passed after 0.001 seconds.
+◇ Test startUsesFixedCleanEnvironmentAndReprovesListenerAncestry() started.
+✔ Test startUsesFixedCleanEnvironmentAndReprovesListenerAncestry() passed after 0.003 seconds.
+◇ Test skipBuildCanBeDisabled() started.
+✔ Test skipBuildCanBeDisabled() passed after 0.003 seconds.
+◇ Test existingSessionOccupiedPortAndUnknownStateNeverStart() started.
+✔ Test existingSessionOccupiedPortAndUnknownStateNeverStart() passed after 0.003 seconds.
+◇ Test missingPatchFailsWithoutExecutingAnyCommand() started.
+✔ Test missingPatchFailsWithoutExecutingAnyCommand() passed after 0.001 seconds.
+◇ Test repeatedStartsJoinAndNeverTreatMissingReadinessAsSuccess() started.
+✔ Test repeatedStartsJoinAndNeverTreatMissingReadinessAsSuccess() passed after 0.081 seconds.
+◇ Test stopRequiresPreparedConfirmationThenSendsOneExactInterrupt() started.
+✔ Test stopRequiresPreparedConfirmationThenSendsOneExactInterrupt() passed after 0.004 seconds.
+◇ Test stopRechecksSessionDisappearanceBetweenListingAndPaneQuery() started.
+✔ Test stopRechecksSessionDisappearanceBetweenListingAndPaneQuery() passed after 0.007 seconds.
+◇ Test stopRefusesReusedSessionNameOrIDAfterPaneDisappears() started.
+✔ Test stopRefusesReusedSessionNameOrIDAfterPaneDisappears() passed after 0.010 seconds.
+◇ Test stopDoesNotRecheckUnknownOrIncompletePaneFailuresAsAbsence() started.
+✔ Test stopDoesNotRecheckUnknownOrIncompletePaneFailuresAsAbsence() passed after 0.012 seconds.
+◇ Test stopRejectsFailedOrIncompleteDisappearanceRecheck() started.
+✔ Test stopRejectsFailedOrIncompleteDisappearanceRecheck() passed after 0.008 seconds.
+◇ Test associationObservationNeverReplacesPreparedStopAndBindsSocketDetails() started.
+✔ Test associationObservationNeverReplacesPreparedStopAndBindsSocketDetails() passed after 0.004 seconds.
+◇ Test changedListenerFDInvalidatesOldStopWithoutReplacingItDuringObservation() started.
+✔ Test changedListenerFDInvalidatesOldStopWithoutReplacingItDuringObservation() passed after 0.004 seconds.
+◇ Test failedAssociationObservationAlsoPreservesPendingConfirmation() started.
+✔ Test failedAssociationObservationAlsoPreservesPendingConfirmation() passed after 0.002 seconds.
+◇ Test incompleteSharedInventoryBlocksStartAndDoesNotRunIndependentLsof() started.
+✔ Test incompleteSharedInventoryBlocksStartAndDoesNotRunIndependentLsof() passed after 0.001 seconds.
+◇ Test confirmationExpiresAndConfigurationChangesInvalidateIt() started.
+✔ Test confirmationExpiresAndConfigurationChangesInvalidateIt() passed after 0.002 seconds.
+◇ Test changedProcessOrSessionIdentityPreventsInterrupt() started.
+✔ Test changedProcessOrSessionIdentityPreventsInterrupt() passed after 0.003 seconds.
+◇ Test unsafeSessionLayoutsRefuseBeforeInterrupt() started.
+✔ Test unsafeSessionLayoutsRefuseBeforeInterrupt() passed after 0.008 seconds.
+◇ Test unrelatedListenerWrongUserDirectoryAndForegroundFailClosed() started.
+✔ Test unrelatedListenerWrongUserDirectoryAndForegroundFailClosed() passed after 0.006 seconds.
+◇ Test shellRootWithProvenForegroundChildIsEligible() started.
+✔ Test shellRootWithProvenForegroundChildIsEligible() passed after 0.001 seconds.
+◇ Test fixedHomeStandalonePnpmRootIsEligibleOnlyForConfirmedStop() started.
+✔ Test fixedHomeStandalonePnpmRootIsEligibleOnlyForConfirmedStop() passed after 0.013 seconds.
+◇ Test standalonePnpmRejectsWrongLayoutMetadataAndNonNativeFiles() started.
+✔ Test standalonePnpmRejectsWrongLayoutMetadataAndNonNativeFiles() passed after 0.024 seconds.
+◇ Test standalonePnpmReplacementInvalidatesPreparedStop() started.
+✔ Test standalonePnpmReplacementInvalidatesPreparedStop() passed after 0.006 seconds.
+◇ Test stopDoesNotClaimSuccessOrForceKillWhenListenerPersists() started.
+✔ Test stopDoesNotClaimSuccessOrForceKillWhenListenerPersists() passed after 0.019 seconds.
+◇ Test onlyVerifiedDeadPaneWithoutListenerCanBeCleanedUp() started.
+✔ Test onlyVerifiedDeadPaneWithoutListenerCanBeCleanedUp() passed after 0.005 seconds.
+◇ Test paneParserRejectsIncompleteAmbiguousAndNonCanonicalMetadata() started.
+✔ Test paneParserRejectsIncompleteAmbiguousAndNonCanonicalMetadata() passed after 0.001 seconds.
+✔ Suite "Fixed dsh lifecycle" passed after 0.243 seconds.
+◇ Suite "Native process metadata" started.
+◇ Test readsCurrentTestProcessWithoutArgumentsOrEnvironment() started.
+✔ Test readsCurrentTestProcessWithoutArgumentsOrEnvironment() passed after 0.001 seconds.
+◇ Test protectedAndMissingPIDsAreRejected() started.
+✔ Test protectedAndMissingPIDsAreRejected() passed after 0.001 seconds.
+✔ Suite "Native process metadata" passed after 0.001 seconds.
+◇ Suite "Ports service stop router" started.
+◇ Test readonlyPolicyAllowsServiceStopWithCompleteMultiPIDFootprint() started.
+✔ Test readonlyPolicyAllowsServiceStopWithCompleteMultiPIDFootprint() passed after 0.002 seconds.
+◇ Test intentFailurePreventsStopAndReleasesLane() started.
+✔ Test intentFailurePreventsStopAndReleasesLane() passed after 0.001 seconds.
+◇ Test resultFailureDoesNotRepeatSubmittedStop() started.
+✔ Test resultFailureDoesNotRepeatSubmittedStop() passed after 0.001 seconds.
+◇ Test forgedConfirmationConsumesAndReleasesOriginal(cancel:) started.
+◇ Test case passing 1 argument cancel → false to forgedConfirmationConsumesAndReleasesOriginal(cancel:) started.
+◇ Test case passing 1 argument cancel → true to forgedConfirmationConsumesAndReleasesOriginal(cancel:) started.
+✔ Test forgedConfirmationConsumesAndReleasesOriginal(cancel:) with 2 test cases passed after 0.001 seconds.
+◇ Test changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+◇ Test case passing 1 argument change → .policy to changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+◇ Test case passing 1 argument change → .configuration to changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+◇ Test case passing 1 argument change → .association to changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+◇ Test case passing 1 argument change → .identity to changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+◇ Test case passing 1 argument change → .socket to changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+◇ Test case passing 1 argument change → .partial to changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+◇ Test case passing 1 argument change → .wrongScope to changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+◇ Test case passing 1 argument change → .wrongSnapshot to changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+◇ Test case passing 1 argument change → .wrongGeneration to changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+◇ Test case passing 1 argument change → .incompleteAssociation to changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+◇ Test case passing 1 argument change → .protectedPort to changedEvidenceAfterIntentRefusesWithAudit(change:) started.
+✔ Test changedEvidenceAfterIntentRefusesWithAudit(change:) with 11 test cases passed after 0.006 seconds.
+◇ Test changedConfigurationBeforeConfirmWritesOnlyRefusal() started.
+✔ Test changedConfigurationBeforeConfirmWritesOnlyRefusal() passed after 0.001 seconds.
+◇ Test initialIdentityMustMatchVerifiedAssociation() started.
+✔ Test initialIdentityMustMatchVerifiedAssociation() passed after 0.001 seconds.
+◇ Test incompleteInitialEvidenceCannotPrepare(change:) started.
+◇ Test case passing 1 argument change → .partial to incompleteInitialEvidenceCannotPrepare(change:) started.
+◇ Test case passing 1 argument change → .wrongScope to incompleteInitialEvidenceCannotPrepare(change:) started.
+◇ Test case passing 1 argument change → .wrongSnapshot to incompleteInitialEvidenceCannotPrepare(change:) started.
+◇ Test case passing 1 argument change → .wrongGeneration to incompleteInitialEvidenceCannotPrepare(change:) started.
+◇ Test case passing 1 argument change → .incompleteAssociation to incompleteInitialEvidenceCannotPrepare(change:) started.
+✔ Test incompleteInitialEvidenceCannotPrepare(change:) with 5 test cases passed after 0.001 seconds.
+◇ Test innerExpiryBoundsDisplayAndPendingExpiryReleasesLane() started.
+✔ Test innerExpiryBoundsDisplayAndPendingExpiryReleasesLane() passed after 0.001 seconds.
+◇ Test expiryAfterIntentWritePreventsServiceStop() started.
+✔ Test expiryAfterIntentWritePreventsServiceStop() passed after 0.001 seconds.
+◇ Test cancelledInnerPreparationNeverPublishesProofOrKeepsLane() started.
+✔ Test cancelledInnerPreparationNeverPublishesProofOrKeepsLane() passed after 0.001 seconds.
+◇ Test cancellationDuringPostIntentAwaitPreventsStop(read:) started.
+◇ Test case passing 1 argument read → .scan to cancellationDuringPostIntentAwaitPreventsStop(read:) started.
+◇ Test case passing 1 argument read → .association to cancellationDuringPostIntentAwaitPreventsStop(read:) started.
+◇ Test case passing 1 argument read → .configuration to cancellationDuringPostIntentAwaitPreventsStop(read:) started.
+◇ Test case passing 1 argument read → .policy to cancellationDuringPostIntentAwaitPreventsStop(read:) started.
+✔ Test cancellationDuringPostIntentAwaitPreventsStop(read:) with 4 test cases passed after 0.003 seconds.
+◇ Test explicitCancelDuringIntentAwaitInvalidatesConsumedConfirmation() started.
+✔ Test explicitCancelDuringIntentAwaitInvalidatesConsumedConfirmation() passed after 0.001 seconds.
+◇ Test concurrentPrepareAndCardStopShareOneLane() started.
+✔ Test concurrentPrepareAndCardStopShareOneLane() passed after 0.001 seconds.
+✔ Suite "Ports service stop router" passed after 0.022 seconds.
+◇ Suite "Ports runtime settings consumption" started.
+◇ Test savedTimeoutIsReadForEveryScanAndInvalidTimeoutDoesNotExecute() started.
+✔ Test savedTimeoutIsReadForEveryScanAndInvalidTimeoutDoesNotExecute() passed after 0.001 seconds.
+◇ Test auditUsesFreshRetentionAndRejectsInvalidStoragePolicy() started.
+✔ Test auditUsesFreshRetentionAndRejectsInvalidStoragePolicy() passed after 0.003 seconds.
+✔ Suite "Ports runtime settings consumption" passed after 0.003 seconds.
+◇ Suite "Ports owned TERM integration" started.
+◇ Test oneTERMExitsOwnedTargetAndPreservesSibling() started.
+Ports TERM evidence: {"allOwnedHelpersExited":true,"ancestryEvidence":"synthetic parent=1 for real test-process stamp; production ancestry policy covered by pure tests","auditStages":["intent","result"],"calls":[{"number":15,"pid":62208,"sent":true}],"cleanup":"private release files; awaited finite owned helper exits; no cleanup signals","didAct":true,"outcome":"succeeded","reason":"targetExited","replacementRunningAfterAction":false,"scanScopes":["process:62208","process:62208","process:62208","process:62208","port:57400","port:57401","process:62208","port:57400","port:57401"],"scenario":"normal","sibling":{"effectiveUID":501,"pid":62210,"port":57402,"realUID":501,"secondPort":57403,"startMicroseconds":43612,"startSeconds":1794330579},"siblingIdentityUnchanged":true,"target":{"effectiveUID":501,"pid":62208,"port":57400,"realUID":501,"secondPort":57401,"startMicroseconds":30013,"startSeconds":1794330579},"targetRunningAfterAction":false}
+✔ Test oneTERMExitsOwnedTargetAndPreservesSibling() passed after 1.401 seconds.
+◇ Test ignoredTERMLeavesOwnedTargetRunningWithoutEscalation() started.
+Ports TERM evidence: {"allOwnedHelpersExited":true,"ancestryEvidence":"synthetic parent=1 for real test-process stamp; production ancestry policy covered by pure tests","auditStages":["intent","result"],"calls":[{"number":15,"pid":62242,"sent":true}],"cleanup":"private release files; awaited finite owned helper exits; no cleanup signals","didAct":true,"outcome":"timedOut","reason":"stillRunning","replacementRunningAfterAction":false,"scanScopes":["process:62242","process:62242","process:62242","process:62242","port:57413","port:57414","process:62242","port:57413","port:57414"],"scenario":"ignores-term","sibling":{"effectiveUID":501,"pid":62243,"port":57415,"realUID":501,"secondPort":57416,"startMicroseconds":444941,"startSeconds":1794330580},"siblingIdentityUnchanged":true,"target":{"effectiveUID":501,"pid":62242,"port":57413,"realUID":501,"secondPort":57414,"startMicroseconds":431406,"startSeconds":1794330580},"targetRunningAfterAction":true}
+✔ Test ignoredTERMLeavesOwnedTargetRunningWithoutEscalation() passed after 2.163 seconds.
+◇ Test newOwnedPIDOnOriginalEndpointIsReportedReoccupied() started.
+Ports TERM evidence: {"allOwnedHelpersExited":true,"ancestryEvidence":"synthetic parent=1 for real test-process stamp; production ancestry policy covered by pure tests","auditStages":["intent","result"],"calls":[{"number":15,"pid":62275,"sent":true}],"cleanup":"private release files; awaited finite owned helper exits; no cleanup signals","didAct":true,"outcome":"unverified","reason":"reoccupied","replacement":{"effectiveUID":501,"pid":62283,"port":57419,"realUID":501,"secondPort":57423,"startMicroseconds":707577,"startSeconds":1794330582},"replacementRunningAfterAction":true,"scanScopes":["process:62275","process:62275","process:62275","process:62275","port:57419","port:57420","process:62275","port:57419","port:57420"],"scenario":"reoccupied","sibling":{"effectiveUID":501,"pid":62276,"port":57421,"realUID":501,"secondPort":57422,"startMicroseconds":608506,"startSeconds":1794330582},"siblingIdentityUnchanged":true,"target":{"effectiveUID":501,"pid":62275,"port":57419,"realUID":501,"secondPort":57420,"startMicroseconds":595202,"startSeconds":1794330582},"targetRunningAfterAction":false}
+✔ Test newOwnedPIDOnOriginalEndpointIsReportedReoccupied() passed after 1.393 seconds.
+✔ Suite "Ports owned TERM integration" passed after 4.958 seconds.
+◇ Suite "Safe process termination" started.
+◇ Test disabledPolicyRefusesBeforeQuery() started.
+✔ Test disabledPolicyRefusesBeforeQuery() passed after 0.001 seconds.
+◇ Test confirmationIncludesEveryPortAndOnlyOnePositiveTERMFollowsIntent() started.
+✔ Test confirmationIncludesEveryPortAndOnlyOnePositiveTERMFollowsIntent() passed after 0.001 seconds.
+◇ Test alteredDTOConsumesProofWithoutUsingCallerFields(_:) started.
+◇ Test case passing 1 argument field → "pid" to alteredDTOConsumesProofWithoutUsingCallerFields(_:) started.
+◇ Test case passing 1 argument field → "action" to alteredDTOConsumesProofWithoutUsingCallerFields(_:) started.
+◇ Test case passing 1 argument field → "name" to alteredDTOConsumesProofWithoutUsingCallerFields(_:) started.
+◇ Test case passing 1 argument field → "path" to alteredDTOConsumesProofWithoutUsingCallerFields(_:) started.
+◇ Test case passing 1 argument field → "sockets" to alteredDTOConsumesProofWithoutUsingCallerFields(_:) started.
+◇ Test case passing 1 argument field → "expiry" to alteredDTOConsumesProofWithoutUsingCallerFields(_:) started.
+◇ Test case passing 1 argument field → "service" to alteredDTOConsumesProofWithoutUsingCallerFields(_:) started.
+◇ Test case passing 1 argument field → "directory" to alteredDTOConsumesProofWithoutUsingCallerFields(_:) started.
+✔ Test alteredDTOConsumesProofWithoutUsingCallerFields(_:) with 8 test cases passed after 0.001 seconds.
+◇ Test pendingCancellationAndExpiryNeverSignalAndReleaseReservations() started.
+✔ Test pendingCancellationAndExpiryNeverSignalAndReleaseReservations() passed after 0.001 seconds.
+◇ Test prepareReservationPrecedesFirstSuspension() started.
+✔ Test prepareReservationPrecedesFirstSuspension() passed after 0.001 seconds.
+◇ Test confirmKeepsLockThroughAuditAndAcceptsExplicitCancel() started.
+✔ Test confirmKeepsLockThroughAuditAndAcceptsExplicitCancel() passed after 0.001 seconds.
+◇ Test outcomeAuditKeepsReservationAndCannotResendSignal() started.
+✔ Test outcomeAuditKeepsReservationAndCannotResendSignal() passed after 0.001 seconds.
+◇ Test expiredProofCapacityIsReclaimed() started.
+✔ Test expiredProofCapacityIsReclaimed() passed after 0.001 seconds.
+◇ Test nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .birth, boundary → "policy" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .birth, boundary → "configuration" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .birth, boundary → "scan.process" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .birth, boundary → "association" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .birth, boundary → "audit.intent" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .microsecond, boundary → "policy" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .microsecond, boundary → "configuration" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .microsecond, boundary → "scan.process" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .microsecond, boundary → "association" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .microsecond, boundary → "audit.intent" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .realUID, boundary → "policy" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .realUID, boundary → "configuration" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .realUID, boundary → "scan.process" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .realUID, boundary → "association" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .realUID, boundary → "audit.intent" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .effectiveUID, boundary → "policy" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .effectiveUID, boundary → "configuration" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .effectiveUID, boundary → "scan.process" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .effectiveUID, boundary → "association" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .effectiveUID, boundary → "audit.intent" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .path, boundary → "policy" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .path, boundary → "configuration" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .path, boundary → "scan.process" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .path, boundary → "association" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .path, boundary → "audit.intent" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .exited, boundary → "policy" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .exited, boundary → "configuration" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .exited, boundary → "scan.process" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .exited, boundary → "association" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .exited, boundary → "audit.intent" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .unavailable, boundary → "policy" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .unavailable, boundary → "configuration" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .unavailable, boundary → "scan.process" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .unavailable, boundary → "association" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .unavailable, boundary → "audit.intent" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .permission, boundary → "policy" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .permission, boundary → "configuration" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .permission, boundary → "scan.process" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .permission, boundary → "association" to nativeChangeAtSuspensionRefuses(_:_:) started.
+◇ Test case passing 2 arguments change → .permission, boundary → "audit.intent" to nativeChangeAtSuspensionRefuses(_:_:) started.
+✔ Test nativeChangeAtSuspensionRefuses(_:_:) with 40 test cases passed after 0.013 seconds.
+◇ Test postIntentNativeChangeRefuses(_:) started.
+◇ Test case passing 1 argument boundary → "policy" to postIntentNativeChangeRefuses(_:) started.
+◇ Test case passing 1 argument boundary → "configuration" to postIntentNativeChangeRefuses(_:) started.
+◇ Test case passing 1 argument boundary → "scan.process" to postIntentNativeChangeRefuses(_:) started.
+◇ Test case passing 1 argument boundary → "association" to postIntentNativeChangeRefuses(_:) started.
+✔ Test postIntentNativeChangeRefuses(_:) with 4 test cases passed after 0.001 seconds.
+◇ Test lastNativeReadChangesBeforeSignal() started.
+✔ Test lastNativeReadChangesBeforeSignal() passed after 0.001 seconds.
+◇ Test finalNativeReadCannotOutliveConfirmationOrCancellation() started.
+✔ Test finalNativeReadCannotOutliveConfirmationOrCancellation() passed after 0.001 seconds.
+◇ Test cancellationAndExpiryAtSuspensionRefuse(_:) started.
+◇ Test case passing 1 argument boundary → "policy" to cancellationAndExpiryAtSuspensionRefuse(_:) started.
+◇ Test case passing 1 argument boundary → "configuration" to cancellationAndExpiryAtSuspensionRefuse(_:) started.
+◇ Test case passing 1 argument boundary → "scan.process" to cancellationAndExpiryAtSuspensionRefuse(_:) started.
+◇ Test case passing 1 argument boundary → "association" to cancellationAndExpiryAtSuspensionRefuse(_:) started.
+◇ Test case passing 1 argument boundary → "audit.intent" to cancellationAndExpiryAtSuspensionRefuse(_:) started.
+✔ Test cancellationAndExpiryAtSuspensionRefuse(_:) with 5 test cases passed after 0.002 seconds.
+◇ Test changedSocketsAndClassificationRefuseBeforeAndAfterIntent(_:) started.
+◇ Test case passing 1 argument scan → 1 to changedSocketsAndClassificationRefuseBeforeAndAfterIntent(_:) started.
+◇ Test case passing 1 argument scan → 2 to changedSocketsAndClassificationRefuseBeforeAndAfterIntent(_:) started.
+✔ Test changedSocketsAndClassificationRefuseBeforeAndAfterIntent(_:) with 2 test cases passed after 0.007 seconds.
+◇ Test auditIntentFailureZeroSignalAndResultFailureDoesNotRetry() started.
+✔ Test auditIntentFailureZeroSignalAndResultFailureDoesNotRetry() passed after 0.001 seconds.
+◇ Test postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) started.
+◇ Test case passing 1 argument post → .exited to postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) started.
+◇ Test case passing 1 argument post → .releasedAlive to postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) started.
+◇ Test case passing 1 argument post → .stillRunning to postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) started.
+◇ Test case passing 1 argument post → .reoccupied to postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) started.
+◇ Test case passing 1 argument post → .wildcardReoccupied to postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) started.
+◇ Test case passing 1 argument post → .differentAddress to postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) started.
+◇ Test case passing 1 argument post → .partial to postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) started.
+◇ Test case passing 1 argument post → .unknownIdentity to postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) started.
+◇ Test case passing 1 argument post → .reusedPID to postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) started.
+◇ Test case passing 1 argument post → .exitsDuringScan to postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) started.
+✔ Test postActionDistinguishesIdentityAndOriginalEndpointOccupation(_:) with 10 test cases passed after 0.005 seconds.
+◇ Test gracePollsUntilBoundWithoutEscalation() started.
+✔ Test gracePollsUntilBoundWithoutEscalation() passed after 0.150 seconds.
+◇ Test identityTransitionIsRequeriedBeforeClaimingExit() started.
+✔ Test identityTransitionIsRequeriedBeforeClaimingExit() passed after 0.012 seconds.
+◇ Test currentAppAncestorUnknownChainAndProtectedPortRefuse() started.
+✔ Test currentAppAncestorUnknownChainAndProtectedPortRefuse() passed after 0.001 seconds.
+◇ Test signalFailureIsAuditedWithoutRetry() started.
+✔ Test signalFailureIsAuditedWithoutRetry() passed after 0.001 seconds.
+◇ Test cancellationAfterSignalReportsActionAlreadyHappened() started.
+✔ Test cancellationAfterSignalReportsActionAlreadyHappened() passed after 0.001 seconds.
+◇ Test cancelledPrepareReleasesItsReservationWithoutCreatingProof() started.
+✔ Test cancelledPrepareReleasesItsReservationWithoutCreatingProof() passed after 0.001 seconds.
+✔ Suite "Safe process termination" passed after 0.206 seconds.
+◇ Suite "Process protection policy" started.
+◇ Test protectedPathCannotBeAllowedByBenignName(_:) started.
+◇ Test case passing 1 argument path → "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow" to protectedPathCannotBeAllowedByBenignName(_:) started.
+◇ Test case passing 1 argument path → "/System/Applications/Finder.app/Contents/MacOS/Finder" to protectedPathCannotBeAllowedByBenignName(_:) started.
+◇ Test case passing 1 argument path → "/usr/libexec/other" to protectedPathCannotBeAllowedByBenignName(_:) started.
+◇ Test case passing 1 argument path → "/usr/libexec" to protectedPathCannotBeAllowedByBenignName(_:) started.
+◇ Test case passing 1 argument path → "/usr/sbin/sshd" to protectedPathCannotBeAllowedByBenignName(_:) started.
+◇ Test case passing 1 argument path → "/sbin/launchd" to protectedPathCannotBeAllowedByBenignName(_:) started.
+◇ Test case passing 1 argument path → "/usr/bin/sudo" to protectedPathCannotBeAllowedByBenignName(_:) started.
+◇ Test case passing 1 argument path → "/usr/bin/security" to protectedPathCannotBeAllowedByBenignName(_:) started.
+◇ Test case passing 1 argument path → "/usr/bin/launchctl" to protectedPathCannotBeAllowedByBenignName(_:) started.
+◇ Test case passing 1 argument path → "/synthetic/bin/DevPilotRunner" to protectedPathCannotBeAllowedByBenignName(_:) started.
+✔ Test protectedPathCannotBeAllowedByBenignName(_:) with 10 test cases passed after 0.001 seconds.
+◇ Test namesNeverGrantOrRemoveNativeIdentityAuthority() started.
+✔ Test namesNeverGrantOrRemoveNativeIdentityAuthority() passed after 0.001 seconds.
+◇ Test foreignUIDAndSetUIDRefuse() started.
+✔ Test foreignUIDAndSetUIDRefuse() passed after 0.001 seconds.
+◇ Test specialIdentitiesAndUnknownMetadataRefuse() started.
+✔ Test specialIdentitiesAndUnknownMetadataRefuse() passed after 0.001 seconds.
+✔ Suite "Process protection policy" passed after 0.001 seconds.
+✔ Test run with 74 tests in 8 suites passed after 10.565 seconds.

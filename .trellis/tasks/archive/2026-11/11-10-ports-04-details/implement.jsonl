@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Swift6/macOS14、层与验证入口"}
+{"file": ".trellis/spec/mac-devpilot/native/domain.md", "reason": "既有身份/监听/确认/配置合同"}
+{"file": ".trellis/spec/mac-devpilot/native/processes.md", "reason": "受控执行、私有日志和正PID信号边界"}
+{"file": ".trellis/spec/mac-devpilot/native/lifecycle-settings.md", "reason": "外部dsh路由、同面板确认和现有偏好约束"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/research/repository-audit.md", "reason": "只读本地审计/平台合同与实施前门禁"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/research/macos-listener-identity.md", "reason": "只读本地审计/平台合同与实施前门禁"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/research/contracts.md", "reason": "冻结rich DTO兼容、单键偏好备份、审计后复核与强制/交付gate合同"}

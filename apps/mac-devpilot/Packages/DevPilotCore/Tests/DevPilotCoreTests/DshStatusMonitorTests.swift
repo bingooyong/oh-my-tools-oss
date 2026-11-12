@@ -7,20 +7,27 @@ private actor DshFakeExecutor: ProcessExecuting {
   private let tmux: ProcessOutput
   private let lsof: ProcessOutput
   private let fails: Bool
+  private let lsofMissing: Bool
   private(set) var commands: [CommandSpec] = []
 
   init(
     tmux: ProcessOutput = dshOutput("$1|dshweb\n"),
-    lsof: ProcessOutput = dshOutput("p42\nf3\nn127.0.0.1:43123\n"), fails: Bool = false
+    lsof: ProcessOutput = dshOutput(
+      "p42\0cnode\0u501\0\nf3\0tIPv4\0PTCP\0n127.0.0.1:43123\0TST=LISTEN\0\n"),
+    fails: Bool = false, lsofMissing: Bool = false
   ) {
     self.tmux = tmux
     self.lsof = lsof
     self.fails = fails
+    self.lsofMissing = lsofMissing
   }
 
   func execute(_ command: CommandSpec) async throws -> ProcessOutput {
     commands.append(command)
     if fails { throw ProcessExecutionError.launchFailed }
+    if lsofMissing && !command.arguments.contains("list-sessions") {
+      throw ProcessExecutionError.invalidExecutable
+    }
     return command.arguments.contains("list-sessions") ? tmux : lsof
   }
 }
@@ -55,12 +62,12 @@ private func dshOutput(
 private func dshMonitor(
   executor: DshFakeExecutor = DshFakeExecutor(), http: DshFakeHTTP = DshFakeHTTP(),
   tmuxExecutableURL: URL? = URL(fileURLWithPath: "/usr/bin/true"),
-  lsofExecutableURL: URL = URL(fileURLWithPath: "/usr/bin/true")
+  inventory: (any PortInventoryProviding)? = nil
 ) throws -> DshStatusMonitor {
   DshStatusMonitor(
     executor: executor, locator: try ToolLocator(searchDirectories: []), clock: DshClock(),
     httpProbe: http, socketName: "devpilot-dsh-fixture", port: 43123,
-    tmuxExecutableURL: tmuxExecutableURL, lsofExecutableURL: lsofExecutableURL)
+    tmuxExecutableURL: tmuxExecutableURL, inventory: inventory)
 }
 
 @Suite("dsh independent read-only status")
@@ -87,22 +94,20 @@ struct DshStatusMonitorTests {
       })
     #expect(
       commands.contains {
-        $0.arguments == ["-nP", "-a", "-iTCP:43123", "-sTCP:LISTEN", "-Fpn"]
+        $0.arguments == ["-nP", "+c", "0", "-iTCP:43123", "-sTCP:LISTEN", "-Ts", "-F0pcuftPnT"]
       })
-    #expect(commands.allSatisfy { $0.timeout <= .seconds(10) && $0.outputLimit == 65_536 })
+    #expect(commands.allSatisfy { $0.timeout <= .seconds(10) })
+    #expect(commands.first { $0.arguments.contains("-F0pcuftPnT") }?.outputLimit == 2_097_152)
   }
 
   @Test func missingToolsDoNotSuppressIndependentHTTP() async throws {
-    let executor = DshFakeExecutor()
-    let status = await
-      (try dshMonitor(
-        executor: executor, tmuxExecutableURL: nil,
-        lsofExecutableURL: URL(fileURLWithPath: "/devpilot-missing-fixture/lsof"))).refresh()
+    let executor = DshFakeExecutor(lsofMissing: true)
+    let status = await (try dshMonitor(executor: executor, tmuxExecutableURL: nil)).refresh()
     #expect(status.session == .notInstalled)
     #expect(status.port == .notInstalled)
     #expect(status.listenerPIDs.isEmpty)
     #expect(status.httpStatus == 200)
-    #expect(await executor.commands.isEmpty)
+    #expect(await executor.commands.count == 1)
   }
 
   @Test func sessionNamesMustMatchExactly() async throws {
@@ -191,46 +196,60 @@ struct DshStatusMonitorTests {
     #expect(failed.httpStatus == 200)
   }
 
-  @Test func listenerParserDeduplicatesPIDsAndAcceptsNumericAddresses() throws {
-    let text = """
-      p42
-      f3
-      n127.0.0.1:43123
-      f4
-      n[::1]:43123
-      p21
-      f9
-      n*:43123
-      f10
-      n[fe80::1%lo0]:43123
-
-      """
-    #expect(try DshListenerParser.parse(Data(text.utf8), port: 43123) == [21, 42])
+  @Test func sharedInventoryIsTheOnlyListenerSource() async throws {
+    let socket = PortSocketObservation(
+      pid: 72, uid: 501, processName: "fixture", fileDescriptor: "4",
+      address: "127.0.0.1", port: 43123, family: .ipv4)
+    let inventory = DshMonitorInventory(sockets: [socket])
+    let executor = DshFakeExecutor()
+    let result = await (try dshMonitor(executor: executor, inventory: inventory)).refresh()
+    #expect(result.session == .present)
+    #expect(result.port == .present)
+    #expect(result.listenerPIDs == [72])
+    #expect(await executor.commands.count == 1)
+    #expect(await inventory.queries == [.port(43123)])
   }
 
-  @Test func listenerParserRejectsPartialUnknownAndWrongPortRecords() {
-    let invalid = [
-      "", "p42\n", "p42\nf3\n", "p42\nf3\nn127.0.0.1:43123",
-      "p42\nn127.0.0.1:43123\n", "n127.0.0.1:43123\n", "f3\nn*:43123\n",
-      "p42\nf3\nn127.0.0.1:43123\n\n", "p42\nf3\nf4\nn*:43123\n",
-      "p42\nf3\nn*:43123\np43\n", "p42\np43\nf3\nn*:43123\n",
-      "p42\nf3\nnlocalhost:43123\n", "p42\nf3\nn127.0.0.1:43124\n",
-      "p42\nf3\nn127.0.0.1:043123\n", "p42\nf3\nn999.0.0.1:43123\n",
-      "p42\nf3\nn[bad]:43123\n", "p42\nf3\nn[::1%]:43123\n",
-      "p42\nf3\nn[::1%bad/name]:43123\n", "p0\nf3\nn*:43123\n",
-      "p-42\nf3\nn*:43123\n", "p042\nf3\nn*:43123\n",
-      "p2147483648\nf3\nn*:43123\n", "p42\nf-3\nn*:43123\n",
-      "p42\nf03\nn*:43123\n", "p42\ncfixture\nf3\nn*:43123\n",
-    ]
-    for text in invalid {
-      #expect(throws: DomainError.malformedOutput) {
-        try DshListenerParser.parse(Data(text.utf8), port: 43123)
-      }
+  @Test func partialStaleAndWrongScopeNeverProvePresenceOrAbsence() async throws {
+    for scenario in 0..<4 {
+      let inventory = DshMonitorInventory(
+        sockets: [], status: scenario == 0 ? .partial : .ready,
+        stale: scenario == 1, scope: scenario == 2 ? .allVisible : .port(43123),
+        issues: scenario == 3 ? [.permissionDenied] : [])
+      let status = await (try dshMonitor(inventory: inventory)).refresh()
+      #expect(status.port == .unknown)
+      #expect(status.listenerPIDs.isEmpty)
+      #expect(status.session == .present)
+      #expect(status.httpStatus == 200)
     }
-    for data in [Data([0xFF, 0x0A]), Data(repeating: 0x41, count: 65_537)] {
-      #expect(throws: DomainError.malformedOutput) {
-        try DshListenerParser.parse(data, port: 43123)
-      }
-    }
+  }
+}
+
+private actor DshMonitorInventory: PortInventoryProviding {
+  let sockets: [PortSocketObservation]
+  let status: ListenerScanStatus
+  let stale: Bool
+  let scope: PortScanScope
+  let issues: [ScanIssue]
+  private(set) var queries: [PortScanScope] = []
+
+  init(
+    sockets: [PortSocketObservation], status: ListenerScanStatus = .ready, stale: Bool = false,
+    scope: PortScanScope = .port(43123), issues: [ScanIssue] = []
+  ) {
+    self.sockets = sockets
+    self.status = status
+    self.stale = stale
+    self.scope = scope
+    self.issues = issues
+  }
+
+  func snapshot(refresh: Bool, scope requested: PortScanScope) async -> PortScanSnapshot {
+    queries.append(requested)
+    #expect(refresh)
+    return PortScanSnapshot(
+      result: ListenerScanResult(
+        scope: scope, observedAt: Date(), elapsed: .zero, sockets: sockets,
+        status: status, issues: issues), generation: 1, isStale: stale)
   }
 }

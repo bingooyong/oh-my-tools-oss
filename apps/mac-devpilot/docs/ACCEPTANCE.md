@@ -1,5 +1,36 @@
 # Mac DevPilot 阶段验收记录
 
+## 2026-11-12 通用服务目录与本地交付
+
+通用服务配置、Colima / DeepSeek Harness / 普通 tmux 实例、逐服务显示与自启、通用托管启停、DMG 和独立 AI 提示词已完成。当前证据为 [ServiceCatalog verification](evidence/ServiceCatalog/verification.json)，下方 Ports 与早期记录保留其历史范围。
+
+- 核心 **462 tests / 44 suites**；最终 Debug/Release 均含 arm64+x86_64。生产 codec 校验示例及提示词 YAML；隔离 Node/Python 生命周期、50 服务原生设置、Ports 目录冲突导航通过。
+- 实际 CUA 核对搜索、切换保留草稿、字段遮罩、合成菜单内容的停止确认和取消焦点；程序化原生确认/取消/键盘检查通过。新一轮真实菜单栏 hit-test、CUA 键盘完成、Intel/macOS14 实机未验证；VoiceOver 按用户要求暂缓。详细边界见 [native observation](evidence/ServiceCatalog/native-interaction.md)。
+- [交付记录](evidence/ServiceCatalog/catalog-delivery.json)：安装于 `/Applications/MacDevPilot.app`；配置、运行记录和完整偏好保持一致，自启关闭，无真实服务启停。DMG 只读挂载、包内容、签名、全 bundle hash 和 helper 拒绝路径通过。安装包与 [AI 提示词](../../../docs/mac-devpilot/MacDevPilot-Service-Configuration-AI-Prompt.md) 可独立分享，使用方法见 [INSTALL](INSTALL.md)。
+- 本地 ad-hoc 签名，未 Developer ID 签名或 Apple 公证；已保留私有回退副本。原始更广的 DP 任务和已记录 POSIX/日志父目录竞态不由本次交付自动关闭。
+
+## 2026-11-11 Ports 限定范围验收
+
+Ports 的必需功能与原生交互门禁已通过：**PORT-G01–G08、G09a、G10–G15、G16a PASS**。2026-11-11 用户明确表示暂不需要旁白播报验收，本次本地交付将 **G16b（VoiceOver 导航与实际播报）记为 DEFERRED-user，未验证**。G09b（强制结束成功路径）为 **N/A-unsupported**，产品不提供该能力。这一决定不代表 VoiceOver 已通过，也不补签完整通用 Runner/IPC/YAML 产品门禁。
+
+| 检查 | 最新结果与证据 |
+| --- | --- |
+| Core 与安全回归 | **393 tests / 38 suites**，Swift 6 warnings-as-errors；[实际命令](evidence/Ports/final-core-tests.json)与[测试输出](evidence/Ports/final-core-tests.txt)。覆盖扫描、身份变化、单目标 TERM、无自动升级、端点重占、偏好保留和审计失败。 |
+| 原生自动检查 | **9 组模型检查 / 9 张预览**；原生按钮、初始取消焦点、程序化确认/取消通过。最新[命令记录](evidence/Ports/native-ui.json)与[结果](evidence/Ports/native/ports-native-result.json)；自动计数不替代下述实际交互。 |
+| G03 同端口多 PID 选择 | 实际菜单中 PID 42000、42001 分开显示，只选择 42001 后交互确认数增加一次。累计 `confirmedPIDs=[42000,42001]` 中首个 42000 是启动基线，不能当作交互；见[稳定观察](evidence/Ports/native-interactive-single-owner/02-keyboard-and-exact-target.json)。 |
+| G04 dsh 冲突导航 | 合成 3080 冲突从服务页进入 PID 42000 的精确详情，`canStartDsh=false`，dsh 启动/准备停止/停止计数全部为零；见[稳定观察](evidence/Ports/native-interactive-single-owner/03-conflict-navigation.json)。 |
+| G08 服务停止整链 | [私有 tmux 集成](evidence/Ports/service-stop-integration.json)通过：真实 Router → Dashboard → Controller，普通结束关闭时仍正确路由；完整影响范围、审计先于唯一一次 C-c、旁路会话不变、自有夹具退出。 |
+| G16a 菜单、键盘和视觉 | 实际菜单点击、搜索/空态、详情返回、收藏筛选、完整影响端口、鼠标取消和背景输入/无障碍树隔离通过。初始焦点取消；Tab / Shift-Tab、空格确认和 Escape 取消通过，Return 不提交。临时开启的系统“键盘导航”已还原。浅/深色、长列表/名称预览通过；见[实际交互记录](evidence/Ports/native-interaction.md)。 |
+| G16b VoiceOver | **DEFERRED-user**；系统旁白启动后退出，未取得实际导航/播报证据。`voiceOverVerified=false`，截图或无障碍树不替代播报验收。 |
+| 编译与静态检查 | Debug/Release × arm64/x86_64、Swift-format、Ruff、ShellCheck、plist、C fixture 与 bundle/helper 检查通过；[汇总元数据](evidence/Ports/verification.json)保留命令、退出码、平台与源码 hash。 |
+| 最终通用包 | **PASS**，0.1.0（build 1）Release，App/Runner 均含 arm64+x86_64，本地 ad-hoc 签名。ZIP 完整性通过，所核验 App/Runner/plist/许可证与安装文件一致；[构建记录](evidence/Ports/delivery-build.json)、[交付记录](evidence/Ports/delivery.json)和[产物路径/hash](RELEASE-NOTES-PORTS.md)。 |
+| 安装与运行 | **PASS**，`/Applications/MacDevPilot.app`；2026-11-11T02:10:12.749991+00:00 的交付记录显示 PID **20050**、已完成启动且未退出、`activationPolicy=1`（accessory），实际可执行文件位于安装包内。安装前无正在运行的旧实例；生产 App 仅为本次用户授权交付而启动，未作为测试夹具。 |
+| 回退与偏好保留 | **PASS**，旧包副本、原安装包和 0600 偏好备份保存在 `../build/Ports-20261111T020619Z/rollback/`（0700）。完整偏好启动前后比对一致，Colima/dsh 自启均 false，登录项注册未改变；精确路径见[交付记录](evidence/Ports/delivery.json)。未启停真实服务、读取业务秘密、公证、上传或远端发布。 |
+
+实际交互使用独立合成数据 App，复用产品视图；[最终 harness 来源记录](evidence/Ports/native-interactive-panel-only/harness-run.json)与[独立复核](evidence/Ports/harness-review.md)记录对应源码。没有把真实 dsh、Colima、生产 3080 或用户 App 当作终止测试夹具；没有读取真实业务参数、环境、日志或 token。正常 TERM 实测仅作用于身份核验的自有进程；其中测试运行器祖先根为合成替身，生产祖先不可读时仍拒绝。
+
+普通结束默认关闭，生产宽限期 5 秒，无自动 TERM→KILL。扫描只覆盖当前权限可见的 TCP LISTEN；最终身份检查与信号/服务命令提交仍非原子。Intel/macOS 14 实机运行与真实登录项注册未验证，双架构编译不能替代运行。以下章节保留各历史阶段的当时状态，涉及“尚未实现”或旧 PID/产物的描述不代表本次 Ports 状态。
+
 ## 2026-11-10 启停、设置与安装交付（ADR-007）
 
 本轮用户要求的限定功能验收 PASS。Colima/dsh 可启动与停止；dsh 停止需要精确身份核验和限时确认。原生设置提供登录启动、组件显示、每服务随 App 启动、工作目录和跳过构建选项，自启默认关闭。

@@ -1,6 +1,6 @@
 # 当前实现追溯
 
-完整规划见 [原始追溯矩阵](../../../docs/mac-devpilot/planning/TRACEABILITY.md)。本文件记录各阶段实现；最新的已知服务启停、设置与自启配置见文末 ADR-007。
+完整规划见 [原始追溯矩阵](../../../docs/mac-devpilot/planning/TRACEABILITY.md)。本文件保留各阶段当时的实现与证据；最新通用目录追溯见文末“通用服务目录（2026-11-12）”；Ports 追溯见“Ports 端口维护（2026-11-11）”，既有服务启停、设置与自启配置见 ADR-007。
 
 | 需求/门禁贡献 | 源码 | 自动验证 |
 | --- | --- | --- |
@@ -76,3 +76,29 @@ Core 全量 **144 tests / 14 suites** 通过。真实只读运行时 smoke 读�
 | 受控用户工具发现 | LocalMaintenanceRuntime | HOME/NVM 有界目录扫描、排除链接/非稳定版本、PATH 一致性；本机只读确认既有 dsh 可准备 Stop |
 
 全量 Core **196 tests / 20 suites**、定向 **100 tests / 11 suites** 通过。真实现有 dsh 仅执行只读 `prepareStop`，结果 ready，未提交停止。最新构建、UI 和安装结果见 [Lifecycle evidence](evidence/Lifecycle/verification.json)。此范围不补签通用 Runner/IPC、DP-05/06/08 或全部产品门禁。
+
+## Ports 端口维护（2026-11-11）
+
+本表的 `PORT-Gxx` 属于 Ports 模块，不等于历史产品 `G-xx`。Core 源码位于 `Packages/DevPilotCore/Sources/DevPilotCore/`，具名测试位于同 package 的 `Tests/DevPilotCoreTests/`；App 视图位于 `Apps/MacDevPilot/`。
+
+| 需求 / 门禁 | 实现模块 | 具名测试 / 实际证据 |
+| --- | --- | --- |
+| TCP LISTEN、双栈、同端口不同 PID；G01–G03 | LsofListenerParser、LsofListenerScanner、PortInventoryModels、LegacyPortInspector | `LsofListenerParserTests`、`PortInventoryModelsTests.rowGroupingPreservesFDsAndSeparatesPIDsAndPorts`；[隔离 lsof](evidence/Ports/lsof/result.json)、[实际精确选择](evidence/Ports/native-interactive-single-owner/02-keyboard-and-exact-target.json)。 |
+| 查询失败、可见范围、并发与过期结果；G05/G11 | PortInventoryService、PortsFiltering、PortsViewModel（PortsView.swift） | `LsofListenerScannerTests`、`PortInventoryServiceTests.freshFailureNeverReturnsGoodCachedRowsAsActionEvidence`、`PortsFilteringTests`、`PortsIntegrationTests`；[原生模型检查](evidence/Ports/native/ports-native-result.json)。 |
+| 进程详情、隐私、保护分类；G06/G07/G13/G14 | ProcessDetailsProvider、ProcessArgumentRedactor、ProcessProtectionPolicy、NativeProcessInspector | `ProcessDetailsTests`、`ProcessArgumentPrivacyTests.environmentBytesAreNotParsedOrPublished`、`SafeProcessTerminatorTests.currentAppAncestorUnknownChainAndProtectedPortRefuse`；[Core 输出](evidence/Ports/final-core-tests.txt)。 |
+| dsh 关联、冲突详情；G04 | KnownServiceResolver、DshLifecycleController.verifyAssociation、ServiceMenuView、PortsView | `KnownServiceResolverTests.samePortAndNameDoNotProveAssociation`、`PortsViewModelChecks`；[真实菜单冲突导航](evidence/Ports/native-interactive-single-owner/03-conflict-navigation.json)，所有 dsh 动作计数为零。 |
+| 已核验服务停止；G08 | PortServiceStopRouter、ServiceDashboardModel、DshLifecycleController.stopForPorts | `PortServiceStopRouterTests`、`PortsServiceStopIntegrationTests.readonlyPortsRoutesThroughRealControllerAndPrivateTmuxOnce`；[私有 tmux 整链证据](evidence/Ports/service-stop-integration.json)。 |
+| 普通结束默认关闭、单 PID TERM、5 秒宽限、无强制升级；G06/G07/G09a/G10 | SafeProcessTerminator、PortActionModels、ProcessProtectionPolicy、PortsPreferences | `SafeProcessTerminatorTests.confirmationIncludesEveryPortAndOnlyOnePositiveTERMFollowsIntent`、`gracePollsUntilBoundWithoutEscalation`；`PortsTerminationIntegrationTests.ignoredTERMLeavesOwnedTargetRunningWithoutEscalation`、`newOwnedPIDOnOriginalEndpointIsReportedReoccupied`；[Core 输出](evidence/Ports/final-core-tests.txt)。G09b=N/A-unsupported。 |
+| 收藏、可配置展示、无效原值保留与显式恢复；G12 | PortsPreferences、PortsPreferencesCodec、PortFavorites、SettingsWindowController | `PortsPreferencesTests`、`PortFavoritesTests`、`PortsRuntimeSettingsTests`；原生 `favorites-settings-and-stale-state` / `settings-conflict-and-explicit-recovery` 检查。 |
+| 操作前审计、结果记录和私有存储；G14 | PortAuditEvent、OperationJournal、SafeProcessTerminator、PortServiceStopRouter | `PortAuditTests`、`RedactionTests`、`SafeProcessTerminatorTests.auditIntentFailureZeroSignalAndResultFailureDoesNotRetry`；意图失败零动作，结果写失败不重试。 |
+| 自有资源集成与清理；G15 | OwnedPortFixture、ProcessFixture、隔离 tmux fixture | `PortsIntegrationTests.controlledScannerReadsOnlyOwnedListenersAndRemainsBounded`、`PortsTerminationIntegrationTests`、`PortsServiceStopIntegrationTests`；[393 tests / 38 suites](evidence/Ports/final-core-tests.json)。 |
+| 图标菜单、搜索/收藏/详情、面板确认与键盘；G16a | MacDevPilotApp、ServiceMenuView、PortsView、SettingsWindowController | `NativePortsHarness` / `PortsViewModelChecks`；[实际交互](evidence/Ports/native-interaction.md)、[最终来源 hash](evidence/Ports/native-interactive-panel-only/harness-run.json)、[harness 复核](evidence/Ports/harness-review.md)。G16a=PASS；G16b=DEFERRED-user，VoiceOver 未验证。 |
+| 本地通用交付、偏好与回退；PORT-10 | scripts/build-app.sh、App/Runner、Info.plist、Resources 许可证 | [交付构建](evidence/Ports/delivery-build.json)、[交付记录](evidence/Ports/delivery.json)：0.1.0/build 1 Release，App/Runner 双架构、签名与 bundle/helper/ZIP 检查通过；安装路径 `/Applications/MacDevPilot.app`，交付时 PID 20050、accessory。旧包与偏好备份保留，启动前后完整偏好一致，自启 false，登录项未改变。 |
+
+最新自动验证为 **393 tests / 38 suites**、四组合编译及静态/bundle 检查通过，汇总见 [Ports verification](evidence/Ports/verification.json)。按用户本次范围决定，必需门禁为 G01–G08、G09a、G10–G15、G16a；VoiceOver 暂缓不记 PASS，强制结束不可用。本地打包、安装、启动与回退检查已 PASS，通用 ZIP 路径和 SHA-256 见[发布说明](RELEASE-NOTES-PORTS.md)，未进行公证或远端发布。完整通用 Runner/IPC/YAML 工作仍单独待办；历史 DP 门禁不由本表补签。
+
+## 通用服务目录（2026-11-12）
+
+SC-01～SC-14 的源码与证据映射见 [Trellis 验收记录](../../../.trellis/tasks/archive/2026-11/11-11-service-catalog-configuration/research/acceptance.md)，实际结果见 [ServiceCatalog verification](evidence/ServiceCatalog/verification.json)。实现采用 `ConfigRepository → ServiceCatalogModel → LocalServiceCatalogRuntime`、编译内置 descriptor/driver 分派和持久化 managed ownership；固定 UI 已移除，内部旧 Dashboard 为精确 dsh/Ports 兼容保留。schema v1 不变，通用 Ports Stop 不在此版本提供。
+
+交付包括 `/Applications/MacDevPilot.app`、Universal DMG、AI 配置提示词、安装/配置说明及禁用示例；完整偏好/配置保留和签名/hash 见交付记录。它们不等于原 DP-05/07/08 所有历史合同已经验收。

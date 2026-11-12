@@ -2,39 +2,42 @@ import AppKit
 import DevPilotCore
 import SwiftUI
 
-private struct HarnessColima: ColimaMaintaining {
-  let state: ServiceStatus
-  func refresh() async -> ColimaMaintenanceStatus {
-    .init(status: state, checkedAt: Date())
-  }
-  func start() async -> OperationOutcome { .failed(.unsupportedAction) }
-  func stop() async -> OperationOutcome { .failed(.unsupportedAction) }
-}
-
-private struct HarnessDsh: DshStatusChecking {
+private actor HarnessCatalogRuntime: ServiceCatalogControlling {
   let running: Bool
-  func refresh() async -> DshStatusSnapshot {
-    .init(
-      session: running ? .present : .absent, port: running ? .present : .absent,
-      listenerPIDs: running ? [4242] : [], httpStatus: running ? 401 : nil,
-      httpError: running ? nil : .queryFailed, checkedAt: Date())
-  }
-}
-
-private actor HarnessLifecycle: DshLifecycleManaging {
+  private(set) var probeCalls = 0
+  private(set) var startCalls = 0
   private(set) var stopCalls = 0
-  func start(configuration: DshLaunchConfiguration) async -> DshOperationResult { .succeeded }
-  func prepareStop(configuration: DshLaunchConfiguration) async throws -> DshStopConfirmation {
-    .init(
-      sessionName: "fixture", workingDirectory: configuration.workingDirectory.path,
-      listenerPIDs: [4242], expiresAt: Date().addingTimeInterval(30))
+  private(set) var cancelCalls = 0
+
+  init(running: Bool = true) { self.running = running }
+  func updateConfiguration(_ snapshot: ConfigSnapshot?) async {}
+  func observe(service: ServiceDefinition, snapshot: ConfigSnapshot) async
+    -> CatalogServiceObservation
+  {
+    probeCalls += 1
+    return .init(
+      status: running ? .running : .stopped, message: "Synthetic service status",
+      canStart: !running, canStop: running)
   }
-  func stop(_ confirmation: DshStopConfirmation, configuration: DshLaunchConfiguration) async
-    -> DshOperationResult
+  func start(service: ServiceDefinition, snapshot: ConfigSnapshot) async -> CatalogOperationOutcome
+  {
+    startCalls += 1
+    return .init(succeeded: true, message: "Synthetic start")
+  }
+  func prepareStop(service: ServiceDefinition, snapshot: ConfigSnapshot) async throws
+    -> CatalogStopProposal
+  {
+    .init(
+      serviceID: service.id, message: "Synthetic target; no real process is controlled.",
+      expiresAt: Date().addingTimeInterval(30))
+  }
+  func stop(_ proposal: CatalogStopProposal, service: ServiceDefinition, snapshot: ConfigSnapshot)
+    async -> CatalogOperationOutcome
   {
     stopCalls += 1
-    return .succeeded
+    return .init(succeeded: true, message: "Synthetic stop")
   }
+  func cancelStop(_ proposal: CatalogStopProposal) async { cancelCalls += 1 }
 }
 
 @MainActor private final class HarnessLogin: LoginItemControlling {
@@ -51,9 +54,10 @@ private enum HarnessFailure: Error { case assertion(String) }
 
 @main struct NativeSettingsHarness {
   @MainActor static func main() {
-    // This process owns only fake services and isolated preferences. A bounded
-    // lifetime also prevents an AppKit stall from leaving a test App behind.
-    DispatchQueue.global().asyncAfter(deadline: .now() + 25) { exit(70) }
+    // Only injected fake services and isolated preferences are reachable from this App.
+    // Interactive review gets a finite ten-minute window and then exits automatically.
+    let lifetime: TimeInterval = CommandLine.arguments.contains("--interactive") ? 620 : 60
+    DispatchQueue.global().asyncAfter(deadline: .now() + lifetime) { exit(70) }
     let application = NSApplication.shared
     application.setActivationPolicy(.accessory)
     let delegate = HarnessDelegate()
@@ -64,6 +68,7 @@ private enum HarnessFailure: Error { case assertion(String) }
 }
 
 @MainActor private final class HarnessDelegate: NSObject, NSApplicationDelegate {
+  private var interactiveMenuWindow: NSWindow?
   func applicationDidFinishLaunching(_ notification: Notification) {
     Task {
       do {
@@ -77,167 +82,364 @@ private enum HarnessFailure: Error { case assertion(String) }
   }
 
   private func verify() async throws {
-    guard CommandLine.arguments.count == 2 else {
-      throw HarnessFailure.assertion("Expected one output directory")
+    guard
+      CommandLine.arguments.count == 2
+        || (CommandLine.arguments.count == 3 && CommandLine.arguments[2] == "--interactive")
+    else {
+      throw HarnessFailure.assertion("Expected one output directory and optional --interactive")
     }
+    let interactive = CommandLine.arguments.contains("--interactive")
     let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "devpilot-ui-" + UUID().uuidString)
+    try FileManager.default.createDirectory(
+      at: temporary, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    defer { try? FileManager.default.removeItem(at: temporary) }
     let suite = "com.devpilot.settings-harness." + UUID().uuidString
     guard let defaults = UserDefaults(suiteName: suite) else {
       throw HarnessFailure.assertion("Isolated defaults unavailable")
     }
     defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.set("/Users/developer/Code/deepseek-harness", forKey: "devpilot.dsh.workingDirectory")
+    defaults.set("/tmp/synthetic-deepseek-harness", forKey: "devpilot.dsh.workingDirectory")
     let preferences = MaintenancePreferencesStore(preferences: defaults)
+    let portsPreferences = PortsPreferencesStore(preferences: defaults)
+    let uiPreferences = ServiceCatalogPreferencesStore(preferences: defaults)
+    let repository = try ConfigRepository(directory: temporary.appendingPathComponent("settings"))
+    try await repository.initializeIfMissing(syntheticConfiguration())
+    let runtime = HarnessCatalogRuntime()
+    let catalog = ServiceCatalogModel(
+      repository: repository, preferences: uiPreferences, runtime: runtime)
+    await catalog.load()
+    try uiPreferences.save(
+      Dictionary(
+        uniqueKeysWithValues: catalog.services.map { service in
+          (
+            service.id,
+            ServiceCatalogPreferences(
+              visible: service.id == "colima.default" || service.id == "dsh.web")
+          )
+        }), expectedRevision: uiPreferences.revision)
     let loginController = HarnessLogin()
     let login = LoginItemModel(controller: loginController)
-    let presenter = SettingsWindowController(preferences: preferences, login: login)
-    // This is the exact action injected into the production gear button.
+    let presenter = SettingsWindowController(
+      preferences: preferences, login: login, portsPreferences: portsPreferences, catalog: catalog)
     let openSettings = presenter.showSettings
     openSettings()
     try await waitUntil("settings opens visible and key") {
       presenter.window?.isVisible == true && presenter.window?.isKeyWindow == true
     }
-    guard let original = presenter.window, original.frame.width > 0, original.frame.height > 0,
-      NSApplication.shared.isActive,
-      original.identifier?.rawValue == "devpilot.settingsWindow",
+    guard let original = presenter.window, original.contentLayoutRect.width == 800,
+      NSApplication.shared.isActive, original.identifier?.rawValue == "devpilot.settingsWindow",
       original.contentView is NSHostingView<SettingsView>
-    else { throw HarnessFailure.assertion("Settings window is not visible, key and active") }
-    preferences.values.showColima = false
+    else {
+      throw HarnessFailure.assertion("Settings window is not visible, key, active and 800pt wide")
+    }
+    try catalog.setPreference(ServiceCatalogPreferences(visible: false), for: "colima.default")
     original.close()
     try await waitUntil("settings closes") { !original.isVisible }
     openSettings()
     try await waitUntil("settings reopens visible and key") {
       original.isVisible && original.isKeyWindow
     }
-    guard presenter.window === original, !preferences.values.showColima else {
+    guard presenter.window === original, !catalog.preference(for: "colima.default").visible else {
       throw HarnessFailure.assertion("Reopening did not reuse the window and preferences")
     }
-    preferences.values.showColima = true
+    try catalog.setPreference(ServiceCatalogPreferences(), for: "colima.default")
+    try await verifyEditor(
+      catalog: catalog, repository: repository, runtime: runtime, window: original,
+      preferences: preferences, ports: portsPreferences, login: login)
     guard loginController.mutations == 0 else {
-      throw HarnessFailure.assertion("Window presentation changed login registration")
+      throw HarnessFailure.assertion("Settings changed login registration")
     }
     original.close()
-    try await verifyStopConfirmation(preferences: preferences, openSettings: openSettings)
+    try await verifyStopConfirmation(catalog: catalog, runtime: runtime, openSettings: openSettings)
 
     for (name, color, running) in [
       ("menu-running-light", ColorScheme.light, true),
       ("menu-running-dark", ColorScheme.dark, true),
       ("menu-stopped-light", ColorScheme.light, false),
     ] {
-      let model = ServiceDashboardModel(
-        colima: HarnessColima(state: running ? .running : .stopped),
-        dsh: HarnessDsh(running: running), dshLifecycle: HarnessLifecycle())
-      await model.refresh()
+      let menuRuntime = HarnessCatalogRuntime(running: running)
+      let model = ServiceCatalogModel(
+        repository: repository, preferences: uiPreferences, runtime: menuRuntime)
+      await model.load()
+      await model.approve(serviceID: "colima.default", expectedRevision: model.revision)
+      await model.approve(serviceID: "dsh.web", expectedRevision: model.revision)
+      model.refresh(serviceID: "colima.default")
+      model.refresh(serviceID: "dsh.web")
+      try await waitUntil("synthetic menu observations") { model.observations.count == 2 }
       try render(
-        ServiceMenuView(model: model, preferences: preferences, onOpenSettings: openSettings),
-        size: NSSize(width: 350, height: 700), scheme: color,
-        destination: output.appendingPathComponent(name + ".png"))
+        ServiceMenuView(model: model, onOpenSettings: openSettings),
+        size: NSSize(width: 370, height: 700),
+        scheme: color, destination: output.appendingPathComponent(name + ".png"))
     }
-    preferences.values.showColima = false
-    preferences.values.showDsh = false
-    let hiddenModel = ServiceDashboardModel(
-      colima: HarnessColima(state: .stopped), dsh: HarnessDsh(running: false),
-      dshLifecycle: HarnessLifecycle())
+    try catalog.setPreference(ServiceCatalogPreferences(visible: false), for: "colima.default")
+    try catalog.setPreference(ServiceCatalogPreferences(visible: false), for: "dsh.web")
     try render(
-      ServiceMenuView(model: hiddenModel, preferences: preferences, onOpenSettings: openSettings),
-      size: NSSize(width: 350, height: 700), scheme: .light,
-      destination: output.appendingPathComponent("menu-all-hidden.png"))
-    preferences.values.showColima = true
-    preferences.values.showDsh = true
+      ServiceMenuView(model: catalog, onOpenSettings: openSettings),
+      size: NSSize(width: 370, height: 700),
+      scheme: .light, destination: output.appendingPathComponent("menu-all-hidden.png"))
+    try catalog.setPreference(ServiceCatalogPreferences(), for: "colima.default")
+    try catalog.setPreference(ServiceCatalogPreferences(), for: "dsh.web")
     for pane in SettingsPane.allCases {
       for (suffix, scheme) in [("light", ColorScheme.light), ("dark", ColorScheme.dark)] {
         try render(
-          SettingsView(preferences: preferences, login: login, initialPane: pane),
-          size: NSSize(width: 580, height: 620), scheme: scheme,
-          destination: output.appendingPathComponent(
-            "settings-\(pane == .general ? "general" : "dsh")-\(suffix).png"))
+          SettingsView(
+            preferences: preferences, login: login, portsPreferences: portsPreferences,
+            catalog: catalog, initialPane: pane), size: NSSize(width: 800, height: 680),
+          scheme: scheme,
+          destination: output.appendingPathComponent("settings-\(pane.rawValue)-\(suffix).png"))
       }
     }
+    let dshEditor = ServicesSettingsEditor(catalog: catalog)
+    dshEditor.select("dsh.web")
+    try render(
+      SettingsView(
+        preferences: preferences, login: login, portsPreferences: portsPreferences,
+        catalog: catalog, servicesEditor: dshEditor), size: NSSize(width: 800, height: 680),
+      scheme: .light,
+      destination: output.appendingPathComponent("settings-service-dsh-light.png"))
     let report: [String: Any] = [
       "bundleID": Bundle.main.bundleIdentifier ?? "none",
       "windowVisible": true, "windowKey": true, "applicationActive": true,
       "windowReusedAfterClose": true, "preferencesRetained": true,
       "stopConfirmationActionVerified": true, "stopCancellationVerified": true,
+      "stopKeyboardVerified": true, "serviceCount": catalog.services.count,
+      "independentDraftsVerified": true, "saveDoesNotExecuteVerified": true,
+      "configurationConflictVerified": true, "kindFilterVerified": true,
       "realServiceActions": false, "realLoginActions": false,
-      "menuClickAutomated": false, "previewsUseSyntheticData": true,
-      "previewCount": 8,
+      "menuClickAutomated": false, "previewsUseSyntheticData": true, "previewCount": 11,
     ]
+    var finalReport = report
+    finalReport["interactiveReview"] = interactive
     let data = try JSONSerialization.data(
-      withJSONObject: report, options: [.sortedKeys, .prettyPrinted])
+      withJSONObject: finalReport, options: [.sortedKeys, .prettyPrinted])
     try data.write(to: output.appendingPathComponent("settings-window-result.json"))
     print(String(decoding: data, as: UTF8.self))
+    if interactive {
+      // Leave the real retained settings controller visible for CUA inspection.
+      // All data remains synthetic and the bounded sleep exits after ten minutes.
+      // Keep a second, ordinary AppKit window containing the real menu projection so
+      // CUA can inspect the same synthetic catalog without opening the user's menu bar.
+      let interactivePreferences = Dictionary(
+        uniqueKeysWithValues: catalog.services.map { service in
+          (
+            service.id,
+            ServiceCatalogPreferences(
+              visible: service.id == "colima.default" || service.id == "dsh.web")
+          )
+        })
+      try uiPreferences.save(interactivePreferences, expectedRevision: uiPreferences.revision)
+      catalog.refresh(serviceID: "colima.default")
+      catalog.refresh(serviceID: "dsh.web")
+      try await waitUntil("interactive synthetic menu observations") {
+        catalog.observations.count == 2
+      }
+      let menuWindow = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 370, height: 560),
+        styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+      menuWindow.title = "DevPilot 合成菜单"
+      menuWindow.identifier = NSUserInterfaceItemIdentifier("devpilot.syntheticMenuWindow")
+      menuWindow.isReleasedWhenClosed = false
+      menuWindow.contentView = NSHostingView(
+        rootView: ServiceMenuView(model: catalog, onOpenSettings: openSettings))
+      menuWindow.center()
+      menuWindow.makeKeyAndOrderFront(nil)
+      interactiveMenuWindow = menuWindow
+      presenter.showSettings()
+      try await waitUntil("interactive settings window") {
+        presenter.window?.isVisible == true && presenter.window?.isKeyWindow == true
+      }
+      _ = FileManager.default.createFile(
+        atPath: output.appendingPathComponent("interactive-ready").path, contents: Data())
+      try await Task.sleep(for: .seconds(600))
+    }
+  }
+
+  private func syntheticConfiguration() -> DevPilotConfiguration {
+    let custom = ServiceCatalogRecipes.tmux(
+      id: "custom.node", workingDirectory: "/tmp/synthetic-node")
+    let services =
+      [
+        ServiceCatalogRecipes.colima(),
+        ServiceCatalogRecipes.dsh(workingDirectory: "/tmp/synthetic-dsh"), custom,
+      ]
+      + (1...47).map { index in
+        ServiceCatalogRecipes.colima(id: "fixture.\(index)", profile: "fixture-\(index)")
+      }
+    return DevPilotConfiguration(
+      schemaVersion: 1, settings: GlobalSettings(), toolPaths: ToolPaths(), services: services)
+  }
+
+  private func verifyEditor(
+    catalog: ServiceCatalogModel, repository: ConfigRepository, runtime: HarnessCatalogRuntime,
+    window: NSWindow, preferences: MaintenancePreferencesStore, ports: PortsPreferencesStore,
+    login: LoginItemModel
+  ) async throws {
+    let editor = ServicesSettingsEditor(catalog: catalog)
+    window.contentView = NSHostingView(
+      rootView: SettingsView(
+        preferences: preferences, login: login, portsPreferences: ports,
+        catalog: catalog, servicesEditor: editor))
+    guard editor.drafts.count == 50 else {
+      throw HarnessFailure.assertion("Expected 50 configured service rows")
+    }
+    editor.select("dsh.web")
+    editor.update(.text("Edited dsh fixture"), for: .name)
+    editor.update(.boolean(false), for: .skipBuild)
+    editor.select("colima.default")
+    editor.update(.text("Unsaved Colima fixture"), for: .name)
+    editor.select("dsh.web")
+    guard editor.selectedDraft?.name == "Edited dsh fixture",
+      editor.selectedDraft?.value(for: .skipBuild) == .boolean(false)
+    else {
+      throw HarnessFailure.assertion("Switching service lost the dsh draft")
+    }
+    await editor.save()
+    guard catalog.services.first(where: { $0.id == "dsh.web" })?.name == "Edited dsh fixture",
+      !editor.hasChanges
+    else {
+      throw HarnessFailure.assertion("Generic service editor did not save")
+    }
+    editor.select("colima.default")
+    guard editor.selectedDraft?.name == "Unsaved Colima fixture", editor.hasConflict else {
+      throw HarnessFailure.assertion("Other draft was overwritten or revision conflict was hidden")
+    }
+    editor.discard()
+    editor.select("dsh.web")
+    editor.update(.text("Draft preserved after external edit"), for: .name)
+    guard let current = catalog.configuration else {
+      throw HarnessFailure.assertion("Configuration missing")
+    }
+    let externallyChanged = current.services.map { service in
+      service.id == "colima.default"
+        ? ServiceDefinition(id: service.id, name: "External Colima fixture", config: service.config)
+        : service
+    }
+    try await repository.save(
+      DevPilotConfiguration(
+        schemaVersion: current.schemaVersion, settings: current.settings,
+        toolPaths: current.toolPaths, services: externallyChanged),
+      expectedRevision: catalog.revision)
+    await catalog.reload()
+    editor.synchronize()
+    guard editor.hasConflict, editor.selectedDraft?.name == "Draft preserved after external edit"
+    else {
+      throw HarnessFailure.assertion("External edit replaced an unsaved draft")
+    }
+    editor.discard()
+    editor.search = "fixture.47"
+    guard editor.drafts.map(\.id) == ["fixture.47"] else {
+      throw HarnessFailure.assertion("50-row service search failed")
+    }
+    editor.search = ""
+    editor.filter = .tmux
+    guard editor.drafts.count == 2 else {
+      throw HarnessFailure.assertion("Driver kind filter failed")
+    }
+    editor.filter = .all
+    editor.select("dsh.web")
+    editor.duplicate()
+    guard let copy = editor.selectedDraft, copy.id != "dsh.web", !copy.enabled, editor.isNew else {
+      throw HarnessFailure.assertion("Copy did not generate a disabled independent service")
+    }
+    await editor.save()
+    guard catalog.services.count == 51 else { throw HarnessFailure.assertion("Copy was not saved") }
+    await editor.remove()
+    guard catalog.services.count == 50 else {
+      throw HarnessFailure.assertion("Copy was not removed")
+    }
+    guard await runtime.probeCalls == 0, await runtime.startCalls == 0, await runtime.stopCalls == 0
+    else {
+      throw HarnessFailure.assertion("Configuration editing performed a service operation or probe")
+    }
   }
 
   private func verifyStopConfirmation(
-    preferences: MaintenancePreferencesStore, openSettings: @escaping @MainActor () -> Void
+    catalog: ServiceCatalogModel, runtime: HarnessCatalogRuntime,
+    openSettings: @escaping @MainActor () -> Void
   ) async throws {
-    let lifecycle = HarnessLifecycle()
-    let model = ServiceDashboardModel(
-      colima: HarnessColima(state: .running), dsh: HarnessDsh(running: true),
-      dshLifecycle: lifecycle)
-    await model.refresh()
     let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 350, height: 420),
+      contentRect: NSRect(x: 0, y: 0, width: 370, height: 420),
       styleMask: [.titled, .closable], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = NSHostingView(
-      rootView: ServiceMenuView(
-        model: model, preferences: preferences, onOpenSettings: openSettings))
+      rootView: ServiceMenuView(model: catalog, onOpenSettings: openSettings))
     window.center()
     window.makeKeyAndOrderFront(nil)
     defer { window.close() }
-    let configuration = try preferences.dshConfiguration()
-    guard let prepare = model.prepareDshStop(configuration: configuration) else {
-      throw HarnessFailure.assertion("Could not prepare synthetic Stop confirmation")
+    guard let prepare = catalog.prepareStop(serviceID: "dsh.web") else {
+      throw HarnessFailure.assertion("Could not prepare generic Stop")
     }
     await prepare.value
-    try await waitUntil("Stop alert presents native button") {
+    try await waitUntil("Stop panel presents native button") {
       self.alertButton("停止服务", window: window) != nil
     }
     guard let stop = alertButton("停止服务", window: window) else {
-      throw HarnessFailure.assertion("Synthetic Stop alert button disappeared")
+      throw HarnessFailure.assertion("Stop button disappeared")
     }
     stop.performClick(nil)
-    try await waitUntil("Stop alert action completes exactly once") {
-      let calls = await lifecycle.stopCalls
-      return calls == 1 && !model.isStoppingDsh && model.pendingDshStop == nil
+    try await waitUntil("Stop completes exactly once") {
+      await runtime.stopCalls == 1 && catalog.pendingStop == nil && catalog.busyServiceIDs.isEmpty
     }
-    try await waitUntil("Stop alert dismisses") {
-      self.alertButton("停止服务", window: window) == nil
+    try await waitUntil("Stop panel dismisses") { self.alertButton("停止服务", window: window) == nil }
+    guard let secondPreparation = catalog.prepareStop(serviceID: "dsh.web") else {
+      throw HarnessFailure.assertion("Second Stop preparation failed")
     }
-    guard model.dshOperationError == nil,
-      let secondPreparation = model.prepareDshStop(configuration: configuration)
-    else { throw HarnessFailure.assertion("Synthetic Stop did not complete cleanly") }
     await secondPreparation.value
-    try await waitUntil("Cancel alert presents native button") {
+    try await waitUntil("Cancel button receives initial keyboard focus") {
+      guard let cancel = self.alertButton("取消", window: window) else { return false }
+      return window.firstResponder === cancel
+    }
+    try key("\r", code: 36, to: window)
+    try await Task.sleep(for: .milliseconds(50))
+    guard await runtime.stopCalls == 1 else {
+      throw HarnessFailure.assertion("Return implicitly confirmed destructive Stop")
+    }
+    if catalog.pendingStop == nil {
+      guard let thirdPreparation = catalog.prepareStop(serviceID: "dsh.web") else {
+        throw HarnessFailure.assertion("Third Stop preparation failed")
+      }
+      await thirdPreparation.value
+    }
+    try await waitUntil("Escape cancel button appears") {
       self.alertButton("取消", window: window) != nil
     }
-    guard let cancel = alertButton("取消", window: window) else {
-      throw HarnessFailure.assertion("Synthetic Cancel alert button disappeared")
+    try key("\u{1b}", code: 53, to: window)
+    try await waitUntil("Escape cancels pending confirmation") { catalog.pendingStop == nil }
+    guard await runtime.stopCalls == 1 else {
+      throw HarnessFailure.assertion("Cancelling stopped a service")
     }
-    cancel.performClick(nil)
-    try await waitUntil("Cancel clears pending confirmation") { model.pendingDshStop == nil }
-    guard await lifecycle.stopCalls == 1 else {
-      throw HarnessFailure.assertion("Cancelling confirmation stopped the service")
+  }
+
+  private func key(_ characters: String, code: UInt16, to window: NSWindow) throws {
+    guard
+      let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: characters,
+        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+    else {
+      throw HarnessFailure.assertion("Could not construct synthetic keyboard event")
     }
+    if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
   }
 
   private func alertButton(_ title: String, window: NSWindow) -> NSButton? {
     func search(_ view: NSView) -> NSButton? {
-      if let button = view as? NSButton, button.title == title { return button }
-      for child in view.subviews {
-        if let button = search(child) { return button }
+      if let button = view as? NSButton,
+        button.title == title || button.accessibilityLabel() == title
+      {
+        return button
       }
+      for child in view.subviews { if let button = search(child) { return button } }
       return nil
     }
-    // Inspect only this harness's own sheet, never another application's UI.
     for sheet in window.sheets {
       if let content = sheet.contentView, let button = search(content) { return button }
     }
-    return nil
+    return window.contentView.flatMap(search)
   }
-
   private func waitUntil(_ label: String, _ condition: @MainActor () async -> Bool) async throws {
     for _ in 0..<100 {
       if await condition() { return }
@@ -245,7 +447,14 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     func describe(_ view: NSView) -> String {
       let title = (view as? NSButton).map { " title=\($0.title)" } ?? ""
-      return "\(type(of: view))\(title) [\(view.subviews.map(describe).joined(separator: ", "))]"
+      let label = view.accessibilityLabel() ?? ""
+      let identifier = view.accessibilityIdentifier()
+      let interesting = view is NSButton || !identifier.isEmpty || !label.isEmpty
+      guard interesting else {
+        return view.subviews.map(describe).filter { !$0.isEmpty }.joined(separator: ", ")
+      }
+      let children = view.subviews.map(describe).filter { !$0.isEmpty }.joined(separator: ", ")
+      return "\(type(of: view))\(title) id=\(identifier) label=\(label) [\(children)]"
     }
     let windows = NSApplication.shared.windows.map { window in
       "\(type(of: window)): visible=\(window.isVisible), key=\(window.isKeyWindow), "

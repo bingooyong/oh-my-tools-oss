@@ -35,7 +35,7 @@ private let supervisedNodeFixture = #"""
   }
   """#
 
-private struct IntegrationTools {
+struct IntegrationTools: Sendable {
   let tmux: URL
   let node: URL
   let lsof: URL
@@ -51,7 +51,7 @@ private struct IntegrationTools {
   }
 }
 
-private func availableFixturePort() throws -> UInt16 {
+func availableFixturePort() throws -> UInt16 {
   let descriptor = socket(AF_INET, SOCK_STREAM, 0)
   guard descriptor >= 0 else { throw DshLifecycleError.queryFailed }
   defer { close(descriptor) }
@@ -75,8 +75,7 @@ private func availableFixturePort() throws -> UInt16 {
   return port
 }
 
-private func isolatedTmuxCommand(_ tool: URL, socket: String, _ arguments: [String]) -> CommandSpec
-{
+func isolatedTmuxCommand(_ tool: URL, socket: String, _ arguments: [String]) -> CommandSpec {
   .init(
     executableURL: tool, arguments: ["-f", "/dev/null", "-L", socket] + arguments,
     workingDirectoryURL: URL(fileURLWithPath: "/"), timeout: .seconds(3), outputLimit: 65_536)
@@ -173,7 +172,8 @@ struct DshLifecycleIntegrationTests {
         ])
       let confirmation = try await controller.prepareStop(configuration: configuration)
       #expect(!confirmation.listenerPIDs.isEmpty)
-      #expect(await controller.stop(confirmation, configuration: configuration) == .succeeded)
+      let stopped = await controller.stop(confirmation, configuration: configuration)
+      #expect(stopped == .succeeded)
       let preserved = try await executor.execute(
         isolatedTmuxCommand(
           tools.tmux, socket: socketName,

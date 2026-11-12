@@ -1,0 +1,35 @@
+{
+  "observedAtUTC": "2026-11-12T02:09:14.152266+00:00",
+  "surface": "Isolated SettingsHarness.app with synthetic configuration and runtime",
+  "settingsWindow": {
+    "size": [
+      800,
+      680
+    ],
+    "tabs": [
+      "通用",
+      "服务",
+      "端口"
+    ],
+    "searchAndSelection": true,
+    "colimaAndTmuxShareEditor": true,
+    "draftSurvivesSwitchingServices": true,
+    "sensitiveValuesMasked": true
+  },
+  "menuContentWindow": {
+    "surface": "ServiceMenuView in ordinary synthetic NSWindow, not a real MenuBarExtra hit-test",
+    "serviceCardsVisible": true,
+    "clickedStop": true,
+    "inPanelConfirmationVisible": true,
+    "initialFocus": "Cancel",
+    "backgroundExcludedFromAXWhileConfirming": true
+  },
+  "actualCuaKeyboardStopOrCancelVerified": false,
+  "keyboardLimitation": "The bounded fixture had exited before the attempted Escape; its absence was checked via process inventory. No keyboard result inferred.",
+  "programmaticKeyboardEvidence": "catalog-native-interactive.json / stopKeyboardVerified=true; separate from CUA",
+  "voiceOverVerified": false,
+  "voiceOverStatus": "DEFERRED-user",
+  "realServicesTouched": false,
+  "realPreferencesTouched": false,
+  "fixtureExited": true
+}

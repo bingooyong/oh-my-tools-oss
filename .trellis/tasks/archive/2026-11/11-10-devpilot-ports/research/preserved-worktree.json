@@ -1,0 +1,9 @@
+{
+  "scope": "Pre-existing dirty paths; planning must preserve bytes",
+  "paths": {
+    ".trellis/spec/mac-devpilot/native/lifecycle-settings.md": "06eb08120d4c95b2710f011aff540bae89e1cb37ad707855533bd2167587477f",
+    ".trellis/spec/mac-devpilot/native/maintenance.md": "96021e2ab145ad10ff56bbc00eef50e23c3e900ece2df4c08247735939f465bc",
+    "apps/mac-devpilot/Apps/MacDevPilot/ServiceMenuView.swift": "84d45c84d020b748decda74019a003bed60e2bab36b431a0358b7c99e0699521",
+    "apps/mac-devpilot/Tests/NativeSettingsHarness/NativeSettingsHarness.swift": "c0fb8428f38161cc1e23f5538bdb95c6e0d1cd4206ea08bcdd482dd1d4a797ec"
+  }
+}

@@ -1,0 +1,15 @@
+Building for debugging...
+[Computing dependencies]
+[2 / 13] DevPilotCoreTests-product
+[4 / 15] DevPilotCoreTests-product
+[10 / 14] DevPilotCoreTests-product
+[12 / 14] DevPilotCoreTests-product
+Build complete! (5.62秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Ports service stop router" started.
+◇ Test auditFailureReleasesReservationWithoutCallingController() started.
+✔ Test auditFailureReleasesReservationWithoutCallingController() passed after 0.004 seconds.
+✔ Suite "Ports service stop router" passed after 0.004 seconds.
+✔ Test run with 1 test in 1 suite passed after 0.004 seconds.

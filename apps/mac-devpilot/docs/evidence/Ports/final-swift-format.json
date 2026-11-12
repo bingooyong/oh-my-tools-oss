@@ -1,0 +1,23 @@
+{
+  "command": [
+    "xcrun",
+    "swift-format",
+    "lint",
+    "--strict",
+    "--recursive",
+    "apps/mac-devpilot/Apps",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources",
+    "apps/mac-devpilot/Packages/DevPilotCore/Tests",
+    "apps/mac-devpilot/Tests"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-10T19:11:37.239515+00:00",
+  "durationSeconds": 1.745,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/docs/evidence/Ports/final-swift-format.txt",
+  "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "outputTail": []
+}

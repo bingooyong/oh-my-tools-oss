@@ -1,0 +1,68 @@
+Building for debugging...
+[Computing dependencies]
+[1 / 9] Yams
+[2 / 7] DevPilotCoreTests-product
+[4 / 9] DevPilotCoreTests-product
+[10 / 14] DevPilotCoreTests-product
+[12 / 14] DevPilotCoreTests-product
+Build complete! (4.49秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "controlled lsof listener scanning" started.
+◇ Test capturesFixedArgumentsAndBoundsForEachScope() started.
+✔ Test capturesFixedArgumentsAndBoundsForEachScope() passed after 0.003 seconds.
+◇ Test emptyMeansOnlyVerifiedNoMatchShape() started.
+✔ Test emptyMeansOnlyVerifiedNoMatchShape() passed after 0.001 seconds.
+◇ Test incompleteAndWarningOutputNeverAuthorizesAbsence() started.
+✔ Test incompleteAndWarningOutputNeverAuthorizesAbsence() passed after 0.001 seconds.
+◇ Test timeoutAndCancellationKeepTheirOwnStatus() started.
+✔ Test timeoutAndCancellationKeepTheirOwnStatus() passed after 0.001 seconds.
+◇ Test invalidScopeAndAlreadyCancelledRequestDoNotExecute() started.
+✔ Test invalidScopeAndAlreadyCancelledRequestDoNotExecute() passed after 0.001 seconds.
+◇ Test timeoutUpdatesAreValidatedAndApplyToNextCommand() started.
+✔ Test timeoutUpdatesAreValidatedAndApplyToNextCommand() passed after 0.001 seconds.
+◇ Test wrongScopeAndToolFailureStayTyped() started.
+✔ Test wrongScopeAndToolFailureStayTyped() passed after 0.001 seconds.
+◇ Test byteLimitIncludesBothStreams() started.
+✔ Test byteLimitIncludesBothStreams() passed after 0.001 seconds.
+✔ Suite "controlled lsof listener scanning" passed after 0.006 seconds.
+◇ Suite "shared scoped listener inventory" started.
+◇ Test joinsSameScopeAndPublishesBeforeResumingWaiters() started.
+✔ Test joinsSameScopeAndPublishesBeforeResumingWaiters() passed after 0.002 seconds.
+◇ Test dismissingOneConsumerDoesNotCancelAnExplicitAction() started.
+✔ Test dismissingOneConsumerDoesNotCancelAnExplicitAction() passed after 0.002 seconds.
+◇ Test lastCancellationAndImmediateReopenWaitForTeardownThenRetry() started.
+✔ Test lastCancellationAndImmediateReopenWaitForTeardownThenRetry() passed after 0.008 seconds.
+◇ Test scopesNeverOverwriteEachOtherEvenWhenTheyCompleteOutOfOrder() started.
+✔ Test scopesNeverOverwriteEachOtherEvenWhenTheyCompleteOutOfOrder() passed after 0.005 seconds.
+◇ Test freshFailureNeverReturnsGoodCachedRowsAsActionEvidence() started.
+✔ Test freshFailureNeverReturnsGoodCachedRowsAsActionEvidence() passed after 0.001 seconds.
+◇ Test invalidScopeAndCancelledCallerDoNotStartScans() started.
+✔ Test invalidScopeAndCancelledCallerDoNotStartScans() passed after 0.001 seconds.
+◇ Test scannerScopeMismatchIsRejectedAndPublishedAsFailure() started.
+✔ Test scannerScopeMismatchIsRejectedAndPublishedAsFailure() passed after 0.001 seconds.
+◇ Test cacheIsBoundedAndLocalQueriesDoNotEvictFullInventory() started.
+✔ Test cacheIsBoundedAndLocalQueriesDoNotEvictFullInventory() passed after 0.001 seconds.
+◇ Test boundsConcurrentScopesAndWaitersWithoutLaunchingExtras() started.
+✔ Test boundsConcurrentScopesAndWaitersWithoutLaunchingExtras() passed after 0.006 seconds.
+✔ Suite "shared scoped listener inventory" passed after 0.027 seconds.
+◇ Suite "local port list display projections" started.
+◇ Test searchesPortPIDAndUnicodeNameWithoutChangingSource() started.
+✔ Test searchesPortPIDAndUnicodeNameWithoutChangingSource() passed after 0.012 seconds.
+◇ Test filtersAreDisplayOnlyAndSameUserDoesNotImplyAssociation() started.
+✔ Test filtersAreDisplayOnlyAndSameUserDoesNotImplyAssociation() passed after 0.001 seconds.
+◇ Test hiddenFamilyAndLoopbackDoNotMutateUnderlyingSocketSet() started.
+✔ Test hiddenFamilyAndLoopbackDoNotMutateUnderlyingSocketSet() passed after 0.001 seconds.
+◇ Test associatedAndFavoriteOrderingStillKeepsDistinctPIDs() started.
+✔ Test associatedAndFavoriteOrderingStillKeepsDistinctPIDs() passed after 0.001 seconds.
+◇ Test filtersFiveThousandRowsWithinLocalBudget() started.
+Ports filtering: seed=42 rows=5000 samples=25 p50Ms=22.418 p95Ms=28.730167 maxMs=42.464042; OS=Version 26.6.2 (Build 25G83)
+✔ Test filtersFiveThousandRowsWithinLocalBudget() passed after 0.666 seconds.
+✔ Suite "local port list display projections" passed after 0.680 seconds.
+◇ Suite "Ports owned native listeners" started.
+◇ Test controlledScannerReadsOnlyOwnedListenersAndRemainsBounded() started.
+Ports scan evidence: {"cleanup":"private release file; finite lifetime; no cleanup signals","cold":{"maxMs":45.920959000000003,"p50Ms":23.089583000000001,"p95Ms":30.260957999999999},"coldMeaning":"new scanner instance; OS caches unchanged","ownedPID":72049,"samplesPerMode":20,"scope":"owned-helper-only","siblingUnaffected":true,"startMicroseconds":377326,"startSeconds":1794319383,"timeouts":0,"warm":{"maxMs":28.920207999999999,"p50Ms":24.944042,"p95Ms":27.532624999999999}}
+✔ Test controlledScannerReadsOnlyOwnedListenersAndRemainsBounded() passed after 1.095 seconds.
+✔ Suite "Ports owned native listeners" passed after 1.095 seconds.
+✔ Test run with 23 tests in 4 suites passed after 1.810 seconds.

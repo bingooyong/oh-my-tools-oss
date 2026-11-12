@@ -1,0 +1,20 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/scripts/smoke.py",
+    "--bundle-only",
+    "apps/mac-devpilot/build/DerivedData/Debug-arm64/Build/Products/Debug/MacDevPilot.app"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-10T19:07:21.432653+00:00",
+  "durationSeconds": 0.131,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/docs/evidence/Ports/final-bundle.txt",
+  "outputSHA256": "f396935238d528eccfd086ee15d5d91df07b4802a5bc4aace9a56e3cb8cfb96a",
+  "outputTail": [
+    "{\"bundleChecked\": true, \"helperVersion\": \"DevPilotRunner 0.1.0\", \"LSUIElement\": true, \"appLaunched\": false, \"serviceActions\": \"none\", \"uiInteraction\": \"not tested; use the isolated settings harness\"}"
+  ]
+}

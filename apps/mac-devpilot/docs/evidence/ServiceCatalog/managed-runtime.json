@@ -1,0 +1,26 @@
+{
+  "configuration-revoked-confirmation": true,
+  "fixture.node-duplicate-refused": true,
+  "fixture.node-replay-refused": true,
+  "fixture.node-running": true,
+  "fixture.node-stopped": true,
+  "fixture.python-duplicate-refused": true,
+  "fixture.python-replay-refused": true,
+  "fixture.python-running": true,
+  "fixture.python-stopped": true,
+  "literal-argv": true,
+  "ownership-restored": true,
+  "removed-services-protected": true,
+  "sibling-survived": true,
+  "startup-timeout-bound": true,
+  "stopped-records-not-protected": true,
+  "unhealthy-owned-stoppable": true,
+  "real-user-services-touched": false,
+  "same-uid-wrong-host-refused": true,
+  "delayed-health-ready": true,
+  "stage": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ManagedRuntime-dafe5d754ec044239cd5c9be8f0c0016",
+  "ports": [
+    56923,
+    56924
+  ]
+}

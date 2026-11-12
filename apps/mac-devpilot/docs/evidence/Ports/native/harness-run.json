@@ -1,0 +1,39 @@
+{
+  "app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-8c10baedb0c242888c195e8d2033e61d/PortsHarness.app",
+  "evidenceDirectory": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-8c10baedb0c242888c195e8d2033e61d/evidence",
+  "stderr": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-8c10baedb0c242888c195e8d2033e61d/stderr.txt",
+  "interactive": false,
+  "sources": {
+    "Apps/MacDevPilot/ServiceMenuView.swift": "cd297fa4094a8be5d30f1c005f748f0bb3bfa2907d5e03250ea5148f2c602b2e",
+    "Apps/MacDevPilot/SettingsWindowController.swift": "464f101f3091b0779931228643df6493c1ce507eea9995acc37d8ad54d7e0e64",
+    "Apps/MacDevPilot/PortsView.swift": "9e217d161e32185094c6a037ffdc5f709b697e154984f72b4d54b9009c9551c3",
+    "Tests/NativePortsHarness/NativePortsHarness.swift": "fedea3916d1ccaf26a580cbe259a8a3201e86ec3e65f65afbb9bba4042133918",
+    "Tests/NativePortsHarness/PortsViewModelChecks.swift": "5d8bbf0bf3bb133a2fba49ea9a1c02703c9ea488c0af1d4f71245f832d274178"
+  },
+  "report": {
+    "bundleID": "com.bingooyong.devpilot.ports-harness.8c10baedb0c242888c195e8d2033e61d",
+    "keyboardVerified": false,
+    "menuHitTest": false,
+    "modelChecks": [
+      "visibility-refresh-and-hidden-stop",
+      "late-preparation-released-once",
+      "confirmed-action-survives-hide-once",
+      "changed-socket-refuses-preparation",
+      "details-demand-and-late-selection",
+      "favorites-settings-and-stale-state",
+      "settings-conflict-and-explicit-recovery",
+      "conflict-details-and-multiple-occupants",
+      "conflict-navigation-cancellation"
+    ],
+    "nativeButtonHitTest": true,
+    "nativeCancelFocus": true,
+    "nativeChecksPassed": true,
+    "nativeConfirmAndCancel": true,
+    "previewCount": 9,
+    "realServiceActions": false,
+    "schemaVersion": 1,
+    "status": "AUTOMATED_CHECKS_PASS_INTERACTION_PENDING",
+    "syntheticOnly": true,
+    "voiceOverVerified": false
+  }
+}

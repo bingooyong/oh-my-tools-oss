@@ -1,5 +1,7 @@
 # Mac DevPilot · Trellis 实施规划
 
+> 2026-11-10新增：用户提供Ports PRD/SDD，已建立[Ports模块规划](PORTS-PLAN.md)，新建8个子任务并复用DP-06安全终止。Ports任务当前仅planning；不改变原通用DP任务完成状态。
+
 日期：2026-11-09。规划基于用户指定的四份输入文件，使用本机 Trellis 0.6.17。
 
 规划基线包含 1 个父任务、DP-00～DP-10 共 11 个子任务、33 个实施切片。2026-11-09 用户要求 `review and start` 后已进入实施：DP-00 只读基线、DP-02 领域/配置契约、DP-03 受控执行与诊断、DP-04 Colima 适配器完成并归档；DP-01 构建、启动与 accessory policy 通过，菜单/设置点击验收仍未通过。DP-05 纯 Core 授权/只读切片已开始；ADR-005 不解除 ADR-003 的身份/配置前置，完整生命周期仍需 DP-06、DP-08。

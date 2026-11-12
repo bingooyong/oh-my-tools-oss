@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -8,14 +9,13 @@ struct DshLifecycleOptions: Sendable {
   var tmuxURL: URL?
   var pnpmURL: URL?
   var nodeURL: URL?
-  var lsofURL = URL(fileURLWithPath: "/usr/sbin/lsof")
   var startTimeout: Duration = .seconds(60)
   var stopTimeout: Duration = .seconds(20)
   var pollInterval: Duration = .milliseconds(250)
 }
 
 /// A finite, known-service template. This does not enable the generic Runner or claim ownership.
-public actor DshLifecycleController: DshLifecycleManaging {
+public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifying {
   private let executor: any ProcessExecuting
   private let locator: ToolLocator
   private let environment: [String: String]
@@ -23,23 +23,28 @@ public actor DshLifecycleController: DshLifecycleManaging {
   private let inspector: any DshProcessInspecting
   private let options: DshLifecycleOptions
   private let userID: UInt32
+  private let inventory: (any PortInventoryProviding)?
+  private var lifecycleRevision = UUID()
   private var activeStart: (UUID, DshLaunchConfiguration, Task<DshOperationResult, Never>)?
   private var busy = false
   private var pending: StopProof?
 
   public init(
     executor: any ProcessExecuting, locator: ToolLocator,
-    environment: [String: String], clock: any DomainClock = SystemDomainClock()
+    environment: [String: String], clock: any DomainClock = SystemDomainClock(),
+    inventory: (any PortInventoryProviding)? = nil
   ) {
     self.init(
       executor: executor, locator: locator, environment: environment, clock: clock,
-      inspector: NativeProcessInspector(), options: DshLifecycleOptions(), userID: getuid())
+      inspector: NativeProcessInspector(), options: DshLifecycleOptions(), userID: getuid(),
+      inventory: inventory)
   }
 
   init(
     executor: any ProcessExecuting, locator: ToolLocator, environment: [String: String],
     clock: any DomainClock = SystemDomainClock(), inspector: any DshProcessInspecting,
-    options: DshLifecycleOptions, userID: UInt32 = getuid()
+    options: DshLifecycleOptions, userID: UInt32 = getuid(),
+    inventory: (any PortInventoryProviding)? = nil
   ) {
     self.executor = executor
     self.locator = locator
@@ -48,6 +53,46 @@ public actor DshLifecycleController: DshLifecycleManaging {
     self.inspector = inspector
     self.options = options
     self.userID = userID
+    if let inventory {
+      self.inventory = inventory
+    } else if let scanner = try? LsofListenerScanner(executor: executor, clock: clock) {
+      self.inventory = PortInventoryService(scanner: scanner, clock: clock)
+    } else {
+      self.inventory = nil
+    }
+  }
+
+  public func verifyAssociation(configuration: DshLaunchConfiguration) async throws
+    -> DshVerifiedAssociation
+  {
+    guard !busy, activeStart == nil else { throw DshLifecycleError.busy }
+    let revision = lifecycleRevision
+    let tools = try locateTools()
+    let directory = try validateDirectory(configuration)
+    let snapshot = try await verifiedSnapshot(
+      directory: directory, tools: tools, allowExternalPnpmRoot: true)
+    try Task.checkCancellation()
+    guard revision == lifecycleRevision, !busy, activeStart == nil else {
+      throw DshLifecycleError.busy
+    }
+    // Deliberately never reads or replaces pending: refresh cannot consume a user's Stop proof.
+    let affectedProcesses = snapshot.processes.filter { $0.pid != snapshot.server.pid }
+    let affectedIdentities = Dictionary(
+      uniqueKeysWithValues: affectedProcesses.map { record in
+        (
+          record.pid,
+          NativeIdentityStamp(
+            pid: record.pid, realUID: record.uid, effectiveUID: record.uid,
+            startSeconds: record.startSeconds, startMicroseconds: record.startMicroseconds,
+            executableURL: record.executable
+          ).identity(workingDirectoryURL: record.workingDirectory)
+        )
+      })
+    return DshVerifiedAssociation(
+      sessionName: options.sessionName, workingDirectory: directory, sockets: snapshot.sockets,
+      signature: try associationSignature(snapshot, configuration: configuration),
+      affectedPIDs: Set(snapshot.groupMembers + snapshot.processes.map(\.pid))
+        .subtracting([snapshot.server.pid]), affectedIdentities: affectedIdentities)
   }
 
   public func start(configuration: DshLaunchConfiguration) async -> DshOperationResult {
@@ -56,6 +101,7 @@ public actor DshLifecycleController: DshLifecycleManaging {
       return await activeStart.2.value
     }
     guard !busy else { return .failed(.busy) }
+    lifecycleRevision = UUID()
     let id = UUID()
     pending = nil
     let task = Task { await self.performStart(configuration) }
@@ -68,6 +114,7 @@ public actor DshLifecycleController: DshLifecycleManaging {
   public func prepareStop(configuration: DshLaunchConfiguration) async throws -> DshStopConfirmation
   {
     guard !busy, activeStart == nil else { throw DshLifecycleError.busy }
+    lifecycleRevision = UUID()
     busy = true
     pending = nil
     defer { busy = false }
@@ -86,18 +133,38 @@ public actor DshLifecycleController: DshLifecycleManaging {
   public func stop(
     _ confirmation: DshStopConfirmation, configuration: DshLaunchConfiguration
   ) async -> DshOperationResult {
-    guard !busy, activeStart == nil else { return .failed(.busy) }
+    await performStop(confirmation, configuration: configuration, beforeSubmit: nil).result
+  }
+
+  public func stopForPorts(
+    _ confirmation: DshStopConfirmation, configuration: DshLaunchConfiguration,
+    beforeSubmit: @escaping @Sendable () async throws -> Void
+  ) async -> DshStopSubmissionResult {
+    await performStop(confirmation, configuration: configuration, beforeSubmit: beforeSubmit)
+  }
+
+  private func performStop(
+    _ confirmation: DshStopConfirmation, configuration: DshLaunchConfiguration,
+    beforeSubmit: (@Sendable () async throws -> Void)?
+  ) async -> DshStopSubmissionResult {
+    guard !busy, activeStart == nil else {
+      return DshStopSubmissionResult(result: .failed(.busy), didSubmit: false)
+    }
     guard let proof = pending, proof.confirmation == confirmation,
       clock.now() < confirmation.expiresAt
     else {
       pending = nil
-      return .failed(.confirmationExpired)
+      return DshStopSubmissionResult(result: .failed(.confirmationExpired), didSubmit: false)
     }
+    lifecycleRevision = UUID()
     // Consume before the first await: cancellation, failure and replay cannot reuse this proof.
     pending = nil
-    guard proof.configuration == configuration else { return .failed(.identityChanged) }
+    guard proof.configuration == configuration else {
+      return DshStopSubmissionResult(result: .failed(.identityChanged), didSubmit: false)
+    }
     busy = true
     defer { busy = false }
+    var didSubmit = false
     do {
       let tools = try locateTools()
       let directory = try validateDirectory(configuration)
@@ -106,13 +173,43 @@ public actor DshLifecycleController: DshLifecycleManaging {
       guard fresh == proof.snapshot, clock.now() < confirmation.expiresAt else {
         throw DshLifecycleError.identityChanged
       }
+      if let beforeSubmit {
+        // The inner terminal query is the final expensive await. Ports policy,
+        // configuration, expiry and explicit cancellation must be checked after it.
+        try await beforeSubmit()
+        // The guard itself suspended. Re-read native terminal identities and
+        // group membership synchronously before handing C-c to the executor.
+        for record in fresh.processes {
+          guard try inspector.record(for: record.pid) == record else {
+            throw DshLifecycleError.identityChanged
+          }
+        }
+        guard let root = fresh.processes.first(where: { $0.pid == fresh.pane.panePID }),
+          try inspector.record(for: fresh.server.pid) == fresh.server,
+          try inspector.members(of: root.foregroundGroup) == fresh.groupMembers,
+          clock.now() < confirmation.expiresAt
+        else { throw DshLifecycleError.identityChanged }
+        if let externalRoot = fresh.externalRoot {
+          guard try externalPnpmRootProof(root.executable) == externalRoot else {
+            throw DshLifecycleError.identityChanged
+          }
+        }
+        guard clock.now() < confirmation.expiresAt else {
+          throw DshLifecycleError.confirmationExpired
+        }
+      }
       try Task.checkCancellation()
+      // This means submitted, not successfully delivered. A throwing executor
+      // may have started the command, so it must not be reported as zero action.
+      didSubmit = true
       let output = try await executeTmux(
         tools, ["send-keys", "-t", fresh.pane.paneID, "C-c"])
       try requireSuccess(output)
-      return try await waitForStop(snapshot: fresh, tools: tools)
+      return DshStopSubmissionResult(
+        result: try await waitForStop(snapshot: fresh, tools: tools), didSubmit: true)
     } catch {
-      return .failed(Self.lifecycleError(error))
+      return DshStopSubmissionResult(
+        result: .failed(Self.lifecycleError(error)), didSubmit: didSubmit)
     }
   }
 
@@ -122,7 +219,7 @@ public actor DshLifecycleController: DshLifecycleManaging {
       let directory = try validateDirectory(configuration)
       try validateLaunchFiles(directory)
       if try await querySession(tools) != nil { return .failed(.sessionAlreadyExists) }
-      guard try await listenerPIDs(tools).isEmpty else { return .failed(.portInUse) }
+      guard try await listenerPIDs().isEmpty else { return .failed(.portInUse) }
       let command = try launchCommand(
         configuration: configuration, directory: directory, tools: tools)
       try Task.checkCancellation()
@@ -141,7 +238,7 @@ public actor DshLifecycleController: DshLifecycleManaging {
           try inspector.record(for: created.serverPID) == server
         else { throw DshLifecycleError.identityChanged }
         if observed.dead { throw DshLifecycleError.startFailed }
-        if !(try await listenerPIDs(tools)).isEmpty {
+        if !(try await listenerPIDs()).isEmpty {
           let verified = try await verifiedSnapshot(directory: directory, tools: tools)
           guard verified.pane.samePane(as: created), verified.server == server else {
             throw DshLifecycleError.identityChanged
@@ -163,7 +260,7 @@ public actor DshLifecycleController: DshLifecycleManaging {
     repeat {
       try Task.checkCancellation()
       let session = try await querySession(tools)
-      let listeners = try await listenerPIDs(tools)
+      let listeners = try await listenerPIDs()
       if session == nil, listeners.isEmpty { return .succeeded }
       if let session {
         guard session.samePane(as: snapshot.pane), session.safeLayout,
@@ -172,7 +269,7 @@ public actor DshLifecycleController: DshLifecycleManaging {
         if session.dead, listeners.isEmpty {
           // remain-on-exit can retain a dead pane. Recheck immediately before exact cleanup.
           guard try await querySession(tools) == session,
-            try await listenerPIDs(tools).isEmpty,
+            try await listenerPIDs().isEmpty,
             try inspector.record(for: session.serverPID) == snapshot.server
           else { throw DshLifecycleError.identityChanged }
           try requireSuccess(
@@ -200,8 +297,9 @@ public actor DshLifecycleController: DshLifecycleManaging {
       root.foregroundGroup > 1, root.terminal != UInt32.max,
       tools.rootExecutables.contains(root.executable) || externalRoot != nil
     else { throw DshLifecycleError.unsafeSession }
-    let listeners = try await listenerPIDs(tools)
-    guard !listeners.isEmpty else { throw DshLifecycleError.unsafeSession }
+    let sockets = try await listenerSockets()
+    let listeners = Set(sockets.map(\.pid)).sorted()
+    guard !listeners.isEmpty, listeners.count <= 256 else { throw DshLifecycleError.unsafeSession }
     var records: [Int32: DshProcessRecord] = [root.pid: root]
     for pid in listeners {
       let listener = try ancestry(pid: pid, root: root, records: &records)
@@ -211,6 +309,20 @@ public actor DshLifecycleController: DshLifecycleManaging {
         listener.foregroundGroup == root.foregroundGroup, listener.terminal == root.terminal
       else { throw DshLifecycleError.unsafeSession }
     }
+    guard
+      sockets.allSatisfy({ socket in
+        guard let record = records[socket.pid], socket.uid == record.uid else { return false }
+        guard let identity = socket.identity else { return true }
+        return identity.pid == record.pid && identity.uid == record.uid
+          && identity.executableURL == record.executable
+          && (identity.workingDirectoryURL == nil
+            || identity.workingDirectoryURL?.path == record.workingDirectory.path)
+          && identity.startedAt
+            == Date(
+              timeIntervalSince1970: Double(record.startSeconds)
+                + Double(record.startMicroseconds) / 1_000_000)
+      })
+    else { throw DshLifecycleError.identityChanged }
     let groupMembers = try inspector.members(of: root.foregroundGroup)
     guard !groupMembers.isEmpty, Set(listeners).isSubset(of: Set(groupMembers)) else {
       throw DshLifecycleError.unsafeSession
@@ -229,16 +341,25 @@ public actor DshLifecycleController: DshLifecycleManaging {
     }
     guard try inspector.record(for: server.pid) == server,
       try inspector.members(of: root.foregroundGroup) == groupMembers,
-      try await querySession(tools) == pane, try await listenerPIDs(tools) == listeners
+      try await querySession(tools) == pane, try await listenerSockets() == sockets
     else { throw DshLifecycleError.identityChanged }
     if let externalRoot {
       guard try externalPnpmRootProof(root.executable) == externalRoot else {
         throw DshLifecycleError.identityChanged
       }
     }
+    for record in records.values {
+      guard try inspector.record(for: record.pid) == record else {
+        throw DshLifecycleError.identityChanged
+      }
+    }
+    guard try inspector.record(for: server.pid) == server,
+      try inspector.members(of: root.foregroundGroup) == groupMembers
+    else { throw DshLifecycleError.identityChanged }
     return SessionProof(
       pane: pane, server: server, processes: records.values.sorted { $0.pid < $1.pid },
-      groupMembers: groupMembers, listeners: listeners, externalRoot: externalRoot)
+      groupMembers: groupMembers, listeners: listeners, sockets: sockets, externalRoot: externalRoot
+    )
   }
 
   /// Compatibility for the user's existing standalone pnpm terminal. This grants
@@ -333,39 +454,119 @@ public actor DshLifecycleController: DshLifecycleManaging {
   }
 
   private func querySession(_ tools: LifecycleTools) async throws -> DshPaneSnapshot? {
-    let listing = try await executor.execute(
-      TmuxCommandBuilder.list(executable: tools.tmux.executableURL, socket: options.socketName))
-    try requireComplete(listing)
-    if listing.termination == .exited(1), listing.stdout.isEmpty,
-      Self.knownMissingServer(listing.stderr, socket: options.socketName)
-    {
-      return nil
-    }
-    try requireSuccess(listing)
-    let sessions = try TmuxSessionListParser.parse(listing.stdout)
+    let sessions = try await querySessions(tools)
     guard let session = sessions.first(where: { $0.sessionName == options.sessionName }) else {
       return nil
     }
     let panes = try await executeTmux(
       tools, ["list-panes", "-s", "-t", session.sessionID, "-F", DshPaneSnapshot.format])
+    try requireComplete(panes)
+    if panes.termination == .exited(1), panes.stdout.isEmpty,
+      panes.stderr == Data("can't find session: \(session.sessionID)\n".utf8)
+        || Self.knownMissingServer(panes.stderr, socket: options.socketName)
+    {
+      // A graceful exit can remove this session between the two queries. The
+      // error alone is not absence: verify this same socket once more, refusing
+      // a reused name or ID rather than adopting a replacement session.
+      try Task.checkCancellation()
+      let remaining = try await querySessions(tools)
+      try Task.checkCancellation()
+      guard
+        remaining.allSatisfy({
+          $0.sessionID != session.sessionID && $0.sessionName != options.sessionName
+        })
+      else { throw DshLifecycleError.identityChanged }
+      return nil
+    }
     try requireSuccess(panes)
     let pane = try DshPaneSnapshot.parse(panes.stdout, expectedName: options.sessionName)
     guard pane.sessionID == session.sessionID else { throw DshLifecycleError.identityChanged }
     return pane
   }
 
-  private func listenerPIDs(_ tools: LifecycleTools) async throws -> [Int32] {
-    let output = try await executor.execute(
-      CommandSpec(
-        executableURL: tools.lsof.executableURL,
-        arguments: ["-nP", "-a", "-iTCP:\(options.port)", "-sTCP:LISTEN", "-Fpn"],
-        workingDirectoryURL: URL(fileURLWithPath: "/"), timeout: .seconds(3),
-        outputLimit: 65_536))
-    try requireComplete(output)
-    guard output.stderr.isEmpty else { throw DshLifecycleError.queryFailed }
-    if output.termination == .exited(1), output.stdout.isEmpty { return [] }
-    try requireSuccess(output)
-    return try DshListenerParser.parse(output.stdout, port: options.port)
+  private func querySessions(_ tools: LifecycleTools) async throws -> [TmuxSessionIdentity] {
+    let listing = try await executor.execute(
+      TmuxCommandBuilder.list(executable: tools.tmux.executableURL, socket: options.socketName))
+    try requireComplete(listing)
+    if listing.termination == .exited(1), listing.stdout.isEmpty,
+      Self.knownMissingServer(listing.stderr, socket: options.socketName)
+    {
+      return []
+    }
+    try requireSuccess(listing)
+    return try TmuxSessionListParser.parse(listing.stdout)
+  }
+
+  private func listenerPIDs() async throws -> [Int32] {
+    let sockets = try await listenerSockets()
+    return Set(sockets.map(\.pid)).sorted()
+  }
+
+  private func associationSignature(
+    _ snapshot: SessionProof, configuration: DshLaunchConfiguration
+  ) throws -> String {
+    let pane = snapshot.pane
+    var rows: [[String]] = [
+      [
+        options.socketName, String(options.port), configuration.workingDirectory.path,
+        String(configuration.skipBuild),
+      ],
+      [
+        String(pane.serverPID), pane.sessionID, pane.sessionName, String(pane.created),
+        String(pane.attached), String(pane.windows), String(pane.grouped), pane.windowID,
+        String(pane.linked), String(pane.linkedSessions), String(pane.panes), pane.paneID,
+        String(pane.panePID), String(pane.dead), String(pane.inMode),
+      ],
+      Self.associationFields(snapshot.server),
+      snapshot.groupMembers.map(String.init),
+    ]
+    rows += snapshot.processes.map(Self.associationFields)
+    let sockets = snapshot.sockets.sorted {
+      if $0.pid != $1.pid { return $0.pid < $1.pid }
+      return $0.fileDescriptor < $1.fileDescriptor
+    }
+    rows += sockets.map { socket in
+      [
+        String(socket.pid), String(socket.uid), socket.processName, socket.fileDescriptor,
+        socket.address, String(socket.port), socket.family.rawValue,
+        socket.transportProtocol.rawValue, socket.tcpState.rawValue,
+        socket.identity.map { String($0.pid) } ?? "nil",
+        socket.identity.map { String($0.uid) } ?? "nil",
+        socket.identity.map { String($0.startedAt.timeIntervalSinceReferenceDate.bitPattern) }
+          ?? "nil",
+        socket.identity?.executableURL.absoluteString ?? "nil",
+        socket.identity?.workingDirectoryURL?.absoluteString ?? "nil",
+      ]
+    }
+    if let external = snapshot.externalRoot {
+      rows += [external.binary.signatureFields, external.metadata.signatureFields]
+    }
+    let data = try JSONEncoder().encode(rows)
+    return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+  }
+
+  private static func associationFields(_ process: DshProcessRecord) -> [String] {
+    [
+      String(process.pid), String(process.parentPID), String(process.uid),
+      String(process.startSeconds), String(process.startMicroseconds),
+      String(process.processGroup), String(process.foregroundGroup), String(process.terminal),
+      process.executable.path, process.workingDirectory.path,
+    ]
+  }
+
+  private func listenerSockets() async throws -> Set<PortSocketObservation> {
+    guard let inventory else { throw DshLifecycleError.queryFailed }
+    let snapshot = await inventory.snapshot(refresh: true, scope: .port(options.port))
+    try Task.checkCancellation()
+    guard !snapshot.isStale, snapshot.result.scope == .port(options.port),
+      snapshot.result.isReady,
+      snapshot.result.sockets.allSatisfy({ $0.port == options.port && $0.pid > 1 })
+    else {
+      if snapshot.result.issues.contains(.toolUnavailable) { throw DshLifecycleError.missingTool }
+      if snapshot.result.issues.contains(.timedOut) { throw DshLifecycleError.timedOut }
+      throw DshLifecycleError.queryFailed
+    }
+    return Set(snapshot.result.sockets)
   }
 
   private func executeTmux(_ tools: LifecycleTools, _ arguments: [String]) async throws
@@ -393,12 +594,11 @@ public actor DshLifecycleController: DshLifecycleManaging {
       _ = try TmuxCommandBuilder.list(executable: tmux.executableURL, socket: options.socketName)
       let pnpm = try locator.locate("pnpm", override: options.pnpmURL)
       let node = try locator.locate("node", override: options.nodeURL)
-      let lsof = try locator.locate("lsof", override: options.lsofURL)
       let env = try locator.locate("env", override: URL(fileURLWithPath: "/usr/bin/env"))
       guard env.executableURL == URL(fileURLWithPath: "/usr/bin/env") else {
         throw DshLifecycleError.missingTool
       }
-      return try LifecycleTools(tmux: tmux, pnpm: pnpm, node: node, lsof: lsof)
+      return try LifecycleTools(tmux: tmux, pnpm: pnpm, node: node)
     } catch let error as DshLifecycleError { throw error } catch {
       throw DshLifecycleError.missingTool
     }
@@ -521,16 +721,14 @@ public actor DshLifecycleController: DshLifecycleManaging {
     let tmux: LocatedTool
     let pnpm: LocatedTool
     let node: LocatedTool
-    let lsof: LocatedTool
     let nestedPolicy: CommandPolicy
     let runtimeExecutables: Set<URL>
     let rootExecutables: Set<URL>
 
-    init(tmux: LocatedTool, pnpm: LocatedTool, node: LocatedTool, lsof: LocatedTool) throws {
+    init(tmux: LocatedTool, pnpm: LocatedTool, node: LocatedTool) throws {
       self.tmux = tmux
       self.pnpm = pnpm
       self.node = node
-      self.lsof = lsof
       nestedPolicy = try CommandPolicy(allowedExecutableURLs: [
         pnpm.executableURL, node.executableURL,
       ])
@@ -548,6 +746,7 @@ public actor DshLifecycleController: DshLifecycleManaging {
     let processes: [DshProcessRecord]
     let groupMembers: [Int32]
     let listeners: [Int32]
+    let sockets: Set<PortSocketObservation>
     let externalRoot: ExternalPnpmRootProof?
   }
 
@@ -565,6 +764,13 @@ public actor DshLifecycleController: DshLifecycleManaging {
     let modifiedNanoseconds: Int
     let changedSeconds: Int
     let changedNanoseconds: Int
+
+    var signatureFields: [String] {
+      [
+        String(device), String(inode), String(size), String(mode), String(modifiedSeconds),
+        String(modifiedNanoseconds), String(changedSeconds), String(changedNanoseconds),
+      ]
+    }
 
     init(_ value: stat) {
       device = value.st_dev

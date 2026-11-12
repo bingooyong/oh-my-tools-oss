@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "native包与构建约束"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "资源/UI边界"}
+{"file": "docs/mac-devpilot/design/icon/design.md", "reason": "已设计18/16pt单色D图标与模板约束"}

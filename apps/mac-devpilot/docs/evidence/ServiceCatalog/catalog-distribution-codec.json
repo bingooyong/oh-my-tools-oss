@@ -1,0 +1,20 @@
+{
+  "command": [
+    "apps/mac-devpilot/build/evidence/validate-distribution",
+    "docs/mac-devpilot/devpilot.example.yaml",
+    "apps/mac-devpilot/build/evidence/prompt-example.yaml"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-12T02:03:02.029724+00:00",
+  "durationSeconds": 0.748,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/catalog-distribution-codec.txt",
+  "outputSHA256": "9bce8515e97cb6cdf9664a468a5bcf8c502f0d4db1b7fd66646be7b6f707f4a4",
+  "outputTail": [
+    "{\"allDisabled\":true,\"deepseekDisplayName\":\"DeepSeek Harness\",\"file\":\"devpilot.example.yaml\",\"schema\":1,\"serviceCount\":4}",
+    "{\"allDisabled\":true,\"deepseekDisplayName\":\"absent\",\"file\":\"prompt-example.yaml\",\"schema\":1,\"serviceCount\":1}"
+  ]
+}

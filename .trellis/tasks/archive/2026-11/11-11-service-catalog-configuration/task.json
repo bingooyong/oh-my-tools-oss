@@ -1,0 +1,31 @@
+{
+  "id": "service-catalog-configuration",
+  "name": "service-catalog-configuration",
+  "title": "通用服务目录与配置驱动设置架构",
+  "description": "设计面向任意服务实例的统一配置源、动态表单、运行时驱动注册、旧设置迁移及扩展验收，dsh作为普通服务项。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P2",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-11",
+  "completedAt": "2026-11-12",
+  "branch": "feat/devpilot-ports",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-09-mac-devpilot",
+  "relatedFiles": [],
+  "notes": "通用目录、managed tmux、配置驱动设置和菜单、DeepSeek Harness命名、Universal DMG与AI提示词已交付；462/44 Core与最终构建/隔离验收通过；保留显式实机/CUA/VoiceOver限制。混合dirty工作树不提交，本次按既有本地交付约定no-commit归档。",
+  "meta": {
+    "implementation_authorized": "true",
+    "approval": "同意，继续",
+    "contracts": "research/contracts.md",
+    "delivery": "apps/mac-devpilot/docs/evidence/ServiceCatalog/verification.json"
+  }
+}

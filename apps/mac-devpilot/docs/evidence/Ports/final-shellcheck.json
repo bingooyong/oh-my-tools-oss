@@ -1,0 +1,19 @@
+{
+  "command": [
+    "shellcheck",
+    "apps/mac-devpilot/scripts/build-app.sh",
+    "apps/mac-devpilot/scripts/doctor.sh",
+    "apps/mac-devpilot/scripts/verify-native-ui.sh",
+    "apps/mac-devpilot/scripts/verify.sh"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-10T17:56:42.861773+00:00",
+  "durationSeconds": 0.174,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/docs/evidence/Ports/final-shellcheck.txt",
+  "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "outputTail": []
+}

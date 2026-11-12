@@ -1,0 +1,20 @@
+{
+  "command": [
+    "bash",
+    "-c",
+    "set -e; ruff check apps/mac-devpilot/scripts/verify-settings-window.py apps/mac-devpilot/scripts/verify-ports-ui.py apps/mac-devpilot/scripts/verify-managed-runtime.py; ruff format --check apps/mac-devpilot/scripts/verify-settings-window.py apps/mac-devpilot/scripts/verify-ports-ui.py apps/mac-devpilot/scripts/verify-managed-runtime.py; shellcheck apps/mac-devpilot/scripts/build-app.sh; git diff --check"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-12T02:08:32.407340+00:00",
+  "durationSeconds": 0.486,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/catalog-final-static.txt",
+  "outputSHA256": "c6486b51f483249343d4a4bdb91c41be31f0bdc28887b2f4cd4800e174f8bd6b",
+  "outputTail": [
+    "All checks passed!",
+    "3 files already formatted"
+  ]
+}

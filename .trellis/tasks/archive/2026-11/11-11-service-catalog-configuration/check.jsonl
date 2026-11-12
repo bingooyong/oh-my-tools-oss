@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "原生包与验证边界"}
+{"file": ".trellis/spec/mac-devpilot/native/domain.md", "reason": "配置/身份/动作合同"}
+{"file": ".trellis/spec/mac-devpilot/native/processes.md", "reason": "结构化命令与私有日志"}
+{"file": ".trellis/spec/mac-devpilot/native/tmux-authorization.md", "reason": "Runner授权与所有权"}
+{"file": ".trellis/spec/mac-devpilot/native/lifecycle-settings.md", "reason": "当前服务/设置迁移合同"}
+{"file": ".trellis/spec/mac-devpilot/native/ports.md", "reason": "Ports共享库存与服务停止路由"}
+{"file": ".trellis/tasks/archive/2026-11/11-11-service-catalog-configuration/research/repository-audit.md", "reason": "实际配置和生产接线路径"}

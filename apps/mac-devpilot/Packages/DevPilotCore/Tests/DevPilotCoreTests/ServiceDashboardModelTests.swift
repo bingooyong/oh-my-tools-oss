@@ -398,6 +398,25 @@ struct ServiceDashboardModelTests {
     #expect(model.dshStatus?.port == .present)
   }
 
+  @Test func portsReservationSharesDshLaneWithoutPublishingCardConfirmation() async throws {
+    let dsh = DashboardDsh()
+    let lifecycle = DashboardLifecycle(monitor: dsh)
+    let model = ServiceDashboardModel(colima: DashboardColima(), dsh: dsh, dshLifecycle: lifecycle)
+    let configuration = try DshLaunchConfiguration(workingDirectory: "/tmp/fixture")
+    await model.refreshDsh()
+    #expect(model.canStopDsh)
+    let reservation = try #require(model.reserveDshForPorts())
+    #expect(!model.canStopDsh)
+    #expect(model.pendingDshStop == nil)
+    #expect(model.prepareDshStop(configuration: configuration) == nil)
+    let portsPreparation = try await model.prepareDshStopForPorts(
+      reservation: reservation, configuration: configuration)
+    #expect(portsPreparation.listenerPIDs == [123])
+    #expect(model.pendingDshStop == nil)
+    model.releaseDshForPorts(reservation)
+    #expect(model.canStopDsh)
+  }
+
   @Test func cancellingHeldStopPreparationCannotPresentLateConfirmation() async throws {
     let dsh = DashboardDsh()
     let lifecycle = DashboardLifecycle(monitor: dsh)

@@ -1,0 +1,110 @@
+{
+  "recordedAtUTC": "2026-11-11T02:10:12.749991+00:00",
+  "result": "PASS",
+  "version": "0.1.0",
+  "build": "1",
+  "configuration": "Release",
+  "architectures": [
+    "arm64",
+    "x86_64"
+  ],
+  "signing": "local ad-hoc; not notarized or published",
+  "buildEvidence": "apps/mac-devpilot/docs/evidence/Ports/delivery-build.json",
+  "package": {
+    "path": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Ports-20261111T020619Z/MacDevPilot-0.1.0-macos-universal.zip",
+    "sha256": "e9a10d512c0c6898d48924763065ee9079d1994ed396dbdb996125563830aa47",
+    "bytes": 5642102,
+    "zipIntegrityVerified": true,
+    "selectedBundledFilesMatchInstalled": true
+  },
+  "installed": {
+    "path": "/Applications/MacDevPilot.app",
+    "runtime": {
+      "activationPolicy": 1,
+      "bundleURL": "/Applications/MacDevPilot.app",
+      "executableURL": "/Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot",
+      "finishedLaunching": true,
+      "pid": 20050,
+      "terminated": false
+    },
+    "hashes": {
+      "Contents/MacOS/MacDevPilot": "7b2e194ab3a73578f496ebe33b274c9dde46359614441b7bbc477f029da3cce0",
+      "Contents/Helpers/DevPilotRunner": "52cf580c7452cca4d92e100fc4e08a9cbf1929e868ba8202dc7341a675387393",
+      "Contents/Info.plist": "36d074dc7a6ab3cd44a88415b6f094844108b4312d1ea982249e18c490b3d8f0",
+      "Contents/Resources/Yams-LICENSE.txt": "0354b0ea403d2e78059c5ae0510a2cfae9f8eb306fcef094ac9fff5b47e20bed",
+      "Contents/Resources/libyaml-LICENSE.txt": "c40112449f254b9753045925248313e9270efa36d226b22d82d4cc6c43c57f29"
+    },
+    "matchesVerifiedBuild": true,
+    "productionAppDrivenOrRestarted": true,
+    "purpose": "User-authorized local delivery only; no fixture or lifecycle testing",
+    "previouslyRunningInstance": false
+  },
+  "rollback": {
+    "bundle": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Ports-20261111T020619Z/rollback/MacDevPilot.app",
+    "originalInstalledBundle": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Ports-20261111T020619Z/rollback/original-installed-MacDevPilot.app",
+    "bundleExecutableSHA256": "290fc517be023dbc7217242727048c185ea63e1fbd0e5ba4d91490fc1fe8662e",
+    "preferences": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Ports-20261111T020619Z/rollback/com.bingooyong.mac-devpilot.plist",
+    "preferencesBackupMode": "0600",
+    "directoryMode": "0700",
+    "preferencesUnchangedAfterLaunch": true,
+    "colimaAutoStart": false,
+    "dshAutoStart": false,
+    "loginRegistrationChanged": false
+  },
+  "checks": {
+    "installedSignature": {
+      "command": [
+        "codesign",
+        "--verify",
+        "--deep",
+        "--strict",
+        "--verbose=2",
+        "/Applications/MacDevPilot.app"
+      ],
+      "exitCode": 0,
+      "output": "--prepared:/Applications/MacDevPilot.app/Contents/Helpers/DevPilotRunner\n--validated:/Applications/MacDevPilot.app/Contents/Helpers/DevPilotRunner\n/Applications/MacDevPilot.app: valid on disk\n/Applications/MacDevPilot.app: satisfies its Designated Requirement"
+    },
+    "appArchitectures": {
+      "command": [
+        "lipo",
+        "-archs",
+        "/Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot"
+      ],
+      "exitCode": 0,
+      "output": "x86_64 arm64"
+    },
+    "helperArchitectures": {
+      "command": [
+        "lipo",
+        "-archs",
+        "/Applications/MacDevPilot.app/Contents/Helpers/DevPilotRunner"
+      ],
+      "exitCode": 0,
+      "output": "x86_64 arm64"
+    },
+    "installedHelperSmoke": {
+      "command": [
+        "python3",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/smoke.py",
+        "--bundle-only",
+        "/Applications/MacDevPilot.app"
+      ],
+      "exitCode": 0,
+      "output": "{\"bundleChecked\": true, \"helperVersion\": \"DevPilotRunner 0.1.0\", \"LSUIElement\": true, \"appLaunched\": false, \"serviceActions\": \"none\", \"uiInteraction\": \"not tested; use the isolated settings harness\"}"
+    }
+  },
+  "limitations": [
+    "VoiceOver actual announcement acceptance deferred by user (G16b); not verified.",
+    "Intel/macOS14 runtime and actual login registration not verified.",
+    "Force termination unavailable."
+  ],
+  "sideEffects": {
+    "realBusinessServicesMutated": false,
+    "businessLogsRead": false,
+    "rawBusinessArgvOrEnvironmentCollected": false,
+    "loginRegistered": false,
+    "committed": false,
+    "pushed": false,
+    "published": false
+  }
+}

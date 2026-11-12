@@ -1,0 +1,17 @@
+Building for debugging...
+[Constructing description]
+[Planning deferred tasks]
+[1 / 1]
+[6 / 17] DevPilotCoreTests-product
+[9 / 20] DevPilotCoreTests-product
+[15 / 19] DevPilotCoreTests-product
+Build complete! (3.87秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Ports owned service stop integration" started.
+◇ Test readonlyPortsRoutesThroughRealControllerAndPrivateTmuxOnce() started.
+Ports service stop evidence: {"actualScanScopes":["port:51994","port:51994","port:51994","port:51994","port:51994","port:51994","port:51994","port:51994","port:51994","port:51994","port:51994","process:35516","process:35540","port:51994","port:51994","port:51994","port:51994","process:35516","process:35540","port:51994","port:51994","process:35516","process:35540","port:51994","port:51994","process:35516","process:35540","port:51994","port:51994","port:51994","port:51994","process:35516","process:35540","port:51994","port:51994"],"allOwnedIdentitiesGone":true,"allVisibleProjection":"owned process set only; actual lsof uses PID\/owned-port scopes","auditStages":["intent","result"],"cleanup":"private release files and awaited finite helpers; no cleanup signals or kill-server","confirmedPorts":[51994,52003],"genericTerminationEnabled":false,"genericTerminatorInstantiated":false,"intentBeforeInterrupt":true,"ownedIdentities":[{"effectiveUID":501,"pid":35500,"realUID":501,"startMicroseconds":379577,"startSeconds":1794337798},{"effectiveUID":501,"pid":35501,"realUID":501,"startMicroseconds":395831,"startSeconds":1794337798},{"effectiveUID":501,"pid":35516,"realUID":501,"startMicroseconds":754855,"startSeconds":1794337798},{"effectiveUID":501,"pid":35540,"realUID":501,"startMicroseconds":208811,"startSeconds":1794337799}],"result":"succeeded","route":"PortServiceStopRouter -> ServiceDashboardModel -> DshLifecycleController -> private tmux","siblingIdentityUnchanged":true,"submittedInterrupts":1}
+✔ Test readonlyPortsRoutesThroughRealControllerAndPrivateTmuxOnce() passed after 2.382 seconds.
+✔ Suite "Ports owned service stop integration" passed after 2.382 seconds.
+✔ Test run with 1 test in 1 suite passed after 2.382 seconds.

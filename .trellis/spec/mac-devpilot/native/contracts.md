@@ -47,3 +47,7 @@ Applies to Mac DevPilot App, Core, Runner and build/verification scripts. Reposi
 Wrong: `tmux "cd ... && pnpm ... '$PWD/patch'"` or a helper that passes unknown argv to a shell.
 
 Correct: compute an absolute patch path from validated workingDirectory and use structured requests; validate tmux's own command semantics using an isolated test socket. The DP-00 pure-string experiment showed PWD expands at the caller before the inner cd.
+
+## 8. Menu bar identity
+
+Use `Assets.xcassets/MenuBarIcon.imageset` as the18pt monochrome template (18px at1×,36px at2×). SwiftUI uses `Image("MenuBarIcon").renderingMode(.template)` and retains the DevPilot accessibility name/status-item identifier, without visible text. Approved design sources are in `docs/mac-devpilot/design/icon/`. Resource-only changes verify the compiled asset, native Bundle image size/template, universal package and settings-preserving install; do not rerun service lifecycle actions to verify an icon.

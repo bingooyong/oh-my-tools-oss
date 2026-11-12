@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Applies to the user-requested Colima/dsh Start/Stop, reliable settings, login/service startup and visible-component preferences. ADR-007 deliberately scopes the dsh path to one known template; generic Runner/authenticated IPC and imported YAML lifecycle gates remain separate.
+Applies to the user-requested Colima/dsh Start/Stop, reliable settings, login/service startup and visible-component preferences. ADR-007 deliberately scopes the dsh path to one known template; generic Runner/authenticated IPC and imported YAML lifecycle gates remain separate. The dsh Stop confirmation must remain clickable inside the menu-bar panel: on macOS 26 a separate alert window makes that panel order out before the button action runs.
 
 ## 2. Signatures
 
@@ -27,6 +27,7 @@ LoginItemControlling.setEnabled(_ enabled: Bool) async throws
 - Stop targets an exact detached, unlinked, single-window/single-pane session. Verify server/session/pane identifiers, UID, process start fingerprints, directory, foreground group and listener ancestry. A root shell may be valid only with the independently verified foreground service chain. Missing visibility is a refusal.
 - Stop-only compatibility may recognize the existing standalone `@pnpm/exe` binary in either known HOME pnpm v11 store layout. Require a canonical nonsymlink native executable, strict version/hash path, matching bounded package metadata and binary/metadata stat fingerprints. Revalidate the proof before Stop; never add this compatibility path to launch candidates.
 - Bind Stop confirmation to a short lifetime and exact snapshot; consume once, re-read immediately before action. Deliver one fixed C-c to the validated pane. No kill-server, process-group signals, discovered-PID batch termination or automatic force. Probe after the operation; surviving listener/pane is not successful Stop.
+- Present that confirmation inside the `MenuBarExtra(.window)` panel. Do not use SwiftUI `.alert`, `.confirmationDialog`, `NSAlert`, or any second window for it. A click on the dimmed panel must leave the panel open and must not call `confirmDshStop`. Only the Cancel control calls `cancelDshStop()`; only the Stop control calls `confirmDshStop(configuration:)`. Show the verified session name, absolute directory, listener PIDs, and the 30-second expiry warning. The two controls are AppKit `NSButton`s titled `取消` and `停止服务`, with accessibility identifiers `devpilot.dsh.stopConfirm.cancel` and `devpilot.dsh.stopConfirm.confirm`. SwiftUI `Button` in this panel leaves `NSButton.title` empty, so a sheet-only or title-only search cannot see it.
 - A failed launch without an associated listener remains unverified and is preserved; it must not be claimed stoppable by this controller.
 - Tests use their own socket, directory and dynamic port. Read-only preparation against the user's existing service can validate eligibility, but automated tests never submit its confirmation.
 - Settings use one retained native window controller; gear and Command-comma share the presenter. Order the window front, then use `NSApplication.activate(ignoringOtherApps: true)` only for the explicit Settings action; preserve accessory policy and reuse after close. On the verified host, cooperative `activate()` and `NSRunningApplication.activate` left the accessory window visible but inactive/non-key, while the explicit AppKit activation passed the real presenter harness. The installed SDK marks this method for future deprecation; keep warnings-as-errors and revisit when its supported replacement proves equivalent. Keep content testable with injected defaults/services.
@@ -43,6 +44,9 @@ LoginItemControlling.setEnabled(_ enabled: Bool) async throws
 | dsh session or port already present | No launch; typed conflict |
 | Invalid path, missing patch/tool, partial query | No launch; explicit actionable failure |
 | Stop snapshot expired/changed/replayed | No C-c or cleanup |
+| Stop confirmation hosted by SwiftUI `.alert` or another window | Menu panel orders out on click; Stop does not run |
+| In-window Cancel (`取消`) | `pendingDshStop` clears; `stop` is not called |
+| In-window Stop (`停止服务`) | `stop` runs once and the confirmation is consumed |
 | Attached/shared/multiple panes, wrong UID/cwd/foreground/ancestry | Refuse Stop |
 | C-c delivered but listener survives | stopIncomplete/timedOut; no force fallback |
 | Login registration requires approval or throws | Show actual system status and guidance |
@@ -53,13 +57,17 @@ LoginItemControlling.setEnabled(_ enabled: Bool) async throws
 
 - Good: the user confirms a freshly verified dsh target; the App interrupts exactly its terminal and verifies shutdown.
 - Base: launch preferences opt into the next App launch; already-running services are preserved.
-- Bad: kill the process listening on 3080, assume same-name tmux means ownership, or silently register a login item during installation.
+- Bad: kill the process listening on 3080, assume same-name tmux means ownership, silently register a login item during installation, or present `.alert("停止 dsh？")` from the menu panel and treat a click that only dismisses the panel as a completed Stop.
 
 ## 6. Tests Required
 
-Use injected providers for controls, preferences and login status; isolated defaults for persistence/corruption; unique-socket tmux fixtures for literal argv, clean environment, graceful interruption and unchanged sibling sessions. Verify duplicate/conflicting operations, stale confirmation, configuration changes and auto-start cancellation races. Compare physical directories with device/inode when validating Node cwd against Foundation URLs: macOS `/tmp` and `/private/tmp` string forms can differ after standardization. Bundle smoke must not launch the production App now that saved startup preferences can perform actions. Exercise the actual settings presenter in a separate fake-backed App: visible/key/nonzero frame, close/reopen/reuse. Build both architectures/configurations, compile UITests, inspect light/dark settings/menu previews and validate the installed bundle.
+Use injected providers for controls, preferences and login status; isolated defaults for persistence/corruption; unique-socket tmux fixtures for literal argv, clean environment, graceful interruption and unchanged sibling sessions. Verify duplicate/conflicting operations, stale confirmation, configuration changes and auto-start cancellation races. Compare physical directories with device/inode when validating Node cwd against Foundation URLs: macOS `/tmp` and `/private/tmp` string forms can differ after standardization. Bundle smoke must not launch the production App now that saved startup preferences can perform actions. Exercise the actual settings presenter in a separate fake-backed App: visible/key/nonzero frame, close/reopen/reuse. In that same fake app, after `prepareDshStop`, find `停止服务` and `取消` by `NSButton.title` in the menu window content, not only in `window.sheets`. `performClick` on Stop asserts exactly one `stop` call and a cleared confirmation; a later Cancel asserts the stop count stays at one. Do not drive `/Applications/MacDevPilot.app` or submit a real dsh confirmation. The harness does not prove a live menu-bar hit test. Build both architectures/configurations, compile UITests, inspect light/dark settings/menu previews and validate the installed bundle.
 
 ## 7. Wrong vs Correct
+
+Wrong: `.alert("停止 dsh？", isPresented:)` attached to the `MenuBarExtra` content. The alert window takes the click, the panel orders out, and `confirmDshStop` never runs.
+
+Correct: draw the confirmation in that same panel. Cancel and Stop are `NSButton`s titled `取消` and `停止服务` in the panel's view tree.
 
 Wrong: `tmux kill-session -t dshweb` immediately on Stop, based only on its name.
 

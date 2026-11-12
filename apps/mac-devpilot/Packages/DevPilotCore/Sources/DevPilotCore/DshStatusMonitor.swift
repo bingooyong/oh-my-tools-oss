@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 public enum DshCheckState: String, Equatable, Sendable {
@@ -39,24 +38,25 @@ public struct DshStatusMonitor: DshStatusChecking {
   private let socketName: String
   private let port: UInt16
   private let tmuxExecutableURL: URL?
-  private let lsofExecutableURL: URL
+  private let inventory: (any PortInventoryProviding)?
 
   public init(
     executor: any ProcessExecuting, locator: ToolLocator,
     clock: any DomainClock = SystemDomainClock(),
-    httpProbe: any LoopbackHTTPProbing = LoopbackHTTPProbe()
+    httpProbe: any LoopbackHTTPProbing = LoopbackHTTPProbe(),
+    inventory: (any PortInventoryProviding)? = nil
   ) {
     self.init(
       executor: executor, locator: locator, clock: clock, httpProbe: httpProbe,
-      socketName: "default", port: 3080, tmuxExecutableURL: nil,
-      lsofExecutableURL: URL(fileURLWithPath: "/usr/sbin/lsof"))
+      socketName: "default", port: 3080, tmuxExecutableURL: nil, inventory: inventory)
   }
 
   /// Tests use only synthetic executors and their own socket/port, never the user's dsh.
   init(
     executor: any ProcessExecuting, locator: ToolLocator,
     clock: any DomainClock = SystemDomainClock(), httpProbe: any LoopbackHTTPProbing,
-    socketName: String, port: UInt16, tmuxExecutableURL: URL?, lsofExecutableURL: URL
+    socketName: String, port: UInt16, tmuxExecutableURL: URL?,
+    inventory: (any PortInventoryProviding)? = nil
   ) {
     self.executor = executor
     self.locator = locator
@@ -65,7 +65,13 @@ public struct DshStatusMonitor: DshStatusChecking {
     self.socketName = socketName
     self.port = port
     self.tmuxExecutableURL = tmuxExecutableURL
-    self.lsofExecutableURL = lsofExecutableURL
+    if let inventory {
+      self.inventory = inventory
+    } else if let scanner = try? LsofListenerScanner(executor: executor, clock: clock) {
+      self.inventory = PortInventoryService(scanner: scanner, clock: clock)
+    } else {
+      self.inventory = nil
+    }
   }
 
   public func refresh() async -> DshStatusSnapshot {
@@ -102,28 +108,18 @@ public struct DshStatusMonitor: DshStatusChecking {
   }
 
   private func listenerState() async -> (state: DshCheckState, pids: [Int32]) {
-    guard !Task.isCancelled, port != 0 else { return (.unknown, []) }
-    do {
-      let tool = try locator.locate("lsof", override: lsofExecutableURL)
-      let output = try await executor.execute(
-        CommandSpec(
-          executableURL: tool.executableURL,
-          arguments: ["-nP", "-a", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fpn"],
-          workingDirectoryURL: URL(fileURLWithPath: "/"), timeout: .seconds(3),
-          outputLimit: 64 * 1_024))
-      guard isComplete(output), output.stderr.isEmpty else { return (.unknown, []) }
-      if output.termination == .exited(1), output.stdout.isEmpty { return (.absent, []) }
-      guard output.termination == .exited(0) else { return (.unknown, []) }
-      let pids = try DshListenerParser.parse(output.stdout, port: port)
-      return (.present, pids)
-    } catch ToolLocatorError.invalidOverride {
-      let missing =
-        PathResolver.isAbsoluteFileURL(lsofExecutableURL)
-        && !FileManager.default.fileExists(atPath: lsofExecutableURL.path)
-      return (missing ? .notInstalled : .unknown, [])
-    } catch {
+    guard !Task.isCancelled, port != 0, let inventory else { return (.unknown, []) }
+    let snapshot = await inventory.snapshot(refresh: true, scope: .port(port))
+    guard !Task.isCancelled, !snapshot.isStale, snapshot.result.scope == .port(port) else {
       return (.unknown, [])
     }
+    guard snapshot.result.isReady,
+      snapshot.result.sockets.allSatisfy({ $0.port == port && $0.pid > 1 })
+    else {
+      return (snapshot.result.issues.contains(.toolUnavailable) ? .notInstalled : .unknown, [])
+    }
+    let pids = Set(snapshot.result.sockets.map(\.pid)).sorted()
+    return (pids.isEmpty ? .absent : .present, pids)
   }
 
   private func isComplete(_ output: ProcessOutput) -> Bool {
@@ -148,68 +144,5 @@ public struct DshStatusMonitor: DshStatusChecking {
       }
     }
     return false
-  }
-}
-
-/// macOS lsof emits `f` records even with -Fpn. Require complete PID/FD/address groups.
-enum DshListenerParser {
-  static func parse(_ data: Data, port: UInt16) throws -> [Int32] {
-    guard port != 0, !data.isEmpty, data.count <= 64 * 1_024,
-      let text = String(data: data, encoding: .utf8), text.last == "\n"
-    else { throw DomainError.malformedOutput }
-    var currentPID: Int32?
-    var pendingDescriptor = false
-    var processHasListener = false
-    var pids = Set<Int32>()
-    for line in text.dropLast().split(separator: "\n", omittingEmptySubsequences: false) {
-      let value = line.dropFirst()
-      switch line.first {
-      case "p":
-        guard !pendingDescriptor, currentPID == nil || processHasListener,
-          let pid = Int32(value), pid > 0, String(pid) == value
-        else { throw DomainError.malformedOutput }
-        currentPID = pid
-        processHasListener = false
-      case "f":
-        guard currentPID != nil, !pendingDescriptor,
-          let descriptor = Int32(value), descriptor >= 0, String(descriptor) == value
-        else { throw DomainError.malformedOutput }
-        pendingDescriptor = true
-      case "n":
-        guard let currentPID, pendingDescriptor, validAddress(String(value), port: port) else {
-          throw DomainError.malformedOutput
-        }
-        pids.insert(currentPID)
-        pendingDescriptor = false
-        processHasListener = true
-      default: throw DomainError.malformedOutput
-      }
-    }
-    guard processHasListener, !pendingDescriptor else { throw DomainError.malformedOutput }
-    return pids.sorted()
-  }
-
-  private static func validAddress(_ value: String, port: UInt16) -> Bool {
-    guard value.utf8.count <= 256, let colon = value.lastIndex(of: ":"),
-      value[value.index(after: colon)...] == String(port)
-    else { return false }
-    let host = String(value[..<colon])
-    if host == "*" { return true }
-    var ipv4 = in_addr()
-    if host.withCString({ inet_pton(AF_INET, $0, &ipv4) }) == 1 { return true }
-    guard host.first == "[", host.last == "]" else { return false }
-    let parts = host.dropFirst().dropLast().split(separator: "%", omittingEmptySubsequences: false)
-    guard (1...2).contains(parts.count) else { return false }
-    if parts.count == 2 {
-      let zone = parts[1]
-      guard (1...32).contains(zone.utf8.count),
-        zone.utf8.allSatisfy({
-          $0 == 45 || $0 == 46 || $0 == 95 || (48...57).contains($0)
-            || (65...90).contains($0) || (97...122).contains($0)
-        })
-      else { return false }
-    }
-    var ipv6 = in6_addr()
-    return String(parts[0]).withCString { inet_pton(AF_INET6, $0, &ipv6) } == 1
   }
 }

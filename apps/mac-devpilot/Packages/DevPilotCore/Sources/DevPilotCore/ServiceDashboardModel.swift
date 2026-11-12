@@ -1,4 +1,5 @@
 import Combine
+import Darwin
 import Foundation
 
 @MainActor
@@ -30,6 +31,10 @@ public final class ServiceDashboardModel: ObservableObject {
   private var startupTask: Task<Void, Never>?
   private var colimaGeneration = 0
   private var dshGeneration = 0
+  /// A Ports-page service operation reserves the same dsh lane as the card controls,
+  /// without publishing the card's in-panel confirmation.
+  private var portsDshReservation: UUID?
+  private var portsDshOperation = false
 
   public init(
     colima: any ColimaMaintaining, dsh: any DshStatusChecking,
@@ -51,17 +56,21 @@ public final class ServiceDashboardModel: ObservableObject {
   }
 
   public var canStartDsh: Bool {
-    dshLifecycle != nil && !isBusyDsh && !isRefreshingDsh && pendingDshStop == nil
+    dshLifecycle != nil && portsDshReservation == nil && !isBusyDsh && !isRefreshingDsh
+      && pendingDshStop == nil
       && dshStatus?.session == .absent && dshStatus?.port == .absent
   }
 
   public var canStopDsh: Bool {
-    dshLifecycle != nil && !isBusyDsh && !isRefreshingDsh && pendingDshStop == nil
+    dshLifecycle != nil && portsDshReservation == nil && !isBusyDsh && !isRefreshingDsh
+      && pendingDshStop == nil
       && dshStatus?.session == .present && dshStatus?.port == .present
   }
 
   private var isBusyColima: Bool { isStartingColima || isStoppingColima }
-  private var isBusyDsh: Bool { isStartingDsh || isStoppingDsh || isPreparingDshStop }
+  private var isBusyDsh: Bool {
+    isStartingDsh || isStoppingDsh || isPreparingDshStop || portsDshOperation
+  }
 
   /// The view owns this task. Dismissing the menu cancels its queries and its next poll.
   public func pollWhileVisible(showColima: Bool = true, showDsh: Bool = true) async {
@@ -131,7 +140,7 @@ public final class ServiceDashboardModel: ObservableObject {
   }
 
   public func refreshDsh() async {
-    guard !Task.isCancelled, !isBusyDsh else { return }
+    guard !Task.isCancelled, portsDshReservation == nil, !isBusyDsh else { return }
     while let dshRefresh {
       await withTaskCancellationHandler {
         await dshRefresh.value
@@ -216,6 +225,50 @@ public final class ServiceDashboardModel: ObservableObject {
     }
     dshOperation = task
     return task
+  }
+
+  /// Reserve the dsh operation lane for the Ports page. The returned token is only
+  /// an in-process coordination handle; it carries no process authority.
+  public func reserveDshForPorts() -> UUID? {
+    guard dshLifecycle != nil, portsDshReservation == nil, !isBusyDsh,
+      !isRefreshingDsh, pendingDshStop == nil
+    else { return nil }
+    let token = UUID()
+    portsDshReservation = token
+    return token
+  }
+
+  public func prepareDshStopForPorts(
+    reservation: UUID, configuration: DshLaunchConfiguration
+  ) async throws -> DshStopConfirmation {
+    guard portsDshReservation == reservation, !portsDshOperation,
+      let dshLifecycle
+    else { throw DshLifecycleError.busy }
+    portsDshOperation = true
+    defer { portsDshOperation = false }
+    return try await dshLifecycle.prepareStop(configuration: configuration)
+  }
+
+  public func stopDshForPorts(
+    reservation: UUID, confirmation: DshStopConfirmation,
+    configuration: DshLaunchConfiguration,
+    beforeSubmit: @escaping @Sendable () async throws -> Void
+  ) async -> DshStopSubmissionResult {
+    guard portsDshReservation == reservation, !portsDshOperation,
+      let dshLifecycle
+    else { return DshStopSubmissionResult(result: .failed(.busy), didSubmit: false) }
+    portsDshOperation = true
+    defer { portsDshOperation = false }
+    let result = await dshLifecycle.stopForPorts(
+      confirmation, configuration: configuration, beforeSubmit: beforeSubmit)
+    dshStatus = await dsh.refresh()
+    return result
+  }
+
+  /// Releases a Ports reservation. A mismatched token cannot unlock the card lane.
+  public func releaseDshForPorts(_ reservation: UUID) {
+    guard portsDshReservation == reservation, !portsDshOperation else { return }
+    portsDshReservation = nil
   }
 
   @discardableResult
@@ -321,18 +374,41 @@ public final class ServiceDashboardModel: ObservableObject {
   }
 }
 
+/// App composition owns one inventory for the Ports page, dsh monitor and lifecycle preflight.
+public struct LocalPortsServices: Sendable {
+  public let inventory: PortInventoryService
+  public let scanner: LsofListenerScanner?
+  public let associations: any KnownServiceResolving
+  public let details: any ProcessDetailsProviding
+  public let audit: any PortAuditRecording
+
+  public init(
+    inventory: PortInventoryService, scanner: LsofListenerScanner? = nil,
+    associations: any KnownServiceResolving, details: any ProcessDetailsProviding,
+    audit: any PortAuditRecording
+  ) {
+    self.inventory = inventory
+    self.scanner = scanner
+    self.associations = associations
+    self.details = details
+    self.audit = audit
+  }
+}
+
 public struct LocalMaintenanceServices: Sendable {
   public let colima: any ColimaMaintaining
   public let dsh: any DshStatusChecking
   public let dshLifecycle: (any DshLifecycleManaging)?
+  public let ports: LocalPortsServices?
 
   public init(
     colima: any ColimaMaintaining, dsh: any DshStatusChecking,
-    dshLifecycle: (any DshLifecycleManaging)? = nil
+    dshLifecycle: (any DshLifecycleManaging)? = nil, ports: LocalPortsServices? = nil
   ) {
     self.colima = colima
     self.dsh = dsh
     self.dshLifecycle = dshLifecycle
+    self.ports = ports
   }
 }
 
@@ -396,9 +472,17 @@ public enum LocalMaintenanceRuntime {
   }
 
   /// Discovery creates capabilities only; it does not launch tools or query services.
-  public static func makeServices(searchDirectories: [URL] = searchDirectories)
+  public static func makeServices(
+    searchDirectories: [URL] = searchDirectories,
+    portsPolicy: (@Sendable () async -> PortsPolicySnapshot)? = nil
+  )
     -> LocalMaintenanceServices
   {
+    let currentPortsPolicy: @Sendable () async -> PortsPolicySnapshot =
+      portsPolicy ?? {
+        PortsPolicySnapshot(settings: PortsPreferences(), revision: "defaults", isValid: true)
+      }
+    let audit = makePortAudit(policy: currentPortsPolicy)
     do {
       let locator = try ToolLocator(searchDirectories: searchDirectories)
       let environment = try ControlledEnvironment.make(
@@ -415,21 +499,75 @@ public enum LocalMaintenanceRuntime {
           policy: policy, baseEnvironment: environment)
       }
       let executor = MaintenanceExecutor(executors: executors)
+      let scanner = try LsofListenerScanner(
+        executor: executor,
+        timeoutProvider: { await currentPortsPolicy().settings.scanTimeoutSeconds })
+      let inventory = PortInventoryService(scanner: scanner)
+      let lifecycle = DshLifecycleController(
+        executor: executor, locator: locator, environment: environment, inventory: inventory)
       return LocalMaintenanceServices(
         colima: try ColimaMaintenance(executor: executor, locator: locator),
-        dsh: DshStatusMonitor(executor: executor, locator: locator),
-        dshLifecycle: DshLifecycleController(
-          executor: executor, locator: locator, environment: environment))
+        dsh: DshStatusMonitor(executor: executor, locator: locator, inventory: inventory),
+        dshLifecycle: lifecycle,
+        ports: LocalPortsServices(
+          inventory: inventory, scanner: scanner,
+          associations: KnownServiceResolver(dsh: lifecycle),
+          details: ProcessDetailsProvider(), audit: audit))
     } catch {
       return LocalMaintenanceServices(
-        colima: UnavailableColimaMaintenance(), dsh: UnavailableDshStatus())
+        colima: UnavailableColimaMaintenance(), dsh: UnavailableDshStatus(),
+        ports: LocalPortsServices(
+          inventory: PortInventoryService(scanner: UnavailablePortScanner()),
+          associations: KnownServiceResolver(dsh: UnavailableDshAssociation()),
+          details: ProcessDetailsProvider(), audit: audit))
     }
+  }
+
+  static func makePortAudit(
+    policy: @escaping @Sendable () async -> PortsPolicySnapshot,
+    supportDirectory: URL? = nil
+  ) -> any PortAuditRecording {
+    let support =
+      supportDirectory
+      ?? FileManager.default.urls(
+        for: .applicationSupportDirectory, in: .userDomainMask
+      ).first
+    guard let support, PathResolver.isAbsoluteFileURL(support) else {
+      return UnavailablePortAudit()
+    }
+    let parent = support.appendingPathComponent("MacDevPilot", isDirectory: true)
+    // The journal deliberately does not create intermediate directories. Prepare
+    // only this application's private parent; never repair permissions on an
+    // existing directory or follow a substituted application-directory symlink.
+    if mkdir(parent.path, 0o700) != 0 && errno != EEXIST { return UnavailablePortAudit() }
+    var status = stat()
+    guard lstat(parent.path, &status) == 0, (status.st_mode & S_IFMT) == S_IFDIR,
+      status.st_uid == getuid(), status.st_mode & 0o777 == 0o700
+    else { return UnavailablePortAudit() }
+    let directory = parent.appendingPathComponent("PortsAudit", isDirectory: true)
+    if let journal = try? OperationJournal(directory: directory) {
+      return ConfiguredPortAudit(journal: journal, policy: policy)
+    }
+    return UnavailablePortAudit()
   }
 
   @MainActor public static func makeModel() -> ServiceDashboardModel {
     let services = makeServices()
     return ServiceDashboardModel(
       colima: services.colima, dsh: services.dsh, dshLifecycle: services.dshLifecycle)
+  }
+}
+
+/// The journal sees fresh, validated retention settings at each append, even
+/// while the menu is hidden. Invalid stored settings cannot authorize a write.
+struct ConfiguredPortAudit: PortAuditRecording {
+  let journal: OperationJournal
+  let policy: @Sendable () async -> PortsPolicySnapshot
+
+  func append(_ event: PortAuditEvent) async throws {
+    let current = await policy()
+    guard current.isValid else { throw OperationJournalError.invalidStorage }
+    try await journal.append(event, retentionPolicy: current.settings.auditRetentionPolicy)
   }
 }
 
@@ -456,6 +594,26 @@ private struct UnavailableDshStatus: DshStatusChecking {
     .init(
       session: .unknown, port: .unknown, listenerPIDs: [], httpStatus: nil,
       httpError: .invalidRequest, checkedAt: Date())
+  }
+}
+
+private struct UnavailablePortScanner: ListenerScanning {
+  func scan(scope: PortScanScope) async -> ListenerScanResult {
+    ListenerScanResult(
+      scope: scope, observedAt: Date(), elapsed: .zero, sockets: [], status: .failed,
+      issues: [.toolUnavailable])
+  }
+}
+
+private struct UnavailablePortAudit: PortAuditRecording {
+  func append(_ event: PortAuditEvent) async throws { throw OperationJournalError.ioFailed }
+}
+
+private struct UnavailableDshAssociation: DshAssociationVerifying {
+  func verifyAssociation(configuration: DshLaunchConfiguration) async throws
+    -> DshVerifiedAssociation
+  {
+    throw DshLifecycleError.queryFailed
   }
 }
 

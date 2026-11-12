@@ -15,8 +15,8 @@ public protocol LoopbackHTTPProbing: Sendable {
   func probe(port: UInt16) async -> LoopbackHTTPObservation
 }
 
-/// HEAD observes reachability without requesting a response body. The caller can select a port,
-/// but cannot supply a host, path, credentials or query string. A 405 is reported without retry.
+/// HEAD observes loopback reachability without requesting a response body.
+/// Credentials, query strings and remote hosts are rejected. A 405 is reported without retry.
 public struct LoopbackHTTPProbe: LoopbackHTTPProbing {
   private let timeout: TimeInterval
 
@@ -26,10 +26,21 @@ public struct LoopbackHTTPProbe: LoopbackHTTPProbing {
 
   public func probe(port: UInt16) async -> LoopbackHTTPObservation {
     guard port != 0 else { return .init(error: .invalidRequest) }
+    return await probe(url: "http://127.0.0.1:\(port)/")
+  }
+
+  /// Configured health probes remain literal loopback requests. `localhost` is
+  /// normalized before URLSession so DNS cannot redirect it off the device.
+  public func probe(url: String) async -> LoopbackHTTPObservation {
+    guard let validated = try? LoopbackURLPolicy.validate(url),
+      var components = URLComponents(url: validated, resolvingAgainstBaseURL: false)
+    else { return .init(error: .invalidRequest) }
+    if components.host?.lowercased() == "localhost" { components.host = "127.0.0.1" }
+    guard let target = components.url else { return .init(error: .invalidRequest) }
     let request = LoopbackHTTPRequest()
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
-        request.start(port: port, timeout: timeout, continuation: continuation)
+        request.start(url: target, timeout: timeout, continuation: continuation)
       }
     } onCancel: {
       request.cancel()
@@ -66,13 +77,13 @@ private final class LoopbackHTTPRequest: NSObject, URLSessionDataDelegate, @unch
   private var deadline: DispatchWorkItem?
 
   func start(
-    port: UInt16, timeout: TimeInterval,
+    url: URL, timeout: TimeInterval,
     continuation: CheckedContinuation<LoopbackHTTPObservation, Never>
   ) {
     let session = URLSession(
       configuration: LoopbackHTTPProbe.configuration(timeout: timeout), delegate: self,
       delegateQueue: nil)
-    var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/")!)
+    var request = URLRequest(url: url)
     // URLSession can buffer a GET response before invoking its response delegate. HEAD avoids
     // waiting for body progress, including when Content-Length is nonzero or MIME is absent.
     request.httpMethod = "HEAD"

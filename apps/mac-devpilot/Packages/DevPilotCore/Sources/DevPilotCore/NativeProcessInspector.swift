@@ -25,33 +25,30 @@ protocol DshProcessInspecting: Sendable {
 struct NativeProcessInspector: DshProcessInspecting {
   func record(for pid: Int32) throws -> DshProcessRecord {
     guard pid > 1 else { throw DshLifecycleError.unsafeSession }
-    let before = try Self.bsdInfo(pid)
-    // proc_info.h defines PROC_PIDPATHINFO_MAXSIZE as (4 * MAXPATHLEN), a macro
-    // expression the Swift importer does not expose as a constant.
-    var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
-    let pathSize = path.withUnsafeMutableBytes {
-      proc_pidpath(pid, $0.baseAddress, UInt32($0.count))
-    }
-    guard pathSize > 0, let executable = Self.absolutePath(path) else {
+    do {
+      let before = try NativeProcessReader.bsdInfo(pid)
+      let executable = try NativeProcessReader.executableURL(pid)
+      let directory = try NativeProcessReader.workingDirectoryURL(pid)
+      // General display accepts ordinary filesystem paths. The dsh terminal
+      // proof still requires its stricter operand grammar and a complete cwd.
+      guard before.realUID == before.uid,
+        DshLaunchConfiguration.safeOperand(executable.path),
+        DshLaunchConfiguration.safeOperand(directory.path)
+      else { throw DshLifecycleError.unsafeSession }
+      let after = try NativeProcessReader.bsdInfo(pid)
+      guard before == after, try NativeProcessReader.executableURL(pid) == executable else {
+        throw DshLifecycleError.identityChanged
+      }
+      return DshProcessRecord(
+        pid: pid, parentPID: before.parent, uid: before.uid,
+        startSeconds: before.seconds, startMicroseconds: before.microseconds,
+        processGroup: before.group, foregroundGroup: before.foreground, terminal: before.terminal,
+        executable: executable, workingDirectory: directory)
+    } catch let error as DshLifecycleError {
+      throw error
+    } catch {
       throw DshLifecycleError.unsafeSession
     }
-    var vnode = proc_vnodepathinfo()
-    guard
-      proc_pidinfo(
-        pid, PROC_PIDVNODEPATHINFO, 0, &vnode, Int32(MemoryLayout<proc_vnodepathinfo>.size))
-        == MemoryLayout<proc_vnodepathinfo>.size
-    else { throw DshLifecycleError.unsafeSession }
-    let cwdBytes = withUnsafeBytes(of: &vnode.pvi_cdir.vip_path) { Array($0) }
-    guard let directory = Self.absolutePath(cwdBytes) else {
-      throw DshLifecycleError.unsafeSession
-    }
-    let after = try Self.bsdInfo(pid)
-    guard before == after else { throw DshLifecycleError.identityChanged }
-    return DshProcessRecord(
-      pid: pid, parentPID: before.parent, uid: before.uid,
-      startSeconds: before.seconds, startMicroseconds: before.microseconds,
-      processGroup: before.group, foregroundGroup: before.foreground, terminal: before.terminal,
-      executable: executable, workingDirectory: directory)
   }
 
   func members(of processGroup: Int32) throws -> [Int32] {
@@ -71,9 +68,15 @@ struct NativeProcessInspector: DshProcessInspecting {
     return result.sorted()
   }
 
-  private struct BSDStamp: Equatable {
+}
+
+/// Supported libproc mechanics shared by general metadata and the stricter dsh inspector.
+/// This boundary never reads argv, environment, terminal contents or sends a signal.
+enum NativeProcessReader {
+  struct BSDStamp: Equatable, Sendable {
     let parent: Int32
     let uid: UInt32
+    let realUID: UInt32
     let seconds: UInt64
     let microseconds: UInt64
     let group: Int32
@@ -81,26 +84,67 @@ struct NativeProcessInspector: DshProcessInspecting {
     let terminal: UInt32
   }
 
-  private static func bsdInfo(_ pid: Int32) throws -> BSDStamp {
+  static func bsdInfo(_ pid: Int32) throws -> BSDStamp {
+    guard pid > 0 else { throw ProcessDetailsIssue.invalidPID }
     var info = proc_bsdinfo()
+    errno = 0
     guard
       proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size))
-        == MemoryLayout<proc_bsdinfo>.size,
-      info.pbi_pid == UInt32(pid), info.pbi_start_tvsec > 0,
+        == MemoryLayout<proc_bsdinfo>.size
+    else { throw failure(errno) }
+    guard info.pbi_pid == UInt32(pid), info.pbi_start_tvsec > 0,
       info.pbi_start_tvusec < 1_000_000,
       let parent = Int32(exactly: info.pbi_ppid), let group = Int32(exactly: info.pbi_pgid)
-    else { throw DshLifecycleError.unsafeSession }
+    else { throw ProcessDetailsIssue.unavailable }
     return BSDStamp(
-      parent: parent, uid: info.pbi_uid, seconds: info.pbi_start_tvsec,
+      parent: parent, uid: info.pbi_uid, realUID: info.pbi_ruid, seconds: info.pbi_start_tvsec,
       microseconds: info.pbi_start_tvusec, group: group,
       foreground: Int32(bitPattern: info.e_tpgid), terminal: info.e_tdev)
   }
 
-  private static func absolutePath(_ bytes: [UInt8]) -> URL? {
+  static func executableURL(_ pid: Int32) throws -> URL {
+    guard pid > 0 else { throw ProcessDetailsIssue.invalidPID }
+    // Public PROC_PIDPATHINFO_MAXSIZE is a C macro expression (4 * MAXPATHLEN).
+    var bytes = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    errno = 0
+    let count = bytes.withUnsafeMutableBytes {
+      proc_pidpath(pid, $0.baseAddress, UInt32($0.count))
+    }
+    guard count > 0 else { throw failure(errno) }
+    guard let path = absolutePath(bytes) else { throw ProcessDetailsIssue.unavailable }
+    return path
+  }
+
+  static func workingDirectoryURL(_ pid: Int32) throws -> URL {
+    guard pid > 0 else { throw ProcessDetailsIssue.invalidPID }
+    var vnode = proc_vnodepathinfo()
+    errno = 0
+    guard
+      proc_pidinfo(
+        pid, PROC_PIDVNODEPATHINFO, 0, &vnode, Int32(MemoryLayout<proc_vnodepathinfo>.size))
+        == MemoryLayout<proc_vnodepathinfo>.size
+    else { throw failure(errno) }
+    let bytes = withUnsafeBytes(of: &vnode.pvi_cdir.vip_path) { Array($0) }
+    guard let path = absolutePath(bytes) else {
+      throw ProcessDetailsIssue.workingDirectoryUnavailable
+    }
+    return path
+  }
+
+  static func failure(_ code: Int32) -> ProcessDetailsIssue {
+    switch code {
+    case ESRCH: .exited
+    case EPERM, EACCES: .permissionDenied
+    default: .unavailable
+    }
+  }
+
+  static func absolutePath(_ bytes: [UInt8]) -> URL? {
     guard let end = bytes.firstIndex(of: 0), end > 0,
       let text = String(bytes: bytes.prefix(end), encoding: .utf8), text.hasPrefix("/"),
-      DshLaunchConfiguration.safeOperand(text)
+      !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
     else { return nil }
-    return URL(fileURLWithPath: text).resolvingSymlinksInPath().standardizedFileURL
+    let url = URL(fileURLWithPath: text).resolvingSymlinksInPath().standardizedFileURL
+    return PathResolver.isAbsoluteFileURL(url) ? url : nil
   }
 }

@@ -1,0 +1,26 @@
+{
+  "recordedAtUTC": "2026-11-11T02:37:04.540185+00:00",
+  "result": "PASS",
+  "scope": "Ports local release task closure; broader original product tasks remain active",
+  "archivedTasks": [
+    ".trellis/tasks/archive/2026-11/11-10-devpilot-ports",
+    ".trellis/tasks/archive/2026-11/11-10-ports-02-model-parser",
+    ".trellis/tasks/archive/2026-11/11-10-ports-03-inventory",
+    ".trellis/tasks/archive/2026-11/11-10-ports-04-details",
+    ".trellis/tasks/archive/2026-11/11-10-ports-05-service-routing",
+    ".trellis/tasks/archive/2026-11/11-10-ports-06-audit",
+    ".trellis/tasks/archive/2026-11/11-10-ports-06-service-stop",
+    ".trellis/tasks/archive/2026-11/11-10-ports-07-native-ui",
+    ".trellis/tasks/archive/2026-11/11-10-ports-08-preferences",
+    ".trellis/tasks/archive/2026-11/11-10-ports-09-acceptance",
+    ".trellis/tasks/archive/2026-11/11-10-ports-10-delivery"
+  ],
+  "archiveCommand": "python3 .trellis/scripts/task.py archive <task> --no-commit",
+  "committed": false,
+  "pushed": false,
+  "newUserIconRequest": {
+    "scope": "design only",
+    "preview": "docs/mac-devpilot/design/icon/devpilot-icon-review.png",
+    "productChanged": false
+  }
+}

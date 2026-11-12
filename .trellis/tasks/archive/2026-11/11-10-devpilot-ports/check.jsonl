@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "原生构建及质量门禁"}
+{"file": ".trellis/spec/mac-devpilot/native/domain.md", "reason": "复用已存在的身份/监听/确认合同"}
+{"file": ".trellis/spec/mac-devpilot/native/processes.md", "reason": "受控执行、日志/隐私、信号范围"}
+{"file": ".trellis/spec/mac-devpilot/native/lifecycle-settings.md", "reason": "dsh外部核验和同面板确认"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/research/repository-audit.md", "reason": "本地事实、已有接口与规划差异"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/research/macos-listener-identity.md", "reason": "lsof机器字段、macOS身份和force能力门禁"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/research/source-prd-sdd-v1.0.md", "reason": "完整来源要求和16项门禁"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/research/contracts.md", "reason": "冻结rich DTO兼容、单键偏好备份、审计后复核与强制/交付gate合同"}

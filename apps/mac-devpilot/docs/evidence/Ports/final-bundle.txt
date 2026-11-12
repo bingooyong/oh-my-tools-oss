@@ -1,0 +1,1 @@
+{"bundleChecked": true, "helperVersion": "DevPilotRunner 0.1.0", "LSUIElement": true, "appLaunched": false, "serviceActions": "none", "uiInteraction": "not tested; use the isolated settings harness"}

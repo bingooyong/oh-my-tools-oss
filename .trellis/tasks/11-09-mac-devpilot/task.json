@@ -32,7 +32,10 @@
     "11-09-dp-10-local-delivery",
     "11-10-colima-maintenance",
     "11-10-dsh-status-maintenance",
-    "11-10-devpilot-lifecycle-settings"
+    "11-10-devpilot-lifecycle-settings",
+    "11-10-devpilot-ports",
+    "11-11-devpilot-menubar-icon",
+    "11-11-service-catalog-configuration"
   ],
   "parent": null,
   "relatedFiles": [

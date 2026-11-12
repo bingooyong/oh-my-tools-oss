@@ -1,0 +1,92 @@
+{
+  "validatedAtUTC": "2026-11-10T13:24:51.360720+00:00",
+  "result": "PASS: planning artifacts ready for user review; implementation not approved or started",
+  "taskCount": 10,
+  "newChildCount": 8,
+  "reusedSafetyTask": "11-09-dp-06-ports-safety",
+  "sourceStageCount": 11,
+  "sourceRequirementCount": 12,
+  "acceptanceGateCount": 16,
+  "acyclic": true,
+  "topologicalOrder": [
+    "PORT-00",
+    "PORT-01",
+    "PORT-02",
+    "PORT-03",
+    "PORT-04",
+    "PORT-05",
+    "PORT-08",
+    "PORT-06",
+    "PORT-07",
+    "PORT-09",
+    "PORT-10"
+  ],
+  "contexts": [
+    {
+      "task": ".trellis/tasks/11-09-dp-06-ports-safety",
+      "status": "planning",
+      "contextValid": true
+    },
+    {
+      "task": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports",
+      "status": "planning",
+      "contextValid": true
+    },
+    {
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-02-model-parser",
+      "status": "planning",
+      "contextValid": true
+    },
+    {
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-03-inventory",
+      "status": "planning",
+      "contextValid": true
+    },
+    {
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-04-details",
+      "status": "planning",
+      "contextValid": true
+    },
+    {
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-05-service-routing",
+      "status": "planning",
+      "contextValid": true
+    },
+    {
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-07-native-ui",
+      "status": "planning",
+      "contextValid": true
+    },
+    {
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-08-preferences",
+      "status": "planning",
+      "contextValid": true
+    },
+    {
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-09-acceptance",
+      "status": "planning",
+      "contextValid": true
+    },
+    {
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-10-delivery",
+      "status": "planning",
+      "contextValid": true
+    }
+  ],
+  "preservedDirtyFiles": 4,
+  "productFilesModified": false,
+  "implementationStarted": false,
+  "technicalAndVisualFilesDistinct": true,
+  "sourceSnapshotMatchesInput": true,
+  "sourceSHA256": "cd978327970ce24131d93e0e942352f2ad7642d0c19cba091f9af6c03eddde92",
+  "localMarkdownLinksChecked": 18,
+  "caseInsensitiveFilenameCollisionResolved": true,
+  "frozenContract": "research/contracts.md",
+  "defaultTerminationEnabled": false,
+  "gatePolicy": "Mandatory G01-G08/G09a/G10-G16 all PASS; G09b only conditional supported force, otherwise N/A-unsupported and disabled",
+  "independentReview": {
+    "verdict": "OKAY",
+    "artifact": "research/plan-review.md",
+    "remainingBlockers": 0
+  }
+}

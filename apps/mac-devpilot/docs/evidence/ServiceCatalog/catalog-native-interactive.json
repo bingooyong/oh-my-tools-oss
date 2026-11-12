@@ -1,0 +1,40 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/scripts/verify-settings-window.py",
+    "--interactive",
+    "--output-dir",
+    "apps/mac-devpilot/build/evidence/catalog-native-interactive"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-12T01:48:27.830282+00:00",
+  "durationSeconds": 15.132,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/catalog-native-interactive.txt",
+  "outputSHA256": "a71942adf8fc4e3db8d5de54517da967b1b0a43df70286c10a39536ec5fd7ed2",
+  "outputTail": [
+    "    \"interactiveReview\": true,",
+    "    \"kindFilterVerified\": true,",
+    "    \"menuClickAutomated\": false,",
+    "    \"preferencesRetained\": true,",
+    "    \"previewCount\": 11,",
+    "    \"previewsUseSyntheticData\": true,",
+    "    \"realLoginActions\": false,",
+    "    \"realServiceActions\": false,",
+    "    \"saveDoesNotExecuteVerified\": true,",
+    "    \"serviceCount\": 50,",
+    "    \"stopCancellationVerified\": true,",
+    "    \"stopConfirmationActionVerified\": true,",
+    "    \"stopKeyboardVerified\": true,",
+    "    \"windowKey\": true,",
+    "    \"windowReusedAfterClose\": true,",
+    "    \"windowVisible\": true",
+    "  },",
+    "  \"app\": \"/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SettingsHarness-2e3e2a56907b4f2ab35b6a08ee28c556/SettingsHarness.app\",",
+    "  \"previews\": \"/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/catalog-native-interactive\"",
+    "}"
+  ]
+}

@@ -1,0 +1,161 @@
+{
+  "recordedAtUTC": "2026-11-11T02:40:25.112812+00:00",
+  "reviewer": "ports_harness_review",
+  "result": "PASS-current-local-release-scope",
+  "scope": "Final independent bounded traceability and delivery audit; unchanged source previously reviewed; root owns builds and actual CUA interaction",
+  "stories": [
+    {
+      "id": "PORT-01",
+      "requirement": "TCP LISTEN 列表",
+      "implementation": "LsofListenerScanner / LsofListenerParser",
+      "passingTest": "controlledScannerReadsOnlyOwnedListenersAndRemainsBounded",
+      "assessment": "结构化 lsof LISTEN 查询、必需字段与当前用户可见范围；真实自有监听扫描通过。",
+      "result": "PASS"
+    },
+    {
+      "id": "PORT-02",
+      "requirement": "本地搜索",
+      "implementation": "PortsFiltering",
+      "passingTest": "searchesPortPIDAndUnicodeNameWithoutChangingSource",
+      "assessment": "端口、PID、Unicode 名称纯本地筛选；5000行性能测试通过。",
+      "result": "PASS"
+    },
+    {
+      "id": "PORT-03",
+      "requirement": "按需详情",
+      "implementation": "ProcessDetailsProvider",
+      "passingTest": "collapsedDetailsNeverReadArgumentsAndPreserveIndependentCwdFailure",
+      "assessment": "身份复核；参数折叠时不读取，展开后先隐藏敏感内容再缓存；实际详情与返回保留搜索已记录。",
+      "result": "PASS"
+    },
+    {
+      "id": "PORT-04",
+      "requirement": "正常结束",
+      "implementation": "SafeProcessTerminator",
+      "passingTest": "confirmationIncludesEveryPortAndOnlyOnePositiveTERMFollowsIntent",
+      "assessment": "完整身份/端口单次确认，意图审计后重新核验，单个正PID TERM及有界复查；真实自有退出/忽略TERM/替占覆盖。",
+      "result": "PASS"
+    },
+    {
+      "id": "PORT-05",
+      "requirement": "已知服务关联与停止",
+      "implementation": "KnownServiceResolver / PortServiceStopRouter",
+      "passingTest": "secondaryPortScopeKeepsTheVerifiedListenerOnTheServiceRoute",
+      "assessment": "同名同端口不授予归属；已验证dsh沿原控制器路由，真实私有tmux整链通过且旁路会话保留。",
+      "result": "PASS"
+    },
+    {
+      "id": "PORT-06",
+      "requirement": "进程保护",
+      "implementation": "ProcessProtectionPolicy / SafeProcessTerminator",
+      "passingTest": "currentAppAncestorUnknownChainAndProtectedPortRefuse",
+      "assessment": "当前App/祖先/未知身份/保护端口拒绝；PID1、UID和系统进程等保护有测试；强制能力不可用。",
+      "result": "PASS"
+    },
+    {
+      "id": "PORT-07",
+      "requirement": "冲突导航",
+      "implementation": "ServiceMenuView / PortsView / ServiceDashboardModel",
+      "passingTest": null,
+      "assessment": "实际冲突记录选择PID42000且canStartDsh=false，三个dsh动作计数均0；默认场景可启动作为对照。",
+      "result": "PASS"
+    },
+    {
+      "id": "PORT-08",
+      "requirement": "可见时刷新与取消",
+      "implementation": "PortsViewModel / PortInventoryService",
+      "passingTest": "lastCancellationAndImmediateReopenWaitForTeardownThenRetry",
+      "assessment": "关闭停止轮询和未确认准备；重开重试、分scope缓存和fresh barrier；已确认动作不被菜单关闭取消。",
+      "result": "PASS"
+    },
+    {
+      "id": "PORT-09",
+      "requirement": "收藏",
+      "implementation": "PortFavorites / PortsPreferencesStore",
+      "passingTest": "noListenerIsNeutralOnlyWithCompleteFreshGlobalInventory",
+      "assessment": "新鲜完整全局空结果才显示未占用；partial/stale为未知，首次/间断快照不误报消失；实际收藏与筛选通过。",
+      "result": "PASS"
+    },
+    {
+      "id": "PORT-10",
+      "requirement": "动作审计",
+      "implementation": "PortAuditEvent / OperationJournal",
+      "passingTest": "auditIntentFailureZeroSignalAndResultFailureDoesNotRetry",
+      "assessment": "typed意图先于动作、写失败零信号、结果写失败不重试；私有目录与动态保留策略测试通过。",
+      "result": "PASS"
+    },
+    {
+      "id": "PORT-11",
+      "requirement": "多监听聚合",
+      "implementation": "PortInventoryModels / confirmation UI",
+      "passingTest": "rowGroupingPreservesFDsAndSeparatesPIDsAndPorts",
+      "assessment": "保留FD/地址族/不同PID，确认展示进程全部端口；实际交互仅对PID42001新增一次确认。",
+      "result": "PASS"
+    },
+    {
+      "id": "PORT-12",
+      "requirement": "失败与权限降级",
+      "implementation": "LsofListenerScanner / PortInventoryService",
+      "passingTest": "freshFailureNeverReturnsGoodCachedRowsAsActionEvidence",
+      "assessment": "ready/partial/failed/cancelled区分；仅确定的exit1无匹配为空；失败/旧缓存不能授权动作。",
+      "result": "PASS"
+    }
+  ],
+  "requiredGateCount": 16,
+  "requiredGatesComplete": true,
+  "forceGate": "N/A-unsupported",
+  "voiceOverGate": "DEFERRED-user",
+  "voiceOverVerified": false,
+  "evidence": [
+    "verification.json",
+    "evidence-consistency.json",
+    "final-core-tests.txt",
+    "service-stop-integration.json",
+    "native-interaction.md",
+    "native-interaction.json",
+    "harness-review.md",
+    "delivery.json",
+    "delivery-build.json",
+    "closure.json"
+  ],
+  "delivery": {
+    "record": "delivery.json",
+    "buildLogHashVerified": true,
+    "packageSHA256": "e9a10d512c0c6898d48924763065ee9079d1994ed396dbdb996125563830aa47",
+    "packageBytes": 5642102,
+    "zipIntegrityVerified": true,
+    "installedAndZIPFileHashesChecked": 5,
+    "rollbackBundlesChecked": 2,
+    "rollbackDirectoryMode": "0700",
+    "preferencesBackupMode": "0600",
+    "runtimePID": 20050,
+    "liveExecutablePathVerified": true,
+    "accessoryAndPreferencesEvidence": "Recorded by root in delivery.json; not reactivated or mutated by reviewer"
+  },
+  "verification": {
+    "lint": "PASS; frozen strict Swift format/Ruff/format/ShellCheck records, hashes revalidated",
+    "typecheck": "PASS; Swift6 warnings-as-errors Core and four architecture/configuration builds, hashes revalidated",
+    "tests": "PASS; 393 tests / 38 suites, native model checks and actual interaction evidence reviewed",
+    "freshReviewChecks": "105 source hashes,9 previews,15 command output hashes; universal build log; ZIP integrity/size/hash;5 installed/package file pairs;2 rollback executables;0700/0600 modes; live PID/executable; matching passing test assertions"
+  },
+  "fixedDocumentation": [
+    "PORT06 service-stop completed with native acceptance and delivery evidence",
+    "PORT07/09 stale pending-delivery wording removed",
+    "Original DP06 Ports contribution updated; broader original task stays in_progress",
+    "Evidence consistency updated from obsolete pre-native state"
+  ],
+  "unresolvedRequiredFunctionalOrDeliveryFindings": [],
+  "explicitLimits": [
+    "VoiceOver announcements deferred by explicit user decision; not PASS.",
+    "Force termination unavailable; no claim of force-success verification.",
+    "Intel/macOS14 runtime and actual login registration remain unverified.",
+    "Current-user-visible TCP LISTEN only; normal termination default off.",
+    "POSIX check-to-signal and service proof-to-submit windows are non-atomic.",
+    "Owned TERM test-runner ancestry is synthetic; target identity, lsof and signal are real and scoped.",
+    "Original broad DP05/DP06/DP08/product gates remain outside Ports closure.",
+    "Icon assets are design-only; shipped hammer icon remains unchanged."
+  ],
+  "reviewerProductChanges": false,
+  "reviewerBuildOrUILaunch": false,
+  "reviewerCommitOrArchive": false
+}

@@ -1,0 +1,37 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/build/evidence/package-catalog.py"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-12T02:09:26.162458+00:00",
+  "durationSeconds": 11.085,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/catalog-package-command.txt",
+  "outputSHA256": "29a5f188bec43ea34ec05d7a5b8d65d64d8bda1318933e10b825bf03ab3f7434",
+  "outputTail": [
+    "        \"arm64\"",
+    "      ],",
+    "      \"sha256\": \"6ce8592f92ddd51ac56bcb23f18cbcd3f4218b1c16adab278d4039cbcf33d81a\"",
+    "    }",
+    "  },",
+    "  \"payloadNames\": [",
+    "    \"Applications\",",
+    "    \"INSTALL.md\",",
+    "    \"MacDevPilot-Service-Configuration-AI-Prompt.md\",",
+    "    \"MacDevPilot.app\",",
+    "    \"SERVICE-CATALOG.md\",",
+    "    \"devpilot.example.yaml\"",
+    "  ],",
+    "  \"dmgVerified\": true,",
+    "  \"readOnlyMountVerified\": true,",
+    "  \"mountedBundleMatchesStage\": true,",
+    "  \"signature\": \"ad-hoc\",",
+    "  \"notarized\": false,",
+    "  \"privateConfigurationIncluded\": false",
+    "}"
+  ]
+}

@@ -73,6 +73,10 @@ private actor LifecycleExecutor: ProcessExecuting {
   var remainOnExit = false
   var omitListenerOnStart = false
   var delayStart = false
+  var listenerFD = "3"
+  private var exitRace: (panes: ProcessOutput, recheck: ProcessOutput)?
+  private var hasInterrupted = false
+  private var postRaceListing: ProcessOutput?
   private(set) var commands: [CommandSpec] = []
 
   init(exists: Bool = true, listeners: [Int32] = [42]) {
@@ -85,6 +89,10 @@ private actor LifecycleExecutor: ProcessExecuting {
   func retainDeadPane() { remainOnExit = true }
   func suppressListener() { omitListenerOnStart = true }
   func delayNewSession() { delayStart = true }
+  func changeListenerFD() { listenerFD = "9" }
+  func exitBetweenSessionAndPaneQueries(panes: ProcessOutput, recheck: ProcessOutput) {
+    exitRace = (panes, recheck)
+  }
 
   func execute(_ command: CommandSpec) async throws -> ProcessOutput {
     commands.append(command)
@@ -93,17 +101,27 @@ private actor LifecycleExecutor: ProcessExecuting {
       return lifecycleOutput("", code: 2, error: "synthetic failure\n")
     }
     if arguments.contains("list-sessions") {
+      if let postRaceListing { return postRaceListing }
       return exists
         ? lifecycleOutput("$0|fixture\n") : lifecycleOutput("", code: 1, error: "no sessions\n")
     }
     if arguments.contains("list-panes") {
+      if hasInterrupted, let exitRace {
+        self.exitRace = nil
+        postRaceListing = exitRace.recheck
+        exists = false
+        listeners = []
+        return exitRace.panes
+      }
       return lifecycleOutput(fields.joined(separator: "|") + "\n")
     }
-    if arguments.contains("-Fpn") {
+    if arguments.contains("-F0pcuftPnT") {
       return listeners.isEmpty
         ? lifecycleOutput("", code: 1)
         : lifecycleOutput(
-          listeners.map { "p\($0)\nf3\nn127.0.0.1:\(lifecyclePort)\n" }.joined())
+          listeners.map {
+            "p\($0)\0cfixture\0u501\0\nf\(listenerFD)\0tIPv4\0PTCP\0n127.0.0.1:\(lifecyclePort)\0TST=LISTEN\0\n"
+          }.joined())
     }
     if arguments.contains("new-session") {
       if delayStart { try await Task.sleep(for: .milliseconds(40)) }
@@ -112,6 +130,8 @@ private actor LifecycleExecutor: ProcessExecuting {
       return lifecycleOutput(fields.joined(separator: "|") + "\n")
     }
     if arguments.contains("send-keys") {
+      hasInterrupted = true
+      if exitRace != nil { return lifecycleOutput() }
       if !keepSessionAfterInterrupt {
         exists = remainOnExit
         listeners = []
@@ -167,7 +187,10 @@ private struct LifecycleFixture {
     return executable
   }
 
-  func controller(_ executor: LifecycleExecutor, clock: LifecycleClock = LifecycleClock()) throws
+  func controller(
+    _ executor: LifecycleExecutor, clock: LifecycleClock = LifecycleClock(),
+    inventory: (any PortInventoryProviding)? = nil
+  ) throws
     -> DshLifecycleController
   {
     var options = DshLifecycleOptions()
@@ -177,18 +200,98 @@ private struct LifecycleFixture {
     options.tmuxURL = fixtureExecutable
     options.pnpmURL = fixtureExecutable
     options.nodeURL = fixtureExecutable
-    options.lsofURL = fixtureExecutable
     options.startTimeout = .milliseconds(30)
     options.stopTimeout = .milliseconds(15)
     options.pollInterval = .milliseconds(1)
     return DshLifecycleController(
       executor: executor, locator: try ToolLocator(searchDirectories: []), environment: environment,
-      clock: clock, inspector: inspector, options: options, userID: 501)
+      clock: clock, inspector: inspector, options: options, userID: 501, inventory: inventory)
+  }
+}
+
+private actor UnguardedLifecycle: DshLifecycleManaging {
+  private(set) var ordinaryStopCalls = 0
+  func start(configuration: DshLaunchConfiguration) async -> DshOperationResult { .succeeded }
+  func prepareStop(configuration: DshLaunchConfiguration) async throws -> DshStopConfirmation {
+    DshStopConfirmation(
+      sessionName: "fixture", workingDirectory: configuration.workingDirectory.path,
+      listenerPIDs: [42], expiresAt: Date().addingTimeInterval(30))
+  }
+  func stop(_ confirmation: DshStopConfirmation, configuration: DshLaunchConfiguration) async
+    -> DshOperationResult
+  {
+    ordinaryStopCalls += 1
+    return .succeeded
   }
 }
 
 @Suite("Fixed dsh lifecycle")
 struct DshLifecycleTests {
+  @Test func portsDefaultImplementationRefusesWithoutCallingOrdinaryStop() async throws {
+    let lifecycle = UnguardedLifecycle()
+    let configuration = try DshLaunchConfiguration(workingDirectory: "/tmp/unguarded-fixture")
+    let confirmation = try await lifecycle.prepareStop(configuration: configuration)
+    let result = await lifecycle.stopForPorts(confirmation, configuration: configuration) {
+      Issue.record("Unsupported controller must refuse without invoking the Ports guard")
+    }
+    #expect(result == DshStopSubmissionResult(result: .failed(.unsafeSession), didSubmit: false))
+    #expect(await lifecycle.ordinaryStopCalls == 0)
+  }
+
+  @Test func portsGuardRunsAfterFreshTerminalReadsAndRefusesBeforeSendKeys() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    let executor = LifecycleExecutor()
+    let controller = try fixture.controller(executor)
+    let confirmation = try await controller.prepareStop(configuration: fixture.configuration)
+    let preparedCommands = await executor.commands.count
+    let result = await controller.stopForPorts(confirmation, configuration: fixture.configuration) {
+      let commands = await executor.commands
+      #expect(commands.count > preparedCommands)
+      #expect(!commands.contains { $0.arguments.contains("send-keys") })
+      throw PortActionError(reason: .policyChanged)
+    }
+    #expect(!result.didSubmit)
+    #expect(!(await executor.commands.contains { $0.arguments.contains("send-keys") }))
+    let replay = await controller.stopForPorts(confirmation, configuration: fixture.configuration) {
+    }
+    #expect(!replay.didSubmit && replay.result == .failed(.confirmationExpired))
+  }
+
+  @Test(arguments: ["identity", "group", "expiry"])
+  func portsGuardSuspensionIsFollowedByFinalNativeChecks(change: String) async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    let executor = LifecycleExecutor()
+    let clock = LifecycleClock()
+    let controller = try fixture.controller(executor, clock: clock)
+    let confirmation = try await controller.prepareStop(configuration: fixture.configuration)
+    let result = await controller.stopForPorts(confirmation, configuration: fixture.configuration) {
+      switch change {
+      case "identity": try fixture.inspector.changing(42, seconds: 99)
+      case "group": fixture.inspector.setGroup([20, 42, 43])
+      default: clock.advance()
+      }
+    }
+    #expect(!result.didSubmit)
+    #expect(!(await executor.commands.contains { $0.arguments.contains("send-keys") }))
+  }
+
+  @Test(arguments: [false, true])
+  func portsCommandSubmissionIsDistinguishedFromTmuxSuccess(fails: Bool) async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    let executor = LifecycleExecutor()
+    let controller = try fixture.controller(executor)
+    let confirmation = try await controller.prepareStop(configuration: fixture.configuration)
+    if fails { await executor.fail("send-keys") }
+    let result = await controller.stopForPorts(confirmation, configuration: fixture.configuration) {
+    }
+    #expect(result.didSubmit)
+    #expect(result.result == (fails ? .failed(.queryFailed) : .succeeded))
+    #expect(await executor.commands.filter { $0.arguments.contains("send-keys") }.count == 1)
+  }
+
   @Test func configurationPreservesLiteralPathsAndRejectsTmuxSyntax() throws {
     let path = "/tmp/space and 'quote'/项目"
     #expect(try DshLaunchConfiguration(workingDirectory: path).workingDirectory.path == path)
@@ -317,6 +420,182 @@ struct DshLifecycleTests {
     #expect(
       await controller.stop(confirmation, configuration: fixture.configuration)
         == .failed(.confirmationExpired))
+  }
+
+  @Test func stopRechecksSessionDisappearanceBetweenListingAndPaneQuery() async throws {
+    let cases = [
+      (
+        "can't find session: $0\n", lifecycleOutput("$1|sibling\n")
+      ),
+      (
+        "no server running on /tmp/tmux-501/fixture-socket\n",
+        lifecycleOutput("", code: 1, error: "no sessions\n")
+      ),
+    ]
+    for (paneError, recheck) in cases {
+      let fixture = try LifecycleFixture()
+      defer { fixture.clean() }
+      let executor = LifecycleExecutor()
+      let controller = try fixture.controller(executor)
+      let confirmation = try await controller.prepareStop(configuration: fixture.configuration)
+      await executor.exitBetweenSessionAndPaneQueries(
+        panes: lifecycleOutput("", code: 1, error: paneError), recheck: recheck)
+
+      let stopped = await controller.stop(confirmation, configuration: fixture.configuration)
+      #expect(stopped == .succeeded)
+      let commands = await executor.commands
+      let interrupt = try #require(commands.firstIndex { $0.arguments.contains("send-keys") })
+      let queries = commands.dropFirst(interrupt + 1).map(\.arguments)
+      try #require(queries.count == 4)
+      #expect(queries[0].contains("list-sessions"))
+      #expect(queries[1].contains("list-panes"))
+      #expect(queries[2].contains("list-sessions"))
+      #expect(queries[3].contains("-F0pcuftPnT"))
+      #expect(commands.filter { $0.arguments.contains("send-keys") }.count == 1)
+      #expect(commands.allSatisfy { !$0.arguments.contains("kill-session") })
+      #expect(
+        queries.prefix(3).allSatisfy {
+          $0.starts(with: ["-f", "/dev/null", "-L", "fixture-socket", "-N"])
+        })
+    }
+  }
+
+  @Test func stopRefusesReusedSessionNameOrIDAfterPaneDisappears() async throws {
+    for listing in ["$0|fixture\n", "$1|fixture\n", "$0|renamed\n"] {
+      let fixture = try LifecycleFixture()
+      defer { fixture.clean() }
+      let executor = LifecycleExecutor()
+      let controller = try fixture.controller(executor)
+      let confirmation = try await controller.prepareStop(configuration: fixture.configuration)
+      await executor.exitBetweenSessionAndPaneQueries(
+        panes: lifecycleOutput("", code: 1, error: "can't find session: $0\n"),
+        recheck: lifecycleOutput(listing))
+
+      let stopped = await controller.stop(confirmation, configuration: fixture.configuration)
+      #expect(stopped == .failed(.identityChanged))
+      #expect(await executor.commands.filter { $0.arguments.contains("send-keys") }.count == 1)
+      #expect(await executor.commands.allSatisfy { !$0.arguments.contains("kill-session") })
+    }
+  }
+
+  @Test func stopDoesNotRecheckUnknownOrIncompletePaneFailuresAsAbsence() async throws {
+    let failures = [
+      lifecycleOutput("", code: 1, error: "permission denied\n"),
+      lifecycleOutput("", code: 1, error: "can't find session: $9\n"),
+      lifecycleOutput("", code: 1, error: "no server running on /tmp/tmux-501/other-socket\n"),
+      lifecycleOutput("", code: 2, error: "can't find session: $0\n"),
+      lifecycleOutput("unexpected", code: 1, error: "can't find session: $0\n"),
+      ProcessOutput(
+        termination: .exited(1), stdout: Data(), stderr: Data("can't find session: $0\n".utf8),
+        truncated: true),
+    ]
+    for output in failures {
+      let fixture = try LifecycleFixture()
+      defer { fixture.clean() }
+      let executor = LifecycleExecutor()
+      let controller = try fixture.controller(executor)
+      let confirmation = try await controller.prepareStop(configuration: fixture.configuration)
+      await executor.exitBetweenSessionAndPaneQueries(
+        panes: output, recheck: lifecycleOutput("$1|sibling\n"))
+
+      let stopped = await controller.stop(confirmation, configuration: fixture.configuration)
+      #expect(stopped == .failed(.queryFailed))
+      let commands = await executor.commands
+      let interrupt = try #require(commands.firstIndex { $0.arguments.contains("send-keys") })
+      #expect(commands.dropFirst(interrupt + 1).count == 2)
+      #expect(commands.allSatisfy { !$0.arguments.contains("kill-session") })
+    }
+  }
+
+  @Test func stopRejectsFailedOrIncompleteDisappearanceRecheck() async throws {
+    let failures = [
+      lifecycleOutput("", code: 2, error: "synthetic failure\n"),
+      lifecycleOutput("", code: 1, error: "no server running on /tmp/tmux-501/other-socket\n"),
+      lifecycleOutput("$1|sibling"),
+      ProcessOutput(
+        termination: .exited(0), stdout: Data("$1|sibling\n".utf8), stderr: Data(), truncated: true),
+    ]
+    for recheck in failures {
+      let fixture = try LifecycleFixture()
+      defer { fixture.clean() }
+      let executor = LifecycleExecutor()
+      let controller = try fixture.controller(executor)
+      let confirmation = try await controller.prepareStop(configuration: fixture.configuration)
+      await executor.exitBetweenSessionAndPaneQueries(
+        panes: lifecycleOutput("", code: 1, error: "can't find session: $0\n"), recheck: recheck)
+
+      let stopped = await controller.stop(confirmation, configuration: fixture.configuration)
+      #expect(stopped == .failed(.queryFailed))
+      let commands = await executor.commands
+      let interrupt = try #require(commands.firstIndex { $0.arguments.contains("send-keys") })
+      #expect(commands.dropFirst(interrupt + 1).count == 3)
+      #expect(commands.filter { $0.arguments.contains("send-keys") }.count == 1)
+      #expect(commands.allSatisfy { !$0.arguments.contains("kill-session") })
+    }
+  }
+
+  @Test func associationObservationNeverReplacesPreparedStopAndBindsSocketDetails() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    let executor = LifecycleExecutor()
+    let controller = try fixture.controller(executor)
+    let confirmation = try await controller.prepareStop(configuration: fixture.configuration)
+    let first = try await controller.verifyAssociation(configuration: fixture.configuration)
+    let second = try await controller.verifyAssociation(configuration: fixture.configuration)
+    #expect(first == second)
+    #expect(first.listenerPIDs == [42])
+    #expect(first.affectedPIDs == [20, 42])
+    #expect(!first.affectedPIDs.contains(10))
+    #expect(Set(first.affectedIdentities.keys) == first.affectedPIDs)
+    #expect(first.affectedIdentities[42]?.uid == 501)
+    #expect(first.affectedIdentities[42]?.workingDirectoryURL == fixture.directory)
+    #expect(first.sockets.first?.fileDescriptor == "3")
+    #expect(first.signature.count == 64)
+    #expect(await executor.commands.allSatisfy { !$0.arguments.contains("send-keys") })
+    #expect(await controller.stop(confirmation, configuration: fixture.configuration) == .succeeded)
+    #expect(await executor.commands.filter { $0.arguments.contains("send-keys") }.count == 1)
+  }
+
+  @Test func changedListenerFDInvalidatesOldStopWithoutReplacingItDuringObservation() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    let executor = LifecycleExecutor()
+    let controller = try fixture.controller(executor)
+    let confirmation = try await controller.prepareStop(configuration: fixture.configuration)
+    let original = try await controller.verifyAssociation(configuration: fixture.configuration)
+    await executor.changeListenerFD()
+    let changed = try await controller.verifyAssociation(configuration: fixture.configuration)
+    #expect(original.signature != changed.signature)
+    #expect(
+      await controller.stop(confirmation, configuration: fixture.configuration)
+        == .failed(.identityChanged))
+    #expect(await executor.commands.allSatisfy { !$0.arguments.contains("send-keys") })
+  }
+
+  @Test func failedAssociationObservationAlsoPreservesPendingConfirmation() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    let executor = LifecycleExecutor()
+    let controller = try fixture.controller(executor)
+    let confirmation = try await controller.prepareStop(configuration: fixture.configuration)
+    try fixture.inspector.changing(42, parent: 1)
+    await #expect(throws: DshLifecycleError.unsafeSession) {
+      try await controller.verifyAssociation(configuration: fixture.configuration)
+    }
+    try fixture.inspector.changing(42, parent: 20)
+    #expect(await controller.stop(confirmation, configuration: fixture.configuration) == .succeeded)
+    #expect(await executor.commands.filter { $0.arguments.contains("send-keys") }.count == 1)
+  }
+
+  @Test func incompleteSharedInventoryBlocksStartAndDoesNotRunIndependentLsof() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let inventory = LifecycleIncompleteInventory()
+    let controller = try fixture.controller(executor, inventory: inventory)
+    #expect(await controller.start(configuration: fixture.configuration) == .failed(.queryFailed))
+    #expect(await executor.commands.count == 1)
+    #expect(await executor.commands.allSatisfy { $0.arguments.contains("list-sessions") })
   }
 
   @Test func confirmationExpiresAndConfigurationChangesInvalidateIt() async throws {
@@ -515,6 +794,15 @@ struct DshLifecycleTests {
         try DshPaneSnapshot.parse(Data(value.utf8), expectedName: "fixture")
       }
     }
+  }
+}
+
+private struct LifecycleIncompleteInventory: PortInventoryProviding {
+  func snapshot(refresh: Bool, scope: PortScanScope) async -> PortScanSnapshot {
+    PortScanSnapshot(
+      result: ListenerScanResult(
+        scope: scope, observedAt: Date(), elapsed: .zero, sockets: [],
+        status: .partial, issues: [.permissionDenied]), generation: 1)
   }
 }
 

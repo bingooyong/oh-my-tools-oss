@@ -1,0 +1,36 @@
+{
+  "id": "ports-10-delivery",
+  "name": "ports-10-delivery",
+  "title": "PORT-10 本地构建与交付",
+  "description": "在验收通过后按现有工程构建通用包、核验签名与许可、记录安装回退及使用说明。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-10",
+  "completedAt": "2026-11-11",
+  "branch": "feat/devpilot-ports",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-10-devpilot-ports",
+  "relatedFiles": [
+    ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/prd.md",
+    ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/design.md",
+    ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/acceptance.md"
+  ],
+  "notes": "2026-11-11本地交付完成：Release universal包和/Applications安装，PID20050 accessory及哈希核验通过；偏好不变、旧包/设置回退已保留。所有当前必需Ports gates PASS；G16b用户延期，force不可用。本模块验收与交付完成，按本地工作范围归档。",
+  "meta": {
+    "task_id": "PORT-10",
+    "depends_on": "PORT-09",
+    "planning_only": "false",
+    "plan": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/design.md",
+    "delivery": "apps/mac-devpilot/docs/evidence/Ports/delivery.json"
+  }
+}

@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 7
-- **Last Active**: 2026-11-10
+- **Total Sessions**: 10
+- **Last Active**: 2026-11-12
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~244 | Active |
+| `journal-1.md` | ~335 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,9 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 10 | 2026-11-12 | Generic service catalog and shareable DMG delivered | - | `feat/devpilot-ports` |
+| 9 | 2026-11-11 | Ports local release and menu icon design | - | `feat/devpilot-ports` |
+| 8 | 2026-11-10 | DevPilot Ports planning and source audit | - | `main` |
 | 7 | 2026-11-10 | DevPilot lifecycle controls, settings and installed App | - | `feat/mac-devpilot` |
 | 6 | 2026-11-10 | Colima/dsh maintenance and compact native UI delivered | - | `feat/mac-devpilot` |
 | 5 | 2026-11-10 | DP-05 authorization/read-only slice and verification regressions | - | `feat/mac-devpilot` |
