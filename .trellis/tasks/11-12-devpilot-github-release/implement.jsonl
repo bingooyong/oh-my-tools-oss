@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "native validation and package isolation"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "bundle/helper and no live service side effects"}
+{"file": ".trellis/spec/mac-devpilot/native/service-catalog.md", "reason": "configuration/trust boundary and actual delivery limits"}
+{"file": ".trellis/tasks/11-12-devpilot-github-release/design.md", "reason": "release scope and workflow contracts"}

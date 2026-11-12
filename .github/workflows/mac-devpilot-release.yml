@@ -1,0 +1,162 @@
+name: Mac DevPilot Release
+
+on:
+  push:
+    tags: ['mac-devpilot-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing Mac DevPilot tag to build (mac-devpilot-vX.Y.Z)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-devpilot-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      version: ${{ steps.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact tag, version and main ancestry
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^mac-devpilot-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+          git merge-base --is-ancestor HEAD origin/main
+          test -z "$(git status --porcelain)"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import plistlib
+          import subprocess
+          info = plistlib.loads(Path('apps/mac-devpilot/Apps/MacDevPilot/Info.plist').read_bytes())
+          version = info['CFBundleShortVersionString']
+          assert os.environ['RELEASE_TAG'] == 'mac-devpilot-v' + version
+          commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('version=' + version + '\ncommit=' + commit + '\n')
+          PY
+      - name: Record toolchain
+        run: apps/mac-devpilot/scripts/doctor.sh
+      - name: Prepare isolated-test tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tool in tmux node; do
+            if ! brew list --versions "$tool" >/dev/null 2>&1; then
+              brew install "$tool"
+            fi
+          done
+          tmux -V
+          node --version
+      - name: Core tests with Swift 6 warnings as errors
+        run: apps/mac-devpilot/scripts/verify.sh unit
+      - name: Build universal Release with local ad-hoc signature
+        run: apps/mac-devpilot/scripts/build-app.sh --configuration Release --local
+      - name: Package and verify DMG, helper and architectures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 apps/mac-devpilot/scripts/record-command.py \
+            apps/mac-devpilot/build/evidence/release-package.json -- \
+            python3 apps/mac-devpilot/scripts/package-release.py --tag "$RELEASE_TAG"
+          cd apps/mac-devpilot/build/release
+          shasum -a 256 -c SHA256SUMS.txt
+      - name: Upload verified release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-devpilot-release-assets
+          path: apps/mac-devpilot/build/release/
+          if-no-files-found: error
+      - name: Upload verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-devpilot-release-evidence
+          path: apps/mac-devpilot/build/evidence/
+          if-no-files-found: warn
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-devpilot-release-assets
+          path: release-assets
+      - name: Verify assets and publish a new Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum -c SHA256SUMS.txt
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          info = json.loads(Path('release-provenance.json').read_text())
+          assert info['sourceCommit'] == os.environ['RELEASE_COMMIT']
+          assert info['tag'] == os.environ['RELEASE_TAG']
+          assert info['version'] == os.environ['RELEASE_VERSION']
+          assert info['sourceDirty'] is False
+          expected = {
+              'MacDevPilot-' + info['version'] + '-macos-universal.dmg',
+              'INSTALL.md', 'SERVICE-CATALOG.md',
+              'MacDevPilot-Service-Configuration-AI-Prompt.md', 'devpilot.example.yaml',
+              'release-provenance.json', 'SHA256SUMS.txt',
+          }
+          assert {path.name for path in Path('.').iterdir()} == expected
+          PY
+          test "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)" = "$RELEASE_COMMIT"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite its assets or publication state.' >&2
+            exit 1
+          fi
+          notes="$RUNNER_TEMP/mac-devpilot-release-notes.md"
+          cat > "$notes" <<EOF
+          DevPilot ${RELEASE_VERSION} is a native macOS menu-bar service manager, independent of ToolDock.
+
+          - Manage Colima, DeepSeek Harness and additional Node/Python services from a configuration-driven Services page.
+          - Start services, inspect health, confirm owned-service stops, and choose per-service menu visibility and startup preferences.
+          - Inspect listening ports; ordinary process termination is disabled by default.
+          - Includes a standalone AI configuration prompt, disabled example YAML, installation guide and SHA-256 checksums.
+
+          Download the universal DMG for macOS 14 or later and drag MacDevPilot.app to Applications. The App appears as an icon in the menu bar and has no Dock icon. External tools and project dependencies must already be installed.
+
+          This build uses an ad-hoc signature and is not Developer ID signed or Apple notarized. Read INSTALL.md for first-open instructions. Universal compilation does not certify every Intel/macOS 14 runtime or VoiceOver interaction.
+
+          Source commit: ${RELEASE_COMMIT}. Build and package details are recorded in release-provenance.json. No user configuration, trust records, logs or credentials are included.
+          EOF
+          gh release create "$RELEASE_TAG" ./* --verify-tag --draft --latest=false \
+            --title "Mac DevPilot ${RELEASE_VERSION}" --notes-file "$notes"
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/uploaded-assets.txt"
+          printf '%s\n' ./* | sed 's|^./||' | sort > "$RUNNER_TEMP/expected-assets.txt"
+          diff -u "$RUNNER_TEMP/expected-assets.txt" "$RUNNER_TEMP/uploaded-assets.txt"
+          gh release edit "$RELEASE_TAG" --draft=false --latest=false
+          gh release view "$RELEASE_TAG" --json url,isDraft,tagName
