@@ -22,4 +22,4 @@ Root: `apps/mac-devpilot/`. Swift 6, macOS 14+, SwiftUI/AppKit, a local SPM Core
 
 For GitHub tags, packaging and publication, read [release contracts](release.md).
 
-For Smart Break scheduling, public system signals, fullscreen windows and shutdown, read [Smart Break contracts](smart-break.md).
+For Smart Break scheduling, versioned preference payloads/recovery, public system signals, fullscreen windows and synchronous shutdown, read [Smart Break contracts](smart-break.md). Its validation section separates real timer/active-resource exit evidence from injected signals and physical hardware acceptance.
