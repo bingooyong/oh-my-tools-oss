@@ -6,6 +6,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A30000000000000000000004 /* BreakOverlayCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000014 /* BreakOverlayCoordinator.swift */; };
+		A30000000000000000000003 /* SmartBreakViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000013 /* SmartBreakViews.swift */; };
+		A30000000000000000000002 /* SmartBreakDetectors.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000012 /* SmartBreakDetectors.swift */; };
+		A30000000000000000000001 /* SmartBreakController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000011 /* SmartBreakController.swift */; };
 		A20000000000000000000001 /* ServicesSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* ServicesSettingsView.swift */; };
 		A10000000000000000000001 /* MacDevPilotApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* MacDevPilotApp.swift */; };
 		A10000000000000000000002 /* DevPilotRunner in Copy Files */ = {isa = PBXBuildFile; fileRef = A10000000000000000000020 /* DevPilotRunner */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -26,6 +30,10 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A30000000000000000000014 /* BreakOverlayCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakOverlayCoordinator.swift; sourceTree = "<group>"; };
+		A30000000000000000000013 /* SmartBreakViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartBreakViews.swift; sourceTree = "<group>"; };
+		A30000000000000000000012 /* SmartBreakDetectors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartBreakDetectors.swift; sourceTree = "<group>"; };
+		A30000000000000000000011 /* SmartBreakController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartBreakController.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* ServicesSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServicesSettingsView.swift; sourceTree = "<group>"; };
 		A10000000000000000000011 /* MacDevPilotApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDevPilotApp.swift; sourceTree = "<group>"; };
 		A10000000000000000000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -53,7 +61,7 @@
 		A10000000000000000000063 /* Tools */ = {isa = PBXGroup; children = (A10000000000000000000067 /* DevPilotRunner */, ); name = Tools; sourceTree = "<group>"; };
 		A10000000000000000000064 /* Packages */ = {isa = PBXGroup; children = (); name = Packages; sourceTree = "<group>"; };
 		A10000000000000000000065 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000021 /* MacDevPilot.app */, A10000000000000000000020 /* DevPilotRunner */, A10000000000000000000022 /* MacDevPilotUITests.xctest */, ); name = Products; sourceTree = "<group>"; };
-		A10000000000000000000066 /* MacDevPilot */ = {isa = PBXGroup; children = (A10000000000000000000011 /* MacDevPilotApp.swift */, A10000000000000000000017 /* ServiceMenuView.swift */, A10000000000000000000018 /* SettingsWindowController.swift */, A10000000000000000000019 /* PortsView.swift */, A20000000000000000000002 /* ServicesSettingsView.swift */, A1000000000000000000001A /* Assets.xcassets */, A10000000000000000000012 /* Info.plist */, ); path = Apps/MacDevPilot; sourceTree = SOURCE_ROOT; };
+		A10000000000000000000066 /* MacDevPilot */ = {isa = PBXGroup; children = (A30000000000000000000014 /* BreakOverlayCoordinator.swift */, A30000000000000000000013 /* SmartBreakViews.swift */, A30000000000000000000012 /* SmartBreakDetectors.swift */, A30000000000000000000011 /* SmartBreakController.swift */, A10000000000000000000011 /* MacDevPilotApp.swift */, A10000000000000000000017 /* ServiceMenuView.swift */, A10000000000000000000018 /* SettingsWindowController.swift */, A10000000000000000000019 /* PortsView.swift */, A20000000000000000000002 /* ServicesSettingsView.swift */, A1000000000000000000001A /* Assets.xcassets */, A10000000000000000000012 /* Info.plist */, ); path = Apps/MacDevPilot; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000067 /* DevPilotRunner */ = {isa = PBXGroup; children = (A10000000000000000000013 /* main.swift */, ); path = Tools/DevPilotRunner; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000068 /* Tests */ = {isa = PBXGroup; children = (A10000000000000000000069 /* UITests */, ); name = Tests; sourceTree = "<group>"; };
 		A10000000000000000000069 /* UITests */ = {isa = PBXGroup; children = (A10000000000000000000014 /* MacDevPilotUITests.swift */, ); path = Tests/UITests; sourceTree = SOURCE_ROOT; };
@@ -78,7 +86,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		A10000000000000000000072 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001 /* MacDevPilotApp.swift in Sources */, A10000000000000000000009 /* ServiceMenuView.swift in Sources */, A1000000000000000000000A /* SettingsWindowController.swift in Sources */, A1000000000000000000000B /* PortsView.swift in Sources */, A20000000000000000000001 /* ServicesSettingsView.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000072 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A30000000000000000000004 /* BreakOverlayCoordinator.swift in Sources */, A30000000000000000000003 /* SmartBreakViews.swift in Sources */, A30000000000000000000002 /* SmartBreakDetectors.swift in Sources */, A30000000000000000000001 /* SmartBreakController.swift in Sources */, A10000000000000000000001 /* MacDevPilotApp.swift in Sources */, A10000000000000000000009 /* ServiceMenuView.swift in Sources */, A1000000000000000000000A /* SettingsWindowController.swift in Sources */, A1000000000000000000000B /* PortsView.swift in Sources */, A20000000000000000000001 /* ServicesSettingsView.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000074 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000005 /* main.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000076 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000006 /* MacDevPilotUITests.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */

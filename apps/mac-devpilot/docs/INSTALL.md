@@ -38,6 +38,7 @@ DevPilot 是 macOS 菜单栏应用，需要 **macOS 14 或更新版本**。本�
 - `MacDevPilot-Service-Configuration-AI-Prompt.md`：交给 AI 生成可检查的配置草稿，并限定检查、写入和服务操作范围。
 - `devpilot.example.yaml`：Colima、DeepSeek Harness、Node、Python 的禁用示例，需要补全实际路径和参数。
 - `SERVICE-CATALOG.md`：服务编辑、信任、迁移、启停和回退的详细说明。
+- `SMART-BREAK.md`：智能休息的开启、会议模式、全屏窗口、自动暂停能力边界及本地配置说明。升级后默认关闭，在「设置 → 智能休息」主动开启。
 
 在“设置 → 服务”中添加条目，或通过“配置文件 → 导入 YAML…”导入完整文档。**导入会替换整个服务目录，不会自动追加合并。** 已有服务时，先保留原文并合并新增条目，不要直接用示例覆盖。导出的脱敏模板会禁用服务并替换参数与环境变量值，不能当作完整备份。
 

@@ -49,6 +49,10 @@ def main():
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     sources = [
         root / "Apps/MacDevPilot/ServiceMenuView.swift",
+        root / "Apps/MacDevPilot/SmartBreakController.swift",
+        root / "Apps/MacDevPilot/SmartBreakDetectors.swift",
+        root / "Apps/MacDevPilot/SmartBreakViews.swift",
+        root / "Apps/MacDevPilot/BreakOverlayCoordinator.swift",
         root / "Apps/MacDevPilot/SettingsWindowController.swift",
         root / "Apps/MacDevPilot/ServicesSettingsView.swift",
         root / "Apps/MacDevPilot/PortsView.swift",

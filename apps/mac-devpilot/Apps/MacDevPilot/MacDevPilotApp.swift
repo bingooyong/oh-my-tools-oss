@@ -11,12 +11,10 @@ struct MacDevPilotApp: App {
       ServiceMenuView(
         model: delegate.coordinator.catalog,
         onOpenSettings: delegate.coordinator.showSettings,
-        ports: delegate.coordinator.ports)
+        ports: delegate.coordinator.ports,
+        smartBreak: delegate.coordinator.smartBreak)
     } label: {
-      Image("MenuBarIcon")
-        .renderingMode(.template)
-        .accessibilityLabel("DevPilot")
-        .accessibilityIdentifier("devpilot.statusItem")
+      DevPilotStatusItemLabel(smartBreak: delegate.coordinator.smartBreak)
     }
     .menuBarExtraStyle(.window)
     .commands {
@@ -25,6 +23,28 @@ struct MacDevPilotApp: App {
           .keyboardShortcut(",", modifiers: .command)
       }
     }
+  }
+}
+
+private struct DevPilotStatusItemLabel: View {
+  @ObservedObject var smartBreak: SmartBreakController
+
+  private var paused: Bool {
+    smartBreak.snapshot.phase == .paused || smartBreak.snapshot.phase == .suppressed
+  }
+
+  var body: some View {
+    Image("MenuBarIcon")
+      .renderingMode(.template)
+      .overlay(alignment: .bottomTrailing) {
+        if paused {
+          Image(systemName: "pause.circle.fill")
+            .font(.system(size: 8))
+            .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
+        }
+      }
+      .accessibilityLabel(paused ? "DevPilot，智能休息已暂停" : "DevPilot")
+      .accessibilityIdentifier("devpilot.statusItem")
   }
 }
 
@@ -38,6 +58,10 @@ final class DevPilotAppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidBecomeActive(_ notification: Notification) {
     coordinator.login.refresh()
+  }
+
+  func applicationWillTerminate(_ notification: Notification) {
+    coordinator.shutdown()
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
@@ -57,6 +81,7 @@ final class MaintenanceApplicationCoordinator {
   let ports: PortsViewModel?
   let login: LoginItemModel
   let settings: SettingsWindowController
+  let smartBreak: SmartBreakController
   private var startupTask: Task<Void, Never>?
   private var watcherTask: Task<Void, Never>?
 
@@ -89,8 +114,11 @@ final class MaintenanceApplicationCoordinator {
     self.dashboard = dashboard
     self.catalog = catalog
     self.login = login
+    let smartBreak = SmartBreakController(presenter: BreakOverlayCoordinator())
+    self.smartBreak = smartBreak
     self.settings = SettingsWindowController(
-      preferences: preferences, login: login, portsPreferences: portsPreferences, catalog: catalog)
+      preferences: preferences, login: login, portsPreferences: portsPreferences, catalog: catalog,
+      smartBreak: smartBreak)
     if let ports = services.ports {
       let configuration: @Sendable () async -> DshLaunchConfiguration? = { @MainActor in
         LocalServiceCatalogRuntime.legacyConfiguration(in: catalog.activeSnapshot)
@@ -134,7 +162,17 @@ final class MaintenanceApplicationCoordinator {
 
   func runStartupActions() {
     guard startupTask == nil else { return }
+    smartBreak.start()
     startupTask = Task { await catalog.startup() }
     watcherTask = Task { await catalog.watchConfiguration() }
+  }
+
+  func shutdown() {
+    // Termination must close windows synchronously, without another run-loop turn.
+    smartBreak.shutdown()
+    startupTask?.cancel()
+    startupTask = nil
+    watcherTask?.cancel()
+    watcherTask = nil
   }
 }

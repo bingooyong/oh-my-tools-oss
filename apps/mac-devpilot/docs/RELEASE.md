@@ -30,7 +30,7 @@ shasum -a 256 -c SHA256SUMS.txt
 
 工作流还支持手动选择一个已存在的准确标签，便于未发布前重跑。不移动或覆盖已有标签，也不覆盖已存在 Release 的附件。若上传或发布前中断，可能留下草稿；检查失败日志和该草稿后再由发布者决定恢复方式，不通过重跑自动删除它。已经发布的版本有修复时使用新版本与新标签。
 
-Release 附件为 universal DMG、`INSTALL.md`、`SERVICE-CATALOG.md`、`MacDevPilot-Service-Configuration-AI-Prompt.md`、`devpilot.example.yaml`、`release-provenance.json`、`SHA256SUMS.txt`。DMG 内只有应用、Applications 快捷方式和四份说明/示例；私有配置、信任、ownership、业务日志、回退包和本地验收输出不进入 Release 附件。Actions 验证记录单独保留，供诊断构建。
+Release 附件为 universal DMG、`INSTALL.md`、`SERVICE-CATALOG.md`、`SMART-BREAK.md`、`MacDevPilot-Service-Configuration-AI-Prompt.md`、`devpilot.example.yaml`、`release-provenance.json`、`SHA256SUMS.txt`。DMG 内只有应用、Applications 快捷方式和五份说明/示例；私有配置、信任、ownership、Smart Break 偏好及历史、业务日志、回退包和本地验收输出不进入 Release 附件。Actions 验证记录单独保留，供诊断构建。该清单适用于此功能之后的新版本，不修改既有 Release。
 
 ## 签名与平台范围
 
