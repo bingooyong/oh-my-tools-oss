@@ -1,0 +1,16 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/scripts/verify-managed-runtime.py",
+    "--output-dir",
+    "apps/mac-devpilot/build/evidence/catalog-http-managed"
+  ],
+  "startedAtUTC": "2026-11-12T11:53:05.881755+00:00",
+  "durationSeconds": 16.217,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/catalog-http-managed.txt",
+  "outputSHA256": "224e3ac188eb6f3198a090690b43581c21fbc2ece7961c80265782c7427ef53e"
+}

@@ -1,0 +1,29 @@
+{
+  "configuration-revoked-confirmation": true,
+  "fixture.node-duplicate-refused": true,
+  "fixture.node-http-evidence": true,
+  "fixture.node-replay-refused": true,
+  "fixture.node-running": true,
+  "fixture.node-stopped": true,
+  "fixture.python-duplicate-refused": true,
+  "fixture.python-http-evidence": true,
+  "fixture.python-replay-refused": true,
+  "fixture.python-running": true,
+  "fixture.python-stopped": true,
+  "literal-argv": true,
+  "ownership-restored": true,
+  "removed-services-protected": true,
+  "sibling-survived": true,
+  "startup-timeout-bound": true,
+  "stopped-records-not-protected": true,
+  "unhealthy-owned-stoppable": true,
+  "unhealthy-startup-http-evidence": true,
+  "real-user-services-touched": false,
+  "same-uid-wrong-host-refused": true,
+  "delayed-health-ready": true,
+  "stage": "apps/mac-devpilot/build/ManagedRuntime-821d87a8494241e1bf27a0996c49712d",
+  "ports": [
+    53875,
+    53876
+  ]
+}

@@ -199,7 +199,8 @@ public actor ManagedTmuxController {
     while ContinuousClock.now < deadline {
       if Task.isCancelled {
         return .init(
-          state: last.state, owned: last.owned, error: .cancelled, processID: last.processID)
+          state: last.state, owned: last.owned, error: .cancelled, processID: last.processID,
+          http: last.http)
       }
       last = await observe(service: service, snapshot: snapshot)
       if last.state == .running { return last }
@@ -207,7 +208,7 @@ public actor ManagedTmuxController {
         return .init(
           state: last.state, owned: false, error: last.error ?? .queryFailed,
           processID: last.processID, conflictingPorts: last.conflictingPorts,
-          listenerPIDs: last.listenerPIDs)
+          listenerPIDs: last.listenerPIDs, http: last.http)
       }
       let remaining = ContinuousClock.now.duration(to: deadline)
       if remaining <= .zero { break }
@@ -217,7 +218,7 @@ public actor ManagedTmuxController {
     return .init(
       state: last.state, owned: last.owned, error: .healthTimedOut,
       processID: last.processID, conflictingPorts: last.conflictingPorts,
-      listenerPIDs: last.listenerPIDs)
+      listenerPIDs: last.listenerPIDs, http: last.http)
   }
 
   private func observe(service: ServiceDefinition, snapshot: ConfigSnapshot) async
@@ -271,7 +272,8 @@ public actor ManagedTmuxController {
       else {
         throw ManagedServiceError.identityChanged
       }
-      return .init(state: healthy ? .running : .unhealthy, owned: true, processID: root.pid)
+      return .init(
+        state: healthy ? .running : .unhealthy, owned: true, processID: root.pid, http: response)
     } catch {
       return .init(state: .unknown, error: Self.reason(error))
     }

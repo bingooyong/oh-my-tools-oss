@@ -1,0 +1,31 @@
+{
+  "command": [
+    "xcodebuild",
+    "-project",
+    "apps/mac-devpilot/MacDevPilot.xcodeproj",
+    "-scheme",
+    "MacDevPilot",
+    "-configuration",
+    "Debug",
+    "-destination",
+    "generic/platform=macOS",
+    "-derivedDataPath",
+    "apps/mac-devpilot/build/Local-Debug",
+    "-clonedSourcePackagesDirPath",
+    "apps/mac-devpilot/build/SourcePackages",
+    "-skipPackageUpdates",
+    "ARCHS=arm64 x86_64",
+    "ONLY_ACTIVE_ARCH=NO",
+    "CODE_SIGNING_ALLOWED=NO",
+    "SDK_STAT_CACHE_ENABLE=NO",
+    "build"
+  ],
+  "startedAtUTC": "2026-11-12T11:50:53.531528+00:00",
+  "durationSeconds": 25.471,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/local-Debug.txt",
+  "outputSHA256": "addf0a1ffddd217d433b8c5573b60909f89f9a157466d1113fbc74a86c6767a9"
+}

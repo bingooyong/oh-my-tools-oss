@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Native quality gates"}
+{"file": ".trellis/spec/mac-devpilot/native/service-catalog.md", "reason": "Runtime ownership, catalog and trust boundaries"}
+{"file": ".trellis/spec/mac-devpilot/native/maintenance.md", "reason": "HEAD status and no-credentials diagnostics"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "Native safety and tests"}
+{"file": ".trellis/tasks/11-12-catalog-http-auth-status/research/root-cause.md", "reason": "Confirmed anonymous401; no method mismatch"}

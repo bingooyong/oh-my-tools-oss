@@ -147,6 +147,7 @@ def main():
     assert report["stopKeyboardVerified"] and report["serviceCount"] == 50
     assert report["independentDraftsVerified"] and report["saveDoesNotExecuteVerified"]
     assert report["configurationConflictVerified"] and report["kindFilterVerified"]
+    assert report["httpAuthenticationDiagnosticsVerified"]
     assert not report["realServiceActions"] and not report["realLoginActions"]
     for artifact in run_output.iterdir():
         shutil.copy2(artifact, destination / artifact.name)

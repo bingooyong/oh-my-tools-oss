@@ -1,0 +1,16 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/scripts/verify-settings-window.py",
+    "--output-dir",
+    "apps/mac-devpilot/build/evidence/catalog-http-native"
+  ],
+  "startedAtUTC": "2026-11-12T11:50:53.531527+00:00",
+  "durationSeconds": 29.131,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/catalog-http-native.txt",
+  "outputSHA256": "0d28d7bca7485e98836e5628686412e378a21f3e1e5dffc3e081ae60170c1208"
+}

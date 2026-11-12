@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "product": "Mac DevPilot",
+  "version": "0.1.0",
+  "buildNumber": "1",
+  "tag": null,
+  "sourceCommit": "c6884a3b9d10bdf781d7ab232a8dc9bcbd9e790b",
+  "sourceDirty": true,
+  "createdAtUTC": "2026-11-12T11:59:01.662312+00:00",
+  "minimumMacOS": "14.0",
+  "signing": "ad-hoc",
+  "notarized": false,
+  "executables": {
+    "Contents/MacOS/MacDevPilot": {
+      "architectures": [
+        "arm64",
+        "x86_64"
+      ],
+      "sha256": "08f570cdf6b5a7e46a9061c7e0eb3cc7eb9a4fe219fb3807e12945f1178be7ab"
+    },
+    "Contents/Helpers/DevPilotRunner": {
+      "architectures": [
+        "arm64",
+        "x86_64"
+      ],
+      "sha256": "6d94b9ed08d7a63a83b78070961cdbd368b5f6f70459f882813edc7387ea2dfb"
+    }
+  },
+  "payload": [
+    "Applications",
+    "INSTALL.md",
+    "MacDevPilot-Service-Configuration-AI-Prompt.md",
+    "MacDevPilot.app",
+    "SERVICE-CATALOG.md",
+    "SMART-BREAK.md",
+    "devpilot.example.yaml"
+  ],
+  "dmg": {
+    "file": "MacDevPilot-0.1.0-macos-universal.dmg",
+    "sha256": "3d82411cded9f417cc6697cde6c7378b5bee98ce02217599b5ddc26b3e29aa0d"
+  },
+  "verification": {
+    "signature": true,
+    "universalArchitectures": true,
+    "helperRefusesUnsupportedRequests": true,
+    "dmgReadOnlyMount": true,
+    "mountedPayloadMatchesSource": true,
+    "appLaunched": false
+  }
+}
