@@ -1,0 +1,15 @@
+{
+  "method" : "NSRunningApplication.terminate; exact bundle and executable paths; no force or signals",
+  "records" : [
+    {
+      "fixture" : "16545d7512304375b33ca7cbf1dc380a",
+      "result" : "notRunning"
+    },
+    {
+      "fixture" : "8883713f1cd440b39e313be5f6c72470",
+      "normalQuitRequested" : true,
+      "pid" : 16043,
+      "terminated" : true
+    }
+  ]
+}

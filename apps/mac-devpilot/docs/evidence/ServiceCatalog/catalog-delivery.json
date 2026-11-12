@@ -1,0 +1,33 @@
+{
+  "result": "PASS",
+  "verifiedAtUTC": "2026-11-12T02:10:19.245350+00:00",
+  "installedApp": "/Applications/MacDevPilot.app",
+  "quit": {
+    "bundle": "/Applications/MacDevPilot.app",
+    "priorPIDs": [
+      84541
+    ],
+    "quitNormally": true,
+    "serviceAutoStart": false
+  },
+  "launch": {
+    "activationPolicy": "accessory",
+    "bundle": "/Applications/MacDevPilot.app",
+    "pid": 49306,
+    "serviceAutoStart": false,
+    "survivedSeconds": 5
+  },
+  "rollback": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ServiceCatalog-20261112T020926Z/rollback",
+  "preferencesDomain": "com.bingooyong.mac-devpilot",
+  "preferencesUnchanged": true,
+  "configurationAndRuntimeFilesUnchanged": true,
+  "serviceAutoStart": false,
+  "serviceLifecycleActionsDuringInstall": false,
+  "loginRegistrationInvoked": false,
+  "signatureVerified": true,
+  "installedBundleMatchesDmg": true,
+  "backupPrivate": true,
+  "signature": "ad-hoc",
+  "notarized": false,
+  "dmg": "/Users/example/Downloads/DevPilot-0.1.0-20261112T020926Z/MacDevPilot-0.1.0-macos-universal.dmg"
+}

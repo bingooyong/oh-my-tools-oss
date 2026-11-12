@@ -9,11 +9,12 @@ struct MacDevPilotApp: App {
   var body: some Scene {
     MenuBarExtra {
       ServiceMenuView(
-        model: delegate.coordinator.dashboard,
-        preferences: delegate.coordinator.preferences,
-        onOpenSettings: delegate.coordinator.showSettings)
+        model: delegate.coordinator.catalog,
+        onOpenSettings: delegate.coordinator.showSettings,
+        ports: delegate.coordinator.ports)
     } label: {
-      Image(systemName: "hammer")
+      Image("MenuBarIcon")
+        .renderingMode(.template)
         .accessibilityLabel("DevPilot")
         .accessibilityIdentifier("devpilot.statusItem")
     }
@@ -50,26 +51,90 @@ final class DevPilotAppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 final class MaintenanceApplicationCoordinator {
   let preferences: MaintenancePreferencesStore
+  let portsPreferences: PortsPreferencesStore
   let dashboard: ServiceDashboardModel
+  let catalog: ServiceCatalogModel
+  let ports: PortsViewModel?
   let login: LoginItemModel
   let settings: SettingsWindowController
   private var startupTask: Task<Void, Never>?
+  private var watcherTask: Task<Void, Never>?
 
   init() {
     let preferences = MaintenancePreferencesStore()
-    let dashboard = LocalMaintenanceRuntime.makeModel()
+    let portsPreferences = PortsPreferencesStore()
+    let portsPolicy: @Sendable () async -> PortsPolicySnapshot = { @MainActor in
+      portsPreferences.currentPolicy()
+    }
+    let services = LocalMaintenanceRuntime.makeServices(portsPolicy: portsPolicy)
+    let dashboard = ServiceDashboardModel(
+      colima: services.colima, dsh: services.dsh, dshLifecycle: services.dshLifecycle)
     let login = LoginItemModel(controller: SystemLoginItemController())
+    let supportDirectory = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Application Support/MacDevPilot", isDirectory: true)
+    let repository = try? ConfigRepository(directory: supportDirectory)
+    let runtime = services.ports.flatMap { ports in
+      try? LocalServiceCatalogRuntime(
+        dashboard: dashboard, inventory: ports.inventory,
+        runnerURL: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/DevPilotRunner"),
+        stateDirectory: supportDirectory.appendingPathComponent(
+          "ManagedServices", isDirectory: true))
+    }
+    let catalog = ServiceCatalogModel(
+      repository: repository, preferences: ServiceCatalogPreferencesStore(),
+      runtime: (runtime as (any ServiceCatalogControlling)?) ?? UnavailableServiceCatalogRuntime(),
+      legacy: preferences.values)
     self.preferences = preferences
+    self.portsPreferences = portsPreferences
     self.dashboard = dashboard
+    self.catalog = catalog
     self.login = login
-    self.settings = SettingsWindowController(preferences: preferences, login: login)
+    self.settings = SettingsWindowController(
+      preferences: preferences, login: login, portsPreferences: portsPreferences, catalog: catalog)
+    if let ports = services.ports {
+      let configuration: @Sendable () async -> DshLaunchConfiguration? = { @MainActor in
+        LocalServiceCatalogRuntime.legacyConfiguration(in: catalog.activeSnapshot)
+      }
+      let associations = CatalogServiceAssociations(
+        base: ports.associations,
+        protectedFootprints: {
+          guard let runtime else { throw DomainError.missingTool }
+          return try await runtime.protectedFootprints()
+        }, configuration: { @MainActor in catalog.activeSnapshot })
+      let catalogPorts = LocalPortsServices(
+        inventory: ports.inventory, scanner: ports.scanner, associations: associations,
+        details: ports.details, audit: ports.audit)
+      let generic = SafeProcessTerminator(
+        inventory: ports.inventory, associations: associations, audit: ports.audit,
+        policy: portsPolicy, configuration: configuration)
+      let service =
+        services.dshLifecycle == nil
+        ? nil
+        : PortServiceStopRouter(
+          inventory: ports.inventory, associations: associations, audit: ports.audit,
+          dispatcher: dashboard, policy: portsPolicy,
+          configuration: { @MainActor in
+            guard
+              let value = LocalServiceCatalogRuntime.legacyConfiguration(in: catalog.activeSnapshot)
+            else { throw DomainError.invalidRequest }
+            return value
+          })
+      self.ports = PortsViewModel(
+        services: catalogPorts, preferences: portsPreferences, generalTerminator: generic,
+        serviceTerminator: service,
+        configuration: { @MainActor in
+          LocalServiceCatalogRuntime.legacyConfiguration(in: catalog.activeSnapshot)
+        })
+    } else {
+      self.ports = nil
+    }
   }
 
   func showSettings() { settings.showSettings() }
 
   func runStartupActions() {
     guard startupTask == nil else { return }
-    let savedPreferences = preferences.values
-    startupTask = Task { await dashboard.runStartupActions(preferences: savedPreferences) }
+    startupTask = Task { await catalog.startup() }
+    watcherTask = Task { await catalog.watchConfiguration() }
   }
 }

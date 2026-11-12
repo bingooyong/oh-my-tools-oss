@@ -1,5 +1,7 @@
-# Mac DevPilot v1 example; no commands are run when this file is merely loaded.
-# The workspace path is an example from the requested specification; edit it in Settings.
+# Mac DevPilot schema v1: all services below are disabled synthetic examples.
+# Loading/importing this document never starts a service or grants local trust.
+# Replace paths, programs and ports in Settings > Services before enabling and trusting.
+# Node and Python are additional instances of tmuxProcess, not new driver kinds.
 schemaVersion: 1
 settings:
   refreshSeconds: 10
@@ -18,14 +20,14 @@ services:
   - id: colima.default
     kind: colima
     name: Colima (default)
-    enabled: true
+    enabled: false
     profile: default
   - id: dsh.web
     kind: tmuxProcess
-    name: dsh Web
-    enabled: true
+    name: DeepSeek Harness
+    enabled: false
     tmuxSession: dshweb
-    workingDirectory: /Users/example/Code/01Code/github.com/bingooyong/deepseek-harness
+    workingDirectory: /Users/example/Projects/deepseek-harness
     executable: pnpm
     arguments:
       - run
@@ -38,6 +40,8 @@ services:
       - PNPM_HOME
     environment:
       npm_config_verify_deps_before_run: 'false'
+      COREPACK_ENABLE_NETWORK: '0'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
     logFile: '${workingDirectory}/tmp/dev-web.log'
     expectedPorts: [3080]
     health:
@@ -45,6 +49,52 @@ services:
       url: http://127.0.0.1:3080/
       allowedStatusRanges: ['200-399']
       startupTimeoutSeconds: 90
+      probeIntervalSeconds: 2
+    safety:
+      requireManagedOwnershipForStop: true
+      rejectExternalPortOccupant: true
+  # Second tmuxProcess: supply your own local HTTP server.mjs, which reads PORT.
+  # The working directory and tmp/ log parent must already exist before Start.
+  - id: node.web
+    kind: tmuxProcess
+    name: Node demo
+    enabled: false
+    tmuxSession: node-web-demo
+    workingDirectory: '${HOME}/Projects/devpilot-node-demo'
+    executable: node
+    arguments: ['server.mjs']
+    unsetEnvironment: []
+    environment:
+      PORT: '43001'
+    logFile: '${workingDirectory}/tmp/node-web.log'
+    expectedPorts: [43001]
+    health:
+      type: http
+      url: http://127.0.0.1:43001/
+      allowedStatusRanges: ['200-399']
+      startupTimeoutSeconds: 30
+      probeIntervalSeconds: 2
+    safety:
+      requireManagedOwnershipForStop: true
+      rejectExternalPortOccupant: true
+  # Third tmuxProcess: local static-file example, with a separate session and port.
+  - id: python.web
+    kind: tmuxProcess
+    name: Python demo
+    enabled: false
+    tmuxSession: python-web-demo
+    workingDirectory: '${HOME}/Projects/devpilot-python-demo'
+    executable: python3
+    arguments: ['-m', 'http.server', '43002', '--bind', '127.0.0.1']
+    unsetEnvironment: []
+    environment: {}
+    logFile: '${workingDirectory}/tmp/python-web.log'
+    expectedPorts: [43002]
+    health:
+      type: http
+      url: http://127.0.0.1:43002/
+      allowedStatusRanges: ['200-399']
+      startupTimeoutSeconds: 30
       probeIntervalSeconds: 2
     safety:
       requireManagedOwnershipForStop: true

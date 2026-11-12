@@ -1,0 +1,59 @@
+{
+  "actionMessage" : "",
+  "baselineCancelled" : 1,
+  "baselineConfirmed" : 1,
+  "cancelled" : 4,
+  "canStartDsh" : false,
+  "confirmed" : 2,
+  "confirmedPIDs" : [
+    42000,
+    42001
+  ],
+  "dshPrepareStopCalls" : 0,
+  "dshStartCalls" : 0,
+  "dshStopCalls" : 0,
+  "interactiveCancelled" : 3,
+  "interactiveConfirmed" : 1,
+  "isActing" : false,
+  "isPreparing" : false,
+  "isScenarioUpdating" : false,
+  "isVisible" : true,
+  "observedAtUTC" : "2026-11-11T00:52:40Z",
+  "pendingConfirmation" : false,
+  "pendingConfirmationPID" : null,
+  "scans" : 60,
+  "scenario" : "conflict",
+  "selectedPID" : 42000,
+  "syntheticOnly" : true,
+  "terminationEnabled" : true,
+  "windows" : [
+    {
+      "class" : "NSStatusBarWindow",
+      "isKey" : false,
+      "number" : 4294967296,
+      "occlusionVisible" : true,
+      "title" : "Item-0"
+    },
+    {
+      "class" : "NSWindow",
+      "isKey" : false,
+      "number" : 1515,
+      "occlusionVisible" : true,
+      "title" : "Ports — synthetic verification"
+    },
+    {
+      "class" : "MenuBarExtraWindow<AnyView>",
+      "isKey" : true,
+      "number" : 1524,
+      "occlusionVisible" : true,
+      "title" : ""
+    },
+    {
+      "class" : "NSLocalWindowSharingWindow",
+      "isKey" : false,
+      "number" : 1594,
+      "occlusionVisible" : true,
+      "title" : "Window"
+    }
+  ]
+}

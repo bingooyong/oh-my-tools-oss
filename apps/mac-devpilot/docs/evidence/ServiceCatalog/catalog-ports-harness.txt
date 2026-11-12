@@ -1,0 +1,43 @@
+/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-f67be27be3c64875ab6f74f089551088/PortsHarness.app: replacing existing signature
+{
+  "app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-f67be27be3c64875ab6f74f089551088/PortsHarness.app",
+  "evidenceDirectory": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-f67be27be3c64875ab6f74f089551088/evidence",
+  "stderr": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-f67be27be3c64875ab6f74f089551088/stderr.txt",
+  "interactive": false,
+  "sources": {
+    "Apps/MacDevPilot/ServiceMenuView.swift": "0636d07d82c7048da84c4f9f24c19eb2e132b363fa863379e021e7b3e205e0c8",
+    "Apps/MacDevPilot/SettingsWindowController.swift": "f72c064034200ff03422c7aed667171002a4d80a15a4a825859331447bd3a233",
+    "Apps/MacDevPilot/ServicesSettingsView.swift": "f6328c241f0fbec463359d22c9909fd8b20e446eeab5b5aa21a16b1953322688",
+    "Apps/MacDevPilot/PortsView.swift": "4b6ce542188b62f653f85a84ce60e074ab8669eccf6eed3a4db9b6b01e160253",
+    "Tests/NativePortsHarness/NativePortsHarness.swift": "5d9bce73521438b9b9994e5ba8a8b073f652cca1ea88f52e2f84abe419292155",
+    "Tests/NativePortsHarness/PortsViewModelChecks.swift": "5d8bbf0bf3bb133a2fba49ea9a1c02703c9ea488c0af1d4f71245f832d274178"
+  },
+  "report": {
+    "bundleID": "com.bingooyong.devpilot.ports-harness.f67be27be3c64875ab6f74f089551088",
+    "catalogConflictNavigationVerified": true,
+    "catalogConflictProjectionVerified": true,
+    "keyboardVerified": false,
+    "menuHitTest": false,
+    "modelChecks": [
+      "visibility-refresh-and-hidden-stop",
+      "late-preparation-released-once",
+      "confirmed-action-survives-hide-once",
+      "changed-socket-refuses-preparation",
+      "details-demand-and-late-selection",
+      "favorites-settings-and-stale-state",
+      "settings-conflict-and-explicit-recovery",
+      "conflict-details-and-multiple-occupants",
+      "conflict-navigation-cancellation"
+    ],
+    "nativeButtonHitTest": true,
+    "nativeCancelFocus": true,
+    "nativeChecksPassed": true,
+    "nativeConfirmAndCancel": true,
+    "previewCount": 9,
+    "realServiceActions": false,
+    "schemaVersion": 1,
+    "status": "AUTOMATED_CHECKS_PASS_INTERACTION_PENDING",
+    "syntheticOnly": true,
+    "voiceOverVerified": false
+  }
+}

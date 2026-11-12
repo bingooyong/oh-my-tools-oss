@@ -1,0 +1,11 @@
+# 实施接口冻结（2026-11-11）
+
+用户已批准实施。边界：storage owner负责ConfigRepository/ServiceCatalogPreferences/迁移和Codec.inspectDocument；editor owner负责强类型字段/draft/recipe与Settings UI；runtime owner负责ManagedTmuxController/认证Runner/所有权；root负责ServiceCatalogModel、驱动桥、App/Menu/Ports集成和串行构建。各lane不可回退他人dirty工作。
+
+保留ServiceDefinition/ConfigSnapshot现有v1格式。没有新字段需要v2，不做虚构升级；SC07按明确版本分派、未知高版本保留、可测试迁移接口验收。全配置digest绑定执行操作/确认；另有ServiceExecutionDigest绑定serviceID/config/toolPaths，不包含名称/排序等展示字段，用于可持久化本机信任。
+
+ConfigRepository持有受验证私有目录，load返回snapshot/revision/readonly/diagnostic/unsupported summaries；save/import用expectedRevision；approve/isTrusted绑定确切当前revision与execution digest。热加载只发布候选定义，不调用服务。
+
+ServiceCatalogModel是主线程ObservableObject，将repository、per-ID偏好、runtime注入UI。运行时提供observe/start/prepareStop/stop/cancel/updateConfiguration，执行不依赖菜单可见性。每服务互斥，变化使旧confirmation失效。
+
+通用Runner参数只含受验证请求ID/socket路径。双向OS peer认证、短期单次授权、结构化负载、固定用户UID/工具路径、私有持久owned记录；tmux不接收任意服务argv，禁止shell fallback。

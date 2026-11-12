@@ -1,0 +1,55 @@
+{
+  "result": "PASS",
+  "createdAtUTC": "20261112T020926Z",
+  "app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ServiceCatalog-20261112T020926Z/payload/MacDevPilot.app",
+  "releaseDirectory": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ServiceCatalog-20261112T020926Z",
+  "deliveryDirectory": "/Users/example/Downloads/DevPilot-0.1.0-20261112T020926Z",
+  "dmg": "/Users/example/Downloads/DevPilot-0.1.0-20261112T020926Z/MacDevPilot-0.1.0-macos-universal.dmg",
+  "checksums": {
+    "INSTALL.md": "b0b1a187798849f72ad164f58d8902c0ea67b3f02871b7e1d675bb764b154657",
+    "MacDevPilot-0.1.0-macos-universal.dmg": "a1bf6f23b00369d7ce4778312fe6d7b3572c6b1ea9b5ca88898b9f315c88a0c1",
+    "MacDevPilot-Service-Configuration-AI-Prompt.md": "6e6803a2a31b81397ccb9383e7e65a1780d74ab3c655feca5c5251a0603584f7",
+    "SERVICE-CATALOG.md": "1ddc3c5a7596ce2ba393f30fc2e403cd641b3420b850476d3f3cc8405bcf4dd1",
+    "devpilot.example.yaml": "590944f1550aa0e0be1e05de9ec27df632b9416524636570c2261db65944d24d"
+  },
+  "executables": {
+    "Contents/MacOS/MacDevPilot": {
+      "architectures": [
+        "x86_64",
+        "arm64"
+      ],
+      "sha256": "685690dcc9a303e0b0ca43b13b2b363307e38a930c09cda4b6302fe1db47e6ce"
+    },
+    "Contents/Helpers/DevPilotRunner": {
+      "architectures": [
+        "x86_64",
+        "arm64"
+      ],
+      "sha256": "6ce8592f92ddd51ac56bcb23f18cbcd3f4218b1c16adab278d4039cbcf33d81a"
+    }
+  },
+  "bundleFileHashes": {
+    "Contents/Helpers/DevPilotRunner": "6ce8592f92ddd51ac56bcb23f18cbcd3f4218b1c16adab278d4039cbcf33d81a",
+    "Contents/Info.plist": "36d074dc7a6ab3cd44a88415b6f094844108b4312d1ea982249e18c490b3d8f0",
+    "Contents/MacOS/MacDevPilot": "685690dcc9a303e0b0ca43b13b2b363307e38a930c09cda4b6302fe1db47e6ce",
+    "Contents/PkgInfo": "82502191c9484b04d685374f9879a0066069c49b8acae7a04b01d38d07e8eca0",
+    "Contents/Resources/Assets.car": "ed5857c2169c6970f849d8de4bb17781c69aa117eba8dc673ae9bee087fda2ec",
+    "Contents/Resources/Yams-LICENSE.txt": "0354b0ea403d2e78059c5ae0510a2cfae9f8eb306fcef094ac9fff5b47e20bed",
+    "Contents/Resources/libyaml-LICENSE.txt": "c40112449f254b9753045925248313e9270efa36d226b22d82d4cc6c43c57f29",
+    "Contents/_CodeSignature/CodeResources": "2b50fe2aeedacf2305696bf657e56422f07d47e0a092f11b5ec3d3a62e9caace"
+  },
+  "payloadNames": [
+    "Applications",
+    "INSTALL.md",
+    "MacDevPilot-Service-Configuration-AI-Prompt.md",
+    "MacDevPilot.app",
+    "SERVICE-CATALOG.md",
+    "devpilot.example.yaml"
+  ],
+  "dmgVerified": true,
+  "readOnlyMountVerified": true,
+  "mountedBundleMatchesStage": true,
+  "signature": "ad-hoc",
+  "notarized": false,
+  "privateConfigurationIncluded": false
+}

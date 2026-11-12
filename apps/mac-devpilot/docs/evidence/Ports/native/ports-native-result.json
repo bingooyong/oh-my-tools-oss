@@ -1,0 +1,26 @@
+{
+  "bundleID" : "com.bingooyong.devpilot.ports-harness.8c10baedb0c242888c195e8d2033e61d",
+  "keyboardVerified" : false,
+  "menuHitTest" : false,
+  "modelChecks" : [
+    "visibility-refresh-and-hidden-stop",
+    "late-preparation-released-once",
+    "confirmed-action-survives-hide-once",
+    "changed-socket-refuses-preparation",
+    "details-demand-and-late-selection",
+    "favorites-settings-and-stale-state",
+    "settings-conflict-and-explicit-recovery",
+    "conflict-details-and-multiple-occupants",
+    "conflict-navigation-cancellation"
+  ],
+  "nativeButtonHitTest" : true,
+  "nativeCancelFocus" : true,
+  "nativeChecksPassed" : true,
+  "nativeConfirmAndCancel" : true,
+  "previewCount" : 9,
+  "realServiceActions" : false,
+  "schemaVersion" : 1,
+  "status" : "AUTOMATED_CHECKS_PASS_INTERACTION_PENDING",
+  "syntheticOnly" : true,
+  "voiceOverVerified" : false
+}

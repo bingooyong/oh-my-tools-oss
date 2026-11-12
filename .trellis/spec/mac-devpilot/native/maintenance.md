@@ -18,7 +18,7 @@ DshLaunchRecipe.foregroundCommand(workingDirectory: String) throws -> String
 
 ## 3. Contracts
 
-- MenuBarExtra label remains an image only. Actual menu visibility controls polling; a retained hidden SwiftUI view must not continue polling. Dismissing the menu cancels queries, while an explicit Colima start has its own lifetime. Prevent duplicate refresh/start and stale status publication.
+- MenuBarExtra label remains an image only. Actual menu visibility controls polling; a retained hidden SwiftUI view must not continue polling. Dismissing the menu cancels queries, while an explicit Colima start has its own lifetime. Prevent duplicate refresh/start and stale status publication. A click that must run an action, including dsh Stop confirmation, stays inside this panel; the separate-window rule is in [known-service controls](lifecycle-settings.md).
 - Use Combine `ObservableObject`/`@Published` in this Core module: its existing `Observation<Value>` shadows the Observation module name used by `@Observable` expansion. On immediate menu reopen, a waiter that joined a cancelled refresh must release the matching generation and retry; waiting for the cancelled result is not a successful refresh.
 - Tool discovery creates capabilities without executing. A missing Colima/tmux/lsof affects its own observation only. Production lsof is explicitly `/usr/sbin/lsof`; the runtime grant must match the monitor's executable.
 - Existing `dshweb` is external. Its three observations never establish process identity or ownership. No dsh lifecycle command or signal is available in this slice.

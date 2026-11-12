@@ -7,3 +7,6 @@
 {"file": "docs/mac-devpilot/planning/ADR/003-task-order-and-scope.md", "reason": "对原始 DAG 和范围冲突的显式决策"}
 {"file": "docs/mac-devpilot/planning/TRACEABILITY.md", "reason": "需求、用例与门禁覆盖索引"}
 {"file": "docs/mac-devpilot/planning/ADR/002-process-ownership.md", "reason": "一次性启动授权与按动作的所有权证据矩阵"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/research/repository-audit.md", "reason": "最新Ports本地审计/平台身份信号边界；复用而不重复实现"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/research/macos-listener-identity.md", "reason": "最新Ports本地审计/平台身份信号边界；复用而不重复实现"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/research/contracts.md", "reason": "冻结rich DTO兼容、单键偏好备份、审计后复核与强制/交付gate合同"}

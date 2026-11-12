@@ -1,0 +1,43 @@
+{
+  "id": "ports-02-model-parser",
+  "name": "ports-02-model-parser",
+  "title": "PORT-02 监听模型与字段解析",
+  "description": "复用现有身份合同，补齐监听记录、IPv4/IPv6/FD和有界lsof字段解析及合成fixture测试。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-10",
+  "completedAt": "2026-11-11",
+  "branch": "feat/devpilot-ports",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-10-devpilot-ports",
+  "relatedFiles": [
+    ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/prd.md",
+    ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/design.md",
+    ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/acceptance.md"
+  ],
+  "notes": "本阶段Core实现、定向回归与共享runtime联合回归已通过；最新392 tests / 37 suites exit0。完整Ports门禁及G16原生交互由PORT-09汇总，未打包/安装/归档。",
+  "meta": {
+    "task_id": "PORT-02",
+    "depends_on": "PORT-01",
+    "planning_only": "false",
+    "plan": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/design.md",
+    "verification": "apps/mac-devpilot/docs/evidence/Ports/final-core-tests.json"
+  },
+  "verification": {
+    "tests": 21,
+    "suites": 2,
+    "evidence": "apps/mac-devpilot/docs/evidence/Ports/02-tests.json",
+    "fixture": "apps/mac-devpilot/docs/evidence/Ports/lsof/result.json",
+    "review": "research/implementation-review.md"
+  }
+}

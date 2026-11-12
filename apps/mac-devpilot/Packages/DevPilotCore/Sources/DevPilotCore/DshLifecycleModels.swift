@@ -37,6 +37,18 @@ public enum DshOperationResult: Equatable, Sendable {
   case failed(DshLifecycleError)
 }
 
+/// Submission to the controlled executor does not prove that tmux delivered C-c.
+/// Preflight refusals are distinguishable from failures after command submission.
+public struct DshStopSubmissionResult: Equatable, Sendable {
+  public let result: DshOperationResult
+  public let didSubmit: Bool
+
+  public init(result: DshOperationResult, didSubmit: Bool) {
+    self.result = result
+    self.didSubmit = didSubmit
+  }
+}
+
 /// Display-only confirmation data. The controller privately retains the complete proof.
 public struct DshStopConfirmation: Identifiable, Equatable, Sendable {
   public let id: UUID
@@ -62,4 +74,18 @@ public protocol DshLifecycleManaging: Sendable {
   func prepareStop(configuration: DshLaunchConfiguration) async throws -> DshStopConfirmation
   func stop(_ confirmation: DshStopConfirmation, configuration: DshLaunchConfiguration) async
     -> DshOperationResult
+  func stopForPorts(
+    _ confirmation: DshStopConfirmation, configuration: DshLaunchConfiguration,
+    beforeSubmit: @escaping @Sendable () async throws -> Void
+  ) async -> DshStopSubmissionResult
+}
+
+extension DshLifecycleManaging {
+  /// Existing conformers cannot silently bypass the Ports pre-submission guard.
+  public func stopForPorts(
+    _ confirmation: DshStopConfirmation, configuration: DshLaunchConfiguration,
+    beforeSubmit: @escaping @Sendable () async throws -> Void
+  ) async -> DshStopSubmissionResult {
+    DshStopSubmissionResult(result: .failed(.unsafeSession), didSubmit: false)
+  }
 }

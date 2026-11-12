@@ -1,0 +1,31 @@
+{
+  "id": "ports-06-audit",
+  "name": "ports-06-audit",
+  "title": "PORT-06 审计存储前置切片",
+  "description": "在既有 OperationJournal 增加 typed Ports 审计与有界保留策略，先验证写入失败和旧事件兼容，供后续安全终止与服务路由复用。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-10",
+  "completedAt": "2026-11-11",
+  "branch": "feat/devpilot-ports",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-09-dp-06-ports-safety",
+  "relatedFiles": [],
+  "notes": "Core slice verified: 148 tests / 13 suites joint regression with Swift 6 warnings-as-errors; independent review completed. Full Ports module gates remain pending.",
+  "meta": {
+    "depends_on": "PORT-02,PORT-08",
+    "implementation_authorization": "active user goal 完成 docs/mac-devpilot/PORTS-PLAN.md",
+    "planning_only": "false",
+    "verification": "apps/mac-devpilot/docs/evidence/Ports/04-05-audit-tests.json"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "cancelled" : 1,
+  "confirmed" : 1,
+  "isVisible" : true,
+  "observedAtUTC" : "2026-11-10T17:14:21Z",
+  "pendingConfirmation" : false,
+  "scans" : 36,
+  "syntheticOnly" : true,
+  "terminationEnabled" : true,
+  "windows" : [
+    {
+      "class" : "NSStatusBarWindow",
+      "isKey" : false,
+      "title" : "Item-0"
+    },
+    {
+      "class" : "NSWindow",
+      "isKey" : false,
+      "title" : "Ports — synthetic verification"
+    },
+    {
+      "class" : "MenuBarExtraWindow<AnyView>",
+      "isKey" : false,
+      "title" : ""
+    },
+    {
+      "class" : "NSWindow",
+      "isKey" : true,
+      "title" : "DevPilot 设置"
+    },
+    {
+      "class" : "NSLocalWindowSharingWindow",
+      "isKey" : false,
+      "title" : "Window"
+    }
+  ]
+}

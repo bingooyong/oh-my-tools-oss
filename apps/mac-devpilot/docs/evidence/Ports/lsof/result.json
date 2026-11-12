@@ -1,0 +1,82 @@
+{
+  "status": "PASS",
+  "utc": "2026-11-10T15:49:09.731589+00:00",
+  "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "arch": "arm64",
+  "lsofVersion": "revision: 4.91",
+  "sourceHash": "2fe1f182d3bb7545094faa567d61eb44a45bd06e75d673f24e2c416528223dd9",
+  "scope": "owned-helper-only",
+  "ownedHelper": {
+    "pid": 16617,
+    "uid": 501,
+    "sockets": [
+      {
+        "fd": 3,
+        "address": "127.0.0.1",
+        "port": 50920,
+        "family": "IPv4"
+      },
+      {
+        "fd": 4,
+        "address": "::1",
+        "port": 50921,
+        "family": "IPv6"
+      }
+    ],
+    "establishedFDs": [
+      5,
+      6
+    ]
+  },
+  "helperExitCode": 0,
+  "signalsSent": 0,
+  "checks": [
+    "NUL fields and LF sets",
+    "numeric UID and complete command field",
+    "IPv4 and IPv6 dynamic loopback listeners",
+    "retained numeric file descriptors",
+    "ESTABLISHED sockets excluded",
+    "exit1 and both streams empty with living owned helper after socket close"
+  ],
+  "observations": [
+    {
+      "command": [
+        "/usr/sbin/lsof",
+        "-nP",
+        "+c",
+        "0",
+        "-iTCP",
+        "-sTCP:LISTEN",
+        "-Ts",
+        "-F0pcuftPnT",
+        "-a",
+        "-p",
+        "16617"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 0.016310625011101365,
+      "stdoutBase64": "cDE2NjE3AGNweXRob24zLjEzAHU1MDEACmYzAHRJUHY0AFBUQ1AAbjEyNy4wLjAuMTo1MDkyMABUU1Q9TElTVEVOAFRRUj0wAFRRUz0wAApmNAB0SVB2NgBQVENQAG5bOjoxXTo1MDkyMQBUU1Q9TElTVEVOAFRRUj0wAFRRUz0wAAo=",
+      "stderrBytes": 0
+    },
+    {
+      "command": [
+        "/usr/sbin/lsof",
+        "-nP",
+        "+c",
+        "0",
+        "-iTCP",
+        "-sTCP:LISTEN",
+        "-Ts",
+        "-F0pcuftPnT",
+        "-a",
+        "-p",
+        "16617"
+      ],
+      "exitCode": 1,
+      "stdoutBytes": 0,
+      "stderrBytes": 0,
+      "afterOwnedListenersClosed": true,
+      "sameHelperStillAlive": true
+    }
+  ]
+}

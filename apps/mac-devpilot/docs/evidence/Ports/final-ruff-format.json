@@ -1,0 +1,22 @@
+{
+  "command": [
+    "python3",
+    "-m",
+    "ruff",
+    "format",
+    "--check",
+    "apps/mac-devpilot/scripts"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-10T19:19:14.522288+00:00",
+  "durationSeconds": 0.091,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/docs/evidence/Ports/final-ruff-format.txt",
+  "outputSHA256": "ef7d13d02214e98ca902b05257cdbe6a8e84f3b4714508efdc19766460b54209",
+  "outputTail": [
+    "6 files already formatted"
+  ]
+}

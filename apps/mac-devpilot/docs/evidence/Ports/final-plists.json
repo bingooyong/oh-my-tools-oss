@@ -1,0 +1,21 @@
+{
+  "command": [
+    "plutil",
+    "-lint",
+    "apps/mac-devpilot/Apps/MacDevPilot/Info.plist",
+    "apps/mac-devpilot/MacDevPilot.xcodeproj/project.pbxproj"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-10T19:03:26.441712+00:00",
+  "durationSeconds": 0.012,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/docs/evidence/Ports/final-plists.txt",
+  "outputSHA256": "f0f0f7b89451c823b9b6de23175fab1e69f4fad481d9ee695be7b22fecf35152",
+  "outputTail": [
+    "apps/mac-devpilot/Apps/MacDevPilot/Info.plist: OK",
+    "apps/mac-devpilot/MacDevPilot.xcodeproj/project.pbxproj: OK"
+  ]
+}

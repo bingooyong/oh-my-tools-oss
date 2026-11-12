@@ -1,0 +1,2 @@
+{"allDisabled":true,"deepseekDisplayName":"DeepSeek Harness","file":"devpilot.example.yaml","schema":1,"serviceCount":4}
+{"allDisabled":true,"deepseekDisplayName":"absent","file":"prompt-example.yaml","schema":1,"serviceCount":1}

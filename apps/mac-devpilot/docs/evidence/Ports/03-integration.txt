@@ -1,0 +1,21 @@
+Building for debugging...
+[Provisioning 3 / 9]
+[1 / 1]
+[2 / 20] DevPilotCore
+[5 / 23] DevPilotCore
+[12 / 21] DevPilotCore-product
+[12 / 23] DevPilotCoreTests-product
+[23 / 34] DevPilotCoreTests-product
+[28 / 34] DevPilotCoreTests-product
+[30 / 34] DevPilotCoreTests-product
+[32 / 34] DevPilotCoreTests-product
+Build complete! (5.48秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Ports owned native listeners" started.
+◇ Test controlledScannerReadsOnlyOwnedListenersAndRemainsBounded() started.
+Ports scan evidence: {"cleanup":"private release file; finite lifetime; no cleanup signals","cold":{"maxMs":28.462958,"p50Ms":21.657374999999998,"p95Ms":25.147417000000001},"coldMeaning":"new scanner instance; OS caches unchanged","ownedPID":46383,"samplesPerMode":20,"scope":"owned-helper-only","siblingUnaffected":true,"startMicroseconds":799441,"startSeconds":1794318514,"timeouts":0,"warm":{"maxMs":29.180209000000001,"p50Ms":23.034875,"p95Ms":26.104749999999999}}
+✔ Test controlledScannerReadsOnlyOwnedListenersAndRemainsBounded() passed after 1.533 seconds.
+✔ Suite "Ports owned native listeners" passed after 1.533 seconds.
+✔ Test run with 1 test in 1 suite passed after 1.533 seconds.

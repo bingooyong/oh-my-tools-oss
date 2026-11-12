@@ -1,0 +1,19 @@
+{
+  "command": [
+    "swift",
+    "-e",
+    "import CoreGraphics; import Foundation; let s = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]; let fields: [String: Any] = [\"CGSSessionScreenIsLocked\": s[\"CGSSessionScreenIsLocked\"] ?? NSNull(), \"kCGSessionOnConsoleKey\": s[\"kCGSessionOnConsoleKey\"] ?? NSNull(), \"kCGSessionLoginDoneKey\": s[\"kCGSessionLoginDoneKey\"] ?? NSNull()]; let data = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]); print(String(data: data, encoding: .utf8)!)"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-10T19:20:00.294488+00:00",
+  "durationSeconds": 1.123,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/docs/evidence/Ports/native-screen-state.txt",
+  "outputSHA256": "dd23e349c58e02e27d3e0de62a8d488b807af56cd3e643c3a7cb4ca980736315",
+  "outputTail": [
+    "{\"CGSSessionScreenIsLocked\":true,\"kCGSessionLoginDoneKey\":true,\"kCGSessionOnConsoleKey\":null}"
+  ]
+}

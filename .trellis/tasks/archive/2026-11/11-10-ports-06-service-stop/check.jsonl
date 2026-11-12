@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/mac-devpilot/native/ports.md", "reason": "动作快照与审计合同"}
+{"file": ".trellis/spec/mac-devpilot/native/lifecycle-settings.md", "reason": "共享原dsh控制器与UI确认"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/research/contracts.md", "reason": "冻结外层确认与审计顺序"}
+{"file": ".trellis/tasks/archive/2026-11/11-10-ports-03-inventory/research/fresh-snapshot-barrier.md", "reason": "审计之后的新查询边界"}

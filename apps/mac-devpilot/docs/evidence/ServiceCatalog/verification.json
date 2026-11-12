@@ -1,0 +1,225 @@
+{
+  "result": "PASS-local-delivery",
+  "verifiedAtUTC": "2026-11-12T02:11:39.240350+00:00",
+  "scope": "Generic service configuration, managed Node/Python lifecycle, local installation and shareable DMG + AI prompt",
+  "core": {
+    "tests": 462,
+    "suites": 44,
+    "swiftVersion": 6,
+    "warningsAsErrors": true
+  },
+  "builds": {
+    "Debug": [
+      "arm64",
+      "x86_64"
+    ],
+    "Release": [
+      "arm64",
+      "x86_64"
+    ]
+  },
+  "checks": {
+    "catalog-final-core": {
+      "result": "PASS",
+      "command": [
+        "swift",
+        "test",
+        "--package-path",
+        "apps/mac-devpilot/Packages/DevPilotCore",
+        "-Xswiftc",
+        "-warnings-as-errors",
+        "--no-parallel"
+      ],
+      "startedAtUTC": "2026-11-11T09:59:23.719885+00:00",
+      "durationSeconds": 39.875,
+      "exitCode": 0,
+      "evidence": "catalog-final-core.json"
+    },
+    "catalog-native-interactive": {
+      "result": "PASS",
+      "command": [
+        "python3",
+        "apps/mac-devpilot/scripts/verify-settings-window.py",
+        "--interactive",
+        "--output-dir",
+        "apps/mac-devpilot/build/evidence/catalog-native-interactive"
+      ],
+      "startedAtUTC": "2026-11-12T01:48:27.830282+00:00",
+      "durationSeconds": 15.132,
+      "exitCode": 0,
+      "evidence": "catalog-native-interactive.json"
+    },
+    "catalog-ports-harness": {
+      "result": "PASS",
+      "command": [
+        "python3",
+        "apps/mac-devpilot/scripts/verify-ports-ui.py",
+        "--output-dir",
+        "apps/mac-devpilot/build/evidence/catalog-ports-ui"
+      ],
+      "startedAtUTC": "2026-11-12T02:01:23.813690+00:00",
+      "durationSeconds": 18.674,
+      "exitCode": 0,
+      "evidence": "catalog-ports-harness.json"
+    },
+    "catalog-distribution-codec": {
+      "result": "PASS",
+      "command": [
+        "apps/mac-devpilot/build/evidence/validate-distribution",
+        "docs/mac-devpilot/devpilot.example.yaml",
+        "apps/mac-devpilot/build/evidence/prompt-example.yaml"
+      ],
+      "startedAtUTC": "2026-11-12T02:03:02.029724+00:00",
+      "durationSeconds": 0.748,
+      "exitCode": 0,
+      "evidence": "catalog-distribution-codec.json"
+    },
+    "catalog-final-format": {
+      "result": "PASS",
+      "command": [
+        "xcrun",
+        "swift-format",
+        "lint",
+        "--strict",
+        "--recursive",
+        "apps/mac-devpilot/Apps",
+        "apps/mac-devpilot/Packages/DevPilotCore/Sources",
+        "apps/mac-devpilot/Packages/DevPilotCore/Tests",
+        "apps/mac-devpilot/Tests"
+      ],
+      "startedAtUTC": "2026-11-12T02:03:10.547282+00:00",
+      "durationSeconds": 4.806,
+      "exitCode": 0,
+      "evidence": "catalog-final-format.json"
+    },
+    "catalog-final-static": {
+      "result": "PASS",
+      "command": [
+        "bash",
+        "-c",
+        "set -e; ruff check apps/mac-devpilot/scripts/verify-settings-window.py apps/mac-devpilot/scripts/verify-ports-ui.py apps/mac-devpilot/scripts/verify-managed-runtime.py; ruff format --check apps/mac-devpilot/scripts/verify-settings-window.py apps/mac-devpilot/scripts/verify-ports-ui.py apps/mac-devpilot/scripts/verify-managed-runtime.py; shellcheck apps/mac-devpilot/scripts/build-app.sh; git diff --check"
+      ],
+      "startedAtUTC": "2026-11-12T02:08:32.407340+00:00",
+      "durationSeconds": 0.486,
+      "exitCode": 0,
+      "evidence": "catalog-final-static.json"
+    },
+    "catalog-final-debug": {
+      "result": "PASS",
+      "command": [
+        "xcodebuild",
+        "-project",
+        "apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Debug",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "apps/mac-devpilot/build/CatalogDebug2",
+        "-clonedSourcePackagesDirPath",
+        "apps/mac-devpilot/build/SourcePackages",
+        "-skipPackageUpdates",
+        "ARCHS=arm64 x86_64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "SDK_STAT_CACHE_ENABLE=NO",
+        "build"
+      ],
+      "startedAtUTC": "2026-11-12T02:09:38.020678+00:00",
+      "durationSeconds": 33.762,
+      "exitCode": 0,
+      "evidence": "catalog-final-debug.json"
+    },
+    "local-Release": {
+      "result": "PASS",
+      "command": [
+        "xcodebuild",
+        "-project",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Release",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Local-Release",
+        "-clonedSourcePackagesDirPath",
+        "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SourcePackages",
+        "-skipPackageUpdates",
+        "ARCHS=arm64 x86_64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "SDK_STAT_CACHE_ENABLE=NO",
+        "build"
+      ],
+      "startedAtUTC": "2026-11-12T02:08:16.550865+00:00",
+      "durationSeconds": 42.793,
+      "exitCode": 0,
+      "evidence": "local-Release.json"
+    },
+    "catalog-package-command": {
+      "result": "PASS",
+      "command": [
+        "python3",
+        "apps/mac-devpilot/build/evidence/package-catalog.py"
+      ],
+      "startedAtUTC": "2026-11-12T02:09:26.162458+00:00",
+      "durationSeconds": 11.085,
+      "exitCode": 0,
+      "evidence": "catalog-package-command.json"
+    },
+    "catalog-install-command": {
+      "result": "PASS",
+      "command": [
+        "python3",
+        "apps/mac-devpilot/build/evidence/install-catalog.py"
+      ],
+      "startedAtUTC": "2026-11-12T02:10:11.431077+00:00",
+      "durationSeconds": 7.834,
+      "exitCode": 0,
+      "evidence": "catalog-install-command.json"
+    },
+    "catalog-package": {
+      "result": "PASS",
+      "command": null,
+      "startedAtUTC": null,
+      "durationSeconds": null,
+      "exitCode": null,
+      "evidence": "catalog-package.json"
+    },
+    "catalog-delivery": {
+      "result": "PASS",
+      "command": null,
+      "startedAtUTC": null,
+      "durationSeconds": null,
+      "exitCode": null,
+      "evidence": "catalog-delivery.json"
+    }
+  },
+  "sourceHashesAtDelivery": "source-hashes.json",
+  "managedRuntime": "managed-runtime.json",
+  "nativeInteraction": "native-interaction.json",
+  "syntheticPreviews": "previews/",
+  "package": "catalog-package.json",
+  "delivery": "catalog-delivery.json",
+  "installedApp": "/Applications/MacDevPilot.app",
+  "installedPID": 49306,
+  "dmg": "/Users/example/Downloads/DevPilot-0.1.0-20261112T020926Z/MacDevPilot-0.1.0-macos-universal.dmg",
+  "dmgSHA256": "a1bf6f23b00369d7ce4778312fe6d7b3572c6b1ea9b5ca88898b9f315c88a0c1",
+  "privateUserDataInPackage": false,
+  "configurationAndPreferencesPreserved": true,
+  "serviceAutoStart": false,
+  "realUserServiceLifecycleActions": false,
+  "limitations": [
+    "Ad-hoc signature; no Developer ID or Apple notarization.",
+    "Intel/macOS 14 actual runtime not exercised; both target architectures compile.",
+    "CUA verified Settings and the ServiceMenuView in an ordinary synthetic window; new real menu-bar hit-test and CUA keyboard stop/cancel were not completed. Programmatic native keyboard/confirm/cancel checks passed.",
+    "VoiceOver speech deferred by user.",
+    "POSIX identity-to-submit and same-UID ancestor log-directory rename races remain documented; business log rotation is not implemented."
+  ],
+  "recovery": "Final Release initially failed because disk was full. Only old regenerable project compilation caches were removed; retry passed.",
+  "git": "Existing mixed dirty worktree preserved; no commit, push or external publication."
+}

@@ -1,0 +1,68 @@
+Building for debugging...
+[Computing dependencies]
+[Using on-disk description]
+[1 / 1]
+[1 / 2] DevPilotCore-product
+[1 / 4] DevPilotCore
+[1 / 13] DevPilotCoreTests-product
+[1 / 14] DevPilotCoreTests-product
+[1 / 17] ProcessFixture-product
+[1 / 19] Yams
+[2 / 13] DevPilotCore
+[4 / 15] DevPilotCore
+[10 / 18] DevPilotCore
+[12 / 17] DevPilotCoreTests-product
+[14 / 19] DevPilotCoreTests-product
+[20 / 24] DevPilotCoreTests-product
+[22 / 24] DevPilotCoreTests-product
+Build complete! (20.94秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "lsof bounded field listener parser" started.
+◇ Test realMacFieldShapePreservesRepeatedTCPInformationAndBothFamilies() started.
+✔ Test realMacFieldShapePreservesRepeatedTCPInformationAndBothFamilies() passed after 0.004 seconds.
+◇ Test preservesSamePortAcrossDescriptorsAndProcesses() started.
+✔ Test preservesSamePortAcrossDescriptorsAndProcesses() passed after 0.001 seconds.
+◇ Test unknownOptionalFieldsDoNotChangeRequiredEvidence() started.
+✔ Test unknownOptionalFieldsDoNotChangeRequiredEvidence() passed after 0.001 seconds.
+◇ Test nonListenersAndOtherProtocolsAreExplicitlyRejected() started.
+✔ Test nonListenersAndOtherProtocolsAreExplicitlyRejected() passed after 0.001 seconds.
+◇ Test onlyFullyTerminatedSetsProduceObservations() started.
+✔ Test onlyFullyTerminatedSetsProduceObservations() passed after 0.001 seconds.
+◇ Test malformedProcessCannotLendPreviousIdentityToFollowingFiles() started.
+✔ Test malformedProcessCannotLendPreviousIdentityToFollowingFiles() passed after 0.001 seconds.
+◇ Test duplicateRequiredFieldsAndConflictingStatesAreRejected() started.
+✔ Test duplicateRequiredFieldsAndConflictingStatesAreRejected() passed after 0.001 seconds.
+◇ Test brokenSetBoundariesCannotReuseThePrecedingProcessOwner() started.
+✔ Test brokenSetBoundariesCannotReuseThePrecedingProcessOwner() passed after 0.001 seconds.
+◇ Test missingRequiredFieldsAreNotZeroListenerSuccess() started.
+✔ Test missingRequiredFieldsAreNotZeroListenerSuccess() passed after 0.001 seconds.
+◇ Test integerBoundsAndCanonicalDecimalsAreEnforced() started.
+✔ Test integerBoundsAndCanonicalDecimalsAreEnforced() passed after 0.001 seconds.
+◇ Test endpointsRequireNumericMatchingFamilyAndValidPort() started.
+✔ Test endpointsRequireNumericMatchingFamilyAndValidPort() passed after 0.001 seconds.
+◇ Test duplicateDescriptorsAndRepeatedProcessSetsCannotMergeConflictingEvidence() started.
+✔ Test duplicateDescriptorsAndRepeatedProcessSetsCannotMergeConflictingEvidence() passed after 0.001 seconds.
+◇ Test namesRemainLiteralAndInvalidBytesNeverBecomeDisplayStrings() started.
+✔ Test namesRemainLiteralAndInvalidBytesNeverBecomeDisplayStrings() passed after 0.001 seconds.
+◇ Test parserMemoryAndRecordBoundsAreExplicit() started.
+✔ Test parserMemoryAndRecordBoundsAreExplicit() passed after 0.001 seconds.
+✔ Suite "lsof bounded field listener parser" passed after 0.013 seconds.
+◇ Suite "rich port observations and legacy compatibility" started.
+◇ Test oldCodableFixturePreservesExactShapeAndRequiredIdentity() started.
+✔ Test oldCodableFixturePreservesExactShapeAndRequiredIdentity() passed after 0.009 seconds.
+◇ Test legacyAdapterPreservesAllOriginalFields() started.
+✔ Test legacyAdapterPreservesAllOriginalFields() passed after 0.001 seconds.
+◇ Test legacyAdapterNeverTurnsIncompleteEvidenceIntoSuccess() started.
+✔ Test legacyAdapterNeverTurnsIncompleteEvidenceIntoSuccess() passed after 0.001 seconds.
+◇ Test scopedQueriesValidatePortsAndPositiveActionPIDs() started.
+✔ Test scopedQueriesValidatePortsAndPositiveActionPIDs() passed after 0.001 seconds.
+◇ Test rowGroupingPreservesFDsAndSeparatesPIDsAndPorts() started.
+✔ Test rowGroupingPreservesFDsAndSeparatesPIDsAndPorts() passed after 0.001 seconds.
+◇ Test unknownBirthNeverKeepsSelectionAcrossSnapshots() started.
+✔ Test unknownBirthNeverKeepsSelectionAcrossSnapshots() passed after 0.001 seconds.
+◇ Test contradictoryKnownBirthsNeverMergeUnderAnObservedPIDKey() started.
+✔ Test contradictoryKnownBirthsNeverMergeUnderAnObservedPIDKey() passed after 0.001 seconds.
+✔ Suite "rich port observations and legacy compatibility" passed after 0.011 seconds.
+✔ Test run with 21 tests in 2 suites passed after 0.025 seconds.

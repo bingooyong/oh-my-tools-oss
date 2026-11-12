@@ -12,6 +12,7 @@ import platform
 import plistlib
 import shutil
 import subprocess
+import time
 import uuid
 
 
@@ -20,6 +21,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--output-dir", type=Path, default=root / "build/evidence/settings-window"
+    )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Keep the synthetic settings window open for up to ten minutes for CUA review.",
     )
     args = parser.parse_args()
     products = root / "Packages/DevPilotCore/.build/out/Products/Debug"
@@ -45,6 +51,8 @@ def main():
     sources = [
         root / "Apps/MacDevPilot/ServiceMenuView.swift",
         root / "Apps/MacDevPilot/SettingsWindowController.swift",
+        root / "Apps/MacDevPilot/ServicesSettingsView.swift",
+        root / "Apps/MacDevPilot/PortsView.swift",
         root / "Tests/NativeSettingsHarness/NativeSettingsHarness.swift",
     ]
     subprocess.run(
@@ -88,29 +96,40 @@ def main():
     stderr_path = stage / "stderr.txt"
     stdout_path.touch()
     stderr_path.touch()
-    result = subprocess.run(
-        [
-            "/usr/bin/open",
-            "-W",
-            "-n",
-            "--stdout",
-            str(stdout_path),
-            "--stderr",
-            str(stderr_path),
-            "-a",
-            str(app),
-            "--args",
-            str(run_output),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    report_path = run_output / "settings-window-result.json"
-    if result.returncode or not report_path.is_file():
+    launch = [
+        "/usr/bin/open",
+        "-n",
+        "--stdout",
+        str(stdout_path),
+        "--stderr",
+        str(stderr_path),
+        "-a",
+        str(app),
+        "--args",
+        str(run_output),
+    ]
+    if args.interactive:
+        launch.append("--interactive")
+        subprocess.Popen(launch)
+        report_path = run_output / "settings-window-result.json"
+        ready_path = run_output / "interactive-ready"
+        deadline = time.monotonic() + 30
+        while (
+            not report_path.is_file() or not ready_path.is_file()
+        ) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        launcher_result = 0
+        launcher_error = ""
+    else:
+        launch.insert(1, "-W")
+        result = subprocess.run(launch, capture_output=True, text=True, timeout=70)
+        report_path = run_output / "settings-window-result.json"
+        launcher_result = result.returncode
+        launcher_error = result.stderr
+    if launcher_result or not report_path.is_file():
         raise RuntimeError(
-            f"Settings harness did not complete; launcher exit {result.returncode}; "
-            f"evidence: {stage}\n" + (result.stderr + stderr_path.read_text())[-6000:]
+            f"Settings harness did not complete; launcher exit {launcher_result}; "
+            f"evidence: {stage}\n" + (launcher_error + stderr_path.read_text())[-6000:]
         )
     report = json.loads(report_path.read_text())
     assert report["bundleID"] == info["CFBundleIdentifier"]
@@ -121,9 +140,16 @@ def main():
     assert (
         report["stopConfirmationActionVerified"] and report["stopCancellationVerified"]
     )
+    assert report["stopKeyboardVerified"] and report["serviceCount"] == 50
+    assert report["independentDraftsVerified"] and report["saveDoesNotExecuteVerified"]
+    assert report["configurationConflictVerified"] and report["kindFilterVerified"]
     assert not report["realServiceActions"] and not report["realLoginActions"]
     for artifact in run_output.iterdir():
         shutil.copy2(artifact, destination / artifact.name)
+    if args.interactive:
+        print(
+            "Interactive synthetic settings window is open; it exits automatically after ten minutes."
+        )
     print(
         json.dumps(
             {"result": report, "app": str(app), "previews": str(destination)}, indent=2

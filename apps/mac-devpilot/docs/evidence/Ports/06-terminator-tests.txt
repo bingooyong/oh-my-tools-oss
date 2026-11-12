@@ -1,0 +1,25 @@
+Building for debugging...
+[Computing dependencies]
+[1 / 1]
+[1 / 12] ProcessFixture-product
+[2 / 12] DevPilotCore
+[4 / 14] DevPilotCore
+[9 / 17] DevPilotCore
+[11 / 16] DevPilotCore-product
+[11 / 16] DevPilotCoreTests-product
+[13 / 18] DevPilotCoreTests-product
+[19 / 23] DevPilotCoreTests-product
+[21 / 23] DevPilotCoreTests-product
+Build complete! (5.95秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Safe process termination" started.
+◇ Test disabledPolicyRefusesBeforeNativeQuery() started.
+✔ Test disabledPolicyRefusesBeforeNativeQuery() passed after 0.001 seconds.
+◇ Test forceKillIsNeverAnAction() started.
+✔ Test forceKillIsNeverAnAction() passed after 0.001 seconds.
+◇ Test confirmedTermSendsOnePositivePidSignalAndWritesResult() started.
+✔ Test confirmedTermSendsOnePositivePidSignalAndWritesResult() passed after 0.111 seconds.
+✔ Suite "Safe process termination" passed after 0.113 seconds.
+✔ Test run with 3 tests in 1 suite passed after 0.114 seconds.

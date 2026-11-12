@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "recordedAtUTC": "2026-11-11T01:32:36.104149+00:00",
+  "result": "PASS-with-user-deferred-VoiceOver",
+  "method": "Actual CUA native mouse/keyboard observations; synthetic providers; unchanged product view hashes",
+  "gates": {
+    "PORT-G03": "PASS",
+    "PORT-G04": "PASS",
+    "PORT-G16a": "PASS",
+    "PORT-G16b": "DEFERRED-user"
+  },
+  "voiceOverVerified": false,
+  "scopeDecision": {
+    "authority": "user",
+    "date": "2026-11-11",
+    "quote": "什么场景需要旁白播报？暂时不需要",
+    "effect": "VoiceOver announcement acceptance deferred for this local release; not reported passed"
+  },
+  "evidence": [
+    "native-interaction.md",
+    "native-interactive-single-owner/02-keyboard-and-exact-target.json",
+    "native-interactive-single-owner/03-conflict-navigation.json",
+    "native-interactive-panel-only/harness-run.json",
+    "harness-review.md"
+  ],
+  "settingsRestored": {
+    "keyboardNavigation": false,
+    "voiceOverEnabled": false,
+    "voiceOverWelcomeDialog": true,
+    "voiceOverCaptionPanel": true
+  },
+  "productionAppUsedAsFixture": false,
+  "realServiceActions": false
+}

@@ -45,6 +45,7 @@ journal.preview() -> DiagnosticPreview // actor-isolated
 - Marked sensitive keys conservatively redact the remaining line, including delimiters inside quoted values. Unknown unmarked secrets cannot be detected reliably; diagnostic export remains a preview draft.
 - Journal files are 0600, directory 0700, owned by current UID. Hold a directory FD, use relative operations, reject symlinks/hardlinks, and recheck directory identity/permissions on append. Directory check and concurrent rename are not atomic, but writes remain relative to the held FD.
 - Bound event count, per-file bytes and file count. Delete the oldest file before descending rotation so retained history is not lost.
+- Ports adds a typed `PortAuditEvent` append overload, separate recent-event/preview APIs and validated7-day/3MiB default retention. Preserve legacy event schema/preview behavior. A partial current JSONL record rejects append; canonical-file retention preflights links/permissions and never scans unrelated filenames. Complete write is not fsync durability. See [Ports contracts](ports.md) for exact fields and safety-action ordering.
 
 ## 4. Validation & Error Matrix
 

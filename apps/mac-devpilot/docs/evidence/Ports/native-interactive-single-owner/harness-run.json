@@ -1,0 +1,13 @@
+{
+  "app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-294a4cfe2d664b9b821893ad2b48dfce/PortsHarness.app",
+  "evidenceDirectory": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-294a4cfe2d664b9b821893ad2b48dfce/evidence",
+  "stderr": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-294a4cfe2d664b9b821893ad2b48dfce/stderr.txt",
+  "interactive": true,
+  "sources": {
+    "Apps/MacDevPilot/ServiceMenuView.swift": "cd297fa4094a8be5d30f1c005f748f0bb3bfa2907d5e03250ea5148f2c602b2e",
+    "Apps/MacDevPilot/SettingsWindowController.swift": "464f101f3091b0779931228643df6493c1ce507eea9995acc37d8ad54d7e0e64",
+    "Apps/MacDevPilot/PortsView.swift": "9e217d161e32185094c6a037ffdc5f709b697e154984f72b4d54b9009c9551c3",
+    "Tests/NativePortsHarness/NativePortsHarness.swift": "ed7480a55fa658ff7dace300d9ff8b8086d610818c0d53f1b1780f7effdef1d3",
+    "Tests/NativePortsHarness/PortsViewModelChecks.swift": "5d8bbf0bf3bb133a2fba49ea9a1c02703c9ea488c0af1d4f71245f832d274178"
+  }
+}

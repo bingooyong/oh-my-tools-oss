@@ -1,0 +1,125 @@
+{
+  "result": "PASS",
+  "recordedAtUTC": "2026-11-11T03:37:57.806429+00:00",
+  "scope": "Menu bar icon replacement only; no Core/service behavior change",
+  "installedPath": "/Applications/MacDevPilot.app",
+  "nativeResource": {
+    "height": 18,
+    "isTemplate": true,
+    "runtime": [
+      {
+        "accessory": true,
+        "bundleURL": "/Applications/MacDevPilot.app",
+        "executableURL": "/Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot",
+        "finishedLaunching": true,
+        "pid": 45787
+      }
+    ],
+    "width": 18
+  },
+  "catalog": [
+    {
+      "AssetType": "Image",
+      "BitsPerComponent": 8,
+      "ColorModel": "Monochrome",
+      "Colorspace": "gray gamma 22",
+      "Compression": "deepmap2",
+      "Encoding": "Gray",
+      "Name": "MenuBarIcon",
+      "NameIdentifier": 24053,
+      "Opaque": false,
+      "PixelHeight": 18,
+      "PixelWidth": 18,
+      "RenditionName": "devpilot-18pt-black@1x.png",
+      "Scale": 1,
+      "SHA1Digest": "C29FFCFA0F7AC1A8B9712AEFC22E8F4E54D08A804B60CCD5BBB21A3DEF0764DC",
+      "SizeOnDisk": 513,
+      "Template Mode": "template"
+    },
+    {
+      "AssetType": "Image",
+      "BitsPerComponent": 8,
+      "ColorModel": "Monochrome",
+      "Colorspace": "gray gamma 22",
+      "Compression": "deepmap2",
+      "Encoding": "Gray",
+      "Name": "MenuBarIcon",
+      "NameIdentifier": 24053,
+      "Opaque": false,
+      "PixelHeight": 36,
+      "PixelWidth": 36,
+      "RenditionName": "devpilot-18pt-black@2x.png",
+      "Scale": 2,
+      "SHA1Digest": "0808FDCB074E14C23A7365EE7C65CFB30D9784E272225DC68726BA740F73B9F5",
+      "SizeOnDisk": 730,
+      "Template Mode": "template"
+    }
+  ],
+  "package": {
+    "path": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Icon-20261111T031642Z/MacDevPilot-0.1.0-macos-universal-icon.zip",
+    "sha256": "efd60ace3d1e8b3fa65949b1a05bf4567ee4b53bece13a0b74b8157d047de4be",
+    "zipIntegrityVerified": true,
+    "installedHashes": {
+      "Contents/MacOS/MacDevPilot": "ac0372cd607c8c16a1ff1cba5b0a593893d8f359eba18b73c36e478a21a99c0b",
+      "Contents/Helpers/DevPilotRunner": "52cf580c7452cca4d92e100fc4e08a9cbf1929e868ba8202dc7341a675387393",
+      "Contents/Resources/Assets.car": "ed5857c2169c6970f849d8de4bb17781c69aa117eba8dc673ae9bee087fda2ec",
+      "Contents/Info.plist": "36d074dc7a6ab3cd44a88415b6f094844108b4312d1ea982249e18c490b3d8f0"
+    }
+  },
+  "rollback": {
+    "bundle": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Icon-20261111T031642Z/rollback/MacDevPilot.app",
+    "preferences": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/Icon-20261111T031642Z/rollback/preferences.plist",
+    "fullPreferencesUnchanged": true,
+    "autoStartColima": false,
+    "autoStartDsh": false
+  },
+  "previousPID": 20050,
+  "previousExit": "Normal Command-Q via CUA; confirmed gone before replacement",
+  "uiObservation": "New instance opened Settings through CUA; live menu-bar glyph screenshot not captured. Template identity/size/representations verified with native Bundle image load and assetutil; design source pixels matched by independent review.",
+  "checks": {
+    "signature": {
+      "command": [
+        "codesign",
+        "--verify",
+        "--deep",
+        "--strict",
+        "/Applications/MacDevPilot.app"
+      ],
+      "exitCode": 0,
+      "output": ""
+    },
+    "helperSmoke": {
+      "command": [
+        "python3",
+        "apps/mac-devpilot/scripts/smoke.py",
+        "--bundle-only",
+        "/Applications/MacDevPilot.app"
+      ],
+      "exitCode": 0,
+      "output": "{\"bundleChecked\": true, \"helperVersion\": \"DevPilotRunner 0.1.0\", \"LSUIElement\": true, \"appLaunched\": false, \"serviceActions\": \"none\", \"uiInteraction\": \"not tested; use the isolated settings harness\"}"
+    },
+    "appArch": {
+      "command": [
+        "lipo",
+        "-archs",
+        "/Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot"
+      ],
+      "exitCode": 0,
+      "output": "x86_64 arm64"
+    },
+    "runnerArch": {
+      "command": [
+        "lipo",
+        "-archs",
+        "/Applications/MacDevPilot.app/Contents/Helpers/DevPilotRunner"
+      ],
+      "exitCode": 0,
+      "output": "x86_64 arm64"
+    }
+  },
+  "review": ".trellis/tasks/11-11-devpilot-menubar-icon/review.md",
+  "businessServicesMutated": false,
+  "loginRegistrationChanged": false,
+  "committed": false,
+  "published": false
+}

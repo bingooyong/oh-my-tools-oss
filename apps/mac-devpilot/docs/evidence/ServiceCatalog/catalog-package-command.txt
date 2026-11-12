@@ -1,0 +1,66 @@
+{"bundleChecked": true, "helperVersion": "DevPilotRunner 0.1.0", "LSUIElement": true, "appLaunched": false, "serviceActions": "none", "uiInteraction": "not tested; use the isolated settings harness"}
+created: /Users/example/Downloads/DevPilot-0.1.0-20261112T020926Z/MacDevPilot-0.1.0-macos-universal.dmg
+正在检查“Protective Master Boot Record（MBR：0）”的校验和…
+Protective Master Boot Record（MBR：0）：已验证CRC32 $CCEEA3CB
+正在检查“GPT Header（Primary GPT Header：1）”的校验和…
+    GPT Header（Primary GPT Header：1）：已验证CRC32 $CBB53ABB
+正在检查“GPT Partition Data（Primary GPT Table：2）”的校验和…
+GPT Partition Data（Primary GPT Table：已验证CRC32 $B1700081
+正在检查“（Apple_Free：3）”的校验和…
+                      （Apple_Free：3）：已验证CRC32 $00000000
+正在检查“disk image（Apple_HFS：4）”的校验和…
+             disk image（Apple_HFS：4）：已验证CRC32 $EEEDB7B8
+正在检查“（Apple_Free：5）”的校验和…
+                      （Apple_Free：5）：已验证CRC32 $00000000
+正在检查“GPT Partition Data（Backup GPT Table：6）”的校验和…
+GPT Partition Data（Backup GPT Table：：已验证CRC32 $B1700081
+正在检查“GPT Header（Backup GPT Header：7）”的校验和…
+     GPT Header（Backup GPT Header：7）：已验证CRC32 $934E2B39
+已验证CRC32 $C0595262
+hdiutil: verify: checksum of "/Users/example/Downloads/DevPilot-0.1.0-20261112T020926Z/MacDevPilot-0.1.0-macos-universal.dmg" is VALID
+"disk6" ejected.
+{
+  "result": "PASS",
+  "createdAtUTC": "20261112T020926Z",
+  "app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ServiceCatalog-20261112T020926Z/payload/MacDevPilot.app",
+  "releaseDirectory": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ServiceCatalog-20261112T020926Z",
+  "deliveryDirectory": "/Users/example/Downloads/DevPilot-0.1.0-20261112T020926Z",
+  "dmg": "/Users/example/Downloads/DevPilot-0.1.0-20261112T020926Z/MacDevPilot-0.1.0-macos-universal.dmg",
+  "checksums": {
+    "INSTALL.md": "b0b1a187798849f72ad164f58d8902c0ea67b3f02871b7e1d675bb764b154657",
+    "MacDevPilot-0.1.0-macos-universal.dmg": "a1bf6f23b00369d7ce4778312fe6d7b3572c6b1ea9b5ca88898b9f315c88a0c1",
+    "MacDevPilot-Service-Configuration-AI-Prompt.md": "6e6803a2a31b81397ccb9383e7e65a1780d74ab3c655feca5c5251a0603584f7",
+    "SERVICE-CATALOG.md": "1ddc3c5a7596ce2ba393f30fc2e403cd641b3420b850476d3f3cc8405bcf4dd1",
+    "devpilot.example.yaml": "590944f1550aa0e0be1e05de9ec27df632b9416524636570c2261db65944d24d"
+  },
+  "executables": {
+    "Contents/MacOS/MacDevPilot": {
+      "architectures": [
+        "x86_64",
+        "arm64"
+      ],
+      "sha256": "685690dcc9a303e0b0ca43b13b2b363307e38a930c09cda4b6302fe1db47e6ce"
+    },
+    "Contents/Helpers/DevPilotRunner": {
+      "architectures": [
+        "x86_64",
+        "arm64"
+      ],
+      "sha256": "6ce8592f92ddd51ac56bcb23f18cbcd3f4218b1c16adab278d4039cbcf33d81a"
+    }
+  },
+  "payloadNames": [
+    "Applications",
+    "INSTALL.md",
+    "MacDevPilot-Service-Configuration-AI-Prompt.md",
+    "MacDevPilot.app",
+    "SERVICE-CATALOG.md",
+    "devpilot.example.yaml"
+  ],
+  "dmgVerified": true,
+  "readOnlyMountVerified": true,
+  "mountedBundleMatchesStage": true,
+  "signature": "ad-hoc",
+  "notarized": false,
+  "privateConfigurationIncluded": false
+}

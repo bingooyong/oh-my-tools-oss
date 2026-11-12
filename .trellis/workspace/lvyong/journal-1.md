@@ -242,3 +242,94 @@ Implemented and verified Colima/dsh Start/Stop, reliable native Settings, login/
 ### Next Steps
 
 - Use installed App; full generic Runner/IPC/YAML gates and native menu/VoiceOver/Intel/real-login interaction remain pending.
+
+
+## Session 8: DevPilot Ports planning and source audit
+<!-- trellis-session: v=2 fp=51355ef6e5722dd0 -->
+
+**Date**: 2026-11-10
+**Task**: DevPilot Ports planning and source audit
+**Package**: mac-devpilot
+**Branch**: `main`
+
+### Summary
+
+Planned native TCP listener management from supplied PRD/SDD; user chose default read-only termination. Created eight children, reused DP-06, froze compatibility/privacy/audit/storage contracts; planning awaits final implementation approval.
+
+### Main Changes
+
+- Added parent PRD/design/ui-design/implementation/DAG/ADR008,12-requirement16-gate matrix and official macOS/lsof research; preserved four existing dirty files.
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] Planning only:10 task contexts valid, DAG acyclic, source snapshot matches, independent critic OKAY. No product tests/builds or real service actions.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- After user approves the final plan, start PORT-02 models/parser; use existing safe fixture and no production service mutations.
+
+
+## Session 9: Ports local release and menu icon design
+<!-- trellis-session: v=2 fp=5431ea06ab9b4157 -->
+
+**Date**: 2026-11-11
+**Task**: Ports local release and menu icon design
+**Package**: mac-devpilot
+**Branch**: `feat/devpilot-ports`
+
+### Summary
+
+Completed Ports local release, native acceptance, packaging/install with rollback, and 11 task archives; created requested D-shaped menu icon design only.
+
+### Main Changes
+
+- Installed Release universal MacDevPilot 0.1.0 at /Applications/MacDevPilot.app; preserved complete preferences and private rollback.
+- Archived 11 Ports task records with --no-commit; original broader product tasks remain active.
+- User deferred actual VoiceOver announcement acceptance; G16b stays DEFERRED-user.
+- Designed D-shaped console menu icon: 18/16pt SVG, black/white 1x/2x PNG, and contextual mockup; no product replacement.
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] 393 Core tests / 38 suites, four build combinations, real owned TERM/private-tmux integration, and current mandatory native gates PASS; source hashes unchanged.
+- [OK] Universal package/install signature, architectures, licenses, helper refusal, ZIP/hash and preference preservation PASS; 94 document links and 11 archived contexts PASS.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Optional later icon implementation after user reviews design; VoiceOver, Intel/macOS14 runtime and actual login registration remain separately unverified.
+
+
+## Session 10: Generic service catalog and shareable DMG delivered
+<!-- trellis-session: v=2 fp=2074d4b2a03e928a -->
+
+**Date**: 2026-11-12
+**Task**: Generic service catalog and shareable DMG delivered
+**Package**: mac-devpilot
+**Branch**: `feat/devpilot-ports`
+
+### Summary
+
+Completed service catalog task and archived without commit; preserved mixed worktree. Installed universal DevPilot at /Applications/MacDevPilot.app with unchanged configuration/runtime files and complete preferences; auto-start false. Delivered verified DMG, standalone AI configuration prompt, INSTALL and example YAML in Downloads. 462 tests/44 suites, Debug/Release arm64+x86_64, real isolated managed lifecycle, synthetic native settings/Ports, codec/static/bundle/helper/DMG checks pass. Exact CUA/Intel/VoiceOver and POSIX/log ancestor limitations recorded; no real service actions or publication.
+
+### Git Commits
+
+(No commits - planning session)
+
+### Status
+
+[OK] **Completed**

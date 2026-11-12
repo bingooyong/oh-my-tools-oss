@@ -2,6 +2,18 @@ internal import CYaml
 import Foundation
 import Yams
 
+/// Display-only metadata. It is never a partially accepted executable service definition.
+public struct UnsupportedServiceSummary: Equatable, Sendable, Identifiable {
+  public let id: String
+  public let name: String
+  public let kind: String
+}
+
+public struct ConfigurationDocumentInspection: Equatable, Sendable {
+  public let schemaVersion: Int
+  public let services: [UnsupportedServiceSummary]
+}
+
 public enum ConfigurationCodec {
   fileprivate static let maximumInputBytes = 1_048_576
   fileprivate static let maximumEvents = 50_000
@@ -38,6 +50,45 @@ public enum ConfigurationCodec {
     }
   }
 
+  /// Inspect only bounded labels after the same YAML preflight as strict decoding.
+  /// Unknown drivers/versions can be shown read-only without admitting their command fields.
+  public static func inspectDocument(_ data: Data) throws -> ConfigurationDocumentInspection {
+    try YAMLInputPreflight.validate(data)
+    do {
+      let parser = try Parser(yaml: data, resolver: .default, encoding: .utf8)
+      return try withExtendedLifetime(parser) {
+        guard let node = try parser.singleRoot(), node.mapping != nil else {
+          throw ConfigurationError.decodingFailed
+        }
+        try validate(node: node, depth: 0)
+        guard let version = node["schemaVersion"]?.int else {
+          throw ConfigurationError.decodingFailed
+        }
+        guard let services = node["services"]?.sequence, services.count <= 1_000 else {
+          if node["services"] == nil {
+            return ConfigurationDocumentInspection(schemaVersion: version, services: [])
+          }
+          throw ConfigurationError.decodingFailed
+        }
+        var ids = Set<String>()
+        let summaries = try services.map { entry -> UnsupportedServiceSummary in
+          guard entry.mapping != nil, let id = entry["id"]?.string,
+            CatalogStorageValidation.validIdentifier(id), ids.insert(id).inserted,
+            let kind = entry["kind"]?.string, CatalogStorageValidation.validIdentifier(kind),
+            let name = entry["name"]?.string, (1...256).contains(name.utf8.count),
+            !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+          else { throw ConfigurationError.decodingFailed }
+          return UnsupportedServiceSummary(id: id, name: name, kind: kind)
+        }
+        return ConfigurationDocumentInspection(schemaVersion: version, services: summaries)
+      }
+    } catch let error as ConfigurationError {
+      throw error
+    } catch {
+      throw ConfigurationError.decodingFailed
+    }
+  }
+
   private static func validate(node: Node, depth: Int) throws {
     guard depth <= maximumDepth else { throw ConfigurationError.inputTooComplex }
     guard node.anchor == nil else { throw ConfigurationError.unsupportedYAMLConstruct }
@@ -52,10 +103,12 @@ public enum ConfigurationCodec {
         try validate(node: child, depth: depth + 1)
       }
     case .mapping(let mapping):
+      var keys = Set<String>()
       for pair in mapping {
-        guard case .scalar = pair.key, pair.key.tag == Tag(.str) else {
+        guard case .scalar = pair.key, pair.key.tag == Tag(.str), let key = pair.key.string else {
           throw ConfigurationError.unsupportedYAMLConstruct
         }
+        guard keys.insert(key).inserted else { throw ConfigurationError.duplicateYAMLKey }
         try validate(node: pair.key, depth: depth + 1)
         try validate(node: pair.value, depth: depth + 1)
       }

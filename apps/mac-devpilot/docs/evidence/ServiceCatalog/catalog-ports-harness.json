@@ -1,0 +1,39 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/scripts/verify-ports-ui.py",
+    "--output-dir",
+    "apps/mac-devpilot/build/evidence/catalog-ports-ui"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-12T02:01:23.813690+00:00",
+  "durationSeconds": 18.674,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/catalog-ports-harness.txt",
+  "outputSHA256": "a6c05c1f1c78e56f8d73534d32a5a3e9d663d855bb0396242370292cf3d8cc6c",
+  "outputTail": [
+    "      \"confirmed-action-survives-hide-once\",",
+    "      \"changed-socket-refuses-preparation\",",
+    "      \"details-demand-and-late-selection\",",
+    "      \"favorites-settings-and-stale-state\",",
+    "      \"settings-conflict-and-explicit-recovery\",",
+    "      \"conflict-details-and-multiple-occupants\",",
+    "      \"conflict-navigation-cancellation\"",
+    "    ],",
+    "    \"nativeButtonHitTest\": true,",
+    "    \"nativeCancelFocus\": true,",
+    "    \"nativeChecksPassed\": true,",
+    "    \"nativeConfirmAndCancel\": true,",
+    "    \"previewCount\": 9,",
+    "    \"realServiceActions\": false,",
+    "    \"schemaVersion\": 1,",
+    "    \"status\": \"AUTOMATED_CHECKS_PASS_INTERACTION_PENDING\",",
+    "    \"syntheticOnly\": true,",
+    "    \"voiceOverVerified\": false",
+    "  }",
+    "}"
+  ]
+}

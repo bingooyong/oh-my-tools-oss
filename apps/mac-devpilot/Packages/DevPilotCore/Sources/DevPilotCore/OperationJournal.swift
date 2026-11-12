@@ -49,7 +49,7 @@ public enum OperationJournalError: Error, Equatable, Sendable {
   case invalidStorage, unsafeStorage, ioFailed
 }
 
-public actor OperationJournal {
+public actor OperationJournal: PortAuditRecording {
   private let directoryURL: URL
   private let directoryFD: Int32
   private let directoryDevice: UInt64
@@ -59,6 +59,12 @@ public actor OperationJournal {
   private let maximumFiles: Int
   private let redactor: DiagnosticRedactor
   private var events: [OperationDiagnosticEvent] = []
+  private var portEvents: [PortAuditEvent] = []
+  private var retentionPolicy = PortAuditRetentionPolicy()
+
+  private var effectiveMaximumFileBytes: Int {
+    min(maximumFileBytes, retentionPolicy.maximumBytes / maximumFiles)
+  }
 
   public init(
     directory: URL, knownSecrets: [String] = [], maximumInMemoryEvents: Int = 100,
@@ -82,18 +88,112 @@ public actor OperationJournal {
   deinit { _ = close(directoryFD) }
 
   public func append(_ event: OperationDiagnosticEvent) throws {
-    try validateDirectoryIdentity()
     let sanitized = sanitize(event)
     let data: Data
     do {
       data = try makeEncoder().encode(sanitized) + Data([10])
     } catch { throw OperationJournalError.ioFailed }
-    guard data.count <= maximumFileBytes else { throw OperationJournalError.invalidStorage }
-    try rotateIfNeeded(forAdditionalBytes: data.count)
-    try Self.append(data, directoryFD: directoryFD)
+    try persist(data)
     events.append(sanitized)
     if events.count > maximumInMemoryEvents {
       events.removeFirst(events.count - maximumInMemoryEvents)
+    }
+  }
+
+  /// The complete write must return before the caller proceeds with any action.
+  /// Result-write failure is reported to the caller; this journal never retries an action.
+  public func append(_ event: PortAuditEvent) throws {
+    guard event.isValid else { throw OperationJournalError.invalidStorage }
+    let data: Data
+    do {
+      data = try makeEncoder().encode(event) + Data([10])
+    } catch { throw OperationJournalError.invalidStorage }
+    try persist(data)
+    portEvents.append(event)
+    if portEvents.count > maximumInMemoryEvents {
+      portEvents.removeFirst(portEvents.count - maximumInMemoryEvents)
+    }
+  }
+
+  public func recentPortEvents() -> [PortAuditEvent] { portEvents }
+
+  /// Apply the current settings and write in one actor turn. A policy failure
+  /// cannot leave a successful intent for the action controller to consume.
+  public func append(_ event: PortAuditEvent, retentionPolicy: PortAuditRetentionPolicy) throws {
+    guard event.isValid else { throw OperationJournalError.invalidStorage }
+    try applyRetentionPolicy(retentionPolicy)
+    try append(event)
+  }
+
+  /// Separate preview preserves the schema and behavior of the original diagnostic preview.
+  public func portPreview() -> DiagnosticPreview {
+    let lines = portEvents.compactMap { event -> String? in
+      guard let data = try? makeEncoder().encode(event) else { return nil }
+      return String(data: data, encoding: .utf8)
+    }
+    return DiagnosticPreview(text: lines.joined(separator: "\n") + (lines.isEmpty ? "" : "\n"))
+  }
+
+  /// Applies only to this journal's fixed current.jsonl / journal-1...15.jsonl names.
+  /// File modification times govern disk retention; arbitrary event dates cannot retain files.
+  public func applyRetentionPolicy(_ policy: PortAuditRetentionPolicy, now: Date = Date()) throws {
+    guard policy.isValid, now.timeIntervalSince1970.isFinite else {
+      throw OperationJournalError.invalidStorage
+    }
+    try validateDirectoryIdentity()
+    try prune(policy: policy, now: now, reservingBytes: 0)
+    retentionPolicy = policy
+    let earliest = now.addingTimeInterval(-Double(policy.days) * 86_400)
+    events.removeAll { $0.timestamp < earliest }
+    portEvents.removeAll { $0.timestamp < earliest }
+  }
+
+  private func persist(_ data: Data) throws {
+    try validateDirectoryIdentity()
+    guard data.count <= effectiveMaximumFileBytes else {
+      throw OperationJournalError.invalidStorage
+    }
+    // Validate every owned name before deleting anything or appending. Reserve the
+    // complete next record so successful appends cannot exceed the total byte budget.
+    try prune(policy: retentionPolicy, now: Date(), reservingBytes: data.count)
+    try rotateIfNeeded(forAdditionalBytes: data.count)
+    try Self.append(data, directoryFD: directoryFD)
+  }
+
+  private struct FileRecord {
+    let name: String
+    let size: Int
+    let modifiedAt: Date
+  }
+
+  private static var ownedFileNames: [String] {
+    ["current.jsonl"] + (1..<16).map { "journal-\($0).jsonl" }
+  }
+
+  private func prune(policy: PortAuditRetentionPolicy, now: Date, reservingBytes: Int) throws {
+    let files = try Self.ownedFileNames.compactMap {
+      try Self.fileRecord(named: $0, directoryFD: directoryFD)
+    }
+    let earliest = now.addingTimeInterval(-Double(policy.days) * 86_400)
+    var retained: [FileRecord] = []
+    for file in files {
+      if file.modifiedAt < earliest {
+        try Self.removeIfPresent(named: file.name, directoryFD: directoryFD)
+      } else {
+        retained.append(file)
+      }
+    }
+    // Oldest first; the current file is retained last when timestamps tie.
+    retained.sort {
+      if $0.modifiedAt != $1.modifiedAt { return $0.modifiedAt < $1.modifiedAt }
+      if $0.name == "current.jsonl" { return false }
+      if $1.name == "current.jsonl" { return true }
+      return $0.name.localizedStandardCompare($1.name) == .orderedDescending
+    }
+    var total = retained.reduce(UInt64(0)) { $0 + UInt64($1.size) } + UInt64(reservingBytes)
+    for file in retained where total > UInt64(policy.maximumBytes) {
+      try Self.removeIfPresent(named: file.name, directoryFD: directoryFD)
+      total -= UInt64(file.size)
     }
   }
 
@@ -124,7 +224,7 @@ public actor OperationJournal {
 
   private func rotateIfNeeded(forAdditionalBytes count: Int) throws {
     let size = try Self.fileSize(named: "current.jsonl", directoryFD: directoryFD)
-    guard size + count > maximumFileBytes, size > 0 else { return }
+    guard size + count > effectiveMaximumFileBytes, size > 0 else { return }
     if maximumFiles == 1 {
       try Self.removeIfPresent(named: "current.jsonl", directoryFD: directoryFD)
       return
@@ -211,23 +311,32 @@ public actor OperationJournal {
   }
 
   private static func fileSize(named name: String, directoryFD: Int32) throws -> Int {
+    try fileRecord(named: name, directoryFD: directoryFD)?.size ?? 0
+  }
+
+  private static func fileRecord(named name: String, directoryFD: Int32) throws -> FileRecord? {
     var status = stat()
     if fstatat(directoryFD, name, &status, AT_SYMLINK_NOFOLLOW) != 0 {
-      if errno == ENOENT { return 0 }
+      if errno == ENOENT { return nil }
       throw OperationJournalError.ioFailed
     }
     guard (status.st_mode & S_IFMT) == S_IFREG, status.st_nlink == 1,
-      status.st_uid == getuid(), (status.st_mode & 0o777) == 0o600
+      status.st_uid == getuid(), (status.st_mode & 0o777) == 0o600,
+      (0...16_777_216).contains(status.st_size)
     else {
       throw OperationJournalError.unsafeStorage
     }
-    return Int(status.st_size)
+    return FileRecord(
+      name: name, size: Int(status.st_size),
+      modifiedAt: Date(
+        timeIntervalSince1970: Double(status.st_mtimespec.tv_sec)
+          + Double(status.st_mtimespec.tv_nsec) / 1_000_000_000))
   }
 
   private static func append(_ data: Data, directoryFD: Int32) throws {
     try validateFile(named: "current.jsonl", directoryFD: directoryFD, allowMissing: true)
     let fd = openat(
-      directoryFD, "current.jsonl", O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+      directoryFD, "current.jsonl", O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
     guard fd >= 0 else { throw OperationJournalError.unsafeStorage }
     defer { _ = close(fd) }
     var status = stat()
@@ -237,6 +346,14 @@ public actor OperationJournal {
       throw OperationJournalError.unsafeStorage
     }
     guard fchmod(fd, 0o600) == 0 else { throw OperationJournalError.ioFailed }
+    if status.st_size > 0 {
+      var finalByte: UInt8 = 0
+      guard pread(fd, &finalByte, 1, status.st_size - 1) == 1 else {
+        throw OperationJournalError.ioFailed
+      }
+      // A prior partial write/crash must not be joined to a new successful intent.
+      guard finalByte == 10 else { throw OperationJournalError.unsafeStorage }
+    }
     try data.withUnsafeBytes { bytes in
       guard var address = bytes.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
         throw OperationJournalError.ioFailed
@@ -244,6 +361,7 @@ public actor OperationJournal {
       var remaining = bytes.count
       while remaining > 0 {
         let result = write(fd, address, remaining)
+        if result < 0 && errno == EINTR { continue }
         guard result > 0 else { throw OperationJournalError.ioFailed }
         remaining -= result
         address = address.advanced(by: result)

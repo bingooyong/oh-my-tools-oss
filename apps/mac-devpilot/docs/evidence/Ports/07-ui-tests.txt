@@ -1,0 +1,189 @@
+Building for debugging...
+[Computing dependencies]
+[1 / 1]
+[2 / 11] DevPilotCore
+[4 / 13] DevPilotCore
+[10 / 15] DevPilotCore
+[12 / 17] DevPilotCore-product
+[12 / 17] DevPilotCoreTests-product
+[15 / 18] DevPilotCoreTests-product
+[19 / 21] DevPilotCoreTests-product
+Build complete! (4.96秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Known service port routes" started.
+◇ Test samePortAndNameDoNotProveAssociation() started.
+✔ Test samePortAndNameDoNotProveAssociation() passed after 0.001 seconds.
+◇ Test exactFreshProofLabelsExternalAndPreservesTargetScope() started.
+✔ Test exactFreshProofLabelsExternalAndPreservesTargetScope() passed after 0.001 seconds.
+◇ Test secondaryPortScopeKeepsTheVerifiedListenerOnTheServiceRoute() started.
+✔ Test secondaryPortScopeKeepsTheVerifiedListenerOnTheServiceRoute() passed after 0.001 seconds.
+◇ Test foregroundSiblingOnAnotherPortCannotFallThroughToGenericTermination() started.
+✔ Test foregroundSiblingOnAnotherPortCannotFallThroughToGenericTermination() passed after 0.001 seconds.
+◇ Test siblingUIDAndOptionalIdentityMismatchStayProtected() started.
+✔ Test siblingUIDAndOptionalIdentityMismatchStayProtected() passed after 0.001 seconds.
+◇ Test failedVerificationDoesNotProtectEveryUnrelatedNodeProcess() started.
+✔ Test failedVerificationDoesNotProtectEveryUnrelatedNodeProcess() passed after 0.001 seconds.
+◇ Test invalidVerifiedFootprintCannotGrantAServiceRoute() started.
+✔ Test invalidVerifiedFootprintCannotGrantAServiceRoute() passed after 0.001 seconds.
+◇ Test unverifiedKnownCandidateNeverFallsBackToGenericTermination() started.
+✔ Test unverifiedKnownCandidateNeverFallsBackToGenericTermination() passed after 0.001 seconds.
+◇ Test mismatchInUIDDescriptorOrPIDRemainsProtected() started.
+✔ Test mismatchInUIDDescriptorOrPIDRemainsProtected() passed after 0.001 seconds.
+◇ Test busyAndInvalidConfigurationKeepServiceProtected() started.
+✔ Test busyAndInvalidConfigurationKeepServiceProtected() passed after 0.001 seconds.
+◇ Test containerProxyNamesOnlyRestrictAndNeverCallServiceVerifier() started.
+✔ Test containerProxyNamesOnlyRestrictAndNeverCallServiceVerifier() passed after 0.001 seconds.
+◇ Test partialStaleAndScopeMismatchFailClosedWithoutVerification() started.
+✔ Test partialStaleAndScopeMismatchFailClosedWithoutVerification() passed after 0.001 seconds.
+◇ Test unrelatedTargetNeedsNoDshQueryEvenWhenDshConfigurationIsInvalid() started.
+✔ Test unrelatedTargetNeedsNoDshQueryEvenWhenDshConfigurationIsInvalid() passed after 0.001 seconds.
+◇ Test signaturesAreStableAndChangeWithConfigurationOrVerifiedIdentity() started.
+✔ Test signaturesAreStableAndChangeWithConfigurationOrVerifiedIdentity() passed after 0.001 seconds.
+✔ Suite "Known service port routes" passed after 0.008 seconds.
+◇ Suite "Ports typed audit and bounded retention" started.
+◇ Test newAuditRoundTripsAllFieldsWithoutLegacyPayloadSlots() started.
+✔ Test newAuditRoundTripsAllFieldsWithoutLegacyPayloadSlots() passed after 0.014 seconds.
+◇ Test refusalBeforeIdentityIncludesExplicitNullFields() started.
+✔ Test refusalBeforeIdentityIncludesExplicitNullFields() passed after 0.003 seconds.
+◇ Test invalidIntentAndArbitrarySecretStringsNeverReachStorageOrPreview() started.
+✔ Test invalidIntentAndArbitrarySecretStringsNeverReachStorageOrPreview() passed after 0.001 seconds.
+◇ Test serviceIntentRequiresKnownAssociationAndForceCanOnlyBeRefused() started.
+✔ Test serviceIntentRequiresKnownAssociationAndForceCanOnlyBeRefused() passed after 0.001 seconds.
+◇ Test legacySchemaAndPreviewRemainCompatibleWhenEventsInterleave() started.
+✔ Test legacySchemaAndPreviewRemainCompatibleWhenEventsInterleave() passed after 0.004 seconds.
+◇ Test capacityFailureDoesNotPublishAnUnwrittenIntent() started.
+✔ Test capacityFailureDoesNotPublishAnUnwrittenIntent() passed after 0.001 seconds.
+◇ Test failedResultAppendKeepsExactlyThePreviouslyWrittenIntent() started.
+✔ Test failedResultAppendKeepsExactlyThePreviouslyWrittenIntent() passed after 0.001 seconds.
+◇ Test previousPartialRecordIsPreservedAndCannotJoinANewIntent() started.
+✔ Test previousPartialRecordIsPreservedAndCannotJoinANewIntent() passed after 0.001 seconds.
+◇ Test unknownAuditSchemaOrActionIsRejectedOnDecode() started.
+✔ Test unknownAuditSchemaOrActionIsRejectedOnDecode() passed after 0.001 seconds.
+◇ Test newEventsRotateWithPrivatePermissionsAndBoundedMemory() started.
+✔ Test newEventsRotateWithPrivatePermissionsAndBoundedMemory() passed after 0.004 seconds.
+◇ Test retentionRemovesOnlyExpiredCanonicalFiles() started.
+✔ Test retentionRemovesOnlyExpiredCanonicalFiles() passed after 0.002 seconds.
+◇ Test retentionBoundsTotalOwnedBytesAndRetainsNewestHistory() started.
+✔ Test retentionBoundsTotalOwnedBytesAndRetainsNewestHistory() passed after 0.005 seconds.
+◇ Test invalidRetentionPolicyDoesNotDeleteOrChangeFiles() started.
+✔ Test invalidRetentionPolicyDoesNotDeleteOrChangeFiles() passed after 0.001 seconds.
+◇ Test retentionPreflightsAllOwnedNamesBeforeDeletingAnyExpiredFile() started.
+✔ Test retentionPreflightsAllOwnedNamesBeforeDeletingAnyExpiredFile() passed after 0.001 seconds.
+◇ Test retentionRejectsHardLinksAndChangedDirectoryIdentity() started.
+✔ Test retentionRejectsHardLinksAndChangedDirectoryIdentity() passed after 0.002 seconds.
+✔ Suite "Ports typed audit and bounded retention" passed after 0.048 seconds.
+◇ Suite "shared scoped listener inventory" started.
+◇ Test freshBarrierWaitsForScanStartedAfterItsInvocation() started.
+✔ Test freshBarrierWaitsForScanStartedAfterItsInvocation() passed after 0.006 seconds.
+◇ Test concurrentFreshConsumersShareTheNextFlight() started.
+✔ Test concurrentFreshConsumersShareTheNextFlight() passed after 0.006 seconds.
+◇ Test cancelledFreshWaiterDoesNotCancelDisplayOrLaunchUnneededNextScan() started.
+✔ Test cancelledFreshWaiterDoesNotCancelDisplayOrLaunchUnneededNextScan() passed after 0.006 seconds.
+◇ Test laterFreshBoundaryDoesNotJoinAnAlreadyStartedFreshFlight() started.
+✔ Test laterFreshBoundaryDoesNotJoinAnAlreadyStartedFreshFlight() passed after 0.005 seconds.
+◇ Test freshWaiterSurvivesCancelledPreviousFlightAndIgnoresItsLateSuccess() started.
+✔ Test freshWaiterSurvivesCancelledPreviousFlightAndIgnoresItsLateSuccess() passed after 0.009 seconds.
+◇ Test cancellationOfLastFreshConsumerReclaimsItsFlight() started.
+✔ Test cancellationOfLastFreshConsumerReclaimsItsFlight() passed after 0.005 seconds.
+◇ Test freshWaitersShareExistingBoundsAndPreserveFailureEvidence() started.
+✔ Test freshWaitersShareExistingBoundsAndPreserveFailureEvidence() passed after 0.008 seconds.
+◇ Test defaultFreshBarrierRequiresAdvancingGenerationAndNewSnapshotID() started.
+✔ Test defaultFreshBarrierRequiresAdvancingGenerationAndNewSnapshotID() passed after 0.001 seconds.
+◇ Test freshBarrierRejectsInvalidScopeAndCancelledCallersWithoutScanning() started.
+✔ Test freshBarrierRejectsInvalidScopeAndCancelledCallersWithoutScanning() passed after 0.001 seconds.
+◇ Test joinsSameScopeAndPublishesBeforeResumingWaiters() started.
+✔ Test joinsSameScopeAndPublishesBeforeResumingWaiters() passed after 0.003 seconds.
+◇ Test dismissingOneConsumerDoesNotCancelAnExplicitAction() started.
+✔ Test dismissingOneConsumerDoesNotCancelAnExplicitAction() passed after 0.003 seconds.
+◇ Test lastCancellationAndImmediateReopenWaitForTeardownThenRetry() started.
+✔ Test lastCancellationAndImmediateReopenWaitForTeardownThenRetry() passed after 0.009 seconds.
+◇ Test scopesNeverOverwriteEachOtherEvenWhenTheyCompleteOutOfOrder() started.
+✔ Test scopesNeverOverwriteEachOtherEvenWhenTheyCompleteOutOfOrder() passed after 0.006 seconds.
+◇ Test freshFailureNeverReturnsGoodCachedRowsAsActionEvidence() started.
+✔ Test freshFailureNeverReturnsGoodCachedRowsAsActionEvidence() passed after 0.001 seconds.
+◇ Test invalidScopeAndCancelledCallerDoNotStartScans() started.
+✔ Test invalidScopeAndCancelledCallerDoNotStartScans() passed after 0.001 seconds.
+◇ Test scannerScopeMismatchIsRejectedAndPublishedAsFailure() started.
+✔ Test scannerScopeMismatchIsRejectedAndPublishedAsFailure() passed after 0.001 seconds.
+◇ Test cacheIsBoundedAndLocalQueriesDoNotEvictFullInventory() started.
+✔ Test cacheIsBoundedAndLocalQueriesDoNotEvictFullInventory() passed after 0.001 seconds.
+◇ Test boundsConcurrentScopesAndWaitersWithoutLaunchingExtras() started.
+✔ Test boundsConcurrentScopesAndWaitersWithoutLaunchingExtras() passed after 0.006 seconds.
+✔ Suite "shared scoped listener inventory" passed after 0.078 seconds.
+◇ Suite "Safe process termination" started.
+◇ Test disabledPolicyRefusesBeforeNativeQuery() started.
+✔ Test disabledPolicyRefusesBeforeNativeQuery() passed after 0.001 seconds.
+◇ Test forceKillIsNeverAnAction() started.
+✔ Test forceKillIsNeverAnAction() passed after 0.001 seconds.
+✔ Suite "Safe process termination" passed after 0.001 seconds.
+◇ Suite "Service dashboard" started.
+◇ Test initializationDoesNotQueryOrStartServices() started.
+✔ Test initializationDoesNotQueryOrStartServices() passed after 0.001 seconds.
+◇ Test missingColimaDoesNotSuppressIndependentDshEvidence() started.
+✔ Test missingColimaDoesNotSuppressIndependentDshEvidence() passed after 0.001 seconds.
+◇ Test overlappingRefreshesShareEachQuery() started.
+✔ Test overlappingRefreshesShareEachQuery() passed after 0.001 seconds.
+◇ Test closingMenuDiscardsLatePollingResultsAndStopsPolling() started.
+✔ Test closingMenuDiscardsLatePollingResultsAndStopsPolling() passed after 0.001 seconds.
+◇ Test closingMenuDoesNotCancelExplicitStartOrOverwriteItsProgress() started.
+✔ Test closingMenuDoesNotCancelExplicitStartOrOverwriteItsProgress() passed after 0.001 seconds.
+◇ Test reopeningMenuRetriesQueriesStillFinishingCancellation() started.
+✔ Test reopeningMenuRetriesQueriesStillFinishingCancellation() passed after 0.001 seconds.
+◇ Test failedStartKeepsTypedErrorAndFreshStatus() started.
+✔ Test failedStartKeepsTypedErrorAndFreshStatus() passed after 0.001 seconds.
+◇ Test unknownChecksAreRetainedWithoutEnablingStart() started.
+✔ Test unknownChecksAreRetainedWithoutEnablingStart() passed after 0.001 seconds.
+◇ Test colimaStopSharesOneOperationAndRejectsOpposingStart() started.
+✔ Test colimaStopSharesOneOperationAndRejectsOpposingStart() passed after 0.001 seconds.
+◇ Test dshStartRequiresDefinitiveAbsenceAndDoesNotOverlapOrDuplicate() started.
+✔ Test dshStartRequiresDefinitiveAbsenceAndDoesNotOverlapOrDuplicate() passed after 0.001 seconds.
+◇ Test dshStopNeedsExplicitConfirmationAndUsesCurrentConfiguration() started.
+✔ Test dshStopNeedsExplicitConfirmationAndUsesCurrentConfiguration() passed after 0.001 seconds.
+◇ Test portsReservationSharesDshLaneWithoutPublishingCardConfirmation() started.
+✔ Test portsReservationSharesDshLaneWithoutPublishingCardConfirmation() passed after 0.001 seconds.
+◇ Test cancellingHeldStopPreparationCannotPresentLateConfirmation() started.
+✔ Test cancellingHeldStopPreparationCannotPresentLateConfirmation() passed after 0.001 seconds.
+◇ Test hiddenComponentsAreNotPolledAndHidingDoesNotStopAnything() started.
+✔ Test hiddenComponentsAreNotPolledAndHidingDoesNotStopAnything() passed after 0.001 seconds.
+◇ Test startupRunsOnceAndHonorsOptInsIndependentlyOfDisplay() started.
+✔ Test startupRunsOnceAndHonorsOptInsIndependentlyOfDisplay() passed after 0.001 seconds.
+◇ Test defaultStartupDoesNothingAndChangingPreferencesDoesNotStartImmediately() started.
+✔ Test defaultStartupDoesNothingAndChangingPreferencesDoesNotStartImmediately() passed after 0.001 seconds.
+◇ Test startupSkipsExistingServicesAndRejectsInvalidDshConfiguration() started.
+✔ Test startupSkipsExistingServicesAndRejectsInvalidDshConfiguration() passed after 0.001 seconds.
+◇ Test cancelledMenuJoinerCannotCancelStartupOwnersRefresh() started.
+✔ Test cancelledMenuJoinerCannotCancelStartupOwnersRefresh() passed after 0.001 seconds.
+◇ Test startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) started.
+◇ Test case passing 1 argument cancelMenu → false to startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) started.
+◇ Test case passing 1 argument cancelMenu → true to startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) started.
+✔ Test startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:) with 2 test cases passed after 0.002 seconds.
+✔ Suite "Service dashboard" passed after 0.010 seconds.
+◇ Suite "Controlled maintenance tool discovery" started.
+◇ Test knownUserDirectoriesAndStableNvmVersionsAreDiscoveredWithoutShellEnvironment() started.
+✔ Test knownUserDirectoriesAndStableNvmVersionsAreDiscoveredWithoutShellEnvironment() passed after 0.009 seconds.
+◇ Test manyNvmVersionsKeepTheNewestWithinTheToolSearchLimit() started.
+✔ Test manyNvmVersionsKeepTheNewestWithinTheToolSearchLimit() passed after 0.014 seconds.
+◇ Test missingOrInvalidHomeKeepsSystemDiscoveryAvailable() started.
+✔ Test missingOrInvalidHomeKeepsSystemDiscoveryAvailable() passed after 0.001 seconds.
+✔ Suite "Controlled maintenance tool discovery" passed after 0.024 seconds.
+◇ Suite "Display-only dsh launch recipe" started.
+◇ Test defaultDirectoryUsesTheProvidedHomeAndUser() started.
+✔ Test defaultDirectoryUsesTheProvidedHomeAndUser() passed after 0.001 seconds.
+◇ Test commandUsesAbsolutePatchPathAndQuotesApostrophesAndShellSyntax() started.
+✔ Test commandUsesAbsolutePatchPathAndQuotesApostrophesAndShellSyntax() passed after 0.001 seconds.
+◇ Test invalidDirectoryDoesNotProduceCopyableInstructions(_:) started.
+◇ Test case passing 1 argument directory → "" to invalidDirectoryDoesNotProduceCopyableInstructions(_:) started.
+◇ Test case passing 1 argument directory → "relative/path" to invalidDirectoryDoesNotProduceCopyableInstructions(_:) started.
+◇ Test case passing 1 argument directory → "~/project" to invalidDirectoryDoesNotProduceCopyableInstructions(_:) started.
+◇ Test case passing 1 argument directory → "/tmp/a
+b" to invalidDirectoryDoesNotProduceCopyableInstructions(_:) started.
+◇ Test case passing 1 argument directory → "/tmp/ab" to invalidDirectoryDoesNotProduceCopyableInstructions(_:) started.
+◇ Test case passing 1 argument directory → "/tmp/a✔ Test invalidDirectoryDoesNotProduceCopyableInstructions(_:) with 6 test cases passed after 0.001 seconds.
+◇ Test rebuildingOmitsOnlySkipBuildFlag() started.
+✔ Test rebuildingOmitsOnlySkipBuildFlag() passed after 0.001 seconds.
+◇ Test patchPathFollowsTheNormalizedDirectory() started.
+✔ Test patchPathFollowsTheNormalizedDirectory() passed after 0.001 seconds.
+✔ Suite "Display-only dsh launch recipe" passed after 0.001 seconds.
+✔ Test run with 76 tests in 7 suites passed after 0.174 seconds.

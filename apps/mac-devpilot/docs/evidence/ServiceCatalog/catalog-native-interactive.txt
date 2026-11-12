@@ -1,0 +1,28 @@
+/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SettingsHarness-2e3e2a56907b4f2ab35b6a08ee28c556/SettingsHarness.app: replacing existing signature
+Interactive synthetic settings window is open; it exits automatically after ten minutes.
+{
+  "result": {
+    "applicationActive": true,
+    "bundleID": "com.bingooyong.devpilot.settings-harness",
+    "configurationConflictVerified": true,
+    "independentDraftsVerified": true,
+    "interactiveReview": true,
+    "kindFilterVerified": true,
+    "menuClickAutomated": false,
+    "preferencesRetained": true,
+    "previewCount": 11,
+    "previewsUseSyntheticData": true,
+    "realLoginActions": false,
+    "realServiceActions": false,
+    "saveDoesNotExecuteVerified": true,
+    "serviceCount": 50,
+    "stopCancellationVerified": true,
+    "stopConfirmationActionVerified": true,
+    "stopKeyboardVerified": true,
+    "windowKey": true,
+    "windowReusedAfterClose": true,
+    "windowVisible": true
+  },
+  "app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SettingsHarness-2e3e2a56907b4f2ab35b6a08ee28c556/SettingsHarness.app",
+  "previews": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/catalog-native-interactive"
+}

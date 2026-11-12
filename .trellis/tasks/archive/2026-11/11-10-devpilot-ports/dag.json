@@ -1,0 +1,223 @@
+{
+  "schemaVersion": 1,
+  "status": "completed",
+  "source": "research/source-prd-sdd-v1.0.md",
+  "requirementsNamespace": "PORT-xx are source user-story IDs; nodes PORT-xx are source implementation-stage IDs, distinguished by field name",
+  "nodes": [
+    {
+      "id": "PORT-00",
+      "title": "现状审计",
+      "task": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports",
+      "dependencies": [],
+      "requirements": [
+        "PORT-01",
+        "PORT-03",
+        "PORT-05",
+        "PORT-12"
+      ],
+      "planningEvidenceComplete": true,
+      "implementationStatus": "not_applicable",
+      "reusedExistingTask": false
+    },
+    {
+      "id": "PORT-01",
+      "title": "需求/ADR/合同",
+      "task": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports",
+      "dependencies": [
+        "PORT-00"
+      ],
+      "requirements": [
+        "PORT-01",
+        "PORT-04",
+        "PORT-05",
+        "PORT-06",
+        "PORT-10"
+      ],
+      "planningEvidenceComplete": true,
+      "implementationStatus": "not_applicable",
+      "reusedExistingTask": false
+    },
+    {
+      "id": "PORT-02",
+      "title": "模型与解析",
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-02-model-parser",
+      "dependencies": [
+        "PORT-01"
+      ],
+      "requirements": [
+        "PORT-01",
+        "PORT-11",
+        "PORT-12"
+      ],
+      "planningEvidenceComplete": true,
+      "implementationStatus": "completed",
+      "reusedExistingTask": false
+    },
+    {
+      "id": "PORT-03",
+      "title": "扫描与缓存",
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-03-inventory",
+      "dependencies": [
+        "PORT-02"
+      ],
+      "requirements": [
+        "PORT-01",
+        "PORT-02",
+        "PORT-08",
+        "PORT-12"
+      ],
+      "planningEvidenceComplete": true,
+      "implementationStatus": "completed",
+      "reusedExistingTask": false
+    },
+    {
+      "id": "PORT-04",
+      "title": "进程详情",
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-04-details",
+      "dependencies": [
+        "PORT-03"
+      ],
+      "requirements": [
+        "PORT-03",
+        "PORT-06"
+      ],
+      "planningEvidenceComplete": true,
+      "implementationStatus": "completed",
+      "reusedExistingTask": false
+    },
+    {
+      "id": "PORT-05",
+      "title": "关联与冲突",
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-05-service-routing",
+      "dependencies": [
+        "PORT-03"
+      ],
+      "requirements": [
+        "PORT-05",
+        "PORT-07"
+      ],
+      "planningEvidenceComplete": true,
+      "implementationStatus": "completed",
+      "reusedExistingTask": false
+    },
+    {
+      "id": "PORT-08",
+      "title": "偏好与策略",
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-08-preferences",
+      "dependencies": [
+        "PORT-02"
+      ],
+      "requirements": [
+        "PORT-08",
+        "PORT-09",
+        "PORT-10",
+        "PORT-06"
+      ],
+      "planningEvidenceComplete": true,
+      "implementationStatus": "completed",
+      "reusedExistingTask": false
+    },
+    {
+      "id": "PORT-06",
+      "title": "安全终止（复用DP-06）",
+      "task": ".trellis/tasks/11-09-dp-06-ports-safety",
+      "dependencies": [
+        "PORT-03",
+        "PORT-04",
+        "PORT-05",
+        "PORT-08"
+      ],
+      "requirements": [
+        "PORT-04",
+        "PORT-06",
+        "PORT-10",
+        "PORT-11"
+      ],
+      "planningEvidenceComplete": true,
+      "implementationStatus": "completed",
+      "reusedExistingTask": true,
+      "completionScope": "Ports normal TERM, audit and service-stop contribution complete; broader original DP-06 product acceptance remains in_progress.",
+      "originalTaskStatus": "in_progress"
+    },
+    {
+      "id": "PORT-07",
+      "title": "原生界面",
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-07-native-ui",
+      "dependencies": [
+        "PORT-04",
+        "PORT-05",
+        "PORT-06",
+        "PORT-08"
+      ],
+      "requirements": [
+        "PORT-01",
+        "PORT-02",
+        "PORT-03",
+        "PORT-04",
+        "PORT-05",
+        "PORT-06",
+        "PORT-07",
+        "PORT-08",
+        "PORT-09",
+        "PORT-11",
+        "PORT-12"
+      ],
+      "planningEvidenceComplete": true,
+      "implementationStatus": "completed",
+      "reusedExistingTask": false
+    },
+    {
+      "id": "PORT-09",
+      "title": "门禁验收",
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-09-acceptance",
+      "dependencies": [
+        "PORT-06",
+        "PORT-07",
+        "PORT-08"
+      ],
+      "requirements": [
+        "PORT-01",
+        "PORT-02",
+        "PORT-03",
+        "PORT-04",
+        "PORT-05",
+        "PORT-06",
+        "PORT-07",
+        "PORT-08",
+        "PORT-09",
+        "PORT-10",
+        "PORT-11",
+        "PORT-12"
+      ],
+      "planningEvidenceComplete": true,
+      "implementationStatus": "completed",
+      "reusedExistingTask": false
+    },
+    {
+      "id": "PORT-10",
+      "title": "本地交付",
+      "task": ".trellis/tasks/archive/2026-11/11-10-ports-10-delivery",
+      "dependencies": [
+        "PORT-09"
+      ],
+      "requirements": [
+        "PORT-01",
+        "PORT-04",
+        "PORT-05",
+        "PORT-06",
+        "PORT-10",
+        "PORT-12"
+      ],
+      "planningEvidenceComplete": true,
+      "implementationStatus": "completed",
+      "reusedExistingTask": false
+    }
+  ],
+  "externalPrerequisites": [
+    {
+      "id": "DP-03",
+      "status": "previously-completed",
+      "evidence": ".trellis/tasks/archive/2026-11/11-09-dp-03-process-executor/prd.md"
+    }
+  ]
+}

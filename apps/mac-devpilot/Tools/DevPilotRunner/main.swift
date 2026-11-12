@@ -9,6 +9,8 @@ private func printUsage() {
 
 do {
   switch try RunnerRequestParser.parse(arguments: Array(CommandLine.arguments.dropFirst())) {
+  case .managedLaunch(let requestID, let socketPath):
+    try ManagedRunner.run(requestID: requestID, socketPath: socketPath)
   case .version:
     print("DevPilotRunner \(version)")
   case .help:

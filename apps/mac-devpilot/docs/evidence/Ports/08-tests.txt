@@ -1,0 +1,62 @@
+Building for debugging...
+[Provisioning 3 / 9]
+[1 / 1]
+[2 / 20] DevPilotCore
+[4 / 22] DevPilotCore
+[7 / 25] DevPilotCore
+[9 / 21] DevPilotCore
+[11 / 22] DevPilotCoreTests-product
+[16 / 27] DevPilotCoreTests-product
+[22 / 26] DevPilotCoreTests-product
+[24 / 26] DevPilotCoreTests-product
+Build complete! (4.51秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Port favorites presence and changes" started.
+◇ Test noListenerIsNeutralOnlyWithCompleteFreshGlobalInventory() started.
+✔ Test noListenerIsNeutralOnlyWithCompleteFreshGlobalInventory() passed after 0.001 seconds.
+◇ Test favoritesRetainAllListenerPIDsAndNeverImplyOwnership() started.
+✔ Test favoritesRetainAllListenerPIDsAndNeverImplyOwnership() passed after 0.001 seconds.
+◇ Test firstSnapshotAndPartialGapsDoNotAnnounceDisappearance() started.
+✔ Test firstSnapshotAndPartialGapsDoNotAnnounceDisappearance() passed after 0.001 seconds.
+◇ Test oldGenerationAndScopedQueriesCannotReplaceGlobalBaseline() started.
+✔ Test oldGenerationAndScopedQueriesCannotReplaceGlobalBaseline() passed after 0.001 seconds.
+◇ Test newlyFavoritedPortAndStaleRefreshStartANewBaseline() started.
+✔ Test newlyFavoritedPortAndStaleRefreshStartANewBaseline() passed after 0.001 seconds.
+✔ Suite "Port favorites presence and changes" passed after 0.001 seconds.
+◇ Suite "Ports strict preferences and recovery" started.
+◇ Test missingKeyUsesReadOnlyDefaultsWithoutWriting() started.
+✔ Test missingKeyUsesReadOnlyDefaultsWithoutWriting() passed after 0.003 seconds.
+◇ Test validSaveRoundTripsAllFieldsAndLeavesMaintenanceUntouched() started.
+✔ Test validSaveRoundTripsAllFieldsAndLeavesMaintenanceUntouched() passed after 0.009 seconds.
+◇ Test corruptAndFutureDataRemainByteExactAndCannotBeSavedOver() started.
+✔ Test corruptAndFutureDataRemainByteExactAndCannotBeSavedOver() passed after 0.010 seconds.
+◇ Test wrongPropertyListTypesArePreservedWithoutImplicitMigration() started.
+✔ Test wrongPropertyListTypesArePreservedWithoutImplicitMigration() passed after 0.010 seconds.
+◇ Test strictTypesAndBoundsRejectInvalidExecutionSettings() started.
+✔ Test strictTypesAndBoundsRejectInvalidExecutionSettings() passed after 0.008 seconds.
+◇ Test duplicateKeysEscapedDuplicatesAndNonIntegerLexemesAreRejected() started.
+✔ Test duplicateKeysEscapedDuplicatesAndNonIntegerLexemesAreRejected() passed after 0.001 seconds.
+◇ Test invalidDraftCannotChangeStorageOrPublishedValues() started.
+✔ Test invalidDraftCannotChangeStorageOrPublishedValues() passed after 0.002 seconds.
+◇ Test staleWriterRejectsAndReloadsExternalChange() started.
+✔ Test staleWriterRejectsAndReloadsExternalChange() passed after 0.002 seconds.
+◇ Test freshPolicyRevokesConsentWhenStorageChangesOrCorrupts() started.
+✔ Test freshPolicyRevokesConsentWhenStorageChangesOrCorrupts() passed after 0.002 seconds.
+◇ Test recoveryRevisionDetectsFractionalDateChanges() started.
+✔ Test recoveryRevisionDetectsFractionalDateChanges() passed after 0.005 seconds.
+◇ Test resetEmbedsCompleteOriginalPropertyListAndPreservesBackupOnSave() started.
+✔ Test resetEmbedsCompleteOriginalPropertyListAndPreservesBackupOnSave() passed after 0.031 seconds.
+◇ Test repeatedResetBacksUpTheWholePriorEnvelopeIncludingOldBackup() started.
+✔ Test repeatedResetBacksUpTheWholePriorEnvelopeIncludingOldBackup() passed after 0.004 seconds.
+◇ Test oversizedRecoveryFailsWithoutRemovingOriginal() started.
+✔ Test oversizedRecoveryFailsWithoutRemovingOriginal() passed after 0.033 seconds.
+◇ Test resetProofIsOneUseExpiresAndRejectsExternalChanges() started.
+✔ Test resetProofIsOneUseExpiresAndRejectsExternalChanges() passed after 0.002 seconds.
+◇ Test malformedRecoveryMetadataIsNotAcceptedAsValidSettings() started.
+✔ Test malformedRecoveryMetadataIsNotAcceptedAsValidSettings() passed after 0.001 seconds.
+◇ Test favoriteEditsAreBoundedDeduplicatedAndDoNotEnableActions() started.
+✔ Test favoriteEditsAreBoundedDeduplicatedAndDoNotEnableActions() passed after 0.006 seconds.
+✔ Suite "Ports strict preferences and recovery" passed after 0.135 seconds.
+✔ Test run with 21 tests in 2 suites passed after 0.137 seconds.
