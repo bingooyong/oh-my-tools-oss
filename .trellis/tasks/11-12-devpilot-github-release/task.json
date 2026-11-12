@@ -15,7 +15,7 @@
   "branch": "feat/devpilot-ports",
   "base_branch": "main",
   "worktree_path": null,
-  "commit": null,
+  "commit": "443fd12894fcea073e2ac4c8c0f536d2139f4448",
   "pr_url": null,
   "subtasks": [],
   "children": [],
@@ -23,6 +23,8 @@
   "relatedFiles": [],
   "notes": "",
   "meta": {
-    "implementation_authorized": "true"
+    "implementation_authorized": "true",
+    "release_url": "https://github.com/bingooyong/oh-my-tools/releases/tag/mac-devpilot-v0.1.0",
+    "validation": "local exact tag PASS; hosted jobs blocked by billing"
   }
 }

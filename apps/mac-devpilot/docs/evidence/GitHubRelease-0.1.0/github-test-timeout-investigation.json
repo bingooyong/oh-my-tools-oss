@@ -1,0 +1,12 @@
+{
+  "test": "ServiceDashboardModelTests.startupJoiningMenuOwnedQueriesStartsBothServicesOnce(cancelMenu:false)",
+  "initialRun": "github-release-core.json",
+  "failure": "60s per-test time limit, all remaining tests passed",
+  "focusedRetry": "github-release-dashboard-retry.json",
+  "focusedResult": "both parameter cases PASS in 0.351 seconds, unchanged commit",
+  "inspection": "No lost-wakeup in actor-isolated DashboardGate, no concrete model deadlock identified. Explicit background task vs userInitiated startup and repeated Task.yield are scheduling-sensitive. Existing passing records vary 0.351/2.244/12.235 seconds. Root cause not proven.",
+  "productionScope": "Current coordinator uses ServiceCatalogModel startup; legacy Dashboard refresh and dsh/Ports compatibility remain active.",
+  "change": "none; no timeout relaxation or skipped tests",
+  "fullRerun": "github-release-core-rerun.json",
+  "fullRerunResult": "462 tests in 44 suites PASS, unchanged source"
+}

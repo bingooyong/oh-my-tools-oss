@@ -1,0 +1,72 @@
+{"bundleChecked": true, "helperVersion": "DevPilotRunner 0.1.0", "LSUIElement": true, "appLaunched": false, "serviceActions": "none", "uiInteraction": "not tested; use the isolated settings harness"}
+created: /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/devpilot-release-pb422__e/assets/MacDevPilot-0.1.0-macos-universal.dmg
+正在检查“Protective Master Boot Record（MBR：0）”的校验和…
+Protective Master Boot Record（MBR：0）：已验证CRC32 $CCEEA3CB
+正在检查“GPT Header（Primary GPT Header：1）”的校验和…
+    GPT Header（Primary GPT Header：1）：已验证CRC32 $98F5EC83
+正在检查“GPT Partition Data（Primary GPT Table：2）”的校验和…
+GPT Partition Data（Primary GPT Table：已验证CRC32 $E90B6864
+正在检查“（Apple_Free：3）”的校验和…
+                      （Apple_Free：3）：已验证CRC32 $00000000
+正在检查“disk image（Apple_HFS：4）”的校验和…
+             disk image（Apple_HFS：4）：已验证CRC32 $CAAFB81C
+正在检查“（Apple_Free：5）”的校验和…
+                      （Apple_Free：5）：已验证CRC32 $00000000
+正在检查“GPT Partition Data（Backup GPT Table：6）”的校验和…
+GPT Partition Data（Backup GPT Table：：已验证CRC32 $E90B6864
+正在检查“GPT Header（Backup GPT Header：7）”的校验和…
+     GPT Header（Backup GPT Header：7）：已验证CRC32 $C00EFD01
+已验证CRC32 $13021D6F
+hdiutil: verify: checksum of "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/devpilot-release-pb422__e/assets/MacDevPilot-0.1.0-macos-universal.dmg" is VALID
+"disk8" ejected.
+{
+  "result": "PASS",
+  "outputDirectory": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/release",
+  "schemaVersion": 1,
+  "product": "Mac DevPilot",
+  "version": "0.1.0",
+  "buildNumber": "1",
+  "tag": "mac-devpilot-v0.1.0",
+  "sourceCommit": "443fd12894fcea073e2ac4c8c0f536d2139f4448",
+  "sourceDirty": false,
+  "createdAtUTC": "2026-11-12T06:16:16.176644+00:00",
+  "minimumMacOS": "14.0",
+  "signing": "ad-hoc",
+  "notarized": false,
+  "executables": {
+    "Contents/MacOS/MacDevPilot": {
+      "architectures": [
+        "arm64",
+        "x86_64"
+      ],
+      "sha256": "685690dcc9a303e0b0ca43b13b2b363307e38a930c09cda4b6302fe1db47e6ce"
+    },
+    "Contents/Helpers/DevPilotRunner": {
+      "architectures": [
+        "arm64",
+        "x86_64"
+      ],
+      "sha256": "6ce8592f92ddd51ac56bcb23f18cbcd3f4218b1c16adab278d4039cbcf33d81a"
+    }
+  },
+  "payload": [
+    "Applications",
+    "INSTALL.md",
+    "MacDevPilot-Service-Configuration-AI-Prompt.md",
+    "MacDevPilot.app",
+    "SERVICE-CATALOG.md",
+    "devpilot.example.yaml"
+  ],
+  "dmg": {
+    "file": "MacDevPilot-0.1.0-macos-universal.dmg",
+    "sha256": "aa5a269492d45ba8fac7ff14a206b7f11a1e7013d64a10ef03181dd33a11934d"
+  },
+  "verification": {
+    "signature": true,
+    "universalArchitectures": true,
+    "helperRefusesUnsupportedRequests": true,
+    "dmgReadOnlyMount": true,
+    "mountedPayloadMatchesSource": true,
+    "appLaunched": false
+  }
+}

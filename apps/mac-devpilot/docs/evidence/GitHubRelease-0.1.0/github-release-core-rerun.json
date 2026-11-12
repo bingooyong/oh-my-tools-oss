@@ -1,0 +1,42 @@
+{
+  "command": [
+    "swift",
+    "test",
+    "--package-path",
+    "apps/mac-devpilot/Packages/DevPilotCore",
+    "-Xswiftc",
+    "-warnings-as-errors",
+    "--no-parallel"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-12T06:10:14.443211+00:00",
+  "durationSeconds": 32.624,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/github-release-core-rerun.txt",
+  "outputSHA256": "1a65035f4dd3ed61e8b36d13a6963d7b3f3a71a3591510cdaecfcbe3c0b3f774",
+  "outputTail": [
+    "✔ Suite \"tmux read-only adapter\" passed after 0.007 seconds.",
+    "◇ Suite \"ToolLocator and command policy\" started.",
+    "◇ Test controlledDiscoveryAndInvalidOverrideFailClosed() started.",
+    "✔ Test controlledDiscoveryAndInvalidOverrideFailClosed() passed after 0.002 seconds.",
+    "◇ Test resolvesSymlinksAndNodeWithoutInvokingShell() started.",
+    "✔ Test resolvesSymlinksAndNodeWithoutInvokingShell() passed after 0.002 seconds.",
+    "◇ Test expandsOnlyApprovedWholePathPrefixes() started.",
+    "✔ Test expandsOnlyApprovedWholePathPrefixes() passed after 0.001 seconds.",
+    "◇ Test validatesWhitelistAndNeverRewritesLiteralArguments() started.",
+    "✔ Test validatesWhitelistAndNeverRewritesLiteralArguments() passed after 0.003 seconds.",
+    "◇ Test fileURLValidationRejectsEncodedNULWithoutRejectingLiteralPercentNames() started.",
+    "✔ Test fileURLValidationRejectsEncodedNULWithoutRejectingLiteralPercentNames() passed after 0.001 seconds.",
+    "◇ Test explicitEnvironmentDoesNotInheritSecrets() started.",
+    "✔ Test explicitEnvironmentDoesNotInheritSecrets() passed after 0.001 seconds.",
+    "◇ Test executableReplacementAndModificationInvalidateApproval() started.",
+    "✔ Test executableReplacementAndModificationInvalidateApproval() passed after 0.001 seconds.",
+    "◇ Test pnpmRuntimeMatchesLaunchEnvironment() started.",
+    "✔ Test pnpmRuntimeMatchesLaunchEnvironment() passed after 0.001 seconds.",
+    "✔ Suite \"ToolLocator and command policy\" passed after 0.011 seconds.",
+    "✔ Test run with 462 tests in 44 suites passed after 18.781 seconds."
+  ]
+}
