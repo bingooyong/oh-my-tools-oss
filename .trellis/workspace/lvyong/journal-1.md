@@ -394,3 +394,25 @@ Merged completed Ports/icon/service catalog to main and pushed mac-devpilot-v0.1
 ### Next Steps
 
 - Smart Break 的真实摄像头、镜像/多显示器、睡眠唤醒与 Intel/macOS14 硬件验收仍由原任务跟踪。
+
+
+## Session 13: DeepSeek Harness lifecycle controls and real acceptance
+<!-- trellis-session: v=2 fp=a68c1d361dc992bf -->
+
+**Date**: 2026-11-13
+**Task**: DeepSeek Harness lifecycle controls and real acceptance
+**Branch**: `main`
+
+### Summary
+
+Fixed exact-service Start navigation and settings Start/Stop with owner-bound confirmation. Narrow final-snapshot readiness retries preserve original identities, deadline and strict Stop. Installed universal Release and used real App controls for Start, Cancel Stop, confirmed Stop, normal relaunch and Start; final dsh stayed running over128s with anonymousHTTP401. FullCore516/49, additional finite-child native4/1, native50-service15-preview, Debug/Release universal and independent review passed. Preferences/config unchanged; only approved dsh trust added. Earlier failed diagnostic rounds and nativeSZOMB visibility limit retained in evidence. Task archived and main fast-forwarded; remote push follows.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a31e5ca` | fix(mac-devpilot): expose service controls and stabilize dsh startup |
+
+### Status
+
+[OK] **Completed**
