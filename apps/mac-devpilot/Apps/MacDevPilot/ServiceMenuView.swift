@@ -7,18 +7,22 @@ import SwiftUI
 struct ServiceMenuView: View {
   @ObservedObject var model: ServiceCatalogModel
   let onOpenSettings: @MainActor () -> Void
+  let onConfigureService: @MainActor (String) -> Void
   let ports: PortsViewModel?
   let smartBreak: SmartBreakController?
   @State private var isMenuVisible = false
+  @State private var stopOwner = UUID()
   @State private var selectedTab: MenuTab = .services
   @State private var portsConfirmation: PortActionConfirmation?
 
   init(
     model: ServiceCatalogModel, onOpenSettings: @escaping @MainActor () -> Void,
-    ports: PortsViewModel? = nil, smartBreak: SmartBreakController? = nil
+    ports: PortsViewModel? = nil, smartBreak: SmartBreakController? = nil,
+    onConfigureService: (@MainActor (String) -> Void)? = nil
   ) {
     self.model = model
     self.onOpenSettings = onOpenSettings
+    self.onConfigureService = onConfigureService ?? { _ in onOpenSettings() }
     self.ports = ports
     self.smartBreak = smartBreak
   }
@@ -50,11 +54,18 @@ struct ServiceMenuView: View {
     .accessibilityHidden(hasConfirmation)
     .frame(width: selectedTab == .ports ? 400 : 370)
     .overlay {
-      if let proposal = model.pendingStop {
+      if ownsStopConfirmation, let proposal = model.pendingStop {
         ServiceStopConfirmationOverlay(
           name: model.services.first(where: { $0.id == proposal.serviceID })?.name ?? "服务",
           message: proposal.message,
-          onCancel: model.cancelStop, onConfirm: { model.confirmStop() })
+          onCancel: cancelOwnStop,
+          onConfirm: {
+            if model.stopConfirmationOwner == nil {
+              if model.pendingStop?.id == proposal.id { model.confirmStop() }
+            } else {
+              model.confirmStop(owner: stopOwner, proposalID: proposal.id)
+            }
+          })
       } else if let ports, let portsConfirmation {
         PortConfirmationOverlay(
           confirmation: portsConfirmation,
@@ -77,16 +88,31 @@ struct ServiceMenuView: View {
     }
     .onChange(of: isMenuVisible) { _, visible in
       ports?.setVisible(visible && selectedTab == .ports)
-      if !visible { model.cancelStop() }
+      if !visible { cancelOwnStop() }
     }
     .onChange(of: selectedTab) { _, tab in
       ports?.setVisible(isMenuVisible && tab == .ports)
-      if tab != .services { model.cancelStop() }
+      if tab != .services { cancelOwnStop() }
     }
     .onDisappear { ports?.setVisible(false) }
   }
 
-  private var hasConfirmation: Bool { model.pendingStop != nil || portsConfirmation != nil }
+  private var ownsStopConfirmation: Bool {
+    model.stopConfirmationOwner == stopOwner
+      || (model.stopConfirmationOwner == nil && model.pendingStop != nil)
+  }
+
+  private func cancelOwnStop() {
+    if model.stopConfirmationOwner == stopOwner {
+      model.cancelStop(owner: stopOwner)
+    } else if model.stopConfirmationOwner == nil {
+      model.cancelStop()
+    }
+  }
+
+  private var hasConfirmation: Bool {
+    (ownsStopConfirmation && model.pendingStop != nil) || portsConfirmation != nil
+  }
 
   private var header: some View {
     HStack {
@@ -152,12 +178,15 @@ struct ServiceMenuView: View {
         if busy {
           ProgressView().controlSize(.small)
         } else if observation?.canStop == true {
-          Button("停止") { model.prepareStop(serviceID: service.id) }
+          Button("停止") { model.prepareStop(serviceID: service.id, owner: stopOwner) }
             .controlSize(.small).disabled(model.isReadOnly || !service.enabled)
             .accessibilityIdentifier("devpilot.service.\(service.id).stop")
         } else if !trusted && service.enabled {
-          Button("配置", action: onOpenSettings).controlSize(.small)
-            .accessibilityLabel("检查并信任 \(service.name) 的配置")
+          Button("启动…") { onConfigureService(service.id) }.controlSize(.small)
+            .disabled(model.isReadOnly)
+            .help("先检查并信任此服务的配置，再启动。")
+            .accessibilityLabel("配置并启动 \(service.name)")
+            .accessibilityIdentifier("devpilot.service.\(service.id).configureStart")
         } else {
           Button("启动") { model.start(serviceID: service.id) }
             .controlSize(.small)
@@ -173,11 +202,15 @@ struct ServiceMenuView: View {
         .accessibilityLabel("刷新 \(service.name)")
       }
       if let message = model.operationMessages[service.id], !message.isEmpty {
+        Text("上次操作：\(message)").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(3)
+      }
+      if let message = observation?.detailMessage, !message.isEmpty,
+        message != model.operationMessages[service.id]
+      {
         Text(message).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
-      } else if let message = observation?.detailMessage, !message.isEmpty {
-        Text(message).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
-      } else if !trusted && service.enabled {
-        Text("启动前请在服务设置中信任配置").font(.system(size: 10)).foregroundStyle(.secondary)
+      } else if model.operationMessages[service.id]?.isEmpty != false && !trusted && service.enabled
+      {
+        Text("首次启动：点击“启动…”检查并信任配置").font(.system(size: 10)).foregroundStyle(.secondary)
       }
       HStack {
         Text(descriptor.title).font(.system(size: 10)).foregroundStyle(.tertiary)
@@ -228,7 +261,7 @@ private enum MenuTab: Hashable { case services, ports, smartBreak }
 
 /// MenuBarExtra can retain its SwiftUI content after ordering its window out.
 /// Observe the actual window instead of treating view construction as visibility.
-private struct MenuWindowVisibility: NSViewRepresentable {
+struct MenuWindowVisibility: NSViewRepresentable {
   let onChange: @MainActor (Bool) -> Void
 
   func makeNSView(context: Context) -> VisibilityView {
@@ -286,7 +319,7 @@ private struct MenuWindowVisibility: NSViewRepresentable {
 
 /// In-window stop confirmation. A system alert is a separate window, and MenuBarExtra
 /// orders its panel out on that click before the button action runs.
-private struct ServiceStopConfirmationOverlay: View {
+struct ServiceStopConfirmationOverlay: View {
   let name: String
   let message: String
   let onCancel: () -> Void

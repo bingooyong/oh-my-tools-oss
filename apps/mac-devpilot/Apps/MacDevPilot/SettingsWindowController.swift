@@ -43,7 +43,9 @@ final class SystemLoginItemController: LoginItemControlling {
 
 /// One retained native window, shared by the gear and Command-comma.
 @MainActor
-final class SettingsWindowController: NSWindowController {
+final class SettingsWindowController: NSWindowController, NSWindowDelegate {
+  let navigation = SettingsNavigation()
+  let servicesEditor: ServicesSettingsEditor?
   private let preferences: MaintenancePreferencesStore
   private let login: LoginItemModel
   private let portsPreferences: PortsPreferencesStore
@@ -59,11 +61,23 @@ final class SettingsWindowController: NSWindowController {
     self.login = login
     self.portsPreferences = portsPreferences
     self.catalog = catalog
+    self.servicesEditor = catalog.map(ServicesSettingsEditor.init)
     self.smartBreak = smartBreak
     super.init(window: nil)
   }
 
   required init?(coder: NSCoder) { return nil }
+
+  func showService(_ serviceID: String) {
+    catalog?.cancelStop(owner: navigation.stopOwner)
+    servicesEditor?.reveal(serviceID)
+    navigation.pane = .services
+    showSettings()
+  }
+
+  func windowWillClose(_ notification: Notification) {
+    catalog?.cancelStop(owner: navigation.stopOwner)
+  }
 
   func showSettings() {
     login.refresh()
@@ -75,11 +89,13 @@ final class SettingsWindowController: NSWindowController {
       settingsWindow.title = "DevPilot 设置"
       settingsWindow.identifier = NSUserInterfaceItemIdentifier("devpilot.settingsWindow")
       settingsWindow.isReleasedWhenClosed = false
+      settingsWindow.delegate = self
       settingsWindow.hidesOnDeactivate = false
       settingsWindow.contentView = NSHostingView(
         rootView: SettingsView(
           preferences: preferences, login: login, portsPreferences: portsPreferences,
-          catalog: catalog, smartBreak: smartBreak))
+          catalog: catalog, servicesEditor: servicesEditor, smartBreak: smartBreak,
+          navigation: navigation))
       settingsWindow.center()
       window = settingsWindow
     }
@@ -99,6 +115,14 @@ enum SettingsPane: String, CaseIterable, Identifiable {
   var id: Self { self }
 }
 
+@MainActor
+final class SettingsNavigation: ObservableObject {
+  @Published var pane: SettingsPane
+  let stopOwner = UUID()
+
+  init(pane: SettingsPane = .services) { self.pane = pane }
+}
+
 /// The same view is used by the retained native window and isolated preview harness.
 struct SettingsView: View {
   @ObservedObject var login: LoginItemModel
@@ -107,21 +131,22 @@ struct SettingsView: View {
   let servicesEditor: ServicesSettingsEditor?
   let smartBreak: SmartBreakController?
   @StateObject private var portsDraft: PortsSettingsDraft
-  @State private var pane: SettingsPane
+  @StateObject private var navigation: SettingsNavigation
 
   init(
     preferences: MaintenancePreferencesStore, login: LoginItemModel,
     portsPreferences: PortsPreferencesStore = PortsPreferencesStore(),
     catalog: ServiceCatalogModel? = nil, initialPane: SettingsPane = .services,
-    servicesEditor: ServicesSettingsEditor? = nil, smartBreak: SmartBreakController? = nil
+    servicesEditor: ServicesSettingsEditor? = nil, smartBreak: SmartBreakController? = nil,
+    navigation: SettingsNavigation? = nil
   ) {
     self.login = login
     self.portsPreferences = portsPreferences
     self.catalog = catalog
-    self.servicesEditor = servicesEditor
+    self.servicesEditor = servicesEditor ?? catalog.map(ServicesSettingsEditor.init)
     self.smartBreak = smartBreak
     _portsDraft = StateObject(wrappedValue: PortsSettingsDraft(store: portsPreferences))
-    _pane = State(initialValue: initialPane)
+    _navigation = StateObject(wrappedValue: navigation ?? SettingsNavigation(pane: initialPane))
   }
 
   var body: some View {
@@ -134,7 +159,7 @@ struct SettingsView: View {
             .font(.system(size: 12)).foregroundStyle(.secondary)
         }
         Spacer()
-        Picker("设置分类", selection: $pane) {
+        Picker("设置分类", selection: $navigation.pane) {
           ForEach(SettingsPane.allCases) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
@@ -142,9 +167,10 @@ struct SettingsView: View {
         .accessibilityIdentifier("devpilot.settings.pane")
       }
       Group {
-        if pane == .services {
+        if navigation.pane == .services {
           if let catalog {
-            ServicesSettingsView(catalog: catalog, editor: servicesEditor)
+            ServicesSettingsView(
+              catalog: catalog, editor: servicesEditor, stopOwner: navigation.stopOwner)
           } else {
             VStack(spacing: 10) {
               Image(systemName: "square.stack.3d.up").font(.largeTitle)
@@ -157,7 +183,7 @@ struct SettingsView: View {
         } else {
           ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-              switch pane {
+              switch navigation.pane {
               case .general: generalSettings
               case .ports: PortsSettingsPane(store: portsPreferences, draft: portsDraft)
               case .smartBreak:
@@ -194,7 +220,11 @@ struct SettingsView: View {
       }
     }
     .background(Color(nsColor: .windowBackgroundColor))
-    .onDisappear { portsDraft.cancelRecovery() }
+    .onDisappear {
+      portsDraft.cancelRecovery()
+      catalog?.cancelStop(owner: navigation.stopOwner)
+    }
+    .onChange(of: navigation.pane) { _, _ in catalog?.cancelStop(owner: navigation.stopOwner) }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
     {
       _ in login.refresh()
@@ -236,7 +266,7 @@ struct SettingsView: View {
       Divider()
       Text("每个服务的菜单显示、收藏与自动启动，请在「服务」中设置。")
         .font(.caption).foregroundStyle(.secondary)
-      Button("管理服务") { pane = .services }
+      Button("管理服务") { navigation.pane = .services }
         .accessibilityIdentifier("devpilot.settings.manageServices")
     }
     .padding(16)
@@ -245,7 +275,7 @@ struct SettingsView: View {
   }
 
   private var footerText: String {
-    switch pane {
+    switch navigation.pane {
     case .general: "登录启动由 macOS 管理。"
     case .services: "服务配置需保存；显示偏好即时保存。自启在下次打开 App 时生效。"
     case .ports: "端口设置保存后立即影响下一次扫描和操作入口。"

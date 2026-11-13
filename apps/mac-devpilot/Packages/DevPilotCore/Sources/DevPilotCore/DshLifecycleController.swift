@@ -228,22 +228,32 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
       let created = try DshPaneSnapshot.parse(output.stdout, expectedName: options.sessionName)
       guard created.safeLayout, !created.dead else { throw DshLifecycleError.startFailed }
       let server = try inspector.record(for: created.serverPID)
-      guard server.uid == userID, server.executable == tools.tmux.executableURL else {
-        throw DshLifecycleError.unsafeSession
-      }
+      let root = try inspector.record(for: created.panePID)
+      guard server.uid == userID, server.executable == tools.tmux.executableURL,
+        root.uid == userID, root.parentPID == server.pid
+      else { throw DshLifecycleError.unsafeSession }
+      // Exec may change the root executable during launch, but not its birth identity.
+      let anchor = StartAnchor(pane: created, server: server, root: root)
       let deadline = ContinuousClock.now.advanced(by: options.startTimeout)
       repeat {
         try Task.checkCancellation()
-        guard let observed = try await querySession(tools), observed.samePane(as: created),
-          try inspector.record(for: created.serverPID) == server
-        else { throw DshLifecycleError.identityChanged }
-        if observed.dead { throw DshLifecycleError.startFailed }
+        try await validateStartAnchor(anchor, tools: tools)
         if !(try await listenerPIDs()).isEmpty {
-          let verified = try await verifiedSnapshot(directory: directory, tools: tools)
-          guard verified.pane.samePane(as: created), verified.server == server else {
-            throw DshLifecycleError.identityChanged
+          do {
+            let verified = try await verifiedSnapshot(
+              directory: directory, tools: tools, startAnchor: anchor)
+            guard
+              anchor.matches(
+                pane: verified.pane, server: verified.server,
+                root: try inspector.record(for: created.panePID))
+            else { throw DshLifecycleError.identityChanged }
+            try await validateStartAnchor(anchor, tools: tools)
+            guard ContinuousClock.now < deadline else { return .failed(.timedOut) }
+            return .succeeded
+          } catch StartReadinessError.observationChanged {
+            // Discard the entire candidate. Only a later complete proof can succeed.
+            try await validateStartAnchor(anchor, tools: tools)
           }
-          return .succeeded
         }
         try await Task.sleep(for: options.pollInterval)
       } while ContinuousClock.now < deadline
@@ -251,6 +261,14 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
     } catch {
       return .failed(Self.lifecycleError(error))
     }
+  }
+
+  private func validateStartAnchor(_ anchor: StartAnchor, tools: LifecycleTools) async throws {
+    guard let pane = try await querySession(tools),
+      anchor.matches(
+        pane: pane, server: try inspector.record(for: anchor.server.pid),
+        root: try inspector.record(for: anchor.root.pid))
+    else { throw DshLifecycleError.identityChanged }
   }
 
   private func waitForStop(snapshot: SessionProof, tools: LifecycleTools) async throws
@@ -282,84 +300,127 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
   }
 
   private func verifiedSnapshot(
-    directory: URL, tools: LifecycleTools, allowExternalPnpmRoot: Bool = false
+    directory: URL, tools: LifecycleTools, allowExternalPnpmRoot: Bool = false,
+    startAnchor: StartAnchor? = nil
   ) async throws -> SessionProof {
-    guard let pane = try await querySession(tools) else { throw DshLifecycleError.notRunning }
-    guard pane.safeLayout, !pane.dead else { throw DshLifecycleError.unsafeSession }
-    let server = try inspector.record(for: pane.serverPID)
-    let root = try inspector.record(for: pane.panePID)
-    let externalRoot =
-      !tools.rootExecutables.contains(root.executable) && allowExternalPnpmRoot
-      ? try externalPnpmRootProof(root.executable) : nil
-    guard server.uid == userID, server.executable == tools.tmux.executableURL,
-      root.uid == userID, root.parentPID == server.pid,
-      root.workingDirectory.path == directory.path,
-      root.foregroundGroup > 1, root.terminal != UInt32.max,
-      tools.rootExecutables.contains(root.executable) || externalRoot != nil
-    else { throw DshLifecycleError.unsafeSession }
-    let sockets = try await listenerSockets()
-    let listeners = Set(sockets.map(\.pid)).sorted()
-    guard !listeners.isEmpty, listeners.count <= 256 else { throw DshLifecycleError.unsafeSession }
-    var records: [Int32: DshProcessRecord] = [root.pid: root]
-    for pid in listeners {
-      let listener = try ancestry(pid: pid, root: root, records: &records)
-      guard listener.workingDirectory.path == directory.path,
-        tools.runtimeExecutables.contains(listener.executable),
-        listener.processGroup == root.foregroundGroup,
-        listener.foregroundGroup == root.foregroundGroup, listener.terminal == root.terminal
+    do {
+      guard let pane = try await querySession(tools) else { throw DshLifecycleError.notRunning }
+      guard pane.safeLayout, !pane.dead else { throw DshLifecycleError.unsafeSession }
+      let server = try inspector.record(for: pane.serverPID)
+      let root = try inspector.record(for: pane.panePID)
+      if let startAnchor, !startAnchor.matches(pane: pane, server: server, root: root) {
+        throw DshLifecycleError.identityChanged
+      }
+      let externalRoot =
+        !tools.rootExecutables.contains(root.executable) && allowExternalPnpmRoot
+        ? try externalPnpmRootProof(root.executable) : nil
+      guard server.uid == userID, server.executable == tools.tmux.executableURL,
+        root.uid == userID, root.parentPID == server.pid,
+        root.workingDirectory.path == directory.path,
+        root.foregroundGroup > 1, root.terminal != UInt32.max,
+        tools.rootExecutables.contains(root.executable) || externalRoot != nil
       else { throw DshLifecycleError.unsafeSession }
-    }
-    guard
-      sockets.allSatisfy({ socket in
-        guard let record = records[socket.pid], socket.uid == record.uid else { return false }
-        guard let identity = socket.identity else { return true }
-        return identity.pid == record.pid && identity.uid == record.uid
-          && identity.executableURL == record.executable
-          && (identity.workingDirectoryURL == nil
-            || identity.workingDirectoryURL?.path == record.workingDirectory.path)
-          && identity.startedAt
-            == Date(
-              timeIntervalSince1970: Double(record.startSeconds)
-                + Double(record.startMicroseconds) / 1_000_000)
-      })
-    else { throw DshLifecycleError.identityChanged }
-    let groupMembers = try inspector.members(of: root.foregroundGroup)
-    guard !groupMembers.isEmpty, Set(listeners).isSubset(of: Set(groupMembers)) else {
+      let sockets = try await listenerSockets()
+      let listeners = Set(sockets.map(\.pid)).sorted()
+      guard !listeners.isEmpty, listeners.count <= 256 else {
+        throw DshLifecycleError.unsafeSession
+      }
+      var records: [Int32: DshProcessRecord] = [root.pid: root]
+      for pid in listeners {
+        let listener = try ancestry(pid: pid, root: root, records: &records)
+        guard listener.workingDirectory.path == directory.path,
+          tools.runtimeExecutables.contains(listener.executable),
+          listener.processGroup == root.foregroundGroup,
+          listener.foregroundGroup == root.foregroundGroup, listener.terminal == root.terminal
+        else { throw DshLifecycleError.unsafeSession }
+      }
+      guard
+        sockets.allSatisfy({ socket in
+          guard let record = records[socket.pid], socket.uid == record.uid else { return false }
+          guard let identity = socket.identity else { return true }
+          return identity.pid == record.pid && identity.uid == record.uid
+            && identity.executableURL == record.executable
+            && (identity.workingDirectoryURL == nil
+              || identity.workingDirectoryURL?.path == record.workingDirectory.path)
+            && identity.startedAt
+              == Date(
+                timeIntervalSince1970: Double(record.startSeconds)
+                  + Double(record.startMicroseconds) / 1_000_000)
+        })
+      else { throw DshLifecycleError.identityChanged }
+      let groupMembers = try inspector.members(of: root.foregroundGroup)
+      guard !groupMembers.isEmpty, Set(listeners).isSubset(of: Set(groupMembers)) else {
+        throw DshLifecycleError.unsafeSession
+      }
+      for pid in groupMembers {
+        let member = try ancestry(pid: pid, root: root, records: &records)
+        guard member.processGroup == root.foregroundGroup,
+          member.foregroundGroup == root.foregroundGroup, member.terminal == root.terminal
+        else { throw DshLifecycleError.unsafeSession }
+      }
+      // Queries and OS reads are not atomic. Stop still requires exact equality.
+      try recheckProcesses(records, root: root, listeners: listeners, startAnchor: startAnchor)
+      guard try inspector.record(for: server.pid) == server else {
+        throw DshLifecycleError.identityChanged
+      }
+      try requireFinalObservation(
+        try inspector.members(of: root.foregroundGroup) == groupMembers, startAnchor: startAnchor)
+      guard try await querySession(tools) == pane else { throw DshLifecycleError.identityChanged }
+      try requireFinalObservation(try await listenerSockets() == sockets, startAnchor: startAnchor)
+      if let externalRoot {
+        guard try externalPnpmRootProof(root.executable) == externalRoot else {
+          throw DshLifecycleError.identityChanged
+        }
+      }
+      try recheckProcesses(records, root: root, listeners: listeners, startAnchor: startAnchor)
+      guard try inspector.record(for: server.pid) == server else {
+        throw DshLifecycleError.identityChanged
+      }
+      try requireFinalObservation(
+        try inspector.members(of: root.foregroundGroup) == groupMembers, startAnchor: startAnchor)
+      return SessionProof(
+        pane: pane, server: server, processes: records.values.sorted { $0.pid < $1.pid },
+        groupMembers: groupMembers, listeners: listeners, sockets: sockets,
+        externalRoot: externalRoot
+      )
+    } catch is DshNativeInspectionFailure {
       throw DshLifecycleError.unsafeSession
     }
-    for pid in groupMembers {
-      let member = try ancestry(pid: pid, root: root, records: &records)
-      guard member.processGroup == root.foregroundGroup,
-        member.foregroundGroup == root.foregroundGroup, member.terminal == root.terminal
-      else { throw DshLifecycleError.unsafeSession }
-    }
-    // Queries and OS reads are not atomic. Recheck each identity and the terminal layout.
+  }
+
+  private func recheckProcesses(
+    _ records: [Int32: DshProcessRecord], root: DshProcessRecord, listeners: [Int32],
+    startAnchor: StartAnchor?
+  ) throws {
     for record in records.values {
-      guard try inspector.record(for: record.pid) == record else {
-        throw DshLifecycleError.identityChanged
+      let fresh: DshProcessRecord
+      do {
+        fresh = try inspector.record(for: record.pid)
+      } catch let failure as DshNativeInspectionFailure {
+        if startAnchor != nil, record.pid != root.pid, !listeners.contains(record.pid),
+          failure.kind != .permissionDenied, inspector.hasExited(record)
+        {
+          throw StartReadinessError.observationChanged
+        }
+        throw failure
       }
-    }
-    guard try inspector.record(for: server.pid) == server,
-      try inspector.members(of: root.foregroundGroup) == groupMembers,
-      try await querySession(tools) == pane, try await listenerSockets() == sockets
-    else { throw DshLifecycleError.identityChanged }
-    if let externalRoot {
-      guard try externalPnpmRootProof(root.executable) == externalRoot else {
-        throw DshLifecycleError.identityChanged
+      guard fresh != record else { continue }
+      if startAnchor != nil, record.pid != root.pid, Self.sameBirth(fresh, record) {
+        throw StartReadinessError.observationChanged
       }
+      throw DshLifecycleError.identityChanged
     }
-    for record in records.values {
-      guard try inspector.record(for: record.pid) == record else {
-        throw DshLifecycleError.identityChanged
-      }
-    }
-    guard try inspector.record(for: server.pid) == server,
-      try inspector.members(of: root.foregroundGroup) == groupMembers
-    else { throw DshLifecycleError.identityChanged }
-    return SessionProof(
-      pane: pane, server: server, processes: records.values.sorted { $0.pid < $1.pid },
-      groupMembers: groupMembers, listeners: listeners, sockets: sockets, externalRoot: externalRoot
-    )
+  }
+
+  private func requireFinalObservation(_ unchanged: Bool, startAnchor: StartAnchor?) throws {
+    guard !unchanged else { return }
+    if startAnchor != nil { throw StartReadinessError.observationChanged }
+    throw DshLifecycleError.identityChanged
+  }
+
+  private static func sameBirth(_ lhs: DshProcessRecord, _ rhs: DshProcessRecord) -> Bool {
+    lhs.pid == rhs.pid && lhs.uid == rhs.uid && lhs.parentPID == rhs.parentPID
+      && lhs.startSeconds == rhs.startSeconds && lhs.startMicroseconds == rhs.startMicroseconds
   }
 
   /// Compatibility for the user's existing standalone pnpm terminal. This grants
@@ -696,6 +757,7 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
 
   private static func lifecycleError(_ error: any Error) -> DshLifecycleError {
     if let error = error as? DshLifecycleError { return error }
+    if error is DshNativeInspectionFailure { return .unsafeSession }
     return error is CancellationError ? .cancelled : .queryFailed
   }
 
@@ -737,6 +799,19 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
         ["/bin/sh", "/bin/bash", "/bin/zsh"].map {
           URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL
         })
+    }
+  }
+
+  private enum StartReadinessError: Error { case observationChanged }
+
+  private struct StartAnchor {
+    let pane: DshPaneSnapshot
+    let server: DshProcessRecord
+    let root: DshProcessRecord
+
+    func matches(pane: DshPaneSnapshot, server: DshProcessRecord, root: DshProcessRecord) -> Bool {
+      pane.samePane(as: self.pane) && pane.safeLayout && !pane.dead
+        && server == self.server && DshLifecycleController.sameBirth(root, self.root)
     }
   }
 

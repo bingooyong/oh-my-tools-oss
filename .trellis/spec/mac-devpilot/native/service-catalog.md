@@ -27,6 +27,9 @@ ServiceCatalogControlling.start(service:snapshot:)
 ServiceCatalogControlling.prepareStop(service:snapshot:)
 ServiceCatalogControlling.stop(_:service:snapshot:)
 ServiceCatalogControlling.cancelStop(_:)
+ServiceCatalogModel.prepareStop(serviceID:owner:)
+ServiceCatalogModel.confirmStop(owner:proposalID:)
+ServiceCatalogModel.cancelStop(owner:)
 LocalServiceCatalogRuntime.legacyConfiguration(in:)
 ManagedTmuxController.protectedFootprints()
 ```
@@ -55,7 +58,10 @@ The code uses compiled `ServiceKind` dispatch and `ServiceEditorDescriptor`, not
 - Compiled descriptors define finite field types, required/read-only status, grouping and sensitivity. Both YAML and editor saves validate the complete document, including duplicate IDs and profile/session identities. No remote field schema, script evaluation, arbitrary SwiftUI or `[String: Any]` driver extension.
 - Arguments/environment values are masked by default; explicit local editing can reveal them. A command preview shows only program name and counts. Keep this distinct from Ports process details, which never publish raw argv/environment.
 - Services definition edits require Save. Display/autostart/favorite/order preferences save immediately. External updates leave dirty drafts intact and conflicting; reload/discard must be explicit. Delete/disable/hide never sends Stop or removes project/log files. Orphaned running service records remain protected.
+- An enabled untrusted service retains a visible “启动…” action that opens Services settings at its exact stable ID; navigation never approves or starts. `SettingsWindowController.showService(_:)` reveals the requested ID, clears hiding search/filter values, and reuses its retained editor/navigation/window without discarding other drafts. Service settings exposes status, explicit refresh and Start/Stop using the same catalog APIs. New/dirty/conflicting drafts, disabled/read-only/busy entries cannot start; persisted trust and observed capability are both required. No configured polling is added merely by loading or editing configuration.
+- Each menu/settings surface owns a stable UUID for stop preparation. `stopConfirmationOwner` plus the proposal ID bind presentation/confirm/cancel to that surface. Only the initiating surface displays the same-window overlay; closing/changing that surface cancels its own preparation or proposal. A hidden menu cannot cancel the settings window's Stop. Cancellation invalidates pending async preparation and cancels any late proposal, retaining busy until the bounded query returns; never release a newer operation or leave a stale owner blocking further work. Global configuration invalidation may still cancel all pending confirmation. These UI tokens do not replace the runtime ownership proof.
 - App startup captures enabled + opted-in IDs once after initial load, then uses the normal trust/runtime Start path. A later preference change, save or import cannot join that startup batch. Explicit action tasks outlive menu dismissal; stale observations cannot overwrite a newer catalog generation.
+- Preserve typed `DshLifecycleError.message` through legacy Start/Stop and stop preparation; messages contain fixed descriptions only, never command output or business logs. A failure after creation must say the service may already be running. UI labels retained operation feedback as “上次操作” and shows the current HTTP observation independently; refresh must not disguise an old operation failure as the current service state.
 - Preserve HTTP diagnostics across both the legacy dsh bridge and managed probe/start-wait results. Only `.unhealthy` with an error-free HTTP401/403 changes its display title to “需要认证”/“访问受限”. Keep the underlying state, configured allowed-status ranges and `canStart`/`canStop` unchanged. A browser's authenticated GET may work while the anonymous HEAD receives401; do not read browser credentials or silently accept401 as healthy. Port conflict/external/unknown and transport errors take precedence; explicit runtime/operation messages take precedence over generated HTTP detail. Configuration trust is separate from server authentication.
 
 ## 5. Runtime and exact dsh compatibility
@@ -93,6 +99,10 @@ Unreadable/contradictory managed records or incomplete associations cannot estab
 | Unhealthy HTTP401 /403 | Authentication/access explanation; no new Start/Stop/ownership authority |
 | HTTP405 /500 /timeout | Preserve HTTP status or typed timeout; no GET fallback or response-body diagnostics |
 | Port conflict with stale HTTP401 | Keep conflict title; HTTP evidence cannot override it |
+| Untrusted dsh Start… while settings shows Colima/another pane | Reveal dsh Services entry, preserve drafts; no approval/start |
+| Settings-owned Stop while menu disappears | Keep settings proposal; zero menu cancellation or duplicate submission |
+| Navigation/close while Stop preparation is awaiting | Revoke that surface request; cancel late proposal, zero Stop |
+| Stale owner/proposal confirmation or unsaved draft Start | Refuse without runtime submission |
 
 Required regression surfaces: `ConfigRepositoryTests`, `ServiceCatalogStorageTests`, `ServiceCatalogModelTests`, `ServiceEditorTests`, `ManagedRuntimeTests`, `CatalogServiceAssociationsTests` and isolated `Tests/ManagedRuntimeHarness/`. Keep real lifecycle tests on private tmux/dynamic ports/finite owned fixtures. Validate the published YAML with the production codec, not just a permissive YAML parser. Full Swift6 tests, four architecture/configuration builds, bundle/helper refusal and actual isolated native UI evidence remain separate gates; existence of tests/docs is not a PASS record.
 
@@ -101,3 +111,5 @@ HTTP diagnostics regressions must exercise the actual `LocalServiceCatalogRuntim
 Good case: unhealthy401 preserves the HTTP observation and displays its authentication meaning. Base case: absent HTTP evidence retains the existing status title and runtime message. Bad case: stale401 accompanying a port conflict cannot hide that conflict or grant Stop. Wrong: map all401 responses to `.running`. Correct: retain `.unhealthy` unless the configured health policy accepts that response, and separately display its authentication meaning.
 
 No new schema version is introduced merely for UI preferences. The broader original Runner/configuration tasks stay open until their own requirements are proven. No force, root elevation, remote driver/plugin download or cloud sync. Intel/macOS14 runtime and actual VoiceOver acceptance require their own evidence; the user deferred VoiceOver for the prior local release, not a fabricated pass.
+
+Navigation/action regressions belong in the native settings harness; async owner/proposal cancellation races belong in `ServiceCatalogModelTests`. Automated suites use isolated fixtures. A separately and explicitly authorized live-service acceptance may drive the installed App's real controls and record session/port/PID/anonymous HTTP evidence; preserve raw config privately, avoid credentials/business output, and record each actual action/result separately from synthetic test claims. Routine build/smoke commands must never mutate production services.

@@ -25,6 +25,15 @@ private final class LifecycleInspector: DshProcessInspecting, @unchecked Sendabl
   private let lock = NSLock()
   private var records: [Int32: DshProcessRecord]
   private var group: [Int32]
+  private var failures: [Int32: DshNativeInspectionFailure] = [:]
+  private var delayedFailures: [Int32: (remaining: Int, failure: DshNativeInspectionFailure)] = [:]
+  private var groupSnapshots: [[Int32]] = []
+  private var membershipReads = 0
+  private var membershipReplacement: (call: Int, record: DshProcessRecord)?
+  private var churn = false
+  private var disappearing: (pid: Int32, remaining: Int)?
+  private var exited: [Int32: DshProcessRecord] = [:]
+  private var delayedReplacements: [Int32: (remaining: Int, record: DshProcessRecord)] = [:]
 
   init(directory: URL) {
     records = [:]
@@ -39,13 +48,67 @@ private final class LifecycleInspector: DshProcessInspecting, @unchecked Sendabl
 
   func record(for pid: Int32) throws -> DshProcessRecord {
     try lock.withLock {
+      if let pending = delayedReplacements[pid] {
+        if pending.remaining == 0 {
+          records[pid] = pending.record
+          delayedReplacements[pid] = nil
+        } else {
+          delayedReplacements[pid] = (pending.remaining - 1, pending.record)
+        }
+      }
+      if let failure = failures[pid] { throw failure }
+      if let delayed = delayedFailures[pid] {
+        if delayed.remaining == 0 { throw delayed.failure }
+        delayedFailures[pid] = (delayed.remaining - 1, delayed.failure)
+      }
+      if let pending = disappearing, pending.pid == pid {
+        if pending.remaining == 0 {
+          exited[pid] = records.removeValue(forKey: pid)
+          group.removeAll { $0 == pid }
+          disappearing = nil
+          throw DshNativeInspectionFailure(ProcessDetailsIssue.unavailable)
+        }
+        disappearing = (pid, pending.remaining - 1)
+      }
       guard let record = records[pid] else { throw DshLifecycleError.unsafeSession }
       return record
     }
   }
-  func members(of processGroup: Int32) throws -> [Int32] { lock.withLock { group } }
+  func members(of processGroup: Int32) throws -> [Int32] {
+    lock.withLock {
+      membershipReads += 1
+      if let mutation = membershipReplacement, membershipReads == mutation.call {
+        records[mutation.record.pid] = mutation.record
+      }
+      if churn { return membershipReads.isMultiple(of: 2) ? group + [60] : group }
+      if !groupSnapshots.isEmpty { return groupSnapshots.removeFirst() }
+      return group
+    }
+  }
+  func hasExited(_ record: DshProcessRecord) -> Bool {
+    lock.withLock { exited[record.pid] == record }
+  }
+  func setGroupSnapshots(_ values: [[Int32]]) { lock.withLock { groupSnapshots = values } }
+  func churnGroup() { lock.withLock { churn = true } }
+  func replaceOnMembershipRead(_ call: Int, record: DshProcessRecord) {
+    lock.withLock { membershipReplacement = (call, record) }
+  }
+  func disappearAfterReads(_ pid: Int32, reads: Int) {
+    lock.withLock { disappearing = (pid, reads) }
+  }
   func replace(_ record: DshProcessRecord) { lock.withLock { records[record.pid] = record } }
   func setGroup(_ values: [Int32]) { lock.withLock { group = values } }
+  func failRecord(_ pid: Int32, issue: ProcessDetailsIssue) {
+    lock.withLock { failures[pid] = DshNativeInspectionFailure(issue) }
+  }
+
+  func failRecordAfterReads(_ pid: Int32, reads: Int, issue: ProcessDetailsIssue) {
+    lock.withLock { delayedFailures[pid] = (reads, DshNativeInspectionFailure(issue)) }
+  }
+
+  func replaceAfterReads(_ pid: Int32, reads: Int, record: DshProcessRecord) {
+    lock.withLock { delayedReplacements[pid] = (reads, record) }
+  }
 
   func changing(
     _ pid: Int32, parent: Int32? = nil, uid: UInt32? = nil, seconds: UInt64? = nil,
@@ -74,6 +137,10 @@ private actor LifecycleExecutor: ProcessExecuting {
   var omitListenerOnStart = false
   var delayStart = false
   var listenerFD = "3"
+  var socketReads = 0
+  var changeSocketAtRead: Int?
+  var paneReads = 0
+  var paneChange: (call: Int, index: Int, value: String)?
   private var exitRace: (panes: ProcessOutput, recheck: ProcessOutput)?
   private var hasInterrupted = false
   private var postRaceListing: ProcessOutput?
@@ -90,6 +157,10 @@ private actor LifecycleExecutor: ProcessExecuting {
   func suppressListener() { omitListenerOnStart = true }
   func delayNewSession() { delayStart = true }
   func changeListenerFD() { listenerFD = "9" }
+  func changeSocket(onRead call: Int) { changeSocketAtRead = call }
+  func changePane(onRead call: Int, index: Int, value: String) {
+    paneChange = (call, index, value)
+  }
   func exitBetweenSessionAndPaneQueries(panes: ProcessOutput, recheck: ProcessOutput) {
     exitRace = (panes, recheck)
   }
@@ -106,6 +177,10 @@ private actor LifecycleExecutor: ProcessExecuting {
         ? lifecycleOutput("$0|fixture\n") : lifecycleOutput("", code: 1, error: "no sessions\n")
     }
     if arguments.contains("list-panes") {
+      paneReads += 1
+      if let mutation = paneChange, paneReads == mutation.call {
+        fields[mutation.index] = mutation.value
+      }
       if hasInterrupted, let exitRace {
         self.exitRace = nil
         postRaceListing = exitRace.recheck
@@ -116,6 +191,8 @@ private actor LifecycleExecutor: ProcessExecuting {
       return lifecycleOutput(fields.joined(separator: "|") + "\n")
     }
     if arguments.contains("-F0pcuftPnT") {
+      socketReads += 1
+      if socketReads == changeSocketAtRead { listenerFD = "9" }
       return listeners.isEmpty
         ? lifecycleOutput("", code: 1)
         : lifecycleOutput(
@@ -345,6 +422,268 @@ struct DshLifecycleTests {
       workingDirectory: fixture.directory.path, skipBuild: false)
     #expect(await controller.start(configuration: configuration) == .succeeded)
     #expect(await executor.commands.allSatisfy { !$0.arguments.contains("--skip-build") })
+  }
+
+  @Test(arguments: [
+    "serverIdentity", "rootIdentity",
+    "rootDirectory", "rootTerminal", "rootExecutable",
+    "listenerAncestry", "listenerIdentity", "groupEnumeration",
+    "groupAncestry", "groupIdentity",
+  ])
+  func startPolicyRejectionDoesNotRetryOrRelaxRejection(expected: String) async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    switch expected {
+    case "serverIdentity": try fixture.inspector.changing(10, uid: 502)
+    case "rootIdentity": try fixture.inspector.changing(20, parent: 99)
+    case "rootDirectory":
+      try fixture.inspector.changing(
+        20, directory: fixture.directory.appendingPathComponent("other"))
+    case "rootTerminal": try fixture.inspector.changing(20, foreground: 0)
+    case "rootExecutable":
+      try fixture.inspector.changing(20, executable: URL(fileURLWithPath: "/usr/bin/false"))
+    case "listenerAncestry": try fixture.inspector.changing(42, parent: 99)
+    case "listenerIdentity": try fixture.inspector.changing(42, group: 99)
+    case "groupEnumeration": fixture.inspector.setGroup([20])
+    case "groupAncestry": fixture.inspector.setGroup([20, 42, 60])
+    case "groupIdentity":
+      fixture.inspector.setGroup([20, 42, 60])
+      fixture.inspector.replace(
+        .init(
+          pid: 60, parentPID: 20, uid: 501, startSeconds: 60, startMicroseconds: 7,
+          processGroup: 99, foregroundGroup: 20, terminal: 2,
+          executable: fixtureExecutable, workingDirectory: fixture.directory))
+    default: Issue.record("Unexpected fixture stage")
+    }
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let controller = try fixture.controller(executor)
+    #expect(await controller.start(configuration: fixture.configuration) == .failed(.unsafeSession))
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+    #expect(
+      await executor.commands.allSatisfy {
+        !$0.arguments.contains("send-keys") && !$0.arguments.contains("kill-session")
+      })
+    await #expect(throws: DshLifecycleError.unsafeSession) {
+      try await controller.prepareStop(configuration: fixture.configuration)
+    }
+  }
+
+  @Test(
+    arguments: [Int32(42), 60],
+    [ProcessDetailsIssue.exited, .permissionDenied, .workingDirectoryUnavailable, .unavailable])
+  func initialNativeFailureNeverBecomesReadiness(pid: Int32, issue: ProcessDetailsIssue)
+    async throws
+  {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    if pid == 60 { fixture.inspector.setGroup([20, 42, 60]) }
+    fixture.inspector.failRecord(pid, issue: issue)
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let controller = try fixture.controller(executor)
+    let result = await controller.start(configuration: fixture.configuration)
+    guard case .failed(let error) = result else {
+      Issue.record("An unreadable process must fail Start verification")
+      return
+    }
+    #expect(error == .unsafeSession)
+    #expect(error.message.contains("服务可能已运行"))
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+    await #expect(throws: DshLifecycleError.unsafeSession) {
+      try await controller.prepareStop(configuration: fixture.configuration)
+    }
+    await #expect(throws: DshLifecycleError.unsafeSession) {
+      try await controller.verifyAssociation(configuration: fixture.configuration)
+    }
+    #expect(await executor.commands.allSatisfy { !$0.arguments.contains("send-keys") })
+  }
+
+  @Test(arguments: [
+    ProcessDetailsIssue.exited, .permissionDenied, .workingDirectoryUnavailable, .unavailable,
+  ])
+  func unreadableLiveMemberDoesNotBecomeReadiness(issue: ProcessDetailsIssue) async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    fixture.inspector.setGroup([20, 42, 60])
+    fixture.inspector.replace(
+      .init(
+        pid: 60, parentPID: 20, uid: 501, startSeconds: 60, startMicroseconds: 7,
+        processGroup: 20, foregroundGroup: 20, terminal: 2,
+        executable: fixtureExecutable, workingDirectory: fixture.directory))
+    fixture.inspector.failRecordAfterReads(60, reads: 1, issue: issue)
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let controller = try fixture.controller(executor)
+    let result = await controller.start(configuration: fixture.configuration)
+    guard case .failed(let error) = result else {
+      Issue.record("The final proof requires readable process identities")
+      return
+    }
+    #expect(error == .unsafeSession)
+    #expect(error.message.contains("服务可能已运行"))
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+    await #expect(throws: DshLifecycleError.unsafeSession) {
+      try await controller.prepareStop(configuration: fixture.configuration)
+    }
+    #expect(await executor.commands.allSatisfy { !$0.arguments.contains("send-keys") })
+  }
+
+  @Test(arguments: ["group", "socket"])
+  func startReacquiresCompleteProofAfterFinalObservationChanges(kind: String) async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    if kind == "group" {
+      fixture.inspector.setGroupSnapshots([[20, 42], [20, 42, 60]])
+    } else {
+      await executor.changeSocket(onRead: 4)
+    }
+    let controller = try fixture.controller(executor)
+    #expect(await controller.start(configuration: fixture.configuration) == .succeeded)
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+    #expect(
+      await executor.commands.allSatisfy {
+        !$0.arguments.contains("send-keys") && !$0.arguments.contains("kill-session")
+      })
+  }
+
+  @Test func startReacquiresProofAfterVerifiedAuxiliaryMemberExits() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    fixture.inspector.setGroup([20, 42, 60])
+    fixture.inspector.replace(
+      .init(
+        pid: 60, parentPID: 20, uid: 501, startSeconds: 60, startMicroseconds: 7,
+        processGroup: 20, foregroundGroup: 20, terminal: 2,
+        executable: fixtureExecutable, workingDirectory: fixture.directory))
+    fixture.inspector.disappearAfterReads(60, reads: 1)
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let controller = try fixture.controller(executor)
+    #expect(await controller.start(configuration: fixture.configuration) == .succeeded)
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+    #expect(
+      await executor.commands.allSatisfy {
+        !$0.arguments.contains("send-keys") && !$0.arguments.contains("kill-session")
+      })
+  }
+
+  @Test(arguments: ["exec", "birth", "uid", "parent"])
+  func finalMemberChangeMustRetainBirthUserAndAncestry(field: String) async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    fixture.inspector.setGroup([20, 42, 60])
+    fixture.inspector.replace(
+      .init(
+        pid: 60, parentPID: 20, uid: 501, startSeconds: 60, startMicroseconds: 7,
+        processGroup: 20, foregroundGroup: 20, terminal: 2,
+        executable: fixtureExecutable, workingDirectory: fixture.directory))
+    fixture.inspector.replaceAfterReads(
+      60, reads: 1,
+      record: .init(
+        pid: 60, parentPID: field == "parent" ? 99 : 20,
+        uid: field == "uid" ? 502 : 501, startSeconds: field == "birth" ? 61 : 60,
+        startMicroseconds: 7, processGroup: 20, foregroundGroup: 20, terminal: 2,
+        executable: field == "exec" ? URL(fileURLWithPath: "/usr/bin/false") : fixtureExecutable,
+        workingDirectory: fixture.directory))
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let controller = try fixture.controller(executor)
+    let result = await controller.start(configuration: fixture.configuration)
+    #expect(result == (field == "exec" ? .succeeded : .failed(.identityChanged)))
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+    #expect(
+      await executor.commands.allSatisfy {
+        !$0.arguments.contains("send-keys") && !$0.arguments.contains("kill-session")
+      })
+  }
+
+  @Test func vanishedListenerCannotUseAuxiliaryExitRecovery() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    fixture.inspector.disappearAfterReads(42, reads: 2)
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let controller = try fixture.controller(executor)
+    #expect(await controller.start(configuration: fixture.configuration) == .failed(.unsafeSession))
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+  }
+
+  @Test func stopDoesNotRecoverEvenAProvenAuxiliaryExit() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    fixture.inspector.setGroup([20, 42, 60])
+    fixture.inspector.replace(
+      .init(
+        pid: 60, parentPID: 20, uid: 501, startSeconds: 60, startMicroseconds: 7,
+        processGroup: 20, foregroundGroup: 20, terminal: 2,
+        executable: fixtureExecutable, workingDirectory: fixture.directory))
+    fixture.inspector.disappearAfterReads(60, reads: 1)
+    let executor = LifecycleExecutor()
+    let controller = try fixture.controller(executor)
+    await #expect(throws: DshLifecycleError.unsafeSession) {
+      try await controller.prepareStop(configuration: fixture.configuration)
+    }
+    #expect(await executor.commands.allSatisfy { !$0.arguments.contains("send-keys") })
+  }
+
+  @Test(arguments: [Int32(10), 20], ["birth", "uid", "parent"])
+  func startNeverRepinsAnchorAfterObservationChanges(pid: Int32, field: String) async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    let original = try fixture.inspector.record(for: pid)
+    let replaced = DshProcessRecord(
+      pid: pid, parentPID: field == "parent" ? 99 : original.parentPID,
+      uid: field == "uid" ? 502 : original.uid,
+      startSeconds: field == "birth" ? original.startSeconds + 1 : original.startSeconds,
+      startMicroseconds: original.startMicroseconds, processGroup: original.processGroup,
+      foregroundGroup: original.foregroundGroup, terminal: original.terminal,
+      executable: original.executable, workingDirectory: original.workingDirectory)
+    fixture.inspector.setGroupSnapshots([[20, 42], [20, 42, 60]])
+    fixture.inspector.replaceOnMembershipRead(2, record: replaced)
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let controller = try fixture.controller(executor)
+    #expect(
+      await controller.start(configuration: fixture.configuration) == .failed(.identityChanged))
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+    #expect(
+      await executor.commands.allSatisfy {
+        !$0.arguments.contains("send-keys") && !$0.arguments.contains("kill-session")
+      })
+  }
+
+  @Test(arguments: [(4, "1"), (7, "@9"), (11, "%9"), (13, "1")])
+  func startRefusesUnsafeOrReplacedPaneDuringReadiness(change: (Int, String)) async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    fixture.inspector.setGroupSnapshots([[20, 42], [20, 42, 60]])
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    await executor.changePane(onRead: 3, index: change.0, value: change.1)
+    let controller = try fixture.controller(executor)
+    #expect(
+      await controller.start(configuration: fixture.configuration) == .failed(.identityChanged))
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+  }
+
+  @Test func continuousReadinessChangesUseOriginalDeadlineWithoutRespawnOrCleanup() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    fixture.inspector.churnGroup()
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let controller = try fixture.controller(executor)
+    #expect(await controller.start(configuration: fixture.configuration) == .failed(.timedOut))
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+    #expect(
+      await executor.commands.allSatisfy {
+        !$0.arguments.contains("send-keys") && !$0.arguments.contains("kill-session")
+      })
+  }
+
+  @Test func stopStillRefusesFinalObservationChanges() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    fixture.inspector.setGroupSnapshots([[20, 42], [20, 42, 60]])
+    let executor = LifecycleExecutor()
+    let controller = try fixture.controller(executor)
+    await #expect(throws: DshLifecycleError.identityChanged) {
+      try await controller.prepareStop(configuration: fixture.configuration)
+    }
+    #expect(await executor.commands.allSatisfy { !$0.arguments.contains("send-keys") })
   }
 
   @Test func existingSessionOccupiedPortAndUnknownStateNeverStart() async throws {
@@ -819,11 +1158,95 @@ struct NativeProcessInspectorTests {
       record.workingDirectory
         == URL(fileURLWithPath: FileManager.default.currentDirectoryPath).resolvingSymlinksInPath())
   }
+  @Test func exitProofSeparatesCurrentProcessFromDefinitelyAbsentPID() throws {
+    let inspector = NativeProcessInspector()
+    let current = try inspector.record(for: getpid())
+    #expect(!inspector.hasExited(current))
+    let absent = DshProcessRecord(
+      pid: Int32.max, parentPID: current.parentPID, uid: current.uid,
+      startSeconds: current.startSeconds, startMicroseconds: current.startMicroseconds,
+      processGroup: current.processGroup, foregroundGroup: current.foregroundGroup,
+      terminal: current.terminal, executable: current.executable,
+      workingDirectory: current.workingDirectory)
+    #expect(inspector.hasExited(absent))
+  }
+
+  @Test func exitProofRecognizesOwnedChildNaturalExit() async throws {
+    // posix_spawn avoids fork in the multithreaded Swift test process. The child exits naturally.
+    var arguments = [strdup("/bin/sleep"), strdup("0.5"), nil]
+    var environment = [strdup("PATH=/usr/bin:/bin"), nil]
+    defer {
+      for pointer in arguments + environment { free(pointer) }
+    }
+    var pid: pid_t = 0
+    let spawned = arguments.withUnsafeMutableBufferPointer { argv in
+      environment.withUnsafeMutableBufferPointer { envp in
+        posix_spawn(&pid, "/bin/sleep", nil, nil, argv.baseAddress!, envp.baseAddress!)
+      }
+    }
+    try #require(spawned == 0)
+    var reaped = false
+    defer {
+      if !reaped {
+        var status: Int32 = 0
+        while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
+      }
+    }
+    let inspector = NativeProcessInspector()
+    let captureDeadline = ContinuousClock.now.advanced(by: .milliseconds(400))
+    var captured: DshProcessRecord?
+    repeat {
+      captured = try? inspector.record(for: pid)
+      if captured != nil { break }
+      try await Task.sleep(for: .milliseconds(5))
+    } while ContinuousClock.now < captureDeadline
+    let record = try #require(captured)
+    #expect(record.parentPID == getpid())
+    #expect(!inspector.hasExited(record))
+    let exitDeadline = ContinuousClock.now.advanced(by: .seconds(2))
+    while !inspector.hasExited(record), ContinuousClock.now < exitDeadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(inspector.hasExited(record))
+    // macOS can hide an exited child from libproc even before its parent reaps it.
+    var info = proc_bsdinfo()
+    errno = 0
+    let bytes = proc_pidinfo(
+      pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size))
+    let readError = errno
+    if bytes == 0 {
+      #expect(readError == ESRCH)
+    } else {
+      try #require(bytes == MemoryLayout<proc_bsdinfo>.size)
+      #expect(info.pbi_status == SZOMB)
+      for wrongBirth in [true, false] {
+        let other = DshProcessRecord(
+          pid: record.pid, parentPID: record.parentPID,
+          uid: wrongBirth ? record.uid : record.uid + 1,
+          startSeconds: record.startSeconds + (wrongBirth ? 1 : 0),
+          startMicroseconds: record.startMicroseconds, processGroup: record.processGroup,
+          foregroundGroup: record.foregroundGroup, terminal: record.terminal,
+          executable: record.executable, workingDirectory: record.workingDirectory)
+        #expect(!inspector.hasExited(other))
+      }
+    }
+    var status: Int32 = 0
+    var waited: pid_t
+    repeat { waited = waitpid(pid, &status, 0) } while waited == -1 && errno == EINTR
+    reaped = waited == pid
+    #expect(reaped)
+    #expect(status == 0)
+    #expect(inspector.hasExited(record))
+  }
+
   @Test func protectedAndMissingPIDsAreRejected() {
-    for pid: Int32 in [-1, 0, 1, Int32.max] {
+    for pid: Int32 in [-1, 0, 1] {
       #expect(throws: DshLifecycleError.unsafeSession) {
         try NativeProcessInspector().record(for: pid)
       }
+    }
+    #expect(throws: DshNativeInspectionFailure.self) {
+      try NativeProcessInspector().record(for: Int32.max)
     }
   }
 }

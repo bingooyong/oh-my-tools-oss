@@ -156,7 +156,7 @@ public actor LocalServiceCatalogRuntime: ServiceCatalogControlling {
       }
       await task.value
       let error = await dashboard.dshOperationError
-      return .init(succeeded: error == nil, message: error == nil ? "服务已启动" : "启动未完成，请检查工作目录、依赖与端口")
+      return .init(succeeded: error == nil, message: error?.message ?? "服务已启动")
     }
     guard let managed else { return .init(succeeded: false, message: "tmux 或运行助手不可用") }
     let result = await managed.start(service: service, snapshot: snapshot)
@@ -248,9 +248,10 @@ public actor LocalServiceCatalogRuntime: ServiceCatalogControlling {
       let outcome = await dashboard.stopDshForPorts(
         reservation: reservation, confirmation: confirmation, configuration: configuration,
         beforeSubmit: { try await self.requireCurrent(snapshot) })
-      result = .init(
-        succeeded: outcome.result == .succeeded,
-        message: outcome.result == .succeeded ? "服务已停止" : "未能确认服务退出，请刷新状态")
+      switch outcome.result {
+      case .succeeded: result = .init(succeeded: true, message: "服务已停止")
+      case .failed(let error): result = .init(succeeded: false, message: error.message)
+      }
     case .managed(let confirmation, let controller):
       let outcome = await controller.stop(confirmation, service: service, snapshot: snapshot)
       result = .init(

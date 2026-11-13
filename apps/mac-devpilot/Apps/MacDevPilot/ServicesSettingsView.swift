@@ -91,6 +91,43 @@ final class ServicesSettingsEditor: ObservableObject {
     }
   }
 
+  /// Explicit navigation reveals the requested ID without replacing any draft.
+  func reveal(_ id: String) {
+    synchronize()
+    guard entries[id] != nil else { return }
+    search = ""
+    filter = .all
+    select(id)
+  }
+
+  var canUseSavedService: Bool {
+    guard let draft = selectedDraft else { return false }
+    return !isNew && !hasChanges && !hasConflict && !isSaving && !catalog.isReadOnly
+      && draft.enabled && catalog.services.contains { $0.id == draft.id && $0.enabled }
+      && !catalog.busyServiceIDs.contains(draft.id)
+  }
+
+  var canStart: Bool {
+    guard let id = selectedID else { return false }
+    return canUseSavedService && catalog.trustedServiceIDs.contains(id)
+      && catalog.observations[id]?.canStart == true
+  }
+
+  var canStop: Bool {
+    guard let id = selectedID else { return false }
+    return canUseSavedService && catalog.observations[id]?.canStop == true
+  }
+
+  @discardableResult func start() -> Task<Void, Never>? {
+    guard canStart, let id = selectedID else { return nil }
+    return catalog.start(serviceID: id)
+  }
+
+  @discardableResult func prepareStop(owner: UUID) -> Task<Void, Never>? {
+    guard canStop, let id = selectedID else { return nil }
+    return catalog.prepareStop(serviceID: id, owner: owner)
+  }
+
   func select(_ id: String) {
     selectedID = id
     message = nil
@@ -301,13 +338,17 @@ enum ServiceSettingsRecipe: String, CaseIterable, Identifiable {
 struct ServicesSettingsView: View {
   @ObservedObject var catalog: ServiceCatalogModel
   @StateObject private var editor: ServicesSettingsEditor
+  let stopOwner: UUID
   @State private var showingDelete = false
   @State private var showingDiscard = false
   @State private var showingTrust = false
   @State private var trustTarget: (serviceID: String, revision: String)?
 
-  init(catalog: ServiceCatalogModel, editor: ServicesSettingsEditor? = nil) {
+  init(
+    catalog: ServiceCatalogModel, editor: ServicesSettingsEditor? = nil, stopOwner: UUID = UUID()
+  ) {
     self.catalog = catalog
+    self.stopOwner = stopOwner
     _editor = StateObject(wrappedValue: editor ?? ServicesSettingsEditor(catalog: catalog))
   }
 
@@ -328,6 +369,20 @@ struct ServicesSettingsView: View {
           .accessibilityIdentifier("devpilot.services.feedback")
       }
     }
+    .disabled(ownsStopConfirmation)
+    .allowsHitTesting(!ownsStopConfirmation)
+    .accessibilityHidden(ownsStopConfirmation)
+    .overlay {
+      if ownsStopConfirmation, let proposal = catalog.pendingStop {
+        ServiceStopConfirmationOverlay(
+          name: catalog.services.first(where: { $0.id == proposal.serviceID })?.name ?? "服务",
+          message: proposal.message,
+          onCancel: { catalog.cancelStop(owner: stopOwner) },
+          onConfirm: { catalog.confirmStop(owner: stopOwner, proposalID: proposal.id) })
+      }
+    }
+    .onChange(of: editor.selectedID) { _, _ in catalog.cancelStop(owner: stopOwner) }
+    .onDisappear { catalog.cancelStop(owner: stopOwner) }
     .onChange(of: catalog.revision) { editor.synchronize() }
     .onChange(of: catalog.services) { editor.synchronize() }
     .onAppear { editor.synchronize() }
@@ -357,6 +412,10 @@ struct ServicesSettingsView: View {
       Text("请确认可执行程序、参数、目录和环境变量来自可信来源。信任后可手动启动；此操作本身不会启动服务。")
     }
     .accessibilityIdentifier("devpilot.services.settings")
+  }
+
+  private var ownsStopConfirmation: Bool {
+    catalog.stopConfirmationOwner == stopOwner && catalog.pendingStop != nil
   }
 
   private var sidebar: some View {
@@ -480,6 +539,7 @@ struct ServicesSettingsView: View {
           .disabled(catalog.isReadOnly || editor.isSaving)
           .accessibilityLabel("服务操作")
         }
+        lifecycleControls(draft)
         if editor.hasConflict {
           Label("配置已更新。草稿已保留；重新读取已保存值后再修改。", systemImage: "exclamationmark.triangle")
             .font(.caption).foregroundStyle(.orange)
@@ -604,20 +664,61 @@ struct ServicesSettingsView: View {
   }
 
   private func statusText(_ id: String) -> String {
-    guard let observation = catalog.observations[id] else { return "未检查" }
-    switch observation.status {
-    case .running: return "运行中"
-    case .stopped: return "已停止"
-    case .starting: return "启动中"
-    case .stopping: return "停止中"
-    case .notInstalled: return "未安装"
-    case .unhealthy: return "检查失败"
-    case .portConflict: return "端口冲突"
-    case .external: return "外部进程"
-    case .failed, .broken: return "异常"
-    case .unknown, .reconciling: return "待检查"
-    }
+    catalog.observations[id]?.statusTitle ?? "未检查"
   }
+
+  private func lifecycleControls(_ draft: ServiceEditorDraft) -> some View {
+    let observation = catalog.observations[draft.id]
+    let busy = catalog.busyServiceIDs.contains(draft.id)
+    let trusted = catalog.trustedServiceIDs.contains(draft.id)
+    return VStack(alignment: .leading, spacing: 7) {
+      HStack(spacing: 10) {
+        StatusDot(color: observation?.status == .running ? .green : .secondary)
+        Text(busy ? "操作中…" : draft.enabled ? statusText(draft.id) : "已禁用")
+          .font(.system(size: 12, weight: .medium))
+          .accessibilityIdentifier("devpilot.services.lifecycle.status")
+        Spacer()
+        if busy { ProgressView().controlSize(.small) }
+        Button("刷新状态") { catalog.refresh(serviceID: draft.id) }
+          .disabled(editor.isNew || catalog.isReadOnly || !draft.enabled || busy || editor.isSaving)
+          .accessibilityIdentifier("devpilot.services.lifecycle.refresh")
+        if observation?.canStop == true {
+          Button("停止…") { editor.prepareStop(owner: stopOwner) }
+            .disabled(!editor.canStop)
+            .accessibilityIdentifier("devpilot.services.lifecycle.stop")
+        } else {
+          Button("启动") { editor.start() }
+            .buttonStyle(.borderedProminent)
+            .disabled(!editor.canStart)
+            .accessibilityIdentifier("devpilot.services.lifecycle.start")
+        }
+      }
+      .controlSize(.small)
+      if editor.hasChanges {
+        Text("先保存当前修改，再使用已保存配置启停服务。")
+          .font(.caption).foregroundStyle(.secondary)
+      } else if !trusted && !editor.isNew {
+        Text("首次启动：检查下方配置，点击“信任配置…”，再点击“启动”。")
+          .font(.caption).foregroundStyle(.secondary)
+      } else if observation == nil && !editor.isNew {
+        Text("点击“刷新状态”检查服务后即可启停。")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      if let message = catalog.operationMessages[draft.id], !message.isEmpty {
+        Text("上次操作：\(message)").font(.caption).foregroundStyle(.secondary)
+          .accessibilityIdentifier("devpilot.services.lifecycle.message")
+      }
+      if let message = observation?.detailMessage, !message.isEmpty,
+        message != catalog.operationMessages[draft.id]
+      {
+        Text(message).font(.caption).foregroundStyle(.secondary)
+          .accessibilityIdentifier("devpilot.services.lifecycle.observation")
+      }
+    }
+    .padding(12)
+    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+  }
+
 }
 
 private struct ServiceDescriptorField: View {

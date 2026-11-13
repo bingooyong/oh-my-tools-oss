@@ -1,0 +1,28 @@
+{
+  "id": "dsh-lifecycle-acceptance",
+  "name": "dsh-lifecycle-acceptance",
+  "title": "DeepSeek Harness 启停入口与本机验收",
+  "description": "修复服务未信任时启动入口不清晰的问题，核验当前 dsh 配置，并按用户授权通过 DevPilot 验收本机启动、停止、再次启动，最终保持运行。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-13",
+  "completedAt": null,
+  "branch": "fix/dsh-lifecycle-entry",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "implementation_authorized": "true"
+  }
+}
