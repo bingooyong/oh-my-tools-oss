@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Native checks and package scope"}
+{"file": ".trellis/spec/mac-devpilot/native/service-catalog.md", "reason": "Catalog trust and action contracts"}
+{"file": ".trellis/spec/mac-devpilot/native/lifecycle-settings.md", "reason": "Same-window confirmation and real-service boundary"}
+{"file": ".trellis/spec/mac-devpilot/native/processes.md", "reason": "Process execution and diagnostics"}
+{"file": "docs/mac-devpilot/planning/SECURITY.md", "reason": "User-authorized target Mac acceptance"}

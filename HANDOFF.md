@@ -1,5 +1,16 @@
 # ToolDock Handoff
 
+## 2026-11-13 - DeepSeek Harness Start/Stop fixed and accepted
+
+- Installed universal Release `/Applications/MacDevPilot.app`; App PID54793, dsh pane55419/listener55612. Actual Settings clicks passed Start → Cancel Stop (same PIDs) → confirmed Stop (session/3080 absent) → normal App quit/reopen → Start. Final listener ran128s and responded anonymous HEAD401. HTTP401 means auth-required, not accepted health. User explicitly authorized this live dsh acceptance; ordinary test suites remain isolated.
+- Fixed hidden untrusted Start and wrong generic settings destination: menu “启动…” reveals exact stable service ID, settings exposes refresh/Start/Stop, drafts/trust remain guarded. Confirmation binds surface owner+proposal and cancels late preparations safely.
+- Live acceptance uncovered startup proof races. Final Start now reacquires the complete proof only for narrow final observations under original pane/server/root identity and deadline; no duplicate launch, automatic cleanup or weaker Stop. Typed fixed errors and current HTTP detail remain separate. Earlier failed rounds are retained in the acceptance report.
+- Validation: full Core 516/49; additional native finite-owned-child 4/1; real isolated lifecycle; native 50-service/15-preview; Debug/Release × both architectures; strict Swift-format/Ruff/diff/context and independent review PASS. Native exit check observed ESRCH, not readable SZOMB. Real menu hit-test/Intel/macOS14/VoiceOver not re-proven; settings actual clicks are separate from programmatic synthetic SwiftUI actions.
+- Evidence: `apps/mac-devpilot/docs/evidence/DshLifecycle/verification.json`. DMG `apps/mac-devpilot/build/DshLifecycleFinal-20261113/MacDevPilot-0.1.0-macos-universal.dmg`, SHA256 `ba96a4536fd7c425366c81a95a756a62f2b45cdbe6e4b50402c273162deb9b55`; signed ad-hoc, not notarized, no new GitHub release/tag. Installed bundle matches verified DMG payload. `build/MacDevPilot.app` is subsequent Debug; use final DMG or private fixed Release candidate for Release.
+- All preferences/config bytes unchanged; one intentional local dsh trust record added. Auto-start remains off; Colima/login untouched. Private rollback pointer: `apps/mac-devpilot/build/dsh-lifecycle-stage.txt`; preserve original App/config/preferences and intermediate builds. Task `11-13-dsh-lifecycle-acceptance` ready to archive; broader Smart Break/audit/DP tasks remain open. Git work commits and main integration are recorded in session journal.
+
+---
+
 ## 2026-11-12 - HTTP authentication diagnostic fixed and installed
 
 - User requested all current code committed/merged to main and reported reachable DeepSeek Harness as unhealthy. Anonymous HEAD and GET to loopback3080 both returned401; the catalog bridge discarded this diagnostic. Catalog/managed observations now preserve HTTP evidence; unhealthy401/403 display authentication/access explanations. Health policy, config trust, ownership, Start/Stop capabilities and credential-free HEAD behavior are unchanged.

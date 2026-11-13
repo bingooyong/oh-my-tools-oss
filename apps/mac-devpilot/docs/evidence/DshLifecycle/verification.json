@@ -1,0 +1,482 @@
+{
+  "schemaVersion": 1,
+  "completedAtUTC": "2026-11-13T11:05:01.763756+00:00",
+  "task": "11-13-dsh-lifecycle-acceptance",
+  "result": "PASS within documented scope",
+  "sourceBaseCommit": "53ff929f3dc6a7546335cbb6d300a766ef4d308e",
+  "checks": {
+    "dsh-final-core": {
+      "startedAtUTC": "2026-11-13T10:54:36.605605+00:00",
+      "durationSeconds": 21.759,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputSHA256": "526905a4ae0f7d4a102ccb33bbf9eed35efde4fe91e2844650afa1bf9ed3b3ab",
+      "command": [
+        "swift",
+        "test",
+        "--package-path",
+        "apps/mac-devpilot/Packages/DevPilotCore",
+        "-Xswiftc",
+        "-warnings-as-errors",
+        "--no-parallel"
+      ]
+    },
+    "local-Debug": {
+      "startedAtUTC": "2026-11-13T10:54:36.607551+00:00",
+      "durationSeconds": 16.924,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputSHA256": "b151b5f36303566b20c6329026b10fdc4ac0bb9179573b7e49f46e251c3dadbe",
+      "command": [
+        "xcodebuild",
+        "-project",
+        "<repository>/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Debug",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "<repository>/apps/mac-devpilot/build/Local-Debug",
+        "-clonedSourcePackagesDirPath",
+        "<repository>/apps/mac-devpilot/build/SourcePackages",
+        "-skipPackageUpdates",
+        "ARCHS=arm64 x86_64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "SDK_STAT_CACHE_ENABLE=NO",
+        "build"
+      ]
+    },
+    "local-Release": {
+      "startedAtUTC": "2026-11-13T10:52:23.933865+00:00",
+      "durationSeconds": 48.603,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputSHA256": "20d2d3a791f04197d552c56895ec606c49224a789ddfe2e71c6ef927f65ba24e",
+      "command": [
+        "xcodebuild",
+        "-project",
+        "<repository>/apps/mac-devpilot/MacDevPilot.xcodeproj",
+        "-scheme",
+        "MacDevPilot",
+        "-configuration",
+        "Release",
+        "-destination",
+        "generic/platform=macOS",
+        "-derivedDataPath",
+        "<repository>/apps/mac-devpilot/build/Local-Release",
+        "-clonedSourcePackagesDirPath",
+        "<repository>/apps/mac-devpilot/build/SourcePackages",
+        "-skipPackageUpdates",
+        "ARCHS=arm64 x86_64",
+        "ONLY_ACTIVE_ARCH=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        "SDK_STAT_CACHE_ENABLE=NO",
+        "build"
+      ]
+    },
+    "dsh-final-review": {
+      "startedAtUTC": "2026-11-13T10:54:37.320471+00:00",
+      "durationSeconds": 24.267,
+      "os": "26.6.2",
+      "arch": "arm64",
+      "exitCode": 0,
+      "result": "PASS",
+      "outputSHA256": "b55c51f20406726563b35f1ff80fe390d70dd4301642a0ce6a41537cba3e8364",
+      "command": [
+        "swift",
+        "test",
+        "--package-path",
+        "apps/mac-devpilot/Packages/DevPilotCore",
+        "-Xswiftc",
+        "-warnings-as-errors",
+        "--no-parallel",
+        "--filter",
+        "DshLifecycleTests|NativeProcessInspectorTests|CatalogLegacyOperationTests|ServiceCatalogModelTests"
+      ]
+    }
+  },
+  "fullCore": {
+    "tests": 516,
+    "suites": 49
+  },
+  "additionalNativeExitSuite": {
+    "tests": 4,
+    "suites": 1,
+    "result": "PASS",
+    "scope": "Includes one additional finite owned child test after full suite. Native ESRCH observed; readable SZOMB not observed."
+  },
+  "nativeSettings": {
+    "applicationActive": true,
+    "bundleID": "com.bingooyong.devpilot.settings-harness",
+    "configurationConflictVerified": true,
+    "confirmationSurfaceIsolationVerified": true,
+    "httpAuthenticationDiagnosticsVerified": true,
+    "independentDraftsVerified": true,
+    "interactiveReview": false,
+    "kindFilterVerified": true,
+    "menuClickAutomated": false,
+    "preferencesRetained": true,
+    "previewCount": 15,
+    "previewsUseSyntheticData": true,
+    "realLoginActions": false,
+    "realServiceActions": false,
+    "saveDoesNotExecuteVerified": true,
+    "serviceCount": 50,
+    "serviceTargetNavigationVerified": true,
+    "settingsActionsInvokedProgrammatically": true,
+    "settingsLifecycleActionsVerified": true,
+    "settingsTrustAndDraftGatesVerified": true,
+    "stopCancellationVerified": true,
+    "stopConfirmationActionVerified": true,
+    "stopKeyboardVerified": true,
+    "swiftUIActionClicksAutomated": false,
+    "windowKey": true,
+    "windowReusedAfterClose": true,
+    "windowVisible": true
+  },
+  "liveActions": {
+    "controlSurface": "Installed App Settings > Services > DeepSeek Harness",
+    "actualCUAClicks": true,
+    "trustRetainedAfterNormalRelaunch": true,
+    "autoStartEnabled": false,
+    "firstStart": "服务已启动; HTTP401 current state",
+    "cancelStop": "same pane and listener preserved",
+    "confirmedStop": "服务已停止; session and port absent",
+    "normalQuitAndRelaunch": "no auto-start; trusted configuration retained",
+    "secondStart": "服务已启动; HTTP401 current state",
+    "rawLogsTokensCredentialsCaptured": false
+  },
+  "observations": [
+    {
+      "label": "first-start-progress",
+      "observedAtUTC": "2026-11-13T10:08:58.913276+00:00",
+      "sessionPresent": true,
+      "sessionExit": 0,
+      "paneMetadata": [
+        "$0|@0|%0|30010|0|0"
+      ],
+      "listenerPIDs": [
+        30197
+      ],
+      "lsofExit": 0,
+      "anonymousHTTPStatus": 401,
+      "curlExit": 0,
+      "appPIDs": [
+        29645
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "cancel-stop-preserved",
+      "observedAtUTC": "2026-11-13T10:10:59.030368+00:00",
+      "sessionPresent": true,
+      "sessionExit": 0,
+      "paneMetadata": [
+        "$0|@0|%0|30010|0|0"
+      ],
+      "listenerPIDs": [
+        30197
+      ],
+      "lsofExit": 0,
+      "anonymousHTTPStatus": 401,
+      "curlExit": 0,
+      "appPIDs": [
+        29645
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "confirmed-stopped",
+      "observedAtUTC": "2026-11-13T10:12:30.519017+00:00",
+      "sessionPresent": false,
+      "sessionExit": 1,
+      "paneMetadata": [],
+      "listenerPIDs": [],
+      "lsofExit": 1,
+      "anonymousHTTPStatus": 0,
+      "curlExit": 7,
+      "appPIDs": [
+        29645
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "second-start-after-result",
+      "observedAtUTC": "2026-11-13T10:16:28.975796+00:00",
+      "sessionPresent": true,
+      "sessionExit": 0,
+      "paneMetadata": [
+        "$0|@0|%0|32686|0|0"
+      ],
+      "listenerPIDs": [
+        32865
+      ],
+      "lsofExit": 0,
+      "anonymousHTTPStatus": 401,
+      "curlExit": 0,
+      "appPIDs": [
+        32322
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "diagnostic-start-unsafe-session",
+      "observedAtUTC": "2026-11-13T10:28:58.911530+00:00",
+      "sessionPresent": true,
+      "sessionExit": 0,
+      "paneMetadata": [
+        "$0|@0|%0|38210|0|0"
+      ],
+      "listenerPIDs": [
+        38395
+      ],
+      "lsofExit": 0,
+      "anonymousHTTPStatus": 401,
+      "curlExit": 0,
+      "appPIDs": [
+        37706
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "stage-diagnostic-start-final-recheck",
+      "observedAtUTC": "2026-11-13T10:39:49.907467+00:00",
+      "sessionPresent": true,
+      "sessionExit": 0,
+      "paneMetadata": [
+        "$0|@0|%0|43613|0|0"
+      ],
+      "listenerPIDs": [
+        43790
+      ],
+      "lsofExit": 0,
+      "anonymousHTTPStatus": 401,
+      "curlExit": 0,
+      "appPIDs": [
+        43203
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "subtype-start-observation",
+      "observedAtUTC": "2026-11-13T10:44:22.859754+00:00",
+      "sessionPresent": true,
+      "sessionExit": 0,
+      "paneMetadata": [
+        "$0|@0|%0|47150|0|0"
+      ],
+      "listenerPIDs": [
+        47334
+      ],
+      "lsofExit": 0,
+      "anonymousHTTPStatus": 401,
+      "curlExit": 0,
+      "appPIDs": [
+        46706
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "fixed-baseline-stopped",
+      "observedAtUTC": "2026-11-13T10:56:23.950204+00:00",
+      "sessionPresent": false,
+      "sessionExit": 1,
+      "paneMetadata": [],
+      "listenerPIDs": [],
+      "lsofExit": 1,
+      "anonymousHTTPStatus": 0,
+      "curlExit": 7,
+      "appPIDs": [
+        52003
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "fixed-first-start",
+      "observedAtUTC": "2026-11-13T10:57:46.542940+00:00",
+      "sessionPresent": true,
+      "sessionExit": 0,
+      "paneMetadata": [
+        "$0|@0|%0|53009|0|0"
+      ],
+      "listenerPIDs": [
+        53193
+      ],
+      "lsofExit": 0,
+      "anonymousHTTPStatus": 401,
+      "curlExit": 0,
+      "appPIDs": [
+        52003
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "fixed-cancel-stop-preserved",
+      "observedAtUTC": "2026-11-13T10:58:24.698546+00:00",
+      "sessionPresent": true,
+      "sessionExit": 0,
+      "paneMetadata": [
+        "$0|@0|%0|53009|0|0"
+      ],
+      "listenerPIDs": [
+        53193
+      ],
+      "lsofExit": 0,
+      "anonymousHTTPStatus": 401,
+      "curlExit": 0,
+      "appPIDs": [
+        52003
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "fixed-confirmed-stopped",
+      "observedAtUTC": "2026-11-13T10:59:03.527130+00:00",
+      "sessionPresent": false,
+      "sessionExit": 1,
+      "paneMetadata": [],
+      "listenerPIDs": [],
+      "lsofExit": 1,
+      "anonymousHTTPStatus": 0,
+      "curlExit": 7,
+      "appPIDs": [
+        52003
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "fixed-app-exited",
+      "observedAtUTC": "2026-11-13T10:59:32.224297+00:00",
+      "sessionPresent": false,
+      "sessionExit": 1,
+      "paneMetadata": [],
+      "listenerPIDs": [],
+      "lsofExit": 1,
+      "anonymousHTTPStatus": 0,
+      "curlExit": 7,
+      "appPIDs": [],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "fixed-reopened-stopped",
+      "observedAtUTC": "2026-11-13T11:01:16.825908+00:00",
+      "sessionPresent": false,
+      "sessionExit": 1,
+      "paneMetadata": [],
+      "listenerPIDs": [],
+      "lsofExit": 1,
+      "anonymousHTTPStatus": 0,
+      "curlExit": 7,
+      "appPIDs": [
+        54793
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "fixed-second-start",
+      "observedAtUTC": "2026-11-13T11:02:34.732450+00:00",
+      "sessionPresent": true,
+      "sessionExit": 0,
+      "paneMetadata": [
+        "$0|@0|%0|55419|0|0"
+      ],
+      "listenerPIDs": [
+        55612
+      ],
+      "lsofExit": 0,
+      "anonymousHTTPStatus": 401,
+      "curlExit": 0,
+      "appPIDs": [
+        54793
+      ],
+      "rawBodyOrTokenCaptured": false
+    },
+    {
+      "label": "fixed-sustained",
+      "observedAtUTC": "2026-11-13T11:03:09.769035+00:00",
+      "sessionPresent": true,
+      "sessionExit": 0,
+      "paneMetadata": [
+        "$0|@0|%0|55419|0|0"
+      ],
+      "listenerPIDs": [
+        55612
+      ],
+      "lsofExit": 0,
+      "anonymousHTTPStatus": 401,
+      "curlExit": 0,
+      "appPIDs": [
+        54793
+      ],
+      "rawBodyOrTokenCaptured": false
+    }
+  ],
+  "sustained": {
+    "observedAtUTC": "2026-11-13T11:03:42.107189+00:00",
+    "listenerPID": 55612,
+    "listenerAgeSeconds": 128,
+    "minimum90SecondsPassed": true
+  },
+  "userState": {
+    "preferencesUnchanged": true,
+    "postTrustSupportFilesUnchanged": {
+      "config.last-good.yaml": true,
+      "config.yaml": true,
+      "service-trust.json": true
+    },
+    "installedMatchesPackagedCandidate": true,
+    "runningSessionAndListenerUnchanged": true,
+    "installedVerification": {
+      "Contents/MacOS/MacDevPilot": {
+        "architectures": [
+          "arm64",
+          "x86_64"
+        ],
+        "sha256": "019be68696817d5d54594da94de1d12ef59c686609ca91ec990ebc9a6d9204d2"
+      },
+      "Contents/Helpers/DevPilotRunner": {
+        "architectures": [
+          "arm64",
+          "x86_64"
+        ],
+        "sha256": "0e01bbde6c1c6647da72ae22b7339787f254f1c9b299d56b5df430b4a6281a9b"
+      }
+    },
+    "originalConfigFilesUnchanged": true
+  },
+  "installedApp": "/Applications/MacDevPilot.app",
+  "dmg": {
+    "path": "apps/mac-devpilot/build/DshLifecycleFinal-20261113/MacDevPilot-0.1.0-macos-universal.dmg",
+    "sha256": "ba96a4536fd7c425366c81a95a756a62f2b45cdbe6e4b50402c273162deb9b55",
+    "universal": true,
+    "adHocSigned": true,
+    "notarized": false,
+    "readOnlyMountAndPayloadVerified": true
+  },
+  "earlierFailures": {
+    "live": [
+      "First candidate second Start: generic failure with running service",
+      "Typed diagnostic: unsafeSession",
+      "Phase diagnostic: unsafeStartFinalRecheck",
+      "Subtype candidate: identityChanged"
+    ],
+    "deterministicRegression": "Prior code failed final group/socket change tests; fixed code passes",
+    "nativeTestAssumption": "First child test required readable SZOMB; this host returned ESRCH before waitpid. Contract corrected; finite child test passes."
+  },
+  "limitations": [
+    "Real installed Settings Start/Cancel/Stop/relaunch were clicked; tray-menu hit-testing was not re-proven. Menu navigation and actions additionally use synthetic native harness.",
+    "Native synthetic SwiftUI actions invoke production callbacks programmatically; Stop confirmation uses actual NSButtons.",
+    "Native readable SZOMB, Intel/macOS14 runtime, VoiceOver speech not exercised.",
+    "Anonymous HTTP401 is responsive/auth-required, not successful configured200-399 health. No browser login or token was read.",
+    "Existing untrusted Colima and login/autostart settings were not changed. No reboot of the physical Mac was performed."
+  ]
+}

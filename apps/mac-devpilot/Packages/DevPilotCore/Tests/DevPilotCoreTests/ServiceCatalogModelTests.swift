@@ -21,6 +21,8 @@ private actor CatalogModelRuntimeSpy: ServiceCatalogControlling {
   private var waiters: [(CatalogModelCall, CheckedContinuation<Void, Never>)] = []
   private var heldStarts: Set<String> = []
   private var heldStops: Set<String> = []
+  private var heldPreparations: Set<String> = []
+  private var preparationGates: [String: CheckedContinuation<Void, Never>] = [:]
   private var startGates: [String: CheckedContinuation<Void, Never>] = [:]
   private var stopGates: [String: CheckedContinuation<Void, Never>] = [:]
   private var updateGate: CheckedContinuation<Void, Never>?
@@ -30,6 +32,11 @@ private actor CatalogModelRuntimeSpy: ServiceCatalogControlling {
   func calls() -> [CatalogModelCall] { recorded }
   func holdStart(_ id: String) { heldStarts.insert(id) }
   func holdStop(_ id: String) { heldStops.insert(id) }
+  func holdPreparation(_ id: String) { heldPreparations.insert(id) }
+  func releasePreparation(_ id: String) {
+    heldPreparations.remove(id)
+    preparationGates.removeValue(forKey: id)?.resume()
+  }
   func holdConfigurationUpdate() { holdUpdate = true }
   func expireProposals() { proposalExpiry = Date.distantPast }
 
@@ -82,6 +89,9 @@ private actor CatalogModelRuntimeSpy: ServiceCatalogControlling {
     -> CatalogStopProposal
   {
     record(.prepared(service.id))
+    if heldPreparations.contains(service.id) {
+      await withCheckedContinuation { preparationGates[service.id] = $0 }
+    }
     return CatalogStopProposal(
       serviceID: service.id, message: "Synthetic stop", expiresAt: proposalExpiry)
   }
@@ -346,6 +356,51 @@ struct ServiceCatalogModelTests {
     await fixture.runtime.wait(for: .cancelled(fixture.first.id))
     #expect(model.pendingStop == nil && model.busyServiceIDs.isEmpty)
     #expect(model.confirmStop() == nil)
+    #expect(!(await fixture.runtime.calls()).contains(.stopped(fixture.first.id)))
+  }
+
+  @Test("only the initiating UI owner can confirm or cancel its exact stop proposal")
+  func stopConfirmationOwnerAndProposalAreBound() async throws {
+    let fixture = try await CatalogModelFixture()
+    defer { fixture.cleanup() }
+    let model = fixture.model
+    await model.load()
+    let settings = UUID()
+    let menu = UUID()
+    let prepare = try #require(model.prepareStop(serviceID: fixture.first.id, owner: settings))
+    await prepare.value
+    let proposal = try #require(model.pendingStop)
+    model.cancelStop(owner: menu)
+    #expect(model.pendingStop == proposal)
+    #expect(model.confirmStop(owner: menu, proposalID: proposal.id) == nil)
+    #expect(model.confirmStop(owner: settings, proposalID: UUID()) == nil)
+    let stop = try #require(model.confirmStop(owner: settings, proposalID: proposal.id))
+    await stop.value
+    #expect(model.stopConfirmationOwner == nil && model.pendingStop == nil)
+    #expect(model.confirmStop(owner: settings, proposalID: proposal.id) == nil)
+    #expect((await fixture.runtime.calls()).filter { $0 == .stopped(fixture.first.id) }.count == 1)
+  }
+
+  @Test("closing a surface while preparation is in flight cancels its late proposal")
+  func cancelledPreparationCannotPublishAfterNavigation() async throws {
+    let fixture = try await CatalogModelFixture()
+    defer { fixture.cleanup() }
+    let model = fixture.model
+    await model.load()
+    let owner = UUID()
+    await fixture.runtime.holdPreparation(fixture.first.id)
+    let prepare = try #require(model.prepareStop(serviceID: fixture.first.id, owner: owner))
+    await fixture.runtime.wait(for: .prepared(fixture.first.id))
+    #expect(model.prepareStop(serviceID: fixture.second.id, owner: UUID()) == nil)
+    model.cancelStop(owner: UUID())
+    #expect(model.stopConfirmationOwner == owner)
+    model.cancelStop(owner: owner)
+    #expect(model.stopConfirmationOwner == nil)
+    #expect(model.busyServiceIDs.contains(fixture.first.id))
+    await fixture.runtime.releasePreparation(fixture.first.id)
+    await prepare.value
+    #expect(model.pendingStop == nil && model.busyServiceIDs.isEmpty)
+    #expect((await fixture.runtime.calls()).contains(.cancelled(fixture.first.id)))
     #expect(!(await fixture.runtime.calls()).contains(.stopped(fixture.first.id)))
   }
 

@@ -19,6 +19,22 @@ struct DshProcessRecord: Hashable, Sendable {
 protocol DshProcessInspecting: Sendable {
   func record(for pid: Int32) throws -> DshProcessRecord
   func members(of processGroup: Int32) throws -> [Int32]
+  func hasExited(_ record: DshProcessRecord) -> Bool
+}
+
+/// Classifies native read failure without treating missing visibility as proof of exit.
+struct DshNativeInspectionFailure: Error, Equatable, Sendable {
+  enum Kind: Sendable { case exited, permissionDenied, workingDirectoryUnavailable, unavailable }
+  let kind: Kind
+
+  init(_ error: any Error) {
+    switch error as? ProcessDetailsIssue {
+    case .exited: kind = .exited
+    case .permissionDenied: kind = .permissionDenied
+    case .workingDirectoryUnavailable: kind = .workingDirectoryUnavailable
+    default: kind = .unavailable
+    }
+  }
 }
 
 /// This inspector does not signal processes. A missing or changing identity fails closed.
@@ -47,8 +63,22 @@ struct NativeProcessInspector: DshProcessInspecting {
     } catch let error as DshLifecycleError {
       throw error
     } catch {
-      throw DshLifecycleError.unsafeSession
+      throw DshNativeInspectionFailure(error)
     }
+  }
+
+  /// A failed metadata read alone is not evidence of exit. Never signal or guess from visibility.
+  func hasExited(_ record: DshProcessRecord) -> Bool {
+    guard record.pid > 1 else { return false }
+    var info = proc_bsdinfo()
+    errno = 0
+    let count = proc_pidinfo(
+      record.pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size))
+    if count == 0 { return errno == ESRCH }
+    guard count == MemoryLayout<proc_bsdinfo>.size else { return false }
+    return info.pbi_pid == UInt32(record.pid) && info.pbi_uid == record.uid
+      && info.pbi_ruid == record.uid && info.pbi_start_tvsec == record.startSeconds
+      && info.pbi_start_tvusec == record.startMicroseconds && info.pbi_status == SZOMB
   }
 
   func members(of processGroup: Int32) throws -> [Int32] {

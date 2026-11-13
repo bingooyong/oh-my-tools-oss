@@ -15,6 +15,7 @@ public final class ServiceCatalogModel: ObservableObject {
   @Published public private(set) var busyServiceIDs: Set<String> = []
   @Published public private(set) var trustedServiceIDs: Set<String> = []
   @Published public private(set) var pendingStop: CatalogStopProposal?
+  @Published public private(set) var stopConfirmationOwner: UUID?
   @Published public private(set) var operationMessages: [String: String] = [:]
   public let uiPreferences: ServiceCatalogPreferencesStore
   public var services: [ServiceDefinition] { configuration?.services ?? [] }
@@ -31,6 +32,7 @@ public final class ServiceCatalogModel: ObservableObject {
   private var loadWaiters: [CheckedContinuation<Void, Never>] = []
   private var didStart = false
   private var pendingSnapshot: ConfigSnapshot?
+  private var stopPreparation: (id: UUID, serviceID: String)?
   private var preferenceSubscription: AnyCancellable?
 
   public init(
@@ -212,25 +214,37 @@ public final class ServiceCatalogModel: ObservableObject {
     return task
   }
 
-  @discardableResult public func prepareStop(serviceID: String) -> Task<Void, Never>? {
-    guard let snapshot = activeSnapshot, pendingStop == nil,
+  @discardableResult public func prepareStop(serviceID: String, owner: UUID? = nil) -> Task<
+    Void, Never
+  >? {
+    guard let snapshot = activeSnapshot, pendingStop == nil, stopPreparation == nil,
       let service = snapshot.configuration.services.first(where: { $0.id == serviceID }),
       service.enabled, !busyServiceIDs.contains(serviceID)
     else { return nil }
+    let requestID = UUID()
+    stopPreparation = (requestID, serviceID)
+    stopConfirmationOwner = owner
     busyServiceIDs.insert(serviceID)
     let task = Task {
       do {
         let proposal = try await runtime.prepareStop(service: service, snapshot: snapshot)
-        guard activeSnapshot?.digest == snapshot.digest, pendingStop == nil else {
+        guard stopPreparation?.id == requestID, activeSnapshot?.digest == snapshot.digest,
+          pendingStop == nil
+        else {
           await runtime.cancelStop(proposal)
           release(serviceID)
           return
         }
+        stopPreparation = nil
         pendingSnapshot = snapshot
         pendingStop = proposal
         operations[serviceID] = nil
       } catch {
-        operationMessages[serviceID] = Self.message(error)
+        if stopPreparation?.id == requestID {
+          stopPreparation = nil
+          stopConfirmationOwner = nil
+          operationMessages[serviceID] = Self.message(error)
+        }
         release(serviceID)
       }
     }
@@ -244,6 +258,7 @@ public final class ServiceCatalogModel: ObservableObject {
     else { return nil }
     pendingStop = nil
     pendingSnapshot = nil
+    stopConfirmationOwner = nil
     let expected = revision
     let task = Task {
       defer { release(service.id) }
@@ -265,7 +280,22 @@ public final class ServiceCatalogModel: ObservableObject {
     return task
   }
 
+  /// UI surfaces can only submit or dismiss the confirmation they initiated.
+  @discardableResult public func confirmStop(owner: UUID, proposalID: UUID) -> Task<Void, Never>? {
+    guard stopConfirmationOwner == owner, pendingStop?.id == proposalID else { return nil }
+    return confirmStop()
+  }
+
+  public func cancelStop(owner: UUID) {
+    guard stopConfirmationOwner == owner else { return }
+    cancelStop()
+  }
+
   public func cancelStop() {
+    // Invalidate in-flight preparation too. Its task will cancel any late proposal
+    // and release the service after the bounded runtime query returns.
+    stopPreparation = nil
+    stopConfirmationOwner = nil
     guard let proposal = pendingStop else { return }
     pendingStop = nil
     pendingSnapshot = nil
@@ -357,6 +387,7 @@ public final class ServiceCatalogModel: ObservableObject {
   private static func message(_ error: Error) -> String {
     if let error = error as? ConfigRepositoryError { return error.message }
     if let error = error as? ServiceCatalogPreferencesError { return error.message }
+    if let error = error as? DshLifecycleError { return error.message }
     return "操作未完成，请检查配置、服务状态与运行权限后重试。"
   }
 }

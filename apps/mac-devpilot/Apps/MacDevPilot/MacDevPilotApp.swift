@@ -12,7 +12,8 @@ struct MacDevPilotApp: App {
         model: delegate.coordinator.catalog,
         onOpenSettings: delegate.coordinator.showSettings,
         ports: delegate.coordinator.ports,
-        smartBreak: delegate.coordinator.smartBreak)
+        smartBreak: delegate.coordinator.smartBreak,
+        onConfigureService: delegate.coordinator.settings.showService)
     } label: {
       DevPilotStatusItemLabel(smartBreak: delegate.coordinator.smartBreak)
     }

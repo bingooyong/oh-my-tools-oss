@@ -9,6 +9,7 @@ private actor HarnessCatalogRuntime: ServiceCatalogControlling {
   private(set) var startCalls = 0
   private(set) var stopCalls = 0
   private(set) var cancelCalls = 0
+  private var serviceStates: [String: Bool] = [:]
 
   init(running: Bool = true, httpStatus: Int? = nil) {
     self.running = running
@@ -24,6 +25,7 @@ private actor HarnessCatalogRuntime: ServiceCatalogControlling {
         status: .unhealthy, canStart: false, canStop: true,
         http: .init(statusCode: httpStatus))
     }
+    let running = serviceStates[service.id] ?? running
     return .init(
       status: running ? .running : .stopped, message: "Synthetic service status",
       canStart: !running, canStop: running)
@@ -31,6 +33,7 @@ private actor HarnessCatalogRuntime: ServiceCatalogControlling {
   func start(service: ServiceDefinition, snapshot: ConfigSnapshot) async -> CatalogOperationOutcome
   {
     startCalls += 1
+    serviceStates[service.id] = true
     return .init(succeeded: true, message: "Synthetic start")
   }
   func prepareStop(service: ServiceDefinition, snapshot: ConfigSnapshot) async throws
@@ -44,6 +47,7 @@ private actor HarnessCatalogRuntime: ServiceCatalogControlling {
     async -> CatalogOperationOutcome
   {
     stopCalls += 1
+    serviceStates[service.id] = false
     return .init(succeeded: true, message: "Synthetic stop")
   }
   func cancelStop(_ proposal: CatalogStopProposal) async { cancelCalls += 1 }
@@ -162,6 +166,9 @@ private enum HarnessFailure: Error { case assertion(String) }
       throw HarnessFailure.assertion("Settings changed login registration")
     }
     original.close()
+    try await verifyLifecycleNavigation(
+      repository: repository, preferences: preferences, ports: portsPreferences,
+      uiPreferences: uiPreferences, login: login)
     try await verifyStopConfirmation(catalog: catalog, runtime: runtime, openSettings: openSettings)
 
     let scenarios: [(String, ColorScheme, Bool, Int?)] = [
@@ -233,6 +240,12 @@ private enum HarnessFailure: Error { case assertion(String) }
       "realServiceActions": false, "realLoginActions": false,
       "menuClickAutomated": false, "previewsUseSyntheticData": true,
       "httpAuthenticationDiagnosticsVerified": true,
+      "serviceTargetNavigationVerified": true,
+      "settingsLifecycleActionsVerified": true,
+      "settingsTrustAndDraftGatesVerified": true,
+      "confirmationSurfaceIsolationVerified": true,
+      "settingsActionsInvokedProgrammatically": true,
+      "swiftUIActionClicksAutomated": false,
       "previewCount": try FileManager.default.contentsOfDirectory(atPath: output.path)
         .filter { $0.hasSuffix(".png") }.count,
     ]
@@ -379,6 +392,138 @@ private enum HarnessFailure: Error { case assertion(String) }
     else {
       throw HarnessFailure.assertion("Configuration editing performed a service operation or probe")
     }
+  }
+
+  private func verifyLifecycleNavigation(
+    repository: ConfigRepository, preferences: MaintenancePreferencesStore,
+    ports: PortsPreferencesStore, uiPreferences: ServiceCatalogPreferencesStore,
+    login: LoginItemModel
+  ) async throws {
+    let runtime = HarnessCatalogRuntime(running: false)
+    let model = ServiceCatalogModel(
+      repository: repository, preferences: uiPreferences, runtime: runtime)
+    await model.load()
+    let presenter = SettingsWindowController(
+      preferences: preferences, login: login, portsPreferences: ports, catalog: model)
+    presenter.showSettings()
+    guard let editor = presenter.servicesEditor, let settingsWindow = presenter.window else {
+      throw HarnessFailure.assertion("Persistent service editor missing")
+    }
+    defer { settingsWindow.close() }
+    editor.select("colima.default")
+    editor.update(.text("Retained navigation draft"), for: .name)
+    editor.search = "Colima"
+    editor.filter = .colima
+    presenter.navigation.pane = .ports
+    let menuWindow = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 370, height: 420),
+      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    menuWindow.isReleasedWhenClosed = false
+    let menu = ServiceMenuView(
+      model: model, onOpenSettings: presenter.showSettings,
+      onConfigureService: presenter.showService)
+    menuWindow.contentView = NSHostingView(rootView: menu)
+    menuWindow.makeKeyAndOrderFront(nil)
+    defer { menuWindow.close() }
+    // SwiftUI's self-AX tree is empty on this host. Exercise the production
+    // callback and guarded editor methods; real user clicks are a separate gate.
+    menu.onConfigureService("dsh.web")
+    try await waitUntil("service-target route changes pane and selection") {
+      presenter.navigation.pane == .services && editor.selectedID == "dsh.web"
+        && editor.search.isEmpty && editor.filter == .all
+    }
+    guard await runtime.startCalls == 0, model.trustedServiceIDs.isEmpty else {
+      throw HarnessFailure.assertion("Navigation implicitly trusted or started a service")
+    }
+    editor.select("colima.default")
+    guard editor.selectedDraft?.name == "Retained navigation draft", editor.hasChanges else {
+      throw HarnessFailure.assertion("Targeted navigation discarded another service draft")
+    }
+    presenter.showService("dsh.web")
+    menuWindow.orderOut(nil)
+    model.refresh(serviceID: "dsh.web")
+    try await waitUntil("selected stopped observation") {
+      model.observations["dsh.web"]?.canStart == true
+    }
+    guard !editor.canStart, editor.start() == nil else {
+      throw HarnessFailure.assertion("Untrusted settings Start must remain disabled")
+    }
+    await model.approve(serviceID: "dsh.web", expectedRevision: model.revision)
+    try await waitUntil("explicit trust applied") { model.trustedServiceIDs.contains("dsh.web") }
+    guard await runtime.startCalls == 0, editor.canStart else {
+      throw HarnessFailure.assertion("Trust must only enable a later explicit Start")
+    }
+    editor.update(.text("Unsaved launch draft"), for: .name)
+    guard !editor.canStart, editor.start() == nil else {
+      throw HarnessFailure.assertion("Unsaved draft allowed Start")
+    }
+    editor.discard()
+    guard let start = editor.start() else {
+      throw HarnessFailure.assertion("Settings Start unavailable")
+    }
+    await start.value
+    try await waitUntil("settings starts selected service") {
+      await runtime.startCalls == 1 && model.observations["dsh.web"]?.canStop == true
+        && model.busyServiceIDs.isEmpty
+    }
+    await editor.prepareStop(owner: presenter.navigation.stopOwner)?.value
+    try await waitUntil("settings owns visible stop confirmation") {
+      model.pendingStop != nil && self.alertButton("停止服务", window: settingsWindow) != nil
+    }
+    guard model.stopConfirmationOwner == presenter.navigation.stopOwner,
+      self.alertButton("停止服务", window: menuWindow) == nil
+    else { throw HarnessFailure.assertion("Settings Stop leaked into hidden menu") }
+    try await press("取消", in: settingsWindow)
+    try await waitUntil("settings cancel retains running service") {
+      model.pendingStop == nil && model.busyServiceIDs.isEmpty
+    }
+    guard await runtime.stopCalls == 0 else {
+      throw HarnessFailure.assertion("Cancel stopped service")
+    }
+    await editor.prepareStop(owner: presenter.navigation.stopOwner)?.value
+    try await waitUntil("second settings confirmation") { model.pendingStop != nil }
+    presenter.navigation.pane = .general
+    try await waitUntil("pane navigation revokes settings confirmation") {
+      model.pendingStop == nil
+    }
+    guard await runtime.stopCalls == 0 else {
+      throw HarnessFailure.assertion("Navigation stopped service")
+    }
+    presenter.showService("dsh.web")
+    try await Task.sleep(for: .milliseconds(75))
+    await editor.prepareStop(owner: presenter.navigation.stopOwner)?.value
+    try await waitUntil("confirmation before closing window") { model.pendingStop != nil }
+    settingsWindow.close()
+    try await waitUntil("closing settings revokes confirmation") { model.pendingStop == nil }
+    presenter.showService("dsh.web")
+    try await Task.sleep(for: .milliseconds(75))
+    guard presenter.window === settingsWindow, editor.selectedID == "dsh.web" else {
+      throw HarnessFailure.assertion("Reopening lost the service or retained window")
+    }
+    await editor.prepareStop(owner: presenter.navigation.stopOwner)?.value
+    try await press("停止服务", in: settingsWindow)
+    try await waitUntil("settings Stop completes exactly once") {
+      await runtime.stopCalls == 1 && model.observations["dsh.web"]?.canStart == true
+        && model.pendingStop == nil && model.busyServiceIDs.isEmpty
+    }
+    guard let restart = editor.start() else {
+      throw HarnessFailure.assertion("Settings restart unavailable")
+    }
+    await restart.value
+    try await waitUntil("settings can start again after Stop") {
+      await runtime.startCalls == 2 && model.observations["dsh.web"]?.canStop == true
+        && model.busyServiceIDs.isEmpty
+    }
+  }
+
+  private func press(_ title: String, in window: NSWindow) async throws {
+    try await waitUntil("native confirmation button \(title) is enabled") {
+      self.alertButton(title, window: window)?.isEnabled == true
+    }
+    guard let button = alertButton(title, window: window) else {
+      throw HarnessFailure.assertion("Native confirmation button disappeared: \(title)")
+    }
+    button.performClick(nil)
   }
 
   private func verifyStopConfirmation(
