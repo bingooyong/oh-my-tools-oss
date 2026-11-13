@@ -358,3 +358,39 @@ Merged completed Ports/icon/service catalog to main and pushed mac-devpilot-v0.1
 ### Status
 
 [OK] **Completed**
+
+
+## Session 12: 修复服务 HTTP 认证状态并安装合并
+<!-- trellis-session: v=2 fp=324fbb4bcd6e009d -->
+
+**Date**: 2026-11-13
+**Task**: 修复服务 HTTP 认证状态并安装合并
+**Branch**: `main`
+
+### Summary
+
+定位并修复 DeepSeek Harness 127.0.0.1:3080 无凭据健康检查误报：保留 HTTP 401/403 诊断并在通用服务卡片显示认证含义；通过全量 Core、原生合成卡片、真实受管生命周期、双架构构建和安装状态保留验证，归档任务并合并到 main。
+
+### Main Changes
+
+- CatalogServiceObservation 和 ManagedServiceObservation 透传 HTTP 诊断；401/403 仅改变展示文案，不改变健康、信任或启停权限。
+- 安装验证过的 Release universal DMG 到 /Applications/MacDevPilot.app，原有偏好与 Application Support 字节保持不变。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `45712b5` | fix(mac-devpilot): explain service HTTP authentication responses |
+
+### Testing
+
+- [OK] 497 Core tests / 48 suites PASS；原生 50 服务 / 15 预览；真实私有 Node/Python 204/503 生命周期；Debug/Release arm64+x86_64；包签名与 DMG 只读挂载 PASS。
+- [OK] 匿名 HEAD/GET 127.0.0.1:3080 均为 401，未读取凭据或响应正文；实际安装 App 设置窗口已打开。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Smart Break 的真实摄像头、镜像/多显示器、睡眠唤醒与 Intel/macOS14 硬件验收仍由原任务跟踪。

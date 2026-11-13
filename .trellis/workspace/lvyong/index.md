@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 11
-- **Last Active**: 2026-11-12
+- **Total Sessions**: 12
+- **Last Active**: 2026-11-13
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~360 | Active |
+| `journal-1.md` | ~396 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 12 | 2026-11-13 | 修复服务 HTTP 认证状态并安装合并 | `45712b5` | `main` |
 | 11 | 2026-11-12 | Merged main and published Mac DevPilot 0.1.0 | `3d06e6c`, `443fd12`, `2ef1572` | `main` |
 | 10 | 2026-11-12 | Generic service catalog and shareable DMG delivered | - | `feat/devpilot-ports` |
 | 9 | 2026-11-11 | Ports local release and menu icon design | - | `feat/devpilot-ports` |
