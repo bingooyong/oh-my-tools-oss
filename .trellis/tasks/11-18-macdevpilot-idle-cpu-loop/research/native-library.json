@@ -1,0 +1,5 @@
+{
+  "source": "fresh xcodebuild DevPilotCore Debug after product fix",
+  "archive": "apps/mac-devpilot/Packages/DevPilotCore/.build/out/Products/Debug/libDevPilotCore.a",
+  "sha256": "dbeda8e7707812828a348c9948bd5c036ce0a11386a21b2e2335e8682e4450a6"
+}

@@ -1,0 +1,31 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/scripts/verify-managed-runtime.py",
+    "--output-dir",
+    ".trellis/tasks/11-18-macdevpilot-idle-cpu-loop/research/native-managed-retry"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-20T03:22:02.070982+00:00",
+  "durationSeconds": 3.294,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 1,
+  "result": "FAIL",
+  "outputFile": ".trellis/tasks/11-18-macdevpilot-idle-cpu-loop/research/native-managed-retry.txt",
+  "outputSHA256": "910ca7d91e7ec679a5c4612a9d32e1820e4506efd7460d1922549a8f83a0e703",
+  "outputTail": [
+    "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ManagedRuntime-eea0de767cb941a9b701469563211dc9/Fixture.app/Contents/MacOS/MacDevPilot: replacing existing signature",
+    "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ManagedRuntime-eea0de767cb941a9b701469563211dc9/Fixture.app/Contents/Helpers/DevPilotRunner: replacing existing signature",
+    "Traceback (most recent call last):",
+    "  File \"/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/verify-managed-runtime.py\", line 199, in <module>",
+    "    main()",
+    "    ~~~~^^",
+    "  File \"/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/verify-managed-runtime.py\", line 176, in main",
+    "    raise RuntimeError(",
+    "        f\"Harness exit {result.returncode}: {result.stderr[-2000:]} (evidence {stage})\"",
+    "    )",
+    "RuntimeError: Harness exit 1: start-fixture.python-queryFailed",
+    " (evidence /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ManagedRuntime-eea0de767cb941a9b701469563211dc9)"
+  ]
+}

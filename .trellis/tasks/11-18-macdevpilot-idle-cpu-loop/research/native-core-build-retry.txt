@@ -1,0 +1,739 @@
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -scheme DevPilotCore -configuration Debug -destination platform=macOS,arch=arm64 -derivedDataPath .build/out -skipPackageUpdates CODE_SIGNING_ALLOWED=NO SDK_STAT_CACHE_ENABLE=NO build
+
+Build settings from command line:
+    CODE_SIGNING_ALLOWED = NO
+    SDK_STAT_CACHE_ENABLE = NO
+
+2026-11-20 11:14:15.771 xcodebuild[42513:1488943]  DVTErrorPresenter: Unable to load simulator devices.
+Domain: DVTCoreSimulatorAdditionsErrorDomain
+Code: 3
+Failure Reason: The version of the CoreSimulator framework installed on this Mac is out-of-date and not supported by this version of Xcode.
+Recovery Suggestion: Please ensure that you have installed all available updates to your Mac's software, and that you are running the most recent version of Xcode supported by macOS.
+--
+CoreSimulator is out of date. Current version (1174.9.2) is older than build version (1174.21.0).
+Domain: DVTCoreSimulatorAdditionsErrorDomain
+Code: 3
+--
+
+2026-11-20 11:14:15.771 xcodebuild[42513:1488943]  iOSSimulator: [SimServiceContext sharedServiceContextForDeveloperDir:error:] returned nil (Error Domain=DVTCoreSimulatorAdditionsErrorDomain Code=3 "CoreSimulator is out of date. Current version (1174.9.2) is older than build version (1174.21.0)." UserInfo={NSLocalizedDescription=CoreSimulator is out of date. Current version (1174.9.2) is older than build version (1174.21.0).}). Simulator device support disabled.
+Resolve Package Graph
+2026-11-20 11:14:18.825 xcodebuild[42513:1488793] [MT] IDERunDestination: Supported platforms for the buildables in the current scheme is empty.
+
+
+Resolved source packages:
+  DevPilotCore: /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore
+  Yams: https://github.com/jpsim/Yams.git @ a27b21e
+
+--- xcodebuild: WARNING: Using the first of multiple matching destinations:
+{ platform:macOS, arch:arm64, id:00006000-000A49281ED2801E, name:My Mac }
+{ platform:macOS, arch:arm64, variant:Mac Catalyst, id:00006000-000A49281ED2801E, name:My Mac }
+{ platform:macOS, arch:arm64, variant:DriverKit, id:00006000-000A49281ED2801E, name:My Mac }
+{ platform:macOS, arch:arm64, variant:Designed for [iPad,iPhone], id:00006000-000A49281ED2801E, name:My Mac }
+ComputePackagePrebuildTargetDependencyGraph
+
+Prepare packages
+
+CreateBuildRequest
+
+SendProjectDescription
+
+CreateBuildOperation
+
+ComputeTargetDependencyGraph
+note: Building targets in dependency order
+note: Target dependency graph (5 targets)
+    Target 'DevPilotCore-product' in project 'DevPilotCore'
+        ➜ Explicit dependency on target 'DevPilotCore' in project 'DevPilotCore'
+        ➜ Explicit dependency on target 'Yams-product' in project 'Yams'
+    Target 'DevPilotCore' in project 'DevPilotCore'
+        ➜ Explicit dependency on target 'Yams-product' in project 'Yams'
+    Target 'Yams-product' in project 'Yams'
+        ➜ Explicit dependency on target 'Yams' in project 'Yams'
+        ➜ Explicit dependency on target 'CYaml' in project 'Yams'
+    Target 'Yams' in project 'Yams'
+        ➜ Explicit dependency on target 'CYaml' in project 'Yams'
+    Target 'CYaml' in project 'Yams' (no dependencies)
+
+GatherProvisioningInputs
+
+CreateBuildDescription
+
+ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -v -E -dM -arch arm64 -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -x c -c /dev/null
+
+ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc --version
+
+ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ld -version_details
+
+Build description signature: bd5a34a918da910bcf53cc7c8c787788
+Build description path: /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/XCBuildData/bd5a34a918da910bcf53cc7c8c787788.xcbuilddata
+SwiftDriver Yams normal arm64 com.apple.xcode.tools.swift.compiler (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftDriver -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -parse-as-library -module-name Yams -Onone @/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.SwiftFileList -DSWIFT_PACKAGE -DDEBUG -DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE -Xcc -fmodule-map-file\=/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include/module.modulemap -DXcode -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -target arm64-apple-macos12.0 -g -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -Xfrontend -serialize-debugging-options -enable-testing -suppress-warnings -index-store-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 6 -I /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/PackageFrameworks -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -F /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -c -j10 -enable-batch-mode -incremental -output-file-map /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -sdk-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -package-name yams -emit-const-values -const-gather-protocols-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams_const_extract_protocols.json -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/DerivedSources-normal/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/DerivedSources/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/DerivedSources -Xcc -DSWIFT_PACKAGE -Xcc -DDEBUG\=1 -Xcc -DYAML_DECLARE_STATIC -emit-objc-header -emit-objc-header-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams-Swift.h -working-directory /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode -experimental-emit-module-separately -disable-cmo
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_float-DCG318YX378ZFLS1F2SQTBDUM.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/ptrcheck-4SYF2FDV4S0K3NMRNH7YMJBE6.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/ptrauth-ESOW5HEFRN20IDXZ1F543KKN6.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_stddef-6Z1CCH951JMMUDYSAVVL4CLQU.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_AvailabilityInternal-31IBMBZO5EUXI32JNXD7MVJ88.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_stdbool-4VHH1BMMTA06FHGNJTXYW4OHS.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_SwiftConcurrencyShims-TCDVT9SJ72TZPP7BCY9YSA87.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_stdarg-E4XA40419YW02G57LM7CY81RN.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/SwiftShims-2VGGGEVPG9L7L8AE9H9W5R36G.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_DarwinFoundation1-6OUAR071KTKRL01QIX9SHAL93.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_limits-40JMZM7IVUH9OJ3JJ5DIGN8J5.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_DarwinFoundation2-1ZHN3BKT6X2HIA3IMASLWHFD.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/sys_types-A8O1C2GA92AMUJFQ0KK4YAPVS.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/string_h-31N1UC5ABPP19PMK7UEA2V808.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_stdint-7CECYNVLILQPTFIQHRZSK8RPZ.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/libDER-3X4Z5I3PLCJJMEC31PEOK8DID.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_DarwinFoundation3-1SF1YP4GUGP8RVP8ZYHQT2NW.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/CYaml-89WDBJFXR9VZSP49P8RSNAXEM.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_inttypes-DOP125BW5T23KHSHSDBWRKMHE.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/Darwin-6UMV40U71VZUFDNXBLKFT1BXN.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/libkern-2AL445O4MR96WATE556D22RJP.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/MachO-A0Z3T7NPIN3DDAI8IZ65P7ILH.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/launch-30LO9JOM1U4WBL5821YW33SWH.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/ObjectiveC-88QS5LB5ZM9VQLYTM9GMBNBY3.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/os_object-6KMFXFKRFH6NFJPLLPJW30Z1L.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/os_workgroup-EGBI2PW3AZIS36TM0IZF7AV03.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/Dispatch-4I7ZR0UPSUI7T0LJ238TZP01Q.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/CoreFoundation-D5Q0GNATY15IVAU80GXDHNO95.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/XPC-6L9MMN55HCTRT58PY23ZYHNE5.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/IOKit-60P8O9T8HPMPTLZ2LIH9E43QI.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/CFNetwork-4N6XW1FOAE08Y1ET8R068TERG.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/Security-7ZHJC48BR7FRF18EPI7KV6FQJ.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/DiskArbitration-8O27CEHBMEG4NJFBIOM3WEFHF.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/CoreServices-D2Z34K0K0NXSOWQIG9OC7M7PR.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/Foundation-833GKHBIWYLTAJ52YBS7V4SWO.pcm
+
+SwiftEmitModule normal arm64 Emitting\ module\ for\ Yams (in target 'Yams' from project 'Yams')
+
+SwiftCompile normal arm64 (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    
+
+SwiftCompile normal arm64 Compiling\ Decoder.swift,\ Emitter.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Decoder.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Emitter.swift (in target 'Yams' from project 'Yams')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Decoder.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Decoder.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Emitter.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Emitter.swift
+
+SwiftCompile normal arm64 Compiling\ Node.swift,\ Parser.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Node.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Parser.swift (in target 'Yams' from project 'Yams')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Node.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Node.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Parser.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Parser.swift
+
+SwiftCompile normal arm64 Compiling\ YamlError.swift,\ YamlTagProviding.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/YamlError.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/YamlTagProviding.swift (in target 'Yams' from project 'Yams')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/YamlError.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile YamlError.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/YamlTagProviding.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile YamlTagProviding.swift
+
+SwiftCompile normal arm64 Compiling\ Node.Alias.swift,\ Node.Mapping.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Node.Alias.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Node.Mapping.swift (in target 'Yams' from project 'Yams')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Node.Alias.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Node.Alias.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Node.Mapping.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Node.Mapping.swift
+
+SwiftCompile normal arm64 Compiling\ Node.Scalar.swift,\ Node.Sequence.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Node.Scalar.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Node.Sequence.swift (in target 'Yams' from project 'Yams')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Node.Scalar.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Node.Scalar.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Node.Sequence.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Node.Sequence.swift
+
+SwiftCompile normal arm64 Compiling\ Encoder.swift,\ Mark.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Encoder.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Mark.swift (in target 'Yams' from project 'Yams')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Encoder.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Encoder.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Mark.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Mark.swift
+
+SwiftCompile normal arm64 Compiling\ AliasDereferencingStrategy.swift,\ Anchor.swift,\ Constructor.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/AliasDereferencingStrategy.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Anchor.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Constructor.swift (in target 'Yams' from project 'Yams')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/AliasDereferencingStrategy.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile AliasDereferencingStrategy.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Anchor.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Anchor.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Constructor.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Constructor.swift
+
+SwiftCompile normal arm64 Compiling\ Tag.swift,\ YamlAnchorProviding.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Tag.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/YamlAnchorProviding.swift (in target 'Yams' from project 'Yams')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Tag.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Tag.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/YamlAnchorProviding.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile YamlAnchorProviding.swift
+
+SwiftCompile normal arm64 Compiling\ Resolver.swift,\ String+Yams.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Resolver.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/String+Yams.swift (in target 'Yams' from project 'Yams')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Resolver.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Resolver.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/String+Yams.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile String+Yams.swift
+
+SwiftCompile normal arm64 Compiling\ RedundancyAliasingStrategy.swift,\ Representer.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/RedundancyAliasingStrategy.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Representer.swift (in target 'Yams' from project 'Yams')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/RedundancyAliasingStrategy.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile RedundancyAliasingStrategy.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/Yams/Representer.swift (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile Representer.swift
+
+SwiftDriverJobDiscovery normal arm64 Emitting module for Yams (in target 'Yams' from project 'Yams')
+
+SwiftDriver\ Compilation\ Requirements Yams normal arm64 com.apple.xcode.tools.swift.compiler (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-Swift-Compilation-Requirements -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -parse-as-library -module-name Yams -Onone @/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.SwiftFileList -DSWIFT_PACKAGE -DDEBUG -DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE -Xcc -fmodule-map-file\=/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include/module.modulemap -DXcode -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -target arm64-apple-macos12.0 -g -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -Xfrontend -serialize-debugging-options -enable-testing -suppress-warnings -index-store-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 6 -I /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/PackageFrameworks -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -F /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -c -j10 -enable-batch-mode -incremental -output-file-map /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -sdk-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -package-name yams -emit-const-values -const-gather-protocols-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams_const_extract_protocols.json -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/DerivedSources-normal/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/DerivedSources/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/DerivedSources -Xcc -DSWIFT_PACKAGE -Xcc -DDEBUG\=1 -Xcc -DYAML_DECLARE_STATIC -emit-objc-header -emit-objc-header-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams-Swift.h -working-directory /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode -experimental-emit-module-separately -disable-cmo
+
+SwiftDriverJobDiscovery normal arm64 Compiling Node.Scalar.swift, Node.Sequence.swift (in target 'Yams' from project 'Yams')
+
+SwiftMergeGeneratedHeaders /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/GeneratedModuleMaps/Yams-Swift.h /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams-Swift.h (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams
+    builtin-swiftHeaderTool -arch arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams-Swift.h -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/GeneratedModuleMaps/Yams-Swift.h
+
+Copy /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.swiftmodule/arm64-apple-macos.swiftmodule /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.swiftmodule (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.swiftmodule /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.swiftmodule/arm64-apple-macos.swiftmodule
+
+Copy /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.swiftmodule/arm64-apple-macos.swiftdoc /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.swiftdoc (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.swiftdoc /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.swiftmodule/arm64-apple-macos.swiftdoc
+
+SwiftDriverJobDiscovery normal arm64 Compiling Node.Alias.swift, Node.Mapping.swift (in target 'Yams' from project 'Yams')
+
+Copy /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.swiftmodule/arm64-apple-macos.abi.json /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.abi.json (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.abi.json /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.swiftmodule/arm64-apple-macos.abi.json
+
+SwiftDriverJobDiscovery normal arm64 Compiling Tag.swift, YamlAnchorProviding.swift (in target 'Yams' from project 'Yams')
+
+SwiftDriverJobDiscovery normal arm64 Compiling Encoder.swift, Mark.swift (in target 'Yams' from project 'Yams')
+
+Copy /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.swiftmodule/Project/arm64-apple-macos.swiftsourceinfo /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.swiftsourceinfo (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.swiftsourceinfo /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.swiftmodule/Project/arm64-apple-macos.swiftsourceinfo
+
+SwiftDriver DevPilotCore normal arm64 com.apple.xcode.tools.swift.compiler (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftDriver -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -parse-as-library -module-name DevPilotCore -Onone @/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.SwiftFileList -DSWIFT_PACKAGE -DDEBUG -DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE -Xcc -fmodule-map-file\=/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include/module.modulemap -DXcode -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -target arm64-apple-macos14.0 -g -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -Xfrontend -serialize-debugging-options -enable-testing -index-store-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 6 -I /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/PackageFrameworks -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -F /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -c -j10 -enable-batch-mode -incremental -output-file-map /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -sdk-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -package-name devpilotcore -emit-const-values -const-gather-protocols-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore_const_extract_protocols.json -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/DerivedSources-normal/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/DerivedSources/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/DerivedSources -Xcc -DSWIFT_PACKAGE -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore-Swift.h -working-directory /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode -experimental-emit-module-separately -disable-cmo
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_AvailabilityInternal-A782DNF6XD9FFKJ4ESAL4BAHV.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_SwiftConcurrencyShims-AO2SFWBC9SFYI2FOAYYNJ9I3H.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_stdbool-2BMP4SO4F25402DE8F26IOZV5.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/ptrcheck-14KRPUAD2NJTH80RELULJU1IF.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/SwiftShims-7JGLVAIKC2QPR100YSMKQBJCI.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_stddef-32FN9ND4CU7ZE756DD8Y8ED8B.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/ptrauth-7LSUEIWABZ60EK53GLIPPRM6D.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_stdarg-92WL1X6SLVPHXJ7D5C7NQ268T.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_float-4AW1S8PXTNNDHZ07LZNTC1KY7.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_DarwinFoundation1-FZKI11RT5HTR6IAY8RLTCYK8.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_DarwinFoundation2-5B6HQFLW4TD330NJKZ87J9R52.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_limits-4LQ66OFH35OEMF9CQQJ85ERKY.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/string_h-DRH4AK3DFTG6673W7KBLPIR6K.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/sys_types-7CWU6AXAZX8AOO0QNN2DWIEUF.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_stdint-DM40SC36XJWXB6FTGF2G2X1YH.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/libDER-22NTHJ7E7L9N340KL30Z0UXG5.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_stdatomic-98YD8JX89QDYHE992UQCRPXAD.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_DarwinFoundation3-J3QI5E57IQDAL0OWX1CFAQLM.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/CYaml-1YBR0UJ2WG6ZK2K8KP5O9BLFN.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/_Builtin_inttypes-E1AOQY8T5VZ0JDGYXA0WUTBSO.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/Darwin-ASMHVDKK3IICMIPKZPHVTMD0C.pcm
+
+SwiftDriverJobDiscovery normal arm64 Compiling RedundancyAliasingStrategy.swift, Representer.swift (in target 'Yams' from project 'Yams')
+
+SwiftDriverJobDiscovery normal arm64 Compiling Decoder.swift, Emitter.swift (in target 'Yams' from project 'Yams')
+
+SwiftDriverJobDiscovery normal arm64 Compiling Node.swift, Parser.swift (in target 'Yams' from project 'Yams')
+
+SwiftDriverJobDiscovery normal arm64 Compiling Resolver.swift, String+Yams.swift (in target 'Yams' from project 'Yams')
+
+SwiftDriverJobDiscovery normal arm64 Compiling AliasDereferencingStrategy.swift, Anchor.swift, Constructor.swift (in target 'Yams' from project 'Yams')
+
+SwiftDriverJobDiscovery normal arm64 Compiling YamlError.swift, YamlTagProviding.swift (in target 'Yams' from project 'Yams')
+
+SwiftDriver\ Compilation Yams normal arm64 com.apple.xcode.tools.swift.compiler (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-Swift-Compilation -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -parse-as-library -module-name Yams -Onone @/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.SwiftFileList -DSWIFT_PACKAGE -DDEBUG -DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE -Xcc -fmodule-map-file\=/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include/module.modulemap -DXcode -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -target arm64-apple-macos12.0 -g -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -Xfrontend -serialize-debugging-options -enable-testing -suppress-warnings -index-store-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 6 -I /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/PackageFrameworks -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -F /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -c -j10 -enable-batch-mode -incremental -output-file-map /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -sdk-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -package-name yams -emit-const-values -const-gather-protocols-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams_const_extract_protocols.json -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/DerivedSources-normal/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/DerivedSources/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/DerivedSources -Xcc -DSWIFT_PACKAGE -Xcc -DDEBUG\=1 -Xcc -DYAML_DECLARE_STATIC -emit-objc-header -emit-objc-header-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams-Swift.h -working-directory /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode -experimental-emit-module-separately -disable-cmo
+
+Ld /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.o normal (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-macos12.0 -r -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -O0 -w -Xlinker -no_warn_duplicate_libraries -F/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/EagerLinkingTBDs/Debug -F/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/PackageFrameworks -F/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -iframework /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -filelist /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.LinkFileList -nostdlib -Xlinker -object_path_lto -Xlinker /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams_lto.o -Xlinker -no_deduplicate -Xlinker -dependency_info -Xlinker /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams_dependency_info.dat -fobjc-link-runtime -L/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.swiftmodule -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.o
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/libkern-900RVHQJI4FXV3FXFXNJXOD7T.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/launch-3QNNI3IRPBQWYMTHI9MFU02C2.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/MachO-72X1F98GWNAJ82OR54KZOBIWZ.pcm
+
+ExtractAppIntentsMetadata (in target 'Yams' from project 'Yams')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --module-name Yams --sdk-root /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk --xcode-version 27B52 --platform-family macOS --deployment-target 12.0 --bundle-identifier yams.Yams --output /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.appintents --target-triple arm64-apple-macos12.0 --binary-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/Yams.o --dependency-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams_dependency_info.dat --stringsdata-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.SwiftFileList --metadata-file-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Yams.DependencyMetadataFileList --static-metadata-file-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Yams.DependencyStaticMetadataFileList --swift-const-vals-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/Yams.build/Debug/Yams-t.build/Objects-normal/arm64/Yams.SwiftConstValuesFileList --force --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization
+2026-11-20 11:14:28.776 appintentsmetadataprocessor[43230:1490946] Starting App Intents metadata extraction
+2026-11-20 11:14:28.882 appintentsmetadataprocessor[43230:1490946] Extracted no relevant App Intents symbols, skipping writing output
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/ObjectiveC-27ZQF1WY94LDWDZT9SDUOV42G.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/os_object-6RJKZMJ2GT30YMJCACWRQBIJN.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/os_workgroup-80F07QVA4O7DWC4KV3D19PDEU.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/Dispatch-4T4JJECPVVZDQ8KL8H52N2N33.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/XPC-DGYZ0P1I9H463TQ52JV2B4JMD.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/CoreFoundation-2NEMBBRN1KN0RTZGKIIEBHIK8.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/os-C05TDMWK1VH2T8J8D0ZSW2SCE.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/IOKit-3NNVCCN4UW5ZQTAEBOGCO1FYU.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/Security-3ZCC03YBXAHVB6EN5R8OO9VK8.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/CFNetwork-AYI9NBZYTFS6HHIYQHG7JSD6.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/DiskArbitration-WVTEIEU0GHV7TZSFU7ZXZAW9.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/CoreServices-1U7JLRG1TOFVK3UFH7B607RMD.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/Foundation-51ZAGNQ408UQID22KVMKQ9G8J.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules/LocalAuthentication-BIHRR7PAX1MRWCGZ3642194DD.pcm
+
+SwiftEmitModule normal arm64 Emitting\ module\ for\ DevPilotCore (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftCompile normal arm64 (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    
+
+SwiftCompile normal arm64 Compiling\ ManagedTmuxController.swift,\ NativeProcessInspector.swift,\ OperationCoordinator.swift,\ OperationJournal.swift,\ PathResolver.swift,\ PortActionModels.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ManagedTmuxController.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/NativeProcessInspector.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/OperationCoordinator.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/OperationJournal.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PathResolver.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortActionModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ManagedTmuxController.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ManagedTmuxController.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/NativeProcessInspector.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile NativeProcessInspector.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/OperationCoordinator.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile OperationCoordinator.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/OperationJournal.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile OperationJournal.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PathResolver.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile PathResolver.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortActionModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile PortActionModels.swift
+
+SwiftCompile normal arm64 Compiling\ SmartBreakScheduler.swift,\ SmartBreakSettings.swift,\ SmartPauseEngine.swift,\ StateReducer.swift,\ TmuxProcessAdapter.swift,\ ToolLocator.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakScheduler.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakSettings.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartPauseEngine.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/StateReducer.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/TmuxProcessAdapter.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ToolLocator.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakScheduler.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile SmartBreakScheduler.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakSettings.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile SmartBreakSettings.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartPauseEngine.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile SmartPauseEngine.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/StateReducer.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile StateReducer.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/TmuxProcessAdapter.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile TmuxProcessAdapter.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ToolLocator.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ToolLocator.swift
+
+SwiftCompile normal arm64 Compiling\ PortAuditEvent.swift,\ PortFavorites.swift,\ PortInventoryModels.swift,\ PortInventoryService.swift,\ PortServiceStopRouter.swift,\ PortsFiltering.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortAuditEvent.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortFavorites.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortInventoryModels.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortInventoryService.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortServiceStopRouter.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortsFiltering.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortAuditEvent.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile PortAuditEvent.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortFavorites.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile PortFavorites.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortInventoryModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile PortInventoryModels.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortInventoryService.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile PortInventoryService.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortServiceStopRouter.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile PortServiceStopRouter.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortsFiltering.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile PortsFiltering.swift
+
+SwiftCompile normal arm64 Compiling\ ConfigurationCodec.swift,\ ConfigurationModels.swift,\ ConfigurationValidation.swift,\ DiagnosticRedactor.swift,\ DomainModels.swift,\ DshLifecycleController.swift,\ DshLifecycleModels.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigurationCodec.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigurationModels.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigurationValidation.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DiagnosticRedactor.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DomainModels.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DshLifecycleController.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DshLifecycleModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigurationCodec.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ConfigurationCodec.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigurationModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ConfigurationModels.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigurationValidation.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ConfigurationValidation.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DiagnosticRedactor.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile DiagnosticRedactor.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DomainModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile DomainModels.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DshLifecycleController.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile DshLifecycleController.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DshLifecycleModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile DshLifecycleModels.swift
+
+SwiftCompile normal arm64 Compiling\ PortsPreferences.swift,\ PortsPreferencesCodec.swift,\ ProcessArgumentRedactor.swift,\ ProcessDetailsProvider.swift,\ ProcessExecutor.swift,\ ProcessProtectionPolicy.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortsPreferences.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortsPreferencesCodec.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ProcessArgumentRedactor.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ProcessDetailsProvider.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ProcessExecutor.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ProcessProtectionPolicy.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortsPreferences.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile PortsPreferences.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/PortsPreferencesCodec.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile PortsPreferencesCodec.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ProcessArgumentRedactor.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ProcessArgumentRedactor.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ProcessDetailsProvider.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ProcessDetailsProvider.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ProcessExecutor.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ProcessExecutor.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ProcessProtectionPolicy.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ProcessProtectionPolicy.swift
+
+SwiftCompile normal arm64 Compiling\ DshStatusMonitor.swift,\ KnownServiceResolver.swift,\ LaunchAuthorizationBroker.swift,\ LegacyPortInspector.swift,\ LocalServiceCatalogRuntime.swift,\ LoginItemModel.swift,\ LoopbackHTTPProbe.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DshStatusMonitor.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/KnownServiceResolver.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LaunchAuthorizationBroker.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LegacyPortInspector.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LocalServiceCatalogRuntime.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LoginItemModel.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LoopbackHTTPProbe.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/DshStatusMonitor.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile DshStatusMonitor.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/KnownServiceResolver.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile KnownServiceResolver.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LaunchAuthorizationBroker.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile LaunchAuthorizationBroker.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LegacyPortInspector.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile LegacyPortInspector.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LocalServiceCatalogRuntime.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile LocalServiceCatalogRuntime.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LoginItemModel.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile LoginItemModel.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LoopbackHTTPProbe.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile LoopbackHTTPProbe.swift
+
+SwiftCompile normal arm64 Compiling\ LsofListenerParser.swift,\ LsofListenerScanner.swift,\ MaintenancePreferences.swift,\ ManagedOwnershipStore.swift,\ ManagedRunnerTransport.swift,\ ManagedServiceModels.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LsofListenerParser.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LsofListenerScanner.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/MaintenancePreferences.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ManagedOwnershipStore.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ManagedRunnerTransport.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ManagedServiceModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LsofListenerParser.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile LsofListenerParser.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/LsofListenerScanner.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile LsofListenerScanner.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/MaintenancePreferences.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile MaintenancePreferences.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ManagedOwnershipStore.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ManagedOwnershipStore.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ManagedRunnerTransport.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ManagedRunnerTransport.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ManagedServiceModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ManagedServiceModels.swift
+
+SwiftCompile normal arm64 Compiling\ CatalogJSONPreflight.swift,\ CatalogServiceAssociations.swift,\ ColimaAdapter.swift,\ ColimaMaintenance.swift,\ CommandPolicy.swift,\ ConfigRepository.swift,\ ConfigRepositoryStorage.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/CatalogJSONPreflight.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/CatalogServiceAssociations.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ColimaAdapter.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ColimaMaintenance.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/CommandPolicy.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigRepository.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigRepositoryStorage.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/CatalogJSONPreflight.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile CatalogJSONPreflight.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/CatalogServiceAssociations.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile CatalogServiceAssociations.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ColimaAdapter.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ColimaAdapter.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ColimaMaintenance.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ColimaMaintenance.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/CommandPolicy.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile CommandPolicy.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigRepository.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ConfigRepository.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigRepositoryStorage.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ConfigRepositoryStorage.swift
+
+SwiftCompile normal arm64 Compiling\ ServiceCatalogRuntime.swift,\ ServiceContracts.swift,\ ServiceDashboardModel.swift,\ ServiceEditorDescriptor.swift,\ ServiceEditorDraft.swift,\ SmartBreakPreferences.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogRuntime.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceContracts.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceDashboardModel.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceEditorDescriptor.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceEditorDraft.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakPreferences.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogRuntime.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ServiceCatalogRuntime.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceContracts.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ServiceContracts.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceDashboardModel.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ServiceDashboardModel.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceEditorDescriptor.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ServiceEditorDescriptor.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceEditorDraft.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ServiceEditorDraft.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SmartBreakPreferences.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile SmartBreakPreferences.swift
+
+SwiftCompile normal arm64 Compiling\ RunnerRequest.swift,\ SafeProcessTerminator.swift,\ ServiceCatalogMigration.swift,\ ServiceCatalogModel.swift,\ ServiceCatalogPreferences.swift,\ ServiceCatalogRecipes.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/RunnerRequest.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SafeProcessTerminator.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogMigration.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogModel.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogPreferences.swift /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogRecipes.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/RunnerRequest.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile RunnerRequest.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/SafeProcessTerminator.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile SafeProcessTerminator.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogMigration.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ServiceCatalogMigration.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogModel.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ServiceCatalogModel.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogPreferences.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ServiceCatalogPreferences.swift
+
+SwiftCompile normal arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogRecipes.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-SwiftPerFileCompile ServiceCatalogRecipes.swift
+
+SwiftDriverJobDiscovery normal arm64 Emitting module for DevPilotCore (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftDriver\ Compilation\ Requirements DevPilotCore normal arm64 com.apple.xcode.tools.swift.compiler (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-Swift-Compilation-Requirements -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -parse-as-library -module-name DevPilotCore -Onone @/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.SwiftFileList -DSWIFT_PACKAGE -DDEBUG -DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE -Xcc -fmodule-map-file\=/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include/module.modulemap -DXcode -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -target arm64-apple-macos14.0 -g -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -Xfrontend -serialize-debugging-options -enable-testing -index-store-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 6 -I /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/PackageFrameworks -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -F /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -c -j10 -enable-batch-mode -incremental -output-file-map /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -sdk-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -package-name devpilotcore -emit-const-values -const-gather-protocols-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore_const_extract_protocols.json -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/DerivedSources-normal/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/DerivedSources/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/DerivedSources -Xcc -DSWIFT_PACKAGE -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore-Swift.h -working-directory /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode -experimental-emit-module-separately -disable-cmo
+
+SwiftDriverJobDiscovery normal arm64 Compiling SmartBreakScheduler.swift, SmartBreakSettings.swift, SmartPauseEngine.swift, StateReducer.swift, TmuxProcessAdapter.swift, ToolLocator.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftMergeGeneratedHeaders /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/GeneratedModuleMaps/DevPilotCore-Swift.h /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore-Swift.h (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore
+    builtin-swiftHeaderTool -arch arm64 /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore-Swift.h -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/GeneratedModuleMaps/DevPilotCore-Swift.h
+
+Copy /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.swiftmodule/arm64-apple-macos.swiftmodule /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.swiftmodule (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.swiftmodule /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.swiftmodule/arm64-apple-macos.swiftmodule
+
+Copy /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.swiftmodule/arm64-apple-macos.swiftdoc /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.swiftdoc (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.swiftdoc /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.swiftmodule/arm64-apple-macos.swiftdoc
+
+Copy /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.swiftmodule/arm64-apple-macos.abi.json /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.abi.json (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.abi.json /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.swiftmodule/arm64-apple-macos.abi.json
+
+Copy /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.swiftmodule/Project/arm64-apple-macos.swiftsourceinfo /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.swiftsourceinfo (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.swiftsourceinfo /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.swiftmodule/Project/arm64-apple-macos.swiftsourceinfo
+
+SwiftDriverJobDiscovery normal arm64 Compiling PortAuditEvent.swift, PortFavorites.swift, PortInventoryModels.swift, PortInventoryService.swift, PortServiceStopRouter.swift, PortsFiltering.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftDriverJobDiscovery normal arm64 Compiling CatalogJSONPreflight.swift, CatalogServiceAssociations.swift, ColimaAdapter.swift, ColimaMaintenance.swift, CommandPolicy.swift, ConfigRepository.swift, ConfigRepositoryStorage.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftDriverJobDiscovery normal arm64 Compiling ServiceCatalogRuntime.swift, ServiceContracts.swift, ServiceDashboardModel.swift, ServiceEditorDescriptor.swift, ServiceEditorDraft.swift, SmartBreakPreferences.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftDriverJobDiscovery normal arm64 Compiling PortsPreferences.swift, PortsPreferencesCodec.swift, ProcessArgumentRedactor.swift, ProcessDetailsProvider.swift, ProcessExecutor.swift, ProcessProtectionPolicy.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftDriverJobDiscovery normal arm64 Compiling DshStatusMonitor.swift, KnownServiceResolver.swift, LaunchAuthorizationBroker.swift, LegacyPortInspector.swift, LocalServiceCatalogRuntime.swift, LoginItemModel.swift, LoopbackHTTPProbe.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftDriverJobDiscovery normal arm64 Compiling LsofListenerParser.swift, LsofListenerScanner.swift, MaintenancePreferences.swift, ManagedOwnershipStore.swift, ManagedRunnerTransport.swift, ManagedServiceModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftDriverJobDiscovery normal arm64 Compiling ManagedTmuxController.swift, NativeProcessInspector.swift, OperationCoordinator.swift, OperationJournal.swift, PathResolver.swift, PortActionModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftDriverJobDiscovery normal arm64 Compiling RunnerRequest.swift, SafeProcessTerminator.swift, ServiceCatalogMigration.swift, ServiceCatalogModel.swift, ServiceCatalogPreferences.swift, ServiceCatalogRecipes.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftDriverJobDiscovery normal arm64 Compiling ConfigurationCodec.swift, ConfigurationModels.swift, ConfigurationValidation.swift, DiagnosticRedactor.swift, DomainModels.swift, DshLifecycleController.swift, DshLifecycleModels.swift (in target 'DevPilotCore' from project 'DevPilotCore')
+
+SwiftDriver\ Compilation DevPilotCore normal arm64 com.apple.xcode.tools.swift.compiler (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode
+    builtin-Swift-Compilation -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -parse-as-library -module-name DevPilotCore -Onone @/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.SwiftFileList -DSWIFT_PACKAGE -DDEBUG -DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE -Xcc -fmodule-map-file\=/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include/module.modulemap -DXcode -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -target arm64-apple-macos14.0 -g -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -Xfrontend -serialize-debugging-options -enable-testing -index-store-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 6 -I /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/PackageFrameworks -F /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -F /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -c -j10 -enable-batch-mode -incremental -output-file-map /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex -sdk-module-cache-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -package-name devpilotcore -emit-const-values -const-gather-protocols-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore_const_extract_protocols.json -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SourcePackages/checkouts/Yams/Sources/CYaml/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/include -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/DerivedSources-normal/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/DerivedSources/arm64 -Xcc -I/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/DerivedSources -Xcc -DSWIFT_PACKAGE -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore-Swift.h -working-directory /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.swiftpm/xcode -experimental-emit-module-separately -disable-cmo
+
+Ld /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.o normal (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-macos14.0 -r -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk -O0 -Xlinker -no_warn_duplicate_libraries -F/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/EagerLinkingTBDs/Debug -F/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/PackageFrameworks -F/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug -iframework /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -filelist /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.LinkFileList -nostdlib -Xlinker -object_path_lto -Xlinker /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore_lto.o -Xlinker -no_deduplicate -Xlinker -dependency_info -Xlinker /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore_dependency_info.dat -fobjc-link-runtime -L/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.swiftmodule -o /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.o
+
+ExtractAppIntentsMetadata (in target 'DevPilotCore' from project 'DevPilotCore')
+    cd /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --module-name DevPilotCore --sdk-root /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.2.sdk --xcode-version 27B52 --platform-family macOS --deployment-target 14.0 --bundle-identifier devpilotcore.DevPilotCore --output /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.appintents --target-triple arm64-apple-macos14.0 --binary-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Products/Debug/DevPilotCore.o --dependency-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore_dependency_info.dat --stringsdata-file /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.SwiftFileList --metadata-file-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/DevPilotCore.DependencyMetadataFileList --static-metadata-file-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/DevPilotCore.DependencyStaticMetadataFileList --swift-const-vals-list /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/DevPilotCore.build/Debug/DevPilotCore-t.build/Objects-normal/arm64/DevPilotCore.SwiftConstValuesFileList --force --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization
+2026-11-20 11:14:33.727 appintentsmetadataprocessor[43398:1491547] Starting App Intents metadata extraction
+2026-11-20 11:14:33.800 appintentsmetadataprocessor[43398:1491547] Extracted no relevant App Intents symbols, skipping writing output
+
+PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/ExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/SDKExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/Packages/DevPilotCore/.build/out/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+
+** BUILD SUCCEEDED **
+

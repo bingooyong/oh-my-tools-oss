@@ -1,0 +1,24 @@
+(lldb) process attach --pid 84456
+Process 84456 stopped
+* thread #1, queue = 'com.apple.main-thread', stop reason = signal SIGSTOP
+       frame #0: 0x00000001869c3c34 libsystem_kernel.dylib`mach_msg2_trap + 8
+libsystem_kernel.dylib`mach_msg2_trap:
+->  0x1869c3c34 <+8>: ret    
+
+libsystem_kernel.dylib`macx_swapon:
+    0x1869c3c38 <+0>: mov    x16, #-0x30               ; =-48 
+    0x1869c3c3c <+4>: svc    #0x80
+    0x1869c3c40 <+8>: ret    
+Target 0: (MacDevPilot) stopped.
+Executable binary set to "/Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot".
+Architecture set to: arm64-apple-macosx-.
+(lldb) po [(id)[(id)[(id)[[NSApplication sharedApplication] windows] firstObject] contentView] subviews]
+<__NSArrayI 0x83d8332a0>(
+<NSView: 0x83cd15180>,
+<NSStatusBarShadowView: 0x83cd15b80>,
+<NSStatusBarShadowView: 0x83cd15e00>
+)
+
+(lldb) detach
+(lldb) quit
+Process 84456 detached

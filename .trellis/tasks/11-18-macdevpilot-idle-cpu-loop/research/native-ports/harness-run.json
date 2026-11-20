@@ -1,0 +1,46 @@
+{
+  "app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-819a802c0a284fb8834139836452165b/PortsHarness.app",
+  "evidenceDirectory": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-819a802c0a284fb8834139836452165b/evidence",
+  "stderr": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/PortsHarness-819a802c0a284fb8834139836452165b/stderr.txt",
+  "interactive": false,
+  "sources": {
+    "Apps/MacDevPilot/ServiceMenuView.swift": "2cfa7ab0e78205194a7166aebfe330951ea731734be381c6a20973482dbb876e",
+    "Apps/MacDevPilot/SmartBreakController.swift": "c4f52f27711841c6c589ac3fde82dbfffc70460af58f8cb33a0d161b9cb87874",
+    "Apps/MacDevPilot/SmartBreakDetectors.swift": "e3196677b025938da02b444d5b1d544a251030f3dfa4c0d51cd79b0293e6a07a",
+    "Apps/MacDevPilot/SmartBreakViews.swift": "74c7f10807d89657037170382343640e32edec8534d3dd3c43f23a2fdb75a9a5",
+    "Apps/MacDevPilot/BreakOverlayCoordinator.swift": "292ce4bbe878750869a46a43541458188c96ea05ca962bfdda5abc1a1c72a410",
+    "Apps/MacDevPilot/SettingsWindowController.swift": "d50bf36fa3b08e5898cc139fafcc60e66fdc89cd21061fe5ac2a70d6bb903903",
+    "Apps/MacDevPilot/ServicesSettingsView.swift": "2ca04ab27552ff9cee325fa2f9bec1555b90595940618e1a47a8457c8988f706",
+    "Apps/MacDevPilot/PortsView.swift": "4b6ce542188b62f653f85a84ce60e074ab8669eccf6eed3a4db9b6b01e160253",
+    "Tests/NativePortsHarness/NativePortsHarness.swift": "5d9bce73521438b9b9994e5ba8a8b073f652cca1ea88f52e2f84abe419292155",
+    "Tests/NativePortsHarness/PortsViewModelChecks.swift": "5d8bbf0bf3bb133a2fba49ea9a1c02703c9ea488c0af1d4f71245f832d274178"
+  },
+  "report": {
+    "bundleID": "com.bingooyong.devpilot.ports-harness.819a802c0a284fb8834139836452165b",
+    "catalogConflictNavigationVerified": true,
+    "catalogConflictProjectionVerified": true,
+    "keyboardVerified": false,
+    "menuHitTest": false,
+    "modelChecks": [
+      "visibility-refresh-and-hidden-stop",
+      "late-preparation-released-once",
+      "confirmed-action-survives-hide-once",
+      "changed-socket-refuses-preparation",
+      "details-demand-and-late-selection",
+      "favorites-settings-and-stale-state",
+      "settings-conflict-and-explicit-recovery",
+      "conflict-details-and-multiple-occupants",
+      "conflict-navigation-cancellation"
+    ],
+    "nativeButtonHitTest": true,
+    "nativeCancelFocus": true,
+    "nativeChecksPassed": true,
+    "nativeConfirmAndCancel": true,
+    "previewCount": 9,
+    "realServiceActions": false,
+    "schemaVersion": 1,
+    "status": "AUTOMATED_CHECKS_PASS_INTERACTION_PENDING",
+    "syntheticOnly": true,
+    "voiceOverVerified": false
+  }
+}

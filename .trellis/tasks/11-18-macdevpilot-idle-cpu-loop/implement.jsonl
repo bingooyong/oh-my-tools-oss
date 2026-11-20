@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/mac-devpilot/native/service-catalog.md", "reason": "Owning spec for ServiceCatalogModel, the preference envelope, the 2-second App-owned watcher and the favorite-first/sort-index ordering contract that the fix must preserve."}
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Native spec layer index for apps/mac-devpilot; routes to the domain, contracts and lifecycle specs that constrain catalog state publication."}
+{"file": ".trellis/spec/mac-devpilot/native/domain.md", "reason": "Domain model rules for the service catalog, trust and observation states that apply() and visibleServices must keep honouring."}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "Cross-module contract rules covering configuration reload, trust invalidation and publication semantics changed by this fix."}
+{"file": "apps/mac-devpilot/docs/SERVICE-CATALOG.md", "reason": "Operator-facing description of the configuration/reload/trust flow; must stay accurate after the publication change."}
+{"file": ".trellis/tasks/11-18-macdevpilot-idle-cpu-loop/research/cpu-loop-evidence.md", "reason": "Measured evidence for the defect: sample profiles, per-frame hot symbols, the fresh-vs-old instance differential and the confirmed trigger chain."}

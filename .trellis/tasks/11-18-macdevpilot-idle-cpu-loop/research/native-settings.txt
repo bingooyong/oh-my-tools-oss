@@ -1,0 +1,34 @@
+/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SettingsHarness-5987ef0fdf464f65bc8d87752a4fdc04/SettingsHarness.app: replacing existing signature
+{
+  "result": {
+    "applicationActive": true,
+    "bundleID": "com.bingooyong.devpilot.settings-harness",
+    "configurationConflictVerified": true,
+    "confirmationSurfaceIsolationVerified": true,
+    "httpAuthenticationDiagnosticsVerified": true,
+    "independentDraftsVerified": true,
+    "interactiveReview": false,
+    "kindFilterVerified": true,
+    "menuClickAutomated": false,
+    "preferencesRetained": true,
+    "previewCount": 15,
+    "previewsUseSyntheticData": true,
+    "realLoginActions": false,
+    "realServiceActions": false,
+    "saveDoesNotExecuteVerified": true,
+    "serviceCount": 50,
+    "serviceTargetNavigationVerified": true,
+    "settingsActionsInvokedProgrammatically": true,
+    "settingsLifecycleActionsVerified": true,
+    "settingsTrustAndDraftGatesVerified": true,
+    "stopCancellationVerified": true,
+    "stopConfirmationActionVerified": true,
+    "stopKeyboardVerified": true,
+    "swiftUIActionClicksAutomated": false,
+    "windowKey": true,
+    "windowReusedAfterClose": true,
+    "windowVisible": true
+  },
+  "app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SettingsHarness-5987ef0fdf464f65bc8d87752a4fdc04/SettingsHarness.app",
+  "previews": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/.trellis/tasks/11-18-macdevpilot-idle-cpu-loop/research/native-settings"
+}

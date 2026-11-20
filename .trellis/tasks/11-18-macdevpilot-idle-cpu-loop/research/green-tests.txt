@@ -1,0 +1,99 @@
+Building for debugging...
+[Computing dependencies]
+[Using on-disk description]
+[1 / 1]
+[2 / 19] DevPilotCore
+[12 / 44]
+[15 / 44]
+[19 / 44]
+[25 / 44]
+[34 / 52] CYaml
+[35 / 52] CYaml
+[35 / 51]
+[39 / 51] ProcessFixture-product
+[41 / 52] ProcessFixture-product
+[41 / 52] DevPilotCore
+[46 / 54] DevPilotCore
+[48 / 53] DevPilotCoreTests-product
+[51 / 56] DevPilotCoreTests-product
+[56 / 60] DevPilotCoreTests-product
+[58 / 60] DevPilotCoreTests-product
+Build complete! (16.59秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Service catalog model" started.
+◇ Test "unchanged reload is silent and never exposes a transient service order" started.
+✔ Test "unchanged reload is silent and never exposes a transient service order" passed after 0.051 seconds.
+◇ Test "an unchanged rejected configuration is silent and remains read-only" started.
+✔ Test "an unchanged rejected configuration is silent and remains read-only" passed after 0.020 seconds.
+◇ Test "trust changes without a config revision still publish exactly the changed set" started.
+✔ Test "trust changes without a config revision still publish exactly the changed set" passed after 0.024 seconds.
+◇ Test "the two-second watcher picks up an external fixture edit and revokes a stop proposal" started.
+✔ Test "the two-second watcher picks up an external fixture edit and revokes a stop proposal" passed after 2.163 seconds.
+◇ Test "configuration reads, saves, imports and exports never probe or execute services" started.
+✔ Test "configuration reads, saves, imports and exports never probe or execute services" passed after 0.041 seconds.
+◇ Test "display preferences and favorites follow stable IDs through rename and reorder" started.
+✔ Test "display preferences and favorites follow stable IDs through rename and reorder" passed after 0.043 seconds.
+◇ Test "an untrusted start is refused before the runtime sees an action or probe" started.
+✔ Test "an untrusted start is refused before the runtime sees an action or probe" passed after 0.011 seconds.
+◇ Test "explicit approval does not start a service and enables a later manual start" started.
+✔ Test "explicit approval does not start a service and enables a later manual start" passed after 0.030 seconds.
+◇ Test "startup captures opt-ins once and ignores preferences enabled later" started.
+✔ Test "startup captures opt-ins once and ignores preferences enabled later" passed after 0.044 seconds.
+◇ Test "trust confirmation cannot approve a configuration changed while the dialog is open" started.
+✔ Test "trust confirmation cannot approve a configuration changed while the dialog is open" passed after 0.022 seconds.
+◇ Test "import cannot replace a catalog changed after replacement was confirmed" started.
+✔ Test "import cannot replace a catalog changed after replacement was confirmed" passed after 0.022 seconds.
+◇ Test "an older suspended configuration apply cannot erase a newer read-only diagnostic" started.
+✔ Test "an older suspended configuration apply cannot erase a newer read-only diagnostic" passed after 0.019 seconds.
+◇ Test "configuration edited during startup cannot replace a later service in the frozen batch" started.
+✔ Test "configuration edited during startup cannot replace a later service in the frozen batch" passed after 0.048 seconds.
+◇ Test "changing a configuration invalidates a pending stop confirmation" started.
+✔ Test "changing a configuration invalidates a pending stop confirmation" passed after 0.020 seconds.
+◇ Test "only the initiating UI owner can confirm or cancel its exact stop proposal" started.
+✔ Test "only the initiating UI owner can confirm or cancel its exact stop proposal" passed after 0.026 seconds.
+◇ Test "closing a surface while preparation is in flight cancels its late proposal" started.
+✔ Test "closing a surface while preparation is in flight cancels its late proposal" passed after 0.012 seconds.
+◇ Test "expired confirmations cancel their proposal without calling stop" started.
+✔ Test "expired confirmations cancel their proposal without calling stop" passed after 0.015 seconds.
+◇ Test "confirming stop reloads and rejects an external edit not yet published to the UI" started.
+✔ Test "confirming stop reloads and rejects an external edit not yet published to the UI" passed after 0.022 seconds.
+◇ Test "opposite actions share a per-service lock while other services can run" started.
+✔ Test "opposite actions share a per-service lock while other services can run" passed after 0.050 seconds.
+◇ Test "a stale operation cannot publish status from an obsolete configuration" started.
+✔ Test "a stale operation cannot publish status from an obsolete configuration" passed after 0.044 seconds.
+◇ Test "removing a service changes configuration without stopping its process" started.
+✔ Test "removing a service changes configuration without stopping its process" passed after 0.025 seconds.
+◇ Test "startup joins an in-flight initial load before evaluating trusted opt-ins" started.
+✔ Test "startup joins an in-flight initial load before evaluating trusted opt-ins" passed after 0.030 seconds.
+✔ Suite "Service catalog model" passed after 2.797 seconds.
+◇ Suite "Service catalog preferences and migration" started.
+◇ Test absentPreferencesNeverEnableStartupOrWrite() started.
+✔ Test absentPreferencesNeverEnableStartupOrWrite() passed after 0.001 seconds.
+◇ Test unchangedValidPreferencesReloadPublishesNothing() started.
+✔ Test unchangedValidPreferencesReloadPublishesNothing() passed after 0.009 seconds.
+◇ Test unchangedUnavailablePreferencesReloadPublishesNothing() started.
+✔ Test unchangedUnavailablePreferencesReloadPublishesNothing() passed after 0.013 seconds.
+◇ Test externalPreferenceChangePublishesOneCompleteMap() started.
+✔ Test externalPreferenceChangePublishesOneCompleteMap() passed after 0.004 seconds.
+◇ Test preferenceCorruptionRecoveryAndRemovalPublishChangedFieldsOnly() started.
+✔ Test preferenceCorruptionRecoveryAndRemovalPublishChangedFieldsOnly() passed after 0.004 seconds.
+◇ Test stableIDsPreserveChoicesAndMissingServicesUseSafeDefaults() started.
+✔ Test stableIDsPreserveChoicesAndMissingServicesUseSafeDefaults() passed after 0.003 seconds.
+◇ Test malformedFutureAndWrongTypeValuesArePreservedWithStartupDisabled() started.
+✔ Test malformedFutureAndWrongTypeValuesArePreservedWithStartupDisabled() passed after 0.017 seconds.
+◇ Test strictKeysTypesDuplicatesAndBoundsRejectAmbiguousStartupConsent() started.
+✔ Test strictKeysTypesDuplicatesAndBoundsRejectAmbiguousStartupConsent() passed after 0.040 seconds.
+◇ Test stalePreferenceSaveCannotOverwriteAnotherWriter() started.
+✔ Test stalePreferenceSaveCannotOverwriteAnotherWriter() passed after 0.002 seconds.
+◇ Test migrationWritesOnlyAbsentEnvelopeAndRetainsLegacyKeys() started.
+✔ Test migrationWritesOnlyAbsentEnvelopeAndRetainsLegacyKeys() passed after 0.003 seconds.
+◇ Test legacyPlanPreservesChoicesAndExactDshRecipeWithoutIO() started.
+✔ Test legacyPlanPreservesChoicesAndExactDshRecipeWithoutIO() passed after 0.002 seconds.
+◇ Test oversizedMigrationBackupPreservesOriginalWithoutMarkingCompletion() started.
+✔ Test oversizedMigrationBackupPreservesOriginalWithoutMarkingCompletion() passed after 0.007 seconds.
+◇ Test executionDigestIgnoresDisplayNameButCoversArgumentsDirectoryAndEnvironment() started.
+✔ Test executionDigestIgnoresDisplayNameButCoversArgumentsDirectoryAndEnvironment() passed after 0.001 seconds.
+✔ Suite "Service catalog preferences and migration" passed after 0.112 seconds.
+✔ Test run with 35 tests in 2 suites passed after 2.910 seconds.

@@ -1,0 +1,49 @@
+{
+  "verified_utc": "2026-11-20T03:08:33.303421+00:00",
+  "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "swift": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx26.0",
+  "checks": [
+    {
+      "command": "swift test --package-path apps/mac-devpilot/Packages/DevPilotCore -Xswiftc -warnings-as-errors --no-parallel --filter ServiceCatalog",
+      "exit_code": 1,
+      "artifact": "red-tests.txt",
+      "summary": "35 tests / 2 suites, 14 expected issues against unmodified product source",
+      "log_modified_utc": "2026-11-20T03:05:33.570564+00:00"
+    },
+    {
+      "command": "swift test --package-path apps/mac-devpilot/Packages/DevPilotCore -Xswiftc -warnings-as-errors --no-parallel --filter ServiceCatalog",
+      "exit_code": 0,
+      "artifact": "green-tests.txt",
+      "summary": "35 tests / 2 suites passed",
+      "log_modified_utc": "2026-11-20T03:06:44.299225+00:00"
+    },
+    {
+      "command": "swift test --package-path apps/mac-devpilot/Packages/DevPilotCore -Xswiftc -warnings-as-errors --no-parallel",
+      "exit_code": 0,
+      "artifact": "core-tests.txt",
+      "summary": "525 tests / 49 suites passed",
+      "log_modified_utc": "2026-11-20T03:08:01.057987+00:00"
+    },
+    {
+      "command": "xcrun swift-format lint --strict <four owned Swift files>",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    },
+    {
+      "command": "Compare apply(_:) changed branch to git HEAD byte-for-byte",
+      "exit_code": 0
+    }
+  ],
+  "scope": [
+    "ServiceCatalogPreferences.swift",
+    "ServiceCatalogModel.swift",
+    "ServiceCatalogStorageTests.swift",
+    "ServiceCatalogModelTests.swift"
+  ],
+  "runtime_acceptance": "Owned by main session; unit tests do not prove retained-panel idle CPU",
+  "source_baseline_commit": "4a7ee26a433e0f3e807a3a5163d90008c4df1325",
+  "fix_commit": "f1c771cd2074b3696515d25c0660927a50311e5f"
+}

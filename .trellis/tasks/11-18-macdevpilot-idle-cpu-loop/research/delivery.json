@@ -1,0 +1,10 @@
+{
+  "installed_utc": "20261120T031907Z",
+  "old_pid": 974,
+  "new_pid": 84456,
+  "rollback_app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/idle-cpu-rollback-20261120T031907Z/MacDevPilot.app",
+  "old_executable_sha256": "019be68696817d5d54594da94de1d12ef59c686609ca91ec990ebc9a6d9204d2",
+  "new_executable_sha256": "64aded361df7c241575b4572040862fb2fe96f15d71f3f9e52790d57e2c084f2",
+  "auto_start_opt_ins": 0,
+  "architectures": "x86_64 arm64"
+}

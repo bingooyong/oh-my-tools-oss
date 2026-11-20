@@ -1,0 +1,69 @@
+{
+  "reviewed_utc": "2026-11-20T03:15:33.705195+00:00",
+  "package": "mac-devpilot",
+  "result": "PASS_SCOPED_CODE_REVIEW_RUNTIME_ACCEPTANCE_PENDING",
+  "code_changes_by_reviewer": [],
+  "file_sha256": {
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogPreferences.swift": "febd0129ab7f1512e3efa5ee0e2796e20aa53b2e7c5ebadd1ce0ece0e028da57",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogModel.swift": "5047ba0bce26a09fb6178d1946ecb4c93f8560500b6ea2fbd1ace0e78e89ce47",
+    "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ServiceCatalogStorageTests.swift": "74656af9e406563fc323318e63213e0a3016cfc4bb77e36ec91d5583308cf119",
+    "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ServiceCatalogModelTests.swift": "78c5f1cb63814ae29b44ac247f98a4059056b1a2657da893253938a70faaab35"
+  },
+  "checks": [
+    {
+      "command": "xcrun swift-format lint --strict apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogPreferences.swift apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogModel.swift apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ServiceCatalogStorageTests.swift apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ServiceCatalogModelTests.swift",
+      "exit_code": 0
+    },
+    {
+      "command": "swift build --package-path apps/mac-devpilot/Packages/DevPilotCore -Xswiftc -warnings-as-errors",
+      "exit_code": 0,
+      "duration_reported_s": 0.74
+    },
+    {
+      "command": "git diff --check -- apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogPreferences.swift apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogModel.swift apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ServiceCatalogStorageTests.swift apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ServiceCatalogModelTests.swift",
+      "exit_code": 0
+    },
+    {
+      "command": "Compare apply changed branch with git HEAD",
+      "exit_code": 0,
+      "result": "byte_identical"
+    },
+    {
+      "command": "Inspect fresh red-tests.txt, green-tests.txt, core-tests.txt and implementation-verification.json",
+      "result": "RED 35 tests / 14 issues exit 1; GREEN 35 tests / 2 suites exit 0; full Core 525 tests / 49 suites exit 0",
+      "rerun": false,
+      "reason": "No code edits, failures or unresolved code concerns warrant another full run"
+    }
+  ],
+  "findings_fixed": [],
+  "findings_not_fixed": [
+    {
+      "severity": "acceptance_gap",
+      "issue": "Release idle CPU/RSS before menu creation and after retained-panel closure must be measured",
+      "owner": "main session",
+      "reason": "Not provable by unit tests or compiler checks"
+    },
+    {
+      "severity": "adjacent_existing",
+      "issue": "SmartBreakController publishes periodically while enabled; recorded independently in independent-publisher-audit.md",
+      "owner": "future scoped work if residual CPU requires it",
+      "reason": "Outside two-product-file boundary"
+    },
+    {
+      "severity": "existing_spec_drift",
+      "issue": "service-catalog.md section 4 requests one visibleServices read per view evaluation; unchanged ServiceMenuView currently reads getter multiple times",
+      "owner": "main session / follow-up",
+      "reason": "Getter snapshot satisfies current section 3a contract; caching UI calls is outside this task and not required for the no-op publication fix"
+    }
+  ],
+  "verified_contracts": [
+    "Unchanged valid/missing/corrupt/future preferences are silent across all Published fields",
+    "Changed preference map is emitted once in full without intermediate clearing",
+    "Absence remains writable; malformed/future payloads are read-only and preserved",
+    "Sort comparator and read-only preference defaults preserved",
+    "Configuration changed branch unchanged; trust still queried with same revision",
+    "Async observationSequence/revision guards preserved",
+    "Isolated actual watcher detects external edit and cancels pending confirmation",
+    "No new dependencies, schema/public API changes, or unrelated source changes"
+  ]
+}

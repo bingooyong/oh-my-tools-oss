@@ -1,0 +1,7 @@
+{
+  "config_sha256": "07b3892617a06e469cee905721132c31a30f382920a376b10fa62141cf424835",
+  "service_preferences_sha256": "d22fd5dd3b3296afb6e0aea468a56f7423e9e985b20094ba05c48ae79cc9eb34",
+  "trust_sha256": "554edbc19cedf47a095ae00ab714560e8d06a7d790a505286d82bb658b434050",
+  "matched_pre_install": true,
+  "verified_utc": "2026-11-20T03:58:32.704406+00:00"
+}

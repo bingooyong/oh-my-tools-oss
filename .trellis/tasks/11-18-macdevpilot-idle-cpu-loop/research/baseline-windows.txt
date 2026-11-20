@@ -1,0 +1,19 @@
+(lldb) process attach --pid 974
+Process 974 stopped
+* thread #1, queue = 'com.apple.main-thread', stop reason = signal SIGSTOP
+       frame #0: 0x00000001869c3c34 libsystem_kernel.dylib`mach_msg2_trap + 8
+libsystem_kernel.dylib`mach_msg2_trap:
+->  0x1869c3c34 <+8>: ret    
+
+libsystem_kernel.dylib`macx_swapon:
+    0x1869c3c38 <+0>: mov    x16, #-0x30               ; =-48 
+    0x1869c3c3c <+4>: svc    #0x80
+    0x1869c3c40 <+8>: ret    
+Target 0: (MacDevPilot) stopped.
+Executable binary set to "/Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot".
+Architecture set to: arm64-apple-macosx-.
+(lldb) expr -l objc++ -- (id)[[NSApplication sharedApplication] windows]
+(__NSArrayM *) $0 = 0x000000093f09ccf0 2 elements
+(lldb) detach
+Process 974 detached
+(lldb) quit

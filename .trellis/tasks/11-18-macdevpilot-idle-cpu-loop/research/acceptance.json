@@ -1,0 +1,21 @@
+{
+  "code": "PASS",
+  "focused_tests": "35/35 PASS",
+  "core_tests": "525/525 PASS",
+  "independent_review": "PASS",
+  "universal_release": "PASS",
+  "native_settings": "PASS",
+  "native_ports": "PASS",
+  "native_smart_break": "PASS",
+  "native_managed_runtime": "FAIL: allVisible scan partial/malformedRecord before submission",
+  "AC1": "PASS",
+  "AC2": "PASS",
+  "AC3": "PASS",
+  "AC4": "PASS isolated actual watcher",
+  "AC5": "PASS 600s unopened",
+  "AC6": "PASS 600s retained panel",
+  "AC7": "PARTIAL; managed-runtime gate unresolved",
+  "runtime_cpu": "PASS two 600s windows",
+  "task_status": "in_progress: AC7 managed-runtime gate remains unresolved",
+  "verified_utc": "2026-11-20T04:00:09.779337+00:00"
+}

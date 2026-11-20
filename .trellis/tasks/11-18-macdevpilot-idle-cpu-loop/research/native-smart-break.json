@@ -1,0 +1,39 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/scripts/verify-smart-break.py",
+    "--output-dir",
+    ".trellis/tasks/11-18-macdevpilot-idle-cpu-loop/research/native-smart-break"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-20T03:19:45.277898+00:00",
+  "durationSeconds": 45.162,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": ".trellis/tasks/11-18-macdevpilot-idle-cpu-loop/research/native-smart-break.txt",
+  "outputSHA256": "857d498e3e79f534cb2c73b02e54f198dfe2c5e73f89b5b6025a5f174ff3cc5f",
+  "outputTail": [
+    "    \"result\": \"PASS\",",
+    "    \"simulatedTransitions\": [",
+    "      \"camera-in-use\",",
+    "      \"display-mirroring\",",
+    "      \"elapsed work\",",
+    "      \"manual deadlines\"",
+    "    ],",
+    "    \"terminationBefore\": {",
+    "      \"idleDetectionDisabledInTestOnly\": true,",
+    "      \"observerCount\": 13,",
+    "      \"phase\": \"breakActive\",",
+    "      \"realSystemMonitor\": true,",
+    "      \"windowCount\": 1",
+    "    },",
+    "    \"terminationClosedWindows\": true,",
+    "    \"terminationRemovedObservers\": true,",
+    "    \"terminationStoppedScheduler\": true",
+    "  },",
+    "  \"app\": \"/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SmartBreakHarness-d98282dd04a1425e8a81e0f0012955ea/SmartBreakHarness.app\"",
+    "}"
+  ]
+}

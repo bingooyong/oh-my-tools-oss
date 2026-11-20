@@ -1,0 +1,139 @@
+Building for debugging...
+[Provisioning 2 / 9]
+[1 / 1]
+[2 / 13] DevPilotCore
+[8 / 19] DevPilotCore
+[13 / 18] DevPilotCoreTests-product
+[18 / 23] DevPilotCoreTests-product
+[22 / 25] DevPilotCoreTests-product
+[23 / 26] DevPilotCoreTests-product
+[24 / 28] DevPilotCoreTests-product
+[26 / 28] DevPilotCoreTests-product
+Build complete! (13.85秒)
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Service catalog model" started.
+◇ Test "unchanged reload is silent and never exposes a transient service order" started.
+✘ Test "unchanged reload is silent and never exposes a transient service order" recorded an issue at ServiceCatalogModelTests.swift:186:5: Expectation failed: notifications == 0
+↳ notifications == 0 → false
+↳   notifications → 18
+✘ Test "unchanged reload is silent and never exposes a transient service order" recorded an issue at ServiceCatalogModelTests.swift:187:5: Expectation failed: observedOrders.allSatisfy { $0 == expected }
+↳ observedOrders.allSatisfy { $0 == expected } → <not evaluated>
+✘ Test "unchanged reload is silent and never exposes a transient service order" failed after 0.046 seconds with 2 issues.
+◇ Test "an unchanged rejected configuration is silent and remains read-only" started.
+✘ Test "an unchanged rejected configuration is silent and remains read-only" recorded an issue at ServiceCatalogModelTests.swift:208:5: Expectation failed: notifications == 0
+↳ notifications == 0 → false
+↳   notifications → 15
+✘ Test "an unchanged rejected configuration is silent and remains read-only" failed after 0.029 seconds with 1 issue.
+◇ Test "trust changes without a config revision still publish exactly the changed set" started.
+✘ Test "trust changes without a config revision still publish exactly the changed set" recorded an issue at ServiceCatalogModelTests.swift:227:5: Expectation failed: trustedSets == [[fixture.first.id]]
+↳ trustedSets == [[fixture.first.id]] → false
+↳   trustedSets → [Set(["fixture.first"]), Set(["fixture.first"])]
+↳   [[fixture.first.id]] → [Set(["fixture.first"])]
+✘ Test "trust changes without a config revision still publish exactly the changed set" failed after 0.042 seconds with 1 issue.
+◇ Test "the two-second watcher picks up an external fixture edit and revokes a stop proposal" started.
+✔ Test "the two-second watcher picks up an external fixture edit and revokes a stop proposal" passed after 2.118 seconds.
+◇ Test "configuration reads, saves, imports and exports never probe or execute services" started.
+✔ Test "configuration reads, saves, imports and exports never probe or execute services" passed after 0.039 seconds.
+◇ Test "display preferences and favorites follow stable IDs through rename and reorder" started.
+✔ Test "display preferences and favorites follow stable IDs through rename and reorder" passed after 0.035 seconds.
+◇ Test "an untrusted start is refused before the runtime sees an action or probe" started.
+✔ Test "an untrusted start is refused before the runtime sees an action or probe" passed after 0.019 seconds.
+◇ Test "explicit approval does not start a service and enables a later manual start" started.
+✔ Test "explicit approval does not start a service and enables a later manual start" passed after 0.030 seconds.
+◇ Test "startup captures opt-ins once and ignores preferences enabled later" started.
+✔ Test "startup captures opt-ins once and ignores preferences enabled later" passed after 0.063 seconds.
+◇ Test "trust confirmation cannot approve a configuration changed while the dialog is open" started.
+✔ Test "trust confirmation cannot approve a configuration changed while the dialog is open" passed after 0.025 seconds.
+◇ Test "import cannot replace a catalog changed after replacement was confirmed" started.
+✔ Test "import cannot replace a catalog changed after replacement was confirmed" passed after 0.023 seconds.
+◇ Test "an older suspended configuration apply cannot erase a newer read-only diagnostic" started.
+✔ Test "an older suspended configuration apply cannot erase a newer read-only diagnostic" passed after 0.019 seconds.
+◇ Test "configuration edited during startup cannot replace a later service in the frozen batch" started.
+✔ Test "configuration edited during startup cannot replace a later service in the frozen batch" passed after 0.055 seconds.
+◇ Test "changing a configuration invalidates a pending stop confirmation" started.
+✔ Test "changing a configuration invalidates a pending stop confirmation" passed after 0.020 seconds.
+◇ Test "only the initiating UI owner can confirm or cancel its exact stop proposal" started.
+✔ Test "only the initiating UI owner can confirm or cancel its exact stop proposal" passed after 0.013 seconds.
+◇ Test "closing a surface while preparation is in flight cancels its late proposal" started.
+✔ Test "closing a surface while preparation is in flight cancels its late proposal" passed after 0.011 seconds.
+◇ Test "expired confirmations cancel their proposal without calling stop" started.
+✔ Test "expired confirmations cancel their proposal without calling stop" passed after 0.014 seconds.
+◇ Test "confirming stop reloads and rejects an external edit not yet published to the UI" started.
+✔ Test "confirming stop reloads and rejects an external edit not yet published to the UI" passed after 0.019 seconds.
+◇ Test "opposite actions share a per-service lock while other services can run" started.
+✔ Test "opposite actions share a per-service lock while other services can run" passed after 0.038 seconds.
+◇ Test "a stale operation cannot publish status from an obsolete configuration" started.
+✔ Test "a stale operation cannot publish status from an obsolete configuration" passed after 0.046 seconds.
+◇ Test "removing a service changes configuration without stopping its process" started.
+✔ Test "removing a service changes configuration without stopping its process" passed after 0.040 seconds.
+◇ Test "startup joins an in-flight initial load before evaluating trusted opt-ins" started.
+✔ Test "startup joins an in-flight initial load before evaluating trusted opt-ins" passed after 0.029 seconds.
+✘ Suite "Service catalog model" failed after 2.787 seconds with 4 issues.
+◇ Suite "Service catalog preferences and migration" started.
+◇ Test absentPreferencesNeverEnableStartupOrWrite() started.
+✔ Test absentPreferencesNeverEnableStartupOrWrite() passed after 0.003 seconds.
+◇ Test unchangedValidPreferencesReloadPublishesNothing() started.
+✘ Test unchangedValidPreferencesReloadPublishesNothing() recorded an issue at ServiceCatalogStorageTests.swift:43:7: Expectation failed: notifications == 0
+↳ notifications == 0 → false
+↳   notifications → 12
+✘ Test unchangedValidPreferencesReloadPublishesNothing() recorded an issue at ServiceCatalogStorageTests.swift:44:7: Expectation failed: maps.isEmpty && revisions.isEmpty && errors.isEmpty
+↳ maps.isEmpty && revisions.isEmpty && errors.isEmpty → false
+↳   maps.isEmpty && revisions.isEmpty → false
+↳   errors.isEmpty → <not evaluated>
+✘ Test unchangedValidPreferencesReloadPublishesNothing() failed after 0.005 seconds with 2 issues.
+◇ Test unchangedUnavailablePreferencesReloadPublishesNothing() started.
+✘ Test unchangedUnavailablePreferencesReloadPublishesNothing() recorded an issue at ServiceCatalogStorageTests.swift:64:9: Expectation failed: notifications == 0
+↳ notifications == 0 → false
+↳   notifications → 9
+✘ Test unchangedUnavailablePreferencesReloadPublishesNothing() recorded an issue at ServiceCatalogStorageTests.swift:64:9: Expectation failed: notifications == 0
+↳ notifications == 0 → false
+↳   notifications → 12
+✘ Test unchangedUnavailablePreferencesReloadPublishesNothing() recorded an issue at ServiceCatalogStorageTests.swift:64:9: Expectation failed: notifications == 0
+↳ notifications == 0 → false
+↳   notifications → 12
+✘ Test unchangedUnavailablePreferencesReloadPublishesNothing() recorded an issue at ServiceCatalogStorageTests.swift:64:9: Expectation failed: notifications == 0
+↳ notifications == 0 → false
+↳   notifications → 12
+✘ Test unchangedUnavailablePreferencesReloadPublishesNothing() failed after 0.013 seconds with 4 issues.
+◇ Test externalPreferenceChangePublishesOneCompleteMap() started.
+✘ Test externalPreferenceChangePublishesOneCompleteMap() recorded an issue at ServiceCatalogStorageTests.swift:98:7: Expectation failed: maps == [changed]
+↳ maps == [changed] → false
+↳   maps → [[:], ["second": DevPilotCore.ServiceCatalogPreferences(visible: true, autoStart: false, favorite: true, sortIndex: 0), "first": DevPilotCore.ServiceCatalogPreferences(visible: true, autoStart: false, favorite: false, sortIndex: 2)], [:], ["second": DevPilotCore.ServiceCatalogPreferences(visible: true, autoStart: false, favorite: true, sortIndex: 0), "first": DevPilotCore.ServiceCatalogPreferences(visible: true, autoStart: false, favorite: false, sortIndex: 2)]]
+↳   [changed] → [["first": DevPilotCore.ServiceCatalogPreferences(visible: true, autoStart: false, favorite: false, sortIndex: 2), "second": DevPilotCore.ServiceCatalogPreferences(visible: true, autoStart: false, favorite: true, sortIndex: 0)]]
+✘ Test externalPreferenceChangePublishesOneCompleteMap() failed after 0.009 seconds with 1 issue.
+◇ Test preferenceCorruptionRecoveryAndRemovalPublishChangedFieldsOnly() started.
+✘ Test preferenceCorruptionRecoveryAndRemovalPublishChangedFieldsOnly() recorded an issue at ServiceCatalogStorageTests.swift:124:7: Expectation failed: notifications == afterCorruption
+↳ notifications == afterCorruption → false
+↳   notifications → 8
+↳   afterCorruption → 4
+✘ Test preferenceCorruptionRecoveryAndRemovalPublishChangedFieldsOnly() recorded an issue at ServiceCatalogStorageTests.swift:133:7: Expectation failed: notifications == afterRemoval
+↳ notifications == afterRemoval → false
+↳   notifications → 18
+↳   afterRemoval → 15
+✘ Test preferenceCorruptionRecoveryAndRemovalPublishChangedFieldsOnly() recorded an issue at ServiceCatalogStorageTests.swift:134:7: Expectation failed: maps == [[:], choices, [:]]
+↳ maps == [[:], choices, [:]] → false
+↳   maps → [[:], [:], [:], ["fixture": DevPilotCore.ServiceCatalogPreferences(visible: true, autoStart: true, favorite: true, sortIndex: 0)], [:], [:]]
+↳   [[:], choices, [:]] → [[:], ["fixture": DevPilotCore.ServiceCatalogPreferences(visible: true, autoStart: true, favorite: true, sortIndex: 0)], [:]]
+✘ Test preferenceCorruptionRecoveryAndRemovalPublishChangedFieldsOnly() failed after 0.006 seconds with 3 issues.
+◇ Test stableIDsPreserveChoicesAndMissingServicesUseSafeDefaults() started.
+✔ Test stableIDsPreserveChoicesAndMissingServicesUseSafeDefaults() passed after 0.009 seconds.
+◇ Test malformedFutureAndWrongTypeValuesArePreservedWithStartupDisabled() started.
+✔ Test malformedFutureAndWrongTypeValuesArePreservedWithStartupDisabled() passed after 0.030 seconds.
+◇ Test strictKeysTypesDuplicatesAndBoundsRejectAmbiguousStartupConsent() started.
+✔ Test strictKeysTypesDuplicatesAndBoundsRejectAmbiguousStartupConsent() passed after 0.024 seconds.
+◇ Test stalePreferenceSaveCannotOverwriteAnotherWriter() started.
+✔ Test stalePreferenceSaveCannotOverwriteAnotherWriter() passed after 0.004 seconds.
+◇ Test migrationWritesOnlyAbsentEnvelopeAndRetainsLegacyKeys() started.
+✔ Test migrationWritesOnlyAbsentEnvelopeAndRetainsLegacyKeys() passed after 0.006 seconds.
+◇ Test legacyPlanPreservesChoicesAndExactDshRecipeWithoutIO() started.
+✔ Test legacyPlanPreservesChoicesAndExactDshRecipeWithoutIO() passed after 0.003 seconds.
+◇ Test oversizedMigrationBackupPreservesOriginalWithoutMarkingCompletion() started.
+✔ Test oversizedMigrationBackupPreservesOriginalWithoutMarkingCompletion() passed after 0.008 seconds.
+◇ Test executionDigestIgnoresDisplayNameButCoversArgumentsDirectoryAndEnvironment() started.
+✔ Test executionDigestIgnoresDisplayNameButCoversArgumentsDirectoryAndEnvironment() passed after 0.001 seconds.
+✘ Suite "Service catalog preferences and migration" failed after 0.128 seconds with 10 issues.
+✘ Test run with 35 tests in 2 suites failed after 2.916 seconds with 14 issues.
+Note: Some test targets reported failures:
+  - DevPilotCoreTests (Swift Testing)
