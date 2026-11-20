@@ -288,6 +288,53 @@ When a CLI auto-detects a mode by probing a remote resource (e.g., checking if `
 
 ---
 
+### Checklist: After Adding or Changing an Observable Publisher
+
+An observable model that a UI surface subscribes to is a cross-layer contract: **the publisher is
+the boundary, and what it publishes is what the UI re-measures against.**
+
+- [ ] Does the publisher ever emit a **partial or transient** state (a cleared collection, a
+      half-applied update) that a subscriber could observe mid-sequence?
+- [ ] Does it **republish unchanged** values? A publisher that fires on every assignment, even
+      when the value is identical, invalidates the subscriber's view graph for no reason.
+- [ ] Are derived, ordered projections (lists, sort orders) **total and deterministic** for a given
+      input pair, or can two evaluations of the same logical state produce different results?
+- [ ] Does a **retained** subscriber (a view kept alive after its window closed) keep paying the
+      re-measurement cost when nothing is visible?
+- [ ] What is the **trigger period**, and does it match a known timer or poll? A poll that
+      republishes unchanged state turns every subscriber into a periodic full re-measure.
+
+**Real-world example**: MacDevPilot's two-second watcher published a cleared preference map,
+then restored it, and reassigned unchanged model values. This invalidated retained menu content
+while closed. The verified corrections are decode-first, no-op publication silence, and a
+consistent ordered projection. Sorting stable IDs does not itself prove row destruction. See
+[the native publication contract](../mac-devpilot/native/service-catalog.md#3a-idle-publication-contract-for-the-watcher)
+for assertions and the retained-panel Release gate.
+
+---
+
+### Checklist: Diagnosing Sustained Idle CPU in a UI App
+
+When an app that should idle consumes a core, treat it as a **publication or invalidation defect**
+before treating it as a slow code path.
+
+- [ ] Profile the **main thread** and read the hot **subtree**, not the hottest leaf. A hot path
+      through the platform's layout/display-cycle entry means the view graph is being rebuilt, not
+      merely repainted.
+- [ ] Look for **observation churn** (subscription teardown/rebuild, keypath hashing) as the
+      signature of a body re-evaluated against changed input.
+- [ ] **Relaunch the same binary** and compare. Idle at low CPU with identical inputs means the
+      defect needs a runtime condition to arm — find that condition before changing code.
+- [ ] **Isolate the surface**: hide each visible window in turn and re-measure.
+- [ ] Measure cumulative CPU deltas at fine resolution and compare the **spike period** with known timers.
+- [ ] Confirm the target is running. A process left paused after debugger detach gives invalid zero-CPU evidence; exclude debugger-attached windows.
+- [ ] Build a **minimal repro** before touching production code; several plausible causes each
+      measure 0% in isolation.
+- [ ] Verify the fix with the **real binary in the state that armed it** — a fresh instance that
+      never entered that state does not reproduce, so a unit test alone cannot close it.
+
+---
+
 ## When to Create Flow Documentation
 
 Create detailed flow docs when:

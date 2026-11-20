@@ -50,9 +50,11 @@ public final class ServiceCatalogModel: ObservableObject {
   }
 
   public var visibleServices: [ServiceDefinition] {
-    services.filter { preference(for: $0.id).visible }.sorted { left, right in
-      let lhs = preference(for: left.id)
-      let rhs = preference(for: right.id)
+    let preferences = uiPreferences.isReadOnly ? [:] : uiPreferences.values
+    return services.filter { (preferences[$0.id] ?? ServiceCatalogPreferences()).visible }.sorted {
+      left, right in
+      let lhs = preferences[left.id] ?? ServiceCatalogPreferences()
+      let rhs = preferences[right.id] ?? ServiceCatalogPreferences()
       if lhs.favorite != rhs.favorite { return lhs.favorite }
       if lhs.sortIndex != rhs.sortIndex { return lhs.sortIndex < rhs.sortIndex }
       let comparison = left.name.localizedStandardCompare(right.name)
@@ -364,14 +366,17 @@ public final class ServiceCatalogModel: ObservableObject {
       await runtime.updateConfiguration(activeSnapshot)
     }
     guard state.observationSequence == appliedObservationSequence else { return }
-    errorMessage = state.diagnostic?.message ?? uiPreferences.error?.message
+    let nextError = state.diagnostic?.message ?? uiPreferences.error?.message
+    if errorMessage != nextError { errorMessage = nextError }
     guard let repository, !isReadOnly else {
-      trustedServiceIDs = []
+      if !trustedServiceIDs.isEmpty { trustedServiceIDs = [] }
       return
     }
     let expected = revision
     let trusted = await repository.trustedServiceIDs(expectedRevision: expected)
-    if expected == revision, state.observationSequence == appliedObservationSequence {
+    if expected == revision, state.observationSequence == appliedObservationSequence,
+      trustedServiceIDs != trusted
+    {
       trustedServiceIDs = trusted
     }
   }
