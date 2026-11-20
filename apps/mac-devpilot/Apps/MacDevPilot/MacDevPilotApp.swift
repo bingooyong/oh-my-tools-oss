@@ -28,10 +28,14 @@ struct MacDevPilotApp: App {
 }
 
 private struct DevPilotStatusItemLabel: View {
-  @ObservedObject var smartBreak: SmartBreakController
+  let smartBreak: SmartBreakController
+  @State private var paused = false
 
-  private var paused: Bool {
-    smartBreak.snapshot.phase == .paused || smartBreak.snapshot.phase == .suppressed
+  init(smartBreak: SmartBreakController) {
+    self.smartBreak = smartBreak
+    _paused = State(
+      initialValue: smartBreak.snapshot.phase == .paused || smartBreak.snapshot.phase == .suppressed
+    )
   }
 
   var body: some View {
@@ -46,6 +50,10 @@ private struct DevPilotStatusItemLabel: View {
       }
       .accessibilityLabel(paused ? "DevPilot，智能休息已暂停" : "DevPilot")
       .accessibilityIdentifier("devpilot.statusItem")
+      .onReceive(
+        smartBreak.$snapshot.map { $0.phase == .paused || $0.phase == .suppressed }
+          .removeDuplicates()
+      ) { paused = $0 }
   }
 }
 

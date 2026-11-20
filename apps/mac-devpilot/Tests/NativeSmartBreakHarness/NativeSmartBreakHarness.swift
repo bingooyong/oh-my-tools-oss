@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import Combine
 import DevPilotCore
 import SwiftUI
 
@@ -22,12 +23,15 @@ private final class HarnessGeometry {
 @MainActor
 private final class HarnessMonitor: SmartBreakMonitoring {
   var capabilityNotes = ["测试信号；不代表摄像头占用或镜像硬件验收。"]
-  var changed: (@MainActor () -> Void)?
+  var changed: (@MainActor (SmartBreakMonitorEvent) -> Void)?
   var running = false
   var mirror = false
   var camera = false
   private(set) var sampleCount = 0
-  func start(settings: SmartBreakSettings, onChange: @escaping @MainActor () -> Void) {
+  func start(
+    settings: SmartBreakSettings,
+    onChange: @escaping @MainActor (SmartBreakMonitorEvent) -> Void
+  ) {
     running = true
     changed = onChange
   }
@@ -139,7 +143,7 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
 
     let cameraBefore = AVCaptureDevice.authorizationStatus(for: .video).rawValue
     let real = SystemSmartBreakMonitor()
-    real.start(settings: store.values, onChange: {})
+    real.start(settings: store.values, onChange: { _ in })
     let realSample = real.sample(settings: store.values, now: ProcessInfo.processInfo.systemUptime)
     report["realSystemProbe"] = [
       "cameraAuthorizationBefore": cameraBefore,
@@ -168,6 +172,51 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
 
     model.setEnabled(true)
     try check(model.snapshot.phase == .monitoring && monitor.running, "SB002 enable schedules")
+    let relay = SmartBreakVisibilityRelay(controller: model)
+    var relayChanges = 0
+    let relaySubscription = relay.objectWillChange.sink { relayChanges += 1 }
+    relay.setVisible(false)
+    model.refresh()
+    try check(
+      relayChanges == 0 && !relay.isForwarding, "hidden retained view ignores countdown updates")
+    relay.setVisible(true)
+    let relayChangesOnShow = relayChanges
+    model.refresh()
+    try check(
+      relayChangesOnShow > 0 && relayChanges > relayChangesOnShow && relay.isForwarding,
+      "shown retained view catches up and observes countdown")
+    relay.setVisible(false)
+    let relayChangesOnHide = relayChanges
+    model.refresh()
+    try check(relayChanges == relayChangesOnHide, "hidden view cancels its countdown subscription")
+    withExtendedLifetime(relaySubscription) {}
+    let samplesBeforeBurst = monitor.sampleCount
+    for _ in 0..<8 { monitor.changed?(.refresh) }
+    try check(
+      monitor.sampleCount == samplesBeforeBurst,
+      "ordinary monitor events defer sampling while a burst is pending")
+    try await Task.sleep(for: .milliseconds(150))
+    try check(
+      monitor.sampleCount == samplesBeforeBurst + 1,
+      "ordinary monitor event burst performs exactly one delayed sample")
+    let samplesBeforeSafety = monitor.sampleCount
+    for _ in 0..<8 { monitor.changed?(.refresh) }
+    monitor.changed?(.safety)
+    try check(
+      monitor.sampleCount == samplesBeforeSafety + 1,
+      "safety event bypasses and cancels the ordinary refresh delay")
+    try await Task.sleep(for: .milliseconds(150))
+    try check(
+      monitor.sampleCount == samplesBeforeSafety + 1,
+      "cancelled ordinary burst cannot sample after a safety refresh")
+    monitor.changed?(.refresh)
+    let samplesBeforeStop = monitor.sampleCount
+    model.setEnabled(false)
+    try await Task.sleep(for: .milliseconds(150))
+    try check(
+      monitor.sampleCount == samplesBeforeStop,
+      "disable cancels a deferred monitor refresh")
+    model.setEnabled(true)
     model.startBreakNow()
     try await Task.sleep(for: .milliseconds(200))
     try check(
@@ -261,13 +310,13 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     model.setEnabled(true)
     model.startBreakNow()
     monitor.camera = true
-    monitor.changed?()
+    monitor.changed?(.safety)
     try check(
       overlay.windowCount == 0 && model.snapshot.reasons.contains(.camera),
       "SB009 injected camera closes native overlay")
     monitor.camera = false
     monitor.mirror = true
-    monitor.changed?()
+    monitor.changed?(.safety)
     model.startBreakNow()
     try check(
       overlay.windowCount == 0 && model.snapshot.reasons.contains(.displayMirroring),
@@ -291,7 +340,7 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     restored.setEnabled(true)
     restored.startBreakNow()
     restored.shutdown()
-    monitor.changed?()
+    monitor.changed?(.safety)
     restored.refresh()
     restored.setEnabled(true)
     try check(
@@ -320,7 +369,15 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
       deadlineController.snapshot.remainingWorkSeconds == 3, "fresh signal regression setup")
     deadlineMonitor.camera = true  // Deliberately omit the event callback.
     deadlineClock.uptime += 3.1
-    try await Task.sleep(for: .milliseconds(1200))
+    // Allow two production timer periods. The first can have been scheduled just before
+    // this injected clock advance while the harness is handling earlier native events.
+    try await Task.sleep(for: .milliseconds(2200))
+    report["delayedZeroWarning"] = [
+      "phase": deadlineController.snapshot.phase.rawValue,
+      "reasons": deadlineController.snapshot.reasons.map(\.rawValue),
+      "windowCount": overlay.windowCount,
+      "sampleCount": deadlineMonitor.sampleCount,
+    ]
     try check(
       deadlineController.snapshot.reasons.contains(.camera) && overlay.windowCount == 0,
       "delayed zero-warning tick rechecks camera before opening")
@@ -365,6 +422,14 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     try showSettings()
     try await Task.sleep(for: .milliseconds(150))
     if let settingsWindow { try capture(settingsWindow, name: "settings-smart-break.png") }
+    let retainedSettingsWindow = try require(settingsWindow, "retained settings window")
+    retainedSettingsWindow.orderOut(nil)
+    try await Task.sleep(for: .milliseconds(100))
+    retainedSettingsWindow.makeKeyAndOrderFront(nil)
+    try await Task.sleep(for: .milliseconds(100))
+    try check(
+      settingsWindow === retainedSettingsWindow && retainedSettingsWindow.isVisible,
+      "hidden smart-break settings window reappears without recreation")
     settingsWindow?.close()
     report["simulatedTransitions"] = [
       "camera-in-use", "display-mirroring", "elapsed work", "manual deadlines",

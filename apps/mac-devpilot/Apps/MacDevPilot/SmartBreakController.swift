@@ -44,6 +44,7 @@ final class SmartBreakController: ObservableObject {
   private let quitApplication: () -> Void
   private var scheduler: BreakScheduler
   private var tickTask: Task<Void, Never>?
+  private var refreshTask: Task<Void, Never>?
   private var storeSubscription: AnyCancellable?
   private var signals = SmartPauseSnapshot()
   private var lastSampleAt: TimeInterval?
@@ -239,15 +240,11 @@ final class SmartBreakController: ObservableObject {
     let currentGeneration = generation
     monitoring = true
     lastSampleAt = nil
-    monitor.start(settings: settings) { [weak self] in
+    monitor.start(settings: settings) { [weak self] event in
       guard let self, self.monitoring, !self.terminated, self.generation == currentGeneration else {
         return
       }
-      if self.processing || self.presenting {
-        self.pendingRefresh = true
-        return
-      }
-      self.processTick(forceSample: true)
+      self.handleMonitorEvent(event, generation: currentGeneration)
     }
     processTick(forceSample: true)
     guard automaticallyTicks else { return }
@@ -267,10 +264,39 @@ final class SmartBreakController: ObservableObject {
     monitoring = false
     tickTask?.cancel()
     tickTask = nil
+    refreshTask?.cancel()
+    refreshTask = nil
     monitor.stop()
     lastSampleAt = nil
     pendingRefresh = false
     presenter.dismiss()
+  }
+
+  private func handleMonitorEvent(_ event: SmartBreakMonitorEvent, generation: Int) {
+    switch event {
+    case .safety:
+      refreshTask?.cancel()
+      refreshTask = nil
+      if processing || presenting {
+        pendingRefresh = true
+        return
+      }
+      processTick(forceSample: true)
+    case .refresh:
+      guard refreshTask == nil else { return }
+      refreshTask = Task { @MainActor [weak self] in
+        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+        guard let self, self.monitoring, !self.terminated, self.generation == generation,
+          !Task.isCancelled
+        else { return }
+        self.refreshTask = nil
+        if self.processing || self.presenting {
+          self.pendingRefresh = true
+          return
+        }
+        self.processTick(forceSample: true)
+      }
+    }
   }
 
   private func processTick(forceSample: Bool) {

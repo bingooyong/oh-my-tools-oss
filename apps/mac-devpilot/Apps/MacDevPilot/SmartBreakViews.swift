@@ -1,13 +1,45 @@
+import Combine
 import DevPilotCore
 import SwiftUI
 
+/// Forwards controller changes only while a retained view's owning window is visible.
+@MainActor
+final class SmartBreakVisibilityRelay: ObservableObject {
+  private let controller: SmartBreakController
+  private var subscription: AnyCancellable?
+  private(set) var isForwarding = false
+
+  init(controller: SmartBreakController) {
+    self.controller = controller
+  }
+
+  func setVisible(_ visible: Bool) {
+    subscription?.cancel()
+    subscription = nil
+    isForwarding = visible
+    guard visible else { return }
+    objectWillChange.send()
+    subscription = controller.objectWillChange.sink { [weak self] _ in
+      self?.objectWillChange.send()
+    }
+  }
+}
+
 /// All mutations pass through the process-owned controller; this view owns no timers.
 struct SmartBreakSettingsView: View {
-  @ObservedObject var controller: SmartBreakController
+  let controller: SmartBreakController
+  let isVisible: Bool
+  @StateObject private var relay: SmartBreakVisibilityRelay
   @State private var applicationName = ""
   @State private var bundleIdentifier = ""
   @State private var applicationScope = SmartBreakApplicationScope.frontmost
   @State private var confirmReset = false
+
+  init(controller: SmartBreakController, isVisible: Bool) {
+    self.controller = controller
+    self.isVisible = isVisible
+    _relay = StateObject(wrappedValue: SmartBreakVisibilityRelay(controller: controller))
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -28,6 +60,9 @@ struct SmartBreakSettingsView: View {
       recovery
     }
     .accessibilityIdentifier("devpilot.smartBreak.settings")
+    .onAppear { relay.setVisible(isVisible) }
+    .onChange(of: isVisible) { _, visible in relay.setVisible(visible) }
+    .onDisappear { relay.setVisible(false) }
   }
 
   private var summary: some View {
@@ -330,7 +365,15 @@ struct SmartBreakSettingsView: View {
 }
 
 struct SmartBreakMenuView: View {
-  @ObservedObject var controller: SmartBreakController
+  let controller: SmartBreakController
+  let isVisible: Bool
+  @StateObject private var relay: SmartBreakVisibilityRelay
+
+  init(controller: SmartBreakController, isVisible: Bool) {
+    self.controller = controller
+    self.isVisible = isVisible
+    _relay = StateObject(wrappedValue: SmartBreakVisibilityRelay(controller: controller))
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -387,6 +430,9 @@ struct SmartBreakMenuView: View {
     }
     .padding(16)
     .accessibilityIdentifier("devpilot.smartBreak.menu")
+    .onAppear { relay.setVisible(isVisible) }
+    .onChange(of: isVisible) { _, visible in relay.setVisible(visible) }
+    .onDisappear { relay.setVisible(false) }
   }
 
   private var timerCard: some View {
@@ -420,7 +466,7 @@ struct SmartBreakMenuView: View {
 }
 
 private struct SmartBreakPauseControls: View {
-  @ObservedObject var controller: SmartBreakController
+  let controller: SmartBreakController
 
   var body: some View {
     HStack(spacing: 10) {

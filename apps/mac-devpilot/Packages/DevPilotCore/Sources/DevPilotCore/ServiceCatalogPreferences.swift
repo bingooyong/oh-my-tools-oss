@@ -67,6 +67,8 @@ public final class ServiceCatalogPreferencesStore: ObservableObject {
   public func reload() {
     let object = defaults.object(forKey: Self.storageKey)
     let nextRevision = Self.fingerprint(object)
+    // A failed write clears the in-memory values even if the persisted revision survives.
+    guard nextRevision != revision || error == .verificationFailed else { return }
     var nextValues: [String: ServiceCatalogPreferences] = [:]
     var nextError: ServiceCatalogPreferencesError?
     var nextMigrationCompleted = false

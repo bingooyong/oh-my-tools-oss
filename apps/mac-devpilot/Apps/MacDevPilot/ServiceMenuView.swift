@@ -44,7 +44,8 @@ struct ServiceMenuView: View {
           Text("端口扫描不可用").font(.caption).foregroundStyle(.secondary).padding(16)
         }
       } else if selectedTab == .smartBreak, let smartBreak {
-        SmartBreakMenuView(controller: smartBreak)
+        SmartBreakMenuView(
+          controller: smartBreak, isVisible: isMenuVisible && selectedTab == .smartBreak)
       } else {
         servicesContent
       }
@@ -128,12 +129,13 @@ struct ServiceMenuView: View {
   }
 
   private var servicesContent: some View {
-    VStack(alignment: .leading, spacing: 0) {
+    let services = model.visibleServices
+    return VStack(alignment: .leading, spacing: 0) {
       if let message = model.errorMessage {
         Label(message, systemImage: "exclamationmark.triangle")
           .font(.caption).foregroundStyle(.orange).padding(16)
       }
-      if model.visibleServices.isEmpty {
+      if services.isEmpty {
         VStack(alignment: .leading, spacing: 8) {
           Text(model.isLoading ? "正在读取服务配置…" : "暂未显示服务").font(.headline)
           Text("在服务设置中添加应用或选择要显示的服务。")
@@ -144,13 +146,13 @@ struct ServiceMenuView: View {
       } else {
         ScrollView {
           LazyVStack(spacing: 0) {
-            ForEach(model.visibleServices) { service in
+            ForEach(services) { service in
               serviceCard(service)
-              if service.id != model.visibleServices.last?.id { Divider().padding(.horizontal, 16) }
+              if service.id != services.last?.id { Divider().padding(.horizontal, 16) }
             }
           }
         }
-        .frame(height: min(480, CGFloat(model.visibleServices.count) * 136))
+        .frame(height: min(480, CGFloat(services.count) * 136))
       }
     }
   }
