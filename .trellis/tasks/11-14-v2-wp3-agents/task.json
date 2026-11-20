@@ -1,0 +1,29 @@
+{
+  "id": "v2-wp3-agents",
+  "name": "v2-wp3-agents",
+  "title": "WP3 Agent Center 与会话监督",
+  "description": "按 Provider 能力发现、启动和观察已登记 Agent，保持元数据及证据可见性。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-14-oh-my-tools-v2-plan",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "release": "V2.1",
+    "work_package": "WP3"
+  }
+}

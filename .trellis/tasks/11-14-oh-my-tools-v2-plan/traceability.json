@@ -1,0 +1,673 @@
+{
+  "schemaVersion": 1,
+  "items": [
+    {
+      "id": "G-001",
+      "description": "主窗口导航",
+      "work_packages": [
+        "WP1",
+        "WP2",
+        "WP13"
+      ],
+      "planned_test_id": "V2-G001",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "主窗口导航；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "G-002",
+      "description": "菜单栏两次交互内状态",
+      "work_packages": [
+        "WP1",
+        "WP2",
+        "WP13"
+      ],
+      "planned_test_id": "V2-G002",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "菜单栏两次交互内状态；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "G-003",
+      "description": "来源/时间/置信度状态",
+      "work_packages": [
+        "WP1",
+        "WP2",
+        "WP3",
+        "WP4",
+        "WP5",
+        "WP6",
+        "WP7",
+        "WP8",
+        "WP9",
+        "WP10",
+        "WP11",
+        "WP13"
+      ],
+      "planned_test_id": "V2-G003",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "来源/时间/置信度状态；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "G-004",
+      "description": "参数数组进程执行",
+      "work_packages": [
+        "WP2",
+        "WP3",
+        "WP4",
+        "WP5",
+        "WP6",
+        "WP7",
+        "WP13"
+      ],
+      "planned_test_id": "V2-G004",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "参数数组进程执行；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "G-005",
+      "description": "统一脱敏日志/通知",
+      "work_packages": [
+        "WP2",
+        "WP3",
+        "WP5",
+        "WP8",
+        "WP10",
+        "WP13"
+      ],
+      "planned_test_id": "V2-G005",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "统一脱敏日志/通知；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "G-006",
+      "description": "版本配置迁移/回滚",
+      "work_packages": [
+        "WP2",
+        "WP6",
+        "WP13"
+      ],
+      "planned_test_id": "V2-G006",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "版本配置迁移/回滚；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "G-007",
+      "description": "Keychain凭证",
+      "work_packages": [
+        "WP2",
+        "WP9",
+        "WP13"
+      ],
+      "planned_test_id": "V2-G007",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "Keychain凭证；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "G-008",
+      "description": "模块独立可用性",
+      "work_packages": [
+        "WP2",
+        "WP3",
+        "WP4",
+        "WP6",
+        "WP7",
+        "WP8",
+        "WP9",
+        "WP10",
+        "WP11",
+        "WP13"
+      ],
+      "planned_test_id": "V2-G008",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "模块独立可用性；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "G-009",
+      "description": "CLI状态/诊断导出",
+      "work_packages": [
+        "WP12",
+        "WP13"
+      ],
+      "planned_test_id": "V2-G009",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "CLI状态/诊断导出；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "G-010",
+      "description": "只读MCP",
+      "work_packages": [
+        "WP12",
+        "WP13"
+      ],
+      "planned_test_id": "V2-G010",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "只读MCP；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-001",
+      "description": "Agent会话发现管理",
+      "work_packages": [
+        "WP3",
+        "WP5",
+        "WP13"
+      ],
+      "planned_test_id": "V2-RTM001",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "Agent会话发现管理；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-002",
+      "description": "并行Worktree隔离",
+      "work_packages": [
+        "WP4",
+        "WP5",
+        "WP13"
+      ],
+      "planned_test_id": "V2-RTM002",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "并行Worktree隔离；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-003",
+      "description": "项目DAG启停",
+      "work_packages": [
+        "WP6",
+        "WP7",
+        "WP13"
+      ],
+      "planned_test_id": "V2-RTM003",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "项目DAG启停；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-004",
+      "description": "本地Container管理",
+      "work_packages": [
+        "WP7",
+        "WP13"
+      ],
+      "planned_test_id": "V2-RTM004",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "本地Container管理；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-005",
+      "description": "证据化Doctor报告",
+      "work_packages": [
+        "WP8",
+        "WP13"
+      ],
+      "planned_test_id": "V2-RTM005",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "证据化Doctor报告；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-006",
+      "description": "GitLab只读聚合",
+      "work_packages": [
+        "WP9",
+        "WP13"
+      ],
+      "planned_test_id": "V2-RTM006",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "GitLab只读聚合；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-007",
+      "description": "多来源有界日志",
+      "work_packages": [
+        "WP10",
+        "WP13"
+      ],
+      "planned_test_id": "V2-RTM007",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "多来源有界日志；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-008",
+      "description": "TLS/证书诊断",
+      "work_packages": [
+        "WP11",
+        "WP13"
+      ],
+      "planned_test_id": "V2-RTM008",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "TLS/证书诊断；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-009",
+      "description": "CLI/MCP本地查询",
+      "work_packages": [
+        "WP12",
+        "WP13"
+      ],
+      "planned_test_id": "V2-RTM009",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "CLI/MCP本地查询；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-010",
+      "description": "安全命令执行",
+      "work_packages": [
+        "WP1",
+        "WP2",
+        "WP13"
+      ],
+      "planned_test_id": "V2-RTM010",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "安全命令执行；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-011",
+      "description": "凭证保护",
+      "work_packages": [
+        "WP1",
+        "WP2",
+        "WP9",
+        "WP13"
+      ],
+      "planned_test_id": "V2-RTM011",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "凭证保护；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "RTM-012",
+      "description": "旧功能保持",
+      "work_packages": [
+        "WP0",
+        "WP1",
+        "WP2",
+        "WP13",
+        "WP14"
+      ],
+      "planned_test_id": "V2-RTM012",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "旧功能保持；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-001",
+      "description": "旧功能回归",
+      "work_packages": [
+        "WP0",
+        "WP2",
+        "WP13",
+        "WP14"
+      ],
+      "planned_test_id": "V2-Q001",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "旧功能回归；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-002",
+      "description": "shell/参数注入安全",
+      "work_packages": [
+        "WP1",
+        "WP2",
+        "WP3",
+        "WP4",
+        "WP6",
+        "WP12",
+        "WP13"
+      ],
+      "planned_test_id": "V2-Q002",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "shell/参数注入安全；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-003",
+      "description": "退出任务/窗口与受管新会话",
+      "work_packages": [
+        "WP2",
+        "WP3",
+        "WP5",
+        "WP6",
+        "WP7",
+        "WP8",
+        "WP9",
+        "WP10",
+        "WP11",
+        "WP12",
+        "WP13",
+        "WP14"
+      ],
+      "planned_test_id": "V2-Q003",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "退出任务/窗口与受管新会话；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-004",
+      "description": "Worktree删除保护",
+      "work_packages": [
+        "WP4",
+        "WP5",
+        "WP13"
+      ],
+      "planned_test_id": "V2-Q004",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "Worktree删除保护；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-005",
+      "description": "PID复用安全",
+      "work_packages": [
+        "WP1",
+        "WP2",
+        "WP3",
+        "WP5",
+        "WP6",
+        "WP7",
+        "WP8",
+        "WP13"
+      ],
+      "planned_test_id": "V2-Q005",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "PID复用安全；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-006",
+      "description": "Secret无泄漏",
+      "work_packages": [
+        "WP2",
+        "WP3",
+        "WP4",
+        "WP5",
+        "WP6",
+        "WP7",
+        "WP8",
+        "WP9",
+        "WP10",
+        "WP11",
+        "WP12",
+        "WP13",
+        "WP14"
+      ],
+      "planned_test_id": "V2-Q006",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "Secret无泄漏；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-007",
+      "description": "Docker危险能力保护",
+      "work_packages": [
+        "WP7",
+        "WP13"
+      ],
+      "planned_test_id": "V2-Q007",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "Docker危险能力保护；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-008",
+      "description": "GitLab只读/401/403/429/分页",
+      "work_packages": [
+        "WP9",
+        "WP13"
+      ],
+      "planned_test_id": "V2-Q008",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "GitLab只读/401/403/429/分页；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-009",
+      "description": "大文件日志内存有界",
+      "work_packages": [
+        "WP10",
+        "WP13"
+      ],
+      "planned_test_id": "V2-Q009",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "大文件日志内存有界；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-010",
+      "description": "TLS主机名/有效期/信任区分",
+      "work_packages": [
+        "WP11",
+        "WP13"
+      ],
+      "planned_test_id": "V2-Q010",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "TLS主机名/有效期/信任区分；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-011",
+      "description": "MCP无写/监听且协议stdout",
+      "work_packages": [
+        "WP12",
+        "WP13"
+      ],
+      "planned_test_id": "V2-Q011",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "MCP无写/监听且协议stdout；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-012",
+      "description": "迁移备份/失败回滚",
+      "work_packages": [
+        "WP1",
+        "WP2",
+        "WP6",
+        "WP13",
+        "WP14"
+      ],
+      "planned_test_id": "V2-Q012",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "迁移备份/失败回滚；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-013",
+      "description": "权限降级",
+      "work_packages": [
+        "WP2",
+        "WP3",
+        "WP4",
+        "WP6",
+        "WP7",
+        "WP8",
+        "WP9",
+        "WP10",
+        "WP11",
+        "WP12",
+        "WP13"
+      ],
+      "planned_test_id": "V2-Q013",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "权限降级；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-014",
+      "description": "Unknown不显示Healthy",
+      "work_packages": [
+        "WP1",
+        "WP2",
+        "WP3",
+        "WP5",
+        "WP6",
+        "WP7",
+        "WP8",
+        "WP9",
+        "WP13"
+      ],
+      "planned_test_id": "V2-Q014",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "Unknown不显示Healthy；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-015",
+      "description": "按支持矩阵多架构",
+      "work_packages": [
+        "WP0",
+        "WP2",
+        "WP13",
+        "WP14"
+      ],
+      "planned_test_id": "V2-Q015",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "按支持矩阵多架构；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "Q-016",
+      "description": "基线与批准资源预算",
+      "work_packages": [
+        "WP0",
+        "WP1",
+        "WP2",
+        "WP3",
+        "WP4",
+        "WP5",
+        "WP6",
+        "WP7",
+        "WP8",
+        "WP9",
+        "WP10",
+        "WP11",
+        "WP12",
+        "WP13",
+        "WP14"
+      ],
+      "planned_test_id": "V2-Q016",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "WP0 资源基线及历史 83% CPU OPEN；WP1 数字预算；WP2–WP12 模块测量；阶段所有者及 WP13/WP14 验收，见 docs/oh-my-tools-v2/RESOURCE-ACCEPTANCE.md"
+    },
+    {
+      "id": "E2E-01",
+      "description": "两个Agent独立Worktree并停止其中一个",
+      "work_packages": [
+        "WP3",
+        "WP4",
+        "WP5",
+        "WP13"
+      ],
+      "planned_test_id": "V2-E2E01",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "两个Agent独立Worktree并停止其中一个；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "E2E-02",
+      "description": "项目依赖失败与只清理本次资源",
+      "work_packages": [
+        "WP6",
+        "WP7",
+        "WP13"
+      ],
+      "planned_test_id": "V2-E2E02",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "项目依赖失败与只清理本次资源；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "E2E-03",
+      "description": "端口/PID/log/finding脱敏证据链",
+      "work_packages": [
+        "WP8",
+        "WP10",
+        "WP13"
+      ],
+      "planned_test_id": "V2-E2E03",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "端口/PID/log/finding脱敏证据链；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "E2E-04",
+      "description": "测试容器生命周期/Stats/端口",
+      "work_packages": [
+        "WP7",
+        "WP13"
+      ],
+      "planned_test_id": "V2-E2E04",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "测试容器生命周期/Stats/端口；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "E2E-05",
+      "description": "GitLab测试实例分页/限流/鉴权",
+      "work_packages": [
+        "WP9",
+        "WP13"
+      ],
+      "planned_test_id": "V2-E2E05",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "GitLab测试实例分页/限流/鉴权；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "E2E-06",
+      "description": "受控TLS多种阶段失败",
+      "work_packages": [
+        "WP11",
+        "WP13"
+      ],
+      "planned_test_id": "V2-E2E06",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "受控TLS多种阶段失败；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "E2E-07",
+      "description": "stdio MCP只读/越权/超限/退出",
+      "work_packages": [
+        "WP12",
+        "WP13"
+      ],
+      "planned_test_id": "V2-E2E07",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "stdio MCP只读/越权/超限/退出；按工作包AC和门禁记录预期/实际/平台/退出码"
+    },
+    {
+      "id": "E2E-08",
+      "description": "新任务/网络/tail/窗口退出清理",
+      "work_packages": [
+        "WP2",
+        "WP3",
+        "WP10",
+        "WP12",
+        "WP13"
+      ],
+      "planned_test_id": "V2-E2E08",
+      "status": "PLANNED",
+      "evidence": null,
+      "acceptance": "新任务/网络/tail/窗口退出清理；按工作包AC和门禁记录预期/实际/平台/退出码"
+    }
+  ]
+}

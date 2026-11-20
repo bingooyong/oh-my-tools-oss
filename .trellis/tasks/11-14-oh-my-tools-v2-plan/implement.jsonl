@@ -1,0 +1,9 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Target package and independence from ToolDock"}
+{"file": ".trellis/spec/mac-devpilot/native/processes.md", "reason": "Exact safe command and lifecycle baseline"}
+{"file": ".trellis/spec/mac-devpilot/native/service-catalog.md", "reason": "Authoritative YAML/trust/managed ownership compatibility"}
+{"file": ".trellis/tasks/11-14-oh-my-tools-v2-plan/research/repository-baseline.md", "reason": "Actual repository evidence and absent modules"}
+{"file": ".trellis/tasks/11-14-oh-my-tools-v2-plan/research/source-requirements.md", "reason": "Complete imported scope, IDs and conflicts"}
+{"file": "docs/Oh-My-Tools-V2.0-Documentation/docs/00-总纲/03-版本路线图.md", "reason": "Approved source roadmap as planning input"}
+{"file": "docs/Oh-My-Tools-V2.0-Documentation/docs/04-质量/01-测试策略与验收门禁.md", "reason": "Source acceptance gates"}
+{"file": ".trellis/tasks/11-14-oh-my-tools-v2-plan/traceability.md", "reason": "Planned evidence and stage ownership"}
+{"file": "docs/oh-my-tools-v2/RESOURCE-ACCEPTANCE.md", "reason": "Cross-module Q-016 resource acceptance and current CPU report"}

@@ -1,0 +1,29 @@
+{
+  "id": "v2-wp9-gitlab",
+  "name": "v2-wp9-gitlab",
+  "title": "WP9 GitLab 多实例只读集成",
+  "description": "对用户登记 GitLab Host 提供 Projects/MR/Pipeline/Jobs 只读聚合。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-14-oh-my-tools-v2-plan",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "release": "V2.3",
+    "work_package": "WP9"
+  }
+}

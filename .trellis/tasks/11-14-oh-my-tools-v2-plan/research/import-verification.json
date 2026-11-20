@@ -1,0 +1,13 @@
+{
+  "date": "2026-11-14",
+  "source": "/Users/example/Downloads/Oh-My-Tools-V2.0-Complete-Documentation (1).zip",
+  "archive": "docs/Oh-My-Tools-V2.0-Complete-Documentation.zip",
+  "extracted_root": "docs/Oh-My-Tools-V2.0-Documentation",
+  "zip_sha256": "feebca19ea164a9741d52e2390b71631ab04c07ac821b66354ff6e1d9adfe018",
+  "markdown_count": 38,
+  "manifest_entries_verified": 37,
+  "archive_crc": "PASS",
+  "archive_copy_bytes": "PASS",
+  "extracted_bytes_match_archive": "PASS",
+  "manifest_sha256": "PASS"
+}

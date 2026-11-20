@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "WP0 current native compatibility contract"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "WP0 current native compatibility contract"}
+{"file": ".trellis/spec/mac-devpilot/native/release.md", "reason": "WP0 current native compatibility contract"}
+{"file": ".trellis/spec/mac-devpilot/native/smart-break.md", "reason": "WP0 current native compatibility contract"}
+{"file": "docs/Oh-My-Tools-V2.0-Documentation/docs/00-总纲/01-产品总体规划.md", "reason": "WP0 imported source requirement/design"}
+{"file": "docs/Oh-My-Tools-V2.0-Documentation/docs/05-执行/01-Trellis任务DAG.md", "reason": "WP0 imported source requirement/design"}
+{"file": ".trellis/tasks/11-14-oh-my-tools-v2-plan/research/repository-baseline.md", "reason": "Audited repository facts and implementation gaps"}
+{"file": ".trellis/tasks/11-14-oh-my-tools-v2-plan/research/source-requirements.md", "reason": "Source IDs, roadmap and conflicts"}
+{"file": ".trellis/tasks/11-14-oh-my-tools-v2-plan/design.md", "reason": "Proposed overall compatibility design"}
+{"file": "docs/oh-my-tools-v2/RESOURCE-ACCEPTANCE.md", "reason": "WP0 Q-016 resource scenarios and acceptance ownership"}

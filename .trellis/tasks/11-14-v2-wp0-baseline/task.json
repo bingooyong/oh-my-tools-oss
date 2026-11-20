@@ -1,0 +1,29 @@
+{
+  "id": "v2-wp0-baseline",
+  "name": "v2-wp0-baseline",
+  "title": "WP0 现状审计与回归基线",
+  "description": "核验当前 native 工程、旧功能证据和工具链；区分源码存在、历史验收与本轮新证据。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-14-oh-my-tools-v2-plan",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "release": "V2.0",
+    "work_package": "WP0"
+  }
+}
