@@ -1,0 +1,29 @@
+{
+  "id": "v2-wp4-worktrees",
+  "name": "v2-wp4-worktrees",
+  "title": "WP4 Git Repository 与 Worktree 安全管理",
+  "description": "通过 Git 参数数组和登记仓库提供 Worktree List/Create/Inspect/Safe Remove。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-14-oh-my-tools-v2-plan",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "release": "V2.1",
+    "work_package": "WP4"
+  }
+}

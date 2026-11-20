@@ -1,0 +1,29 @@
+{
+  "id": "v2-wp8-doctor",
+  "name": "v2-wp8-doctor",
+  "title": "WP8 Environment Doctor 只读诊断",
+  "description": "聚合工具、服务、端口与本地容器证据，提供只读 Finding 与脱敏报告。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-14-oh-my-tools-v2-plan",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "release": "V2.2",
+    "work_package": "WP8"
+  }
+}

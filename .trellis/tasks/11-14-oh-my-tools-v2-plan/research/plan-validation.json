@@ -1,0 +1,424 @@
+{
+  "date_utc": "2026-11-14T11:25:25.705540+00:00",
+  "scope": "documentation and planning only",
+  "status": "PASS",
+  "archive_sha256": "feebca19ea164a9741d52e2390b71631ab04c07ac821b66354ff6e1d9adfe018",
+  "task_count": 16,
+  "context_entries": 340,
+  "module_edges": 33,
+  "milestone_gates": 5,
+  "traceability_ids": 46,
+  "product_tests": "NOT_RUN; no product changes",
+  "checks": [
+    {
+      "name": "archive_sha256",
+      "status": "PASS",
+      "detail": "feebca19ea164a9741d52e2390b71631ab04c07ac821b66354ff6e1d9adfe018"
+    },
+    {
+      "name": "download_copy_bytes",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "archive_crc",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "archive_paths",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "extracted_bytes",
+      "status": "PASS",
+      "detail": 38
+    },
+    {
+      "name": "manifest_hashes",
+      "status": "PASS",
+      "detail": 37
+    },
+    {
+      "name": "module_nodes",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "module_edges",
+      "status": "PASS",
+      "detail": 33
+    },
+    {
+      "name": "module_dag_acyclic",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "parent_children",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-oh-my-tools-v2-plan",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-oh-my-tools-v2-plan",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-oh-my-tools-v2-plan/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-oh-my-tools-v2-plan/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp0-baseline",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp0-baseline",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp0-baseline/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp0-baseline/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp1-architecture",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp1-architecture",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp1-architecture/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp1-architecture/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp2-foundation",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp2-foundation",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp2-foundation/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp2-foundation/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp3-agents",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp3-agents",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp3-agents/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp3-agents/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp4-worktrees",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp4-worktrees",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp4-worktrees/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp4-worktrees/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp5-agent-worktree",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp5-agent-worktree",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp5-agent-worktree/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp5-agent-worktree/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp6-workspace",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp6-workspace",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp6-workspace/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp6-workspace/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp7-containers",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp7-containers",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp7-containers/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp7-containers/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp8-doctor",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp8-doctor",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp8-doctor/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp8-doctor/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp9-gitlab",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp9-gitlab",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp9-gitlab/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp9-gitlab/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp10-logs",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp10-logs",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp10-logs/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp10-logs/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp11-tls",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp11-tls",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp11-tls/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp11-tls/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp12-cli-mcp",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp12-cli-mcp",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp12-cli-mcp/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp12-cli-mcp/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp13-acceptance",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp13-acceptance",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp13-acceptance/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp13-acceptance/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "task:11-14-v2-wp14-delivery",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "artifacts:11-14-v2-wp14-delivery",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp14-delivery/implement.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "context:11-14-v2-wp14-delivery/check.jsonl",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "traceability_ids",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "traceability_planned",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "traceability_markdown",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "resource_owners",
+      "status": "PASS",
+      "detail": null
+    },
+    {
+      "name": "milestone_gates",
+      "status": "PASS",
+      "detail": 5
+    },
+    {
+      "name": "relative_markdown_links",
+      "status": "PASS",
+      "detail": []
+    },
+    {
+      "name": "markdown_links_exist",
+      "status": "PASS",
+      "detail": []
+    },
+    {
+      "name": "git_diff_check",
+      "status": "PASS",
+      "detail": ""
+    }
+  ]
+}
