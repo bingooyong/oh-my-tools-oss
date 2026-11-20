@@ -50,6 +50,22 @@ public actor ConfigRepository {
   private var lastGoodLoaded = false
   private var raw: Data?
   private var observationSequence: UInt64 = 0
+  private var configurationCache: (data: Data, result: ConfigurationCacheResult)?
+  private var trustCache: (data: Data, envelope: TrustEnvelope)?
+  private var invalidTrustData: Data?
+  private var executionDigestsCache:
+    (
+      configurationDigest: ConfigurationDigest, values: [String: String]
+    )?
+  private var trustedServiceIDsCache:
+    (
+      configurationDigest: ConfigurationDigest, trustData: Data, ids: Set<String>
+    )?
+
+  private enum ConfigurationCacheResult {
+    case active(ConfigSnapshot)
+    case rejected(ConfigRepositoryError, [UnsupportedServiceSummary])
+  }
 
   public init(directory: URL) throws {
     storage = try CatalogPrivateDirectory(directory: directory)
@@ -73,33 +89,25 @@ public actor ConfigRepository {
         return state(diagnostic: .missing, revision: "missing")
       }
       let revision = CatalogStorageValidation.digest(data)
-      let snapshot: ConfigSnapshot
-      do {
-        snapshot = try ConfigSnapshot(configuration: ConfigurationCodec.decode(data))
-      } catch {
-        let inspection = try? ConfigurationCodec.inspectDocument(data)
-        let unsupported =
-          inspection?.services.filter {
-            inspection?.schemaVersion != 1 || ServiceKind(rawValue: $0.kind) == nil
-          } ?? []
+      let cached = configurationCache?.data == data ? configurationCache?.result : nil
+      let result = cached ?? decodeConfiguration(data)
+      if cached == nil { configurationCache = (data, result) }
+      switch result {
+      case .rejected(let diagnostic, let unsupported):
         try reconcileTrust(with: nil)
-        let diagnostic: ConfigurationError =
-          inspection.map { $0.schemaVersion != 1 } == true
-          ? .unsupportedSchemaVersion : (error as? ConfigurationError ?? .decodingFailed)
-        return state(
-          diagnostic: .invalidConfiguration(diagnostic),
-          revision: revision, unsupportedServices: unsupported)
+        return state(diagnostic: diagnostic, revision: revision, unsupportedServices: unsupported)
+      case .active(let snapshot):
+        try reconcileTrust(with: snapshot)
+        let previous = try storage.read(Self.lastGoodFileName)
+        if previous != data {
+          try storage.replace(data, named: Self.lastGoodFileName, expected: previous)
+        }
+        guard try storage.read(Self.configurationFileName) == data else {
+          throw ConfigRepositoryError.conflict
+        }
+        lastGood = snapshot
+        return state(diagnostic: nil, revision: revision)
       }
-      try reconcileTrust(with: snapshot)
-      let previous = try storage.read(Self.lastGoodFileName)
-      if previous != data {
-        try storage.replace(data, named: Self.lastGoodFileName, expected: previous)
-      }
-      guard try storage.read(Self.configurationFileName) == data else {
-        throw ConfigRepositoryError.conflict
-      }
-      lastGood = snapshot
-      return state(diagnostic: nil, revision: revision)
     } catch {
       // Unsafe storage must not leak its raw bytes through an earlier successful read.
       raw = nil
@@ -207,14 +215,9 @@ public actor ConfigRepository {
   public func trustedServiceIDs(expectedRevision: String) -> Set<String> {
     do {
       let snapshot = try requireCurrent(expectedRevision)
-      let (_, envelope) = try readTrust()
-      var trusted = Set<String>()
-      for service in snapshot.configuration.services where service.enabled {
-        let digest = try ServiceExecutionDigest.make(
-          service: service, toolPaths: snapshot.configuration.toolPaths
-        ).rawValue
-        if envelope.approvals[service.id] == digest { trusted.insert(service.id) }
-      }
+      let (data, envelope) = try readTrust()
+      let trusted = try trustedServiceIDs(
+        snapshot: snapshot, approvals: envelope.approvals, trustData: data)
       guard
         try storage.read(Self.configurationFileName).map(CatalogStorageValidation.digest)
           == expectedRevision
@@ -238,6 +241,22 @@ public actor ConfigRepository {
     guard current.revision == expectedRevision else { throw ConfigRepositoryError.conflict }
     guard let snapshot = current.activeSnapshot else { throw ConfigRepositoryError.readOnly }
     return snapshot
+  }
+
+  private func decodeConfiguration(_ data: Data) -> ConfigurationCacheResult {
+    do {
+      return .active(try ConfigSnapshot(configuration: ConfigurationCodec.decode(data)))
+    } catch {
+      let inspection = try? ConfigurationCodec.inspectDocument(data)
+      let unsupported =
+        inspection?.services.filter {
+          inspection?.schemaVersion != 1 || ServiceKind(rawValue: $0.kind) == nil
+        } ?? []
+      let diagnostic: ConfigurationError =
+        inspection.map { $0.schemaVersion != 1 } == true
+        ? .unsupportedSchemaVersion : (error as? ConfigurationError ?? .decodingFailed)
+      return .rejected(.invalidConfiguration(diagnostic), unsupported)
+    }
   }
 
   private func commit(_ data: Data, expectedRevision: String, clearApprovals: Bool) throws
@@ -272,6 +291,8 @@ public actor ConfigRepository {
     guard let data = try storage.read(Self.trustFileName) else {
       return (nil, TrustEnvelope(schemaVersion: 1, approvals: [:]))
     }
+    if let cache = trustCache, cache.data == data { return (data, cache.envelope) }
+    if invalidTrustData == data { throw ConfigRepositoryError.invalidTrust }
     do {
       try CatalogJSONPreflight.validate(data, maximumBytes: 262_144)
       guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -284,8 +305,13 @@ public actor ConfigRepository {
             && digest.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
         })
       else { throw ConfigRepositoryError.invalidTrust }
+      trustCache = (data, envelope)
+      invalidTrustData = nil
       return (data, envelope)
-    } catch { throw ConfigRepositoryError.invalidTrust }
+    } catch {
+      invalidTrustData = data
+      throw ConfigRepositoryError.invalidTrust
+    }
   }
 
   private func writeTrust(_ approvals: [String: String], expected: Data?) throws {
@@ -294,19 +320,56 @@ public actor ConfigRepository {
     let data = try encoder.encode(TrustEnvelope(schemaVersion: 1, approvals: approvals))
     guard data.count <= 262_144 else { throw ConfigRepositoryError.invalidTrust }
     try storage.replace(data, named: Self.trustFileName, expected: expected)
+    trustCache = (data, TrustEnvelope(schemaVersion: 1, approvals: approvals))
+    invalidTrustData = nil
+    trustedServiceIDsCache = nil
   }
 
   private func reconcileTrust(with snapshot: ConfigSnapshot?) throws {
     let (data, envelope) = try readTrust()
-    var retained: [String: String] = [:]
-    if let configuration = snapshot?.configuration {
-      for service in configuration.services {
-        let digest = try ServiceExecutionDigest.make(
-          service: service, toolPaths: configuration.toolPaths
-        ).rawValue
-        if envelope.approvals[service.id] == digest { retained[service.id] = digest }
-      }
+    guard let snapshot else {
+      if !envelope.approvals.isEmpty { try writeTrust([:], expected: data) }
+      return
     }
+    guard !envelope.approvals.isEmpty else { return }
+    let digests = try executionDigests(for: snapshot)
+    let retained = envelope.approvals.filter { digests[$0.key] == $0.value }
     if retained != envelope.approvals { try writeTrust(retained, expected: data) }
+  }
+
+  private func trustedServiceIDs(
+    snapshot: ConfigSnapshot, approvals: [String: String], trustData: Data?
+  ) throws -> Set<String> {
+    guard !approvals.isEmpty else { return [] }
+    if let trustData, let cache = trustedServiceIDsCache,
+      cache.configurationDigest == snapshot.digest, cache.trustData == trustData
+    {
+      return cache.ids
+    }
+    var trusted = Set<String>()
+    let digests = try executionDigests(for: snapshot)
+    for service in snapshot.configuration.services where service.enabled {
+      guard let approval = approvals[service.id], let digest = digests[service.id] else { continue }
+      if approval == digest { trusted.insert(service.id) }
+    }
+    if let trustData { trustedServiceIDsCache = (snapshot.digest, trustData, trusted) }
+    return trusted
+  }
+
+  private func executionDigests(for snapshot: ConfigSnapshot) throws -> [String: String] {
+    if let cache = executionDigestsCache, cache.configurationDigest == snapshot.digest {
+      return cache.values
+    }
+    let values = try Dictionary(
+      uniqueKeysWithValues: snapshot.configuration.services.map { service in
+        (
+          service.id,
+          try ServiceExecutionDigest.make(
+            service: service, toolPaths: snapshot.configuration.toolPaths
+          ).rawValue
+        )
+      })
+    executionDigestsCache = (snapshot.digest, values)
+    return values
   }
 }

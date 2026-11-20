@@ -5,9 +5,20 @@ import DevPilotCore
 
 /// Only public metadata is read. No capture session, event tap, AX prompt or process scan.
 @MainActor
+enum SmartBreakMonitorEvent: Sendable {
+  /// Application lifecycle notifications can arrive in a burst. The controller may coalesce them.
+  case refresh
+  /// A display/session safety boundary must be observed before the next timer tick.
+  case safety
+}
+
+@MainActor
 protocol SmartBreakMonitoring: AnyObject {
   var capabilityNotes: [String] { get }
-  func start(settings: SmartBreakSettings, onChange: @escaping @MainActor () -> Void)
+  func start(
+    settings: SmartBreakSettings,
+    onChange: @escaping @MainActor (SmartBreakMonitorEvent) -> Void
+  )
   func sample(settings: SmartBreakSettings, now: TimeInterval) -> SmartPauseSnapshot
   func stop()
 }
@@ -91,7 +102,7 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
   private let idle = IdleActivityDetector()
   private var subscriptions: [(NotificationCenter, NSObjectProtocol)] = []
   private var presentationObservation: NSKeyValueObservation?
-  private var callback: (@MainActor () -> Void)?
+  private var callback: (@MainActor (SmartBreakMonitorEvent) -> Void)?
   private var generation = 0
   private var active = false
   private var systemSleeping = false
@@ -107,7 +118,10 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
   var activeObserverCount: Int { subscriptions.count + (presentationObservation == nil ? 0 : 1) }
   var isRunning: Bool { active }
 
-  func start(settings: SmartBreakSettings, onChange: @escaping @MainActor () -> Void) {
+  func start(
+    settings: SmartBreakSettings,
+    onChange: @escaping @MainActor (SmartBreakMonitorEvent) -> Void
+  ) {
     stop()
     active = true
     callback = onChange
@@ -124,7 +138,7 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
     observe(workspace, NSWorkspace.screensDidWakeNotification, event: .screensWake)
     observe(workspace, NSWorkspace.sessionDidResignActiveNotification, event: .sessionInactive)
     observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification, event: .sessionActive)
-    observe(.default, NSApplication.didChangeScreenParametersNotification, event: .refresh)
+    observe(.default, NSApplication.didChangeScreenParametersNotification, event: .safety)
     observe(.default, AVCaptureDevice.wasConnectedNotification, event: .refresh)
     observe(.default, AVCaptureDevice.wasDisconnectedNotification, event: .refresh)
     let currentGeneration = generation
@@ -133,7 +147,7 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
     ) { [weak self] _, _ in
       Task { @MainActor [weak self] in
         guard let self, self.active, self.generation == currentGeneration else { return }
-        self.callback?()
+        self.callback?(.safety)
       }
     }
   }
@@ -187,7 +201,7 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
   }
 
   private enum Event: Sendable {
-    case refresh, sleep, wake, screensSleep, screensWake, sessionInactive, sessionActive
+    case refresh, safety, sleep, wake, screensSleep, screensWake, sessionInactive, sessionActive
   }
 
   private func observe(_ center: NotificationCenter, _ name: Notification.Name, event: Event) {
@@ -197,15 +211,20 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
       MainActor.assumeIsolated {
         guard let self, self.active, self.generation == currentGeneration else { return }
         switch event {
-        case .refresh: break
+        case .refresh:
+          self.callback?(.refresh)
+          return
         case .sleep: self.systemSleeping = true
         case .wake: self.systemSleeping = false
         case .screensSleep: self.screensSleeping = true
         case .screensWake: self.screensSleeping = false
         case .sessionInactive: self.sessionActive = false
         case .sessionActive: self.sessionActive = true
+        case .safety:
+          self.callback?(.safety)
+          return
         }
-        self.callback?()
+        self.callback?(.safety)
       }
     }
     subscriptions.append((center, token))

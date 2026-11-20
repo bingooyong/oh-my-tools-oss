@@ -183,6 +183,34 @@ struct ConfigRepositoryTests {
     #expect(try Data(contentsOf: file) == invalid)
   }
 
+  @Test func externalTrustRecoveryReplacesARejectedCachedDocument() async throws {
+    let root = try fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let repository = try ConfigRepository(directory: root)
+    let state = try await repository.initializeIfMissing(configuration())
+    let file = root.appendingPathComponent(ConfigRepository.trustFileName)
+    try externalWrite(Data("{\"schemaVersion\":1}".utf8), to: file)
+    #expect((await repository.load()).diagnostic == .invalidTrust)
+    #expect(!(await repository.isTrusted(serviceID: "fixture", expectedRevision: state.revision)))
+
+    try externalWrite(Data("{\"approvals\":{},\"schemaVersion\":1}".utf8), to: file)
+    #expect((await repository.load()).diagnostic == nil)
+    #expect(!(await repository.isTrusted(serviceID: "fixture", expectedRevision: state.revision)))
+  }
+
+  @Test func externalTrustRevocationInvalidatesCachedTrustedServices() async throws {
+    let root = try fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let repository = try ConfigRepository(directory: root)
+    let state = try await repository.initializeIfMissing(configuration())
+    try await repository.approve(serviceID: "fixture", expectedRevision: state.revision)
+    #expect(await repository.isTrusted(serviceID: "fixture", expectedRevision: state.revision))
+
+    let trust = Data("{\"approvals\":{},\"schemaVersion\":1}".utf8)
+    try externalWrite(trust, to: root.appendingPathComponent(ConfigRepository.trustFileName))
+    #expect(!(await repository.isTrusted(serviceID: "fixture", expectedRevision: state.revision)))
+  }
+
   @Test func batchTrustUsesCurrentRevisionAndExcludesDisabledOrUnapprovedServices() async throws {
     let root = try fixture()
     defer { try? FileManager.default.removeItem(at: root) }

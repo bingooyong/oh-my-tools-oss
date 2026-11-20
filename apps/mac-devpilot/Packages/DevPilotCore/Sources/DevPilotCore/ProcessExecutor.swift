@@ -79,6 +79,7 @@ private final class ProcessSession: @unchecked Sendable {
   private var exit: (Process.TerminationReason, Int32)?
   private var stdoutEnd: StreamEnd?
   private var stderrEnd: StreamEnd?
+  private var supervisionExitWaiter: CheckedContinuation<Void, Never>?
   private var requestedTermination: ProcessTermination?
   private var continuation: CheckedContinuation<ProcessOutput, Never>?
   private var timeoutTask: Task<Void, Never>?
@@ -213,7 +214,10 @@ private final class ProcessSession: @unchecked Sendable {
   private func processExited(reason: Process.TerminationReason, status: Int32) {
     lock.lock()
     exit = (reason, status)
+    let waiter = supervisionExitWaiter
+    supervisionExitWaiter = nil
     lock.unlock()
+    waiter?.resume()
     evaluate(drainGrace: configuredDrainGrace())
   }
 
@@ -272,7 +276,7 @@ private final class ProcessSession: @unchecked Sendable {
       return
     }
     let supervision = Task.detached(priority: .utility) { [self] in
-      while process.isRunning { try? await Task.sleep(for: .milliseconds(50)) }
+      await waitForProcessExit()
       do { try await Task.sleep(for: drainGrace) } catch { return }
       stdoutDrainer.stop()
       stderrDrainer.stop()
@@ -281,6 +285,22 @@ private final class ProcessSession: @unchecked Sendable {
     supervisionTask = supervision
     lock.unlock()
     finish(cleanupPending: true, outputIncomplete: true)
+  }
+
+  /// Keep the session and its pipe drainers alive after a bounded timeout return.
+  /// `Process.terminationHandler` is the authoritative exit notification, so a
+  /// TERM-resistant child does not require a recurring `isRunning` check.
+  private func waitForProcessExit() async {
+    await withCheckedContinuation { continuation in
+      lock.lock()
+      if exit != nil {
+        lock.unlock()
+        continuation.resume()
+        return
+      }
+      supervisionExitWaiter = continuation
+      lock.unlock()
+    }
   }
 
   private func evaluate(drainGrace: Duration) {

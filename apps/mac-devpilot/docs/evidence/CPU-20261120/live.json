@@ -1,0 +1,16 @@
+{
+  "pid": 84456,
+  "process_started": "Fri Nov 20 11:19:08 2026",
+  "started_utc": "2026-11-20T04:38:29.078588+00:00",
+  "duration_s": 180.15304304200072,
+  "sample_count": 971,
+  "cpu_mean_percent": 1.1490230556457501,
+  "cpu_peak_percent": 13.263508330626395,
+  "cpu_p95_percent": 6.1113938920597315,
+  "rss_initial_kib": 38384,
+  "rss_final_kib": 37024,
+  "rss_peak_kib": 39984,
+  "rise_edges_at_20_percent": 0,
+  "rise_interval_median_s": null,
+  "method": "Delta cumulative process CPU / monotonic wall time; 0.15 s sleep; ps CPU time quantized to 10 ms; whole process bounds main-thread CPU"
+}

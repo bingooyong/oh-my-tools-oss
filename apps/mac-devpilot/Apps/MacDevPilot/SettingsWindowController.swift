@@ -132,6 +132,7 @@ struct SettingsView: View {
   let smartBreak: SmartBreakController?
   @StateObject private var portsDraft: PortsSettingsDraft
   @StateObject private var navigation: SettingsNavigation
+  @State private var isWindowVisible = false
 
   init(
     preferences: MaintenancePreferencesStore, login: LoginItemModel,
@@ -188,7 +189,9 @@ struct SettingsView: View {
               case .ports: PortsSettingsPane(store: portsPreferences, draft: portsDraft)
               case .smartBreak:
                 if let smartBreak {
-                  SmartBreakSettingsView(controller: smartBreak)
+                  SmartBreakSettingsView(
+                    controller: smartBreak,
+                    isVisible: isWindowVisible && navigation.pane == .smartBreak)
                 } else {
                   Text("智能休息暂不可用，请重新打开 DevPilot。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -220,6 +223,9 @@ struct SettingsView: View {
       }
     }
     .background(Color(nsColor: .windowBackgroundColor))
+    .background {
+      MenuWindowVisibility { isWindowVisible = $0 }.frame(width: 0, height: 0)
+    }
     .onDisappear {
       portsDraft.cancelRecovery()
       catalog?.cancelStop(owner: navigation.stopOwner)

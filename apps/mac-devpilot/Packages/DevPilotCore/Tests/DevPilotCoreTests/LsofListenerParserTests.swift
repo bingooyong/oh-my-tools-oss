@@ -23,14 +23,16 @@ struct LsofListenerParserTests {
     let data = Data(
       (lsofProcess(name: "python3.13")
         + lsofSet(["f3", "tIPv4", "PTCP", "n127.0.0.1:43123", "TST=LISTEN", "TQR=0", "TQS=0"])
-        + lsofSet(["f4", "tIPv6", "PTCP", "n[::1]:43124", "TST=LISTEN", "TQR=0", "TQS=0"]))
+        + lsofSet(["f4", "tIPv6", "PTCP", "n[::1]:43124", "TST=LISTEN", "TQR=0", "TQS=0"])
+        + lsofSet(["f5", "tIPv6", "PTCP", "n127.0.0.1:43125", "TST=LISTEN", "TQR=0", "TQS=0"]))
         .utf8)
     let parsed = LsofListenerParser.parse(data)
     #expect(parsed.isComplete)
-    #expect(parsed.sockets.count == 2)
-    #expect(parsed.sockets.map(\.fileDescriptor) == ["3", "4"])
-    #expect(parsed.sockets.map(\.family) == [.ipv4, .ipv6])
-    #expect(parsed.sockets.map(\.endpoint) == ["127.0.0.1:43123", "[::1]:43124"])
+    #expect(parsed.sockets.count == 3)
+    #expect(parsed.sockets.map(\.fileDescriptor) == ["3", "4", "5"])
+    #expect(parsed.sockets.map(\.family) == [.ipv4, .ipv6, .ipv6])
+    #expect(
+      parsed.sockets.map(\.endpoint) == ["127.0.0.1:43123", "[::1]:43124", "127.0.0.1:43125"])
     #expect(parsed.sockets.allSatisfy { $0.pid == 42 && $0.uid == 501 && $0.identity == nil })
   }
 

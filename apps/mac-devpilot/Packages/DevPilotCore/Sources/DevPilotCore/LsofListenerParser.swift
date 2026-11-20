@@ -250,6 +250,12 @@ public enum LsofListenerParser {
       var address = in_addr()
       guard host.withCString({ inet_pton(AF_INET, $0, &address) }) == 1 else { return nil }
     case .ipv6:
+      // macOS lsof can report an IPv4-mapped listener with an IPv6 protocol
+      // field while retaining an unbracketed IPv4 endpoint.
+      var mappedAddress = in_addr()
+      if host.withCString({ inet_pton(AF_INET, $0, &mappedAddress) }) == 1 {
+        return (host, port)
+      }
       guard host.first == "[", host.last == "]" else { return nil }
       let parts = host.dropFirst().dropLast().split(
         separator: "%", omittingEmptySubsequences: false)
