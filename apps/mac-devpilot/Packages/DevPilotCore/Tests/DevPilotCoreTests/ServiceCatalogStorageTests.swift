@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 
@@ -19,6 +20,120 @@ struct ServiceCatalogStorageTests {
       #expect(store.values.isEmpty && store.revision == "missing")
       #expect(!store.preference(for: "new.service").autoStart)
       #expect(defaults.object(forKey: ServiceCatalogPreferencesStore.storageKey) == nil)
+    }
+  }
+
+  @Test func unchangedValidPreferencesReloadPublishesNothing() throws {
+    try withDefaults { defaults in
+      let store = ServiceCatalogPreferencesStore(preferences: defaults)
+      let choices = ["fixture": ServiceCatalogPreferences(favorite: true, sortIndex: 4)]
+      try store.save(choices, expectedRevision: store.revision)
+      var notifications = 0
+      var maps: [[String: ServiceCatalogPreferences]] = []
+      var revisions: [String] = []
+      var errors: [ServiceCatalogPreferencesError?] = []
+      let subscriptions = [
+        store.objectWillChange.sink { notifications += 1 },
+        store.$values.dropFirst().sink { maps.append($0) },
+        store.$revision.dropFirst().sink { revisions.append($0) },
+        store.$error.dropFirst().sink { errors.append($0) },
+      ]
+      defer { for subscription in subscriptions { subscription.cancel() } }
+      for _ in 0..<3 { store.reload() }
+      #expect(notifications == 0)
+      #expect(maps.isEmpty && revisions.isEmpty && errors.isEmpty)
+      #expect(store.values == choices)
+    }
+  }
+
+  @Test func unchangedUnavailablePreferencesReloadPublishesNothing() throws {
+    let inputs: [Any?] = [
+      nil, Data("broken".utf8), "unexpected property list",
+      Data("{\"schemaVersion\":2,\"byServiceID\":{},\"migrationCompleted\":true}".utf8),
+    ]
+    for original in inputs {
+      try withDefaults { defaults in
+        if let original {
+          defaults.set(original, forKey: ServiceCatalogPreferencesStore.storageKey)
+        }
+        let store = ServiceCatalogPreferencesStore(preferences: defaults)
+        let revision = store.revision
+        let error = store.error
+        var notifications = 0
+        let subscription = store.objectWillChange.sink { notifications += 1 }
+        defer { subscription.cancel() }
+        for _ in 0..<3 { store.reload() }
+        #expect(notifications == 0)
+        #expect(store.values.isEmpty && store.revision == revision && store.error == error)
+        #expect(store.isReadOnly == (original != nil))
+        #expect(!store.preference(for: "fixture").autoStart)
+        if let original {
+          let before = try PropertyListSerialization.data(
+            fromPropertyList: original, format: .binary, options: 0)
+          let after = try PropertyListSerialization.data(
+            fromPropertyList: try #require(
+              defaults.object(forKey: ServiceCatalogPreferencesStore.storageKey)),
+            format: .binary, options: 0)
+          #expect(before == after)
+        } else {
+          #expect(defaults.object(forKey: ServiceCatalogPreferencesStore.storageKey) == nil)
+        }
+      }
+    }
+  }
+
+  @Test func externalPreferenceChangePublishesOneCompleteMap() throws {
+    try withDefaults { defaults in
+      let store = ServiceCatalogPreferencesStore(preferences: defaults)
+      try store.save(["first": .init(favorite: true)], expectedRevision: store.revision)
+      let writer = ServiceCatalogPreferencesStore(preferences: defaults)
+      let changed = [
+        "first": ServiceCatalogPreferences(sortIndex: 2),
+        "second": ServiceCatalogPreferences(favorite: true),
+      ]
+      try writer.save(changed, expectedRevision: writer.revision)
+      var maps: [[String: ServiceCatalogPreferences]] = []
+      let subscription = store.$values.dropFirst().sink { maps.append($0) }
+      defer { subscription.cancel() }
+      store.reload()
+      store.reload()
+      #expect(maps == [changed])
+      #expect(store.values == changed && store.revision == writer.revision)
+      #expect(!store.isReadOnly)
+    }
+  }
+
+  @Test func preferenceCorruptionRecoveryAndRemovalPublishChangedFieldsOnly() throws {
+    try withDefaults { defaults in
+      let store = ServiceCatalogPreferencesStore(preferences: defaults)
+      let choices = ["fixture": ServiceCatalogPreferences(autoStart: true, favorite: true)]
+      try store.save(choices, expectedRevision: store.revision)
+      let valid = try #require(defaults.data(forKey: ServiceCatalogPreferencesStore.storageKey))
+      var maps: [[String: ServiceCatalogPreferences]] = []
+      var notifications = 0
+      let subscriptions = [
+        store.$values.dropFirst().sink { maps.append($0) },
+        store.objectWillChange.sink { notifications += 1 },
+      ]
+      defer { for subscription in subscriptions { subscription.cancel() } }
+      let corrupt = Data("broken".utf8)
+      defaults.set(corrupt, forKey: ServiceCatalogPreferencesStore.storageKey)
+      store.reload()
+      #expect(store.isReadOnly && store.values.isEmpty)
+      #expect(defaults.data(forKey: ServiceCatalogPreferencesStore.storageKey) == corrupt)
+      let afterCorruption = notifications
+      store.reload()
+      #expect(notifications == afterCorruption)
+      defaults.set(valid, forKey: ServiceCatalogPreferencesStore.storageKey)
+      store.reload()
+      #expect(!store.isReadOnly && store.values == choices)
+      defaults.removeObject(forKey: ServiceCatalogPreferencesStore.storageKey)
+      store.reload()
+      #expect(!store.isReadOnly && store.revision == "missing" && store.values.isEmpty)
+      let afterRemoval = notifications
+      store.reload()
+      #expect(notifications == afterRemoval)
+      #expect(maps == [[:], choices, [:]])
     }
   }
 

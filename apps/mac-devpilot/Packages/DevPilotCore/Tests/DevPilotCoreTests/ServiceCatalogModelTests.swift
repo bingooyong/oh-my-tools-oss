@@ -1,3 +1,4 @@
+import Combine
 import DevPilotCore
 import Foundation
 import Testing
@@ -164,6 +165,100 @@ private struct CatalogModelFixture {
 @Suite("Service catalog model", .timeLimit(.minutes(1)))
 @MainActor
 struct ServiceCatalogModelTests {
+  @Test("unchanged reload is silent and never exposes a transient service order")
+  func unchangedReloadIsSilentAndKeepsOrdering() async throws {
+    let fixture = try await CatalogModelFixture()
+    defer { fixture.cleanup() }
+    let model = fixture.model
+    await model.load()
+    try model.setPreference(.init(favorite: true, sortIndex: -4), for: fixture.second.id)
+    let expected = [fixture.second.id, fixture.first.id]
+    #expect(model.visibleServices.map(\.id) == expected)
+    let initialCalls = await fixture.runtime.calls()
+    var notifications = 0
+    var observedOrders: [[String]] = []
+    let subscription = model.objectWillChange.sink {
+      notifications += 1
+      observedOrders.append(model.visibleServices.map(\.id))
+    }
+    defer { subscription.cancel() }
+    for _ in 0..<3 { await model.reload() }
+    #expect(notifications == 0)
+    #expect(observedOrders.allSatisfy { $0 == expected })
+    #expect(model.visibleServices.map(\.id) == expected)
+    #expect(await fixture.runtime.calls() == initialCalls)
+  }
+
+  @Test("an unchanged rejected configuration is silent and remains read-only")
+  func unchangedReadOnlyReloadIsSilent() async throws {
+    let fixture = try await CatalogModelFixture()
+    defer { fixture.cleanup() }
+    let model = fixture.model
+    await model.load()
+    let configURL = fixture.directory.appendingPathComponent(ConfigRepository.configurationFileName)
+    let rejected = Data("schemaVersion: 999\nservices: []\n".utf8)
+    try rejected.write(to: configURL)
+    await model.reload()
+    let diagnostic = model.errorMessage
+    #expect(model.isReadOnly && model.activeSnapshot == nil && diagnostic != nil)
+    var notifications = 0
+    let subscription = model.objectWillChange.sink { notifications += 1 }
+    defer { subscription.cancel() }
+    for _ in 0..<3 { await model.reload() }
+    #expect(notifications == 0)
+    #expect(model.isReadOnly && model.errorMessage == diagnostic && model.trustedServiceIDs.isEmpty)
+    #expect(try Data(contentsOf: configURL) == rejected)
+  }
+
+  @Test("trust changes without a config revision still publish exactly the changed set")
+  func externalTrustChangePublishesWithoutConfigurationChange() async throws {
+    let fixture = try await CatalogModelFixture()
+    defer { fixture.cleanup() }
+    let model = fixture.model
+    await model.load()
+    let revision = model.revision
+    try await fixture.repository.approve(serviceID: fixture.first.id, expectedRevision: revision)
+    var trustedSets: [Set<String>] = []
+    let subscription = model.$trustedServiceIDs.dropFirst().sink { trustedSets.append($0) }
+    defer { subscription.cancel() }
+    await model.reload()
+    await model.reload()
+    #expect(model.revision == revision)
+    #expect(trustedSets == [[fixture.first.id]])
+    #expect((await fixture.runtime.calls()).allSatisfy(\.isConfigurationUpdate))
+  }
+
+  @Test("the two-second watcher picks up an external fixture edit and revokes a stop proposal")
+  func watcherPicksUpExternalEditAndInvalidatesConfirmation() async throws {
+    let fixture = try await CatalogModelFixture()
+    defer { fixture.cleanup() }
+    let model = fixture.model
+    await model.load()
+    let prepared = try #require(model.prepareStop(serviceID: fixture.first.id))
+    await prepared.value
+    #expect(model.pendingStop != nil)
+    let revision = model.revision
+    let changed = CatalogModelFixture.configuration([
+      fixture.renamed(fixture.first, name: "External synthetic edit"), fixture.second,
+    ])
+    let configURL = fixture.directory.appendingPathComponent(ConfigRepository.configurationFileName)
+    let watcher = Task { await model.watchConfiguration() }
+    defer { watcher.cancel() }
+    try ConfigurationCodec.encode(changed).write(to: configURL)
+    for _ in 0..<50 {
+      if model.revision != revision { break }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    watcher.cancel()
+    await watcher.value
+    #expect(model.revision != revision && model.configuration == changed)
+    #expect(model.activeSnapshot?.configuration == changed)
+    #expect(
+      model.pendingStop == nil && model.observations.isEmpty && model.operationMessages.isEmpty)
+    await fixture.runtime.wait(for: .cancelled(fixture.first.id))
+    #expect(!(await fixture.runtime.calls()).contains(.stopped(fixture.first.id)))
+  }
+
   @Test("configuration reads, saves, imports and exports never probe or execute services")
   func configurationOperationsArePassive() async throws {
     let fixture = try await CatalogModelFixture()

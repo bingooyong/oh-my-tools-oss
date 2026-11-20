@@ -7,7 +7,7 @@ Root: `apps/mac-devpilot/`. Swift 6, macOS 14+, SwiftUI/AppKit, a local SPM Core
 1. Read the active DP task's prd/design/implement and curated JSONL context.
 2. Read [native contracts](contracts.md), `docs/mac-devpilot/planning/SECURITY.md` and applicable ADRs.
    Core consumers also read [domain/configuration contracts](domain.md), [process/diagnostic contracts](processes.md), [Colima adapter contracts](colima.md), [authorization/tmux contracts](tmux-authorization.md), [maintenance cards](maintenance.md) and [known-service controls/settings](lifecycle-settings.md).
-3. For Ports work, read [Ports inventory contracts](ports.md). For configuration-driven Services, migration or managed tmux work, read [service catalog contracts](service-catalog.md). Read `docs/mac-devpilot/planning/baseline.md` before using CLI fixtures or resolving local tool paths.
+3. For Ports work, read [Ports inventory contracts](ports.md). For configuration-driven Services, migration or managed tmux work, read [service catalog contracts](service-catalog.md) — including its **idle publication contract**, which governs what the two-second watcher may publish. Read `docs/mac-devpilot/planning/baseline.md` before using CLI fixtures or resolving local tool paths.
 4. Freeze shared interfaces before parallel changes. One owner edits the Xcode project and Package.swift.
 5. User approved local implementation with “review and start”; real service mutations still require specific authorization. Tests own their resources.
 

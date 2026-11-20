@@ -52,6 +52,84 @@ The code uses compiled `ServiceKind` dispatch and `ServiceEditorDescriptor`, not
 - Missing config may be initialized from `ServiceCatalogMigration.makePlan(legacy:)`. Only after exclusive write/readback and matching the planned document may `ServiceCatalogPreferencesStore.migrateIfMissing` publish migration completion. Preserve legacy keys and embed their exact binary-plist backup; never overwrite an existing envelope. Migration does not grant trust. File and UserDefaults writes are not a distributed transaction; do not silently mark partial migration complete.
 - UI preference envelope schema1 stores visible/autoStart/favorite/sortIndex by stable ID, migrationCompleted and optional legacyBackupBase64. Enforce 256 KiB and 1,000 entries; preserve corrupt/future values and disable auto-start on read-only fallback. Explicit preference saves compare revision; do not claim UserDefaults CAS or crash durability.
 
+## 3a. Idle publication contract for the watcher
+
+### 3a.1 Scope / Trigger
+
+The App polls configuration every two seconds. Unchanged reloads must not invalidate its
+observing view tree. Release acceptance covers both a pristine launch and a MenuBarExtra
+panel created then closed; a closed window can retain its SwiftUI content.
+
+### 3a.2 Signatures and ownership
+
+- `ServiceCatalogPreferencesStore.reload()` owns `values`, `revision`, `error` and migration metadata.
+- `ServiceCatalogModel.apply(_:)` owns catalog state and revision-driven authority invalidation.
+- `ServiceCatalogModel.visibleServices` projects configuration and one preference snapshot.
+- The model forwards `preferences.objectWillChange`; store silence is therefore required too.
+
+### 3a.3 Contracts
+
+- Decode all preference fields into locals before assigning. Publish only changed fields;
+  a changed map is emitted once, complete, without clearing it first. Unchanged valid, missing,
+  corrupt and future payloads produce zero `objectWillChange`, values, revision or error emissions.
+- Missing preferences use writable defaults with auto-start disabled. Corrupt/future payloads
+  preserve raw bytes, use default display preferences and disable auto-start in read-only mode.
+  Keep 256 KiB/1,000-entry validation, migration backup and revision-based save conflict checks.
+- Guard unchanged error/trust assignments in `apply`. Still query trust with unchanged config
+  revision: a trust-file change must reach the model. Keep observation-sequence and revision guards.
+- Revision/read-only changes still cancel pending stops, clear refreshes/observations/messages
+  and call runtime.updateConfiguration. Do not suppress authority invalidation.
+- `visibleServices` captures one map, respects read-only defaults, and keeps favorite → sortIndex
+  → localizedStandardCompare(name) → id ordering. It does not cache separate getter calls.
+- Preserve the two-second watcher and external-edit pickup. Acceptance never edits real config.yaml
+  or performs real service, trust or login-item changes; watcher tests use temporary directories.
+
+### 3a.4 Validation & Error Matrix
+
+| Input | Required behavior |
+| --- | --- |
+| Unchanged valid/missing/corrupt/future preferences | Zero observable emissions |
+| Changed valid map | One complete map emission, no intermediate empty map |
+| Missing preferences | Writable defaults; no startup opt-in |
+| Corrupt/future preferences | Raw bytes preserved; typed error; read-only defaults |
+| Unchanged config and trust | Zero model objectWillChange emissions |
+| Trust changed with same config revision | Updated trust set reaches model |
+| Config revision changed | Full existing invalidation and new configuration |
+| Paused target or debugger attached during CPU sample | Invalid idle evidence; resume exact target and rerun |
+
+### 3a.5 Good / Base / Bad Cases
+
+Good: unchanged polls publish nothing; a genuine change reaches the UI.
+Base: one display preference change publishes a complete changed map.
+Bad: clearing/restoring a map or assigning identical state every two seconds.
+
+Stable ForEach service IDs remain stable during reorder. Publication, transient map and ordering
+changes are verifiable; row destruction or a self-sustaining layout loop must not be inferred
+from reorder alone. SmartBreakController is a separate periodic publisher when enabled; record
+its state during runtime acceptance and diagnose residual CPU separately.
+
+### 3a.6 Tests Required
+
+- Storage: `$values.dropFirst()` records changed maps (Published emits the new value during willSet).
+  Check all no-op paths, full changed map, corruption/recovery/removal and raw-byte preservation.
+  `objectWillChange` is pre-assignment, not a post-state snapshot.
+- Model: no-op notification count is zero; visible ordering stays stable throughout reload;
+  trust updates with same revision; isolated actual watcher picks up an external edit in one poll.
+- Release: ≥10 minutes before panel creation and ≥10 minutes after creation/closure, CPU/RSS trend.
+  Use cumulative CPU deltas at fine resolution and confirm process running state. No debugger
+  attachment or builds during measured windows. Whole-process CPU bounds main-thread cost.
+
+### 3a.7 Wrong vs Correct
+
+Wrong: `values = [:]` before decode, followed by unconditional values/revision/error assignments.
+
+Correct: decode locals first, then `if values != nextValues { values = nextValues }`,
+`if revision != nextRevision { revision = nextRevision }`, and compare typed error too.
+
+Wrong: `errorMessage = nextError` and `trustedServiceIDs = trusted` on every poll.
+
+Correct: compare both fields, retaining the existing revision invalidation and async trust guards.
+
 ## 4. UI and driver contracts
 
 - Top-level settings are General / Services / Ports. Services are rendered from an ID-keyed catalog with one draft per ID, name/ID search, enabled/favorite/kind filtering, favorite-first/sort-index ordering and bounded scrolling. Rename preserves identity and preferences. Duplicate creates a distinct ID and runtime identity, starts disabled, and does not clone execution trust.
@@ -62,6 +140,7 @@ The code uses compiled `ServiceKind` dispatch and `ServiceEditorDescriptor`, not
 - Each menu/settings surface owns a stable UUID for stop preparation. `stopConfirmationOwner` plus the proposal ID bind presentation/confirm/cancel to that surface. Only the initiating surface displays the same-window overlay; closing/changing that surface cancels its own preparation or proposal. A hidden menu cannot cancel the settings window's Stop. Cancellation invalidates pending async preparation and cancels any late proposal, retaining busy until the bounded query returns; never release a newer operation or leave a stale owner blocking further work. Global configuration invalidation may still cancel all pending confirmation. These UI tokens do not replace the runtime ownership proof.
 - App startup captures enabled + opted-in IDs once after initial load, then uses the normal trust/runtime Start path. A later preference change, save or import cannot join that startup batch. Explicit action tasks outlive menu dismissal; stale observations cannot overwrite a newer catalog generation.
 - Preserve typed `DshLifecycleError.message` through legacy Start/Stop and stop preparation; messages contain fixed descriptions only, never command output or business logs. A failure after creation must say the service may already be running. UI labels retained operation feedback as “上次操作” and shows the current HTTP observation independently; refresh must not disguise an old operation failure as the current service state.
+- The `MenuBarExtra` panel retains its SwiftUI content after the window is ordered out, so a `ServiceMenuView` body stays live with the menu closed. Its content therefore re-measures on every publish of the observed catalog model. Keep the menu body a pure projection of published state: read `visibleServices` once per evaluation and derive row identity from the stable service ID, never from a position that depends on transient input order. A `MenuWindowVisibility` representable must not read `NSWindow.occlusionState` from `updateNSView` on every update; the occlusion read is a layout-invalidating side effect and belongs behind an explicit visibility transition.
 - Preserve HTTP diagnostics across both the legacy dsh bridge and managed probe/start-wait results. Only `.unhealthy` with an error-free HTTP401/403 changes its display title to “需要认证”/“访问受限”. Keep the underlying state, configured allowed-status ranges and `canStart`/`canStop` unchanged. A browser's authenticated GET may work while the anonymous HEAD receives401; do not read browser credentials or silently accept401 as healthy. Port conflict/external/unknown and transport errors take precedence; explicit runtime/operation messages take precedence over generated HTTP detail. Configuration trust is separate from server authentication.
 
 ## 5. Runtime and exact dsh compatibility
@@ -91,6 +170,8 @@ Unreadable/contradictory managed records or incomplete associations cannot estab
 | Invalid or newer YAML, unknown kind | Original preserved, last-good display only, no active commands |
 | External revision change with dirty draft | Refuse overwrite; retain draft and show conflict |
 | Import identical definitions | Clear approvals, no probe/start/stop |
+| Idle watcher poll with unchanged config and preferences | Zero published state changes; no re-measure of the retained menu panel |
+| Preference payload momentarily incomplete | Never observed by a subscriber; `visibleServices` order unchanged |
 | Config change during confirmation/handshake | Revoke stale authority; zero stale submission |
 | External session, replaced runtime, changed birth/chain/socket | Refuse ownership-dependent operation |
 | Invalid audit storage before stop | Zero stop submission |
@@ -106,6 +187,8 @@ Unreadable/contradictory managed records or incomplete associations cannot estab
 
 Required regression surfaces: `ConfigRepositoryTests`, `ServiceCatalogStorageTests`, `ServiceCatalogModelTests`, `ServiceEditorTests`, `ManagedRuntimeTests`, `CatalogServiceAssociationsTests` and isolated `Tests/ManagedRuntimeHarness/`. Keep real lifecycle tests on private tmux/dynamic ports/finite owned fixtures. Validate the published YAML with the production codec, not just a permissive YAML parser. Full Swift6 tests, four architecture/configuration builds, bundle/helper refusal and actual isolated native UI evidence remain separate gates; existence of tests/docs is not a PASS record.
 
+The idle publication contract in section 3a requires dedicated assertions, not incidental coverage: `ServiceCatalogStorageTests` must count `objectWillChange` publications across a no-op `reload()` and assert no empty map is ever observed; `ServiceCatalogModelTests` must count publications across a no-op `apply(_:)` and assert zero, and must assert `visibleServices` ordering is stable across a no-op reload. These use isolated `UserDefaults` suites and temporary directories, never the user's real support directory.
+
 HTTP diagnostics regressions must exercise the actual `LocalServiceCatalogRuntime.observe` legacy bridge using injected session/listener/HTTP providers, plus401/403/405/500, no response, timeout, message precedence and unchanged action flags. Native settings harness renders synthetic401/403 service cards. The real owned managed-runtime harness must retain HTTP204 through start and probe, and HTTP503 through startup timeout. These tests use private fixtures, never production service lifecycle actions.
 
 Good case: unhealthy401 preserves the HTTP observation and displays its authentication meaning. Base case: absent HTTP evidence retains the existing status title and runtime message. Bad case: stale401 accompanying a port conflict cannot hide that conflict or grant Stop. Wrong: map all401 responses to `.running`. Correct: retain `.unhealthy` unless the configured health policy accepts that response, and separately display its authentication meaning.
@@ -113,3 +196,29 @@ Good case: unhealthy401 preserves the HTTP observation and displays its authenti
 No new schema version is introduced merely for UI preferences. The broader original Runner/configuration tasks stay open until their own requirements are proven. No force, root elevation, remote driver/plugin download or cloud sync. Intel/macOS14 runtime and actual VoiceOver acceptance require their own evidence; the user deferred VoiceOver for the prior local release, not a fabricated pass.
 
 Navigation/action regressions belong in the native settings harness; async owner/proposal cancellation races belong in `ServiceCatalogModelTests`. Automated suites use isolated fixtures. A separately and explicitly authorized live-service acceptance may drive the installed App's real controls and record session/port/PID/anonymous HTTP evidence; preserve raw config privately, avoid credentials/business output, and record each actual action/result separately from synthetic test claims. Routine build/smoke commands must never mutate production services.
+
+### Diagnosing sustained AppKit/SwiftUI idle CPU
+
+An idle CPU regression in this App is usually a **publication defect**, not a slow code path. Use this order:
+
+1. **Profile the main thread and read the hot subtree, not the leaf.** `sample <pid> 8`, then look for
+   `NSDisplayCycleObserverInvoke` → `layoutIfNeeded` → `ViewGraphRootValueUpdater.render`. This means
+   the view graph is being **re-measured every frame**, not merely repainted.
+2. **Distinguish observation churn from measurement.** `ObservationGraphMutation.cancel()` /
+   `ObservationTracking.cancel()` and `AnyKeyPath.hash` inside `Set<AnyKeyPath>` removal mean SwiftUI is
+   **rebuilding** the view graph's observation registrations — that is the signature of a body being
+   re-evaluated against changed input, not of a slow layout.
+3. **Prove it is runtime state, not the code.** Relaunch the **same installed binary** and compare.
+   Idle at low CPU with the same config means the defect needs a runtime condition to arm.
+4. **Isolate the surface.** `orderOut:` each visible window in turn and re-measure. `MenuBarExtraLayout`
+   in the hot subtree implicates the menu panel, not the settings window.
+5. **Find the trigger period.** Measure CPU at 1-second resolution and compare the spike period with
+   known timers. A ~2 s period implicates `watchConfiguration()`.
+6. **Confirm the mechanism with a minimal SwiftUI repro before changing production code.** An
+   indeterminate `ProgressView`, an occlusion-reading `NSViewRepresentable`, and a retained
+   `NSStatusItem` panel each measured 0% CPU in isolation, so none of them is sufficient.
+
+A fresh instance that never opened the menu does **not** reproduce the original symptom; the
+reproduction requires the retained-panel condition. Verify the fix with a Release build, idle for at
+least ten minutes, and with the menu opened once and closed — a unit test cannot substitute for that
+measurement.

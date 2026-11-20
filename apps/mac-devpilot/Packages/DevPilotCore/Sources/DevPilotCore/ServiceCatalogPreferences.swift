@@ -66,23 +66,30 @@ public final class ServiceCatalogPreferencesStore: ObservableObject {
 
   public func reload() {
     let object = defaults.object(forKey: Self.storageKey)
-    revision = Self.fingerprint(object)
-    values = [:]
-    migrationCompleted = false
-    legacyBackupBase64 = nil
-    error = nil
-    guard let object else { return }
-    do {
-      guard let data = object as? Data else {
-        throw ServiceCatalogPreferencesError.invalidStoredValue
+    let nextRevision = Self.fingerprint(object)
+    var nextValues: [String: ServiceCatalogPreferences] = [:]
+    var nextError: ServiceCatalogPreferencesError?
+    var nextMigrationCompleted = false
+    var nextLegacyBackupBase64: String?
+    if let object {
+      do {
+        guard let data = object as? Data else {
+          throw ServiceCatalogPreferencesError.invalidStoredValue
+        }
+        let envelope = try Self.decode(data)
+        nextValues = envelope.byServiceID
+        nextMigrationCompleted = envelope.migrationCompleted
+        nextLegacyBackupBase64 = envelope.legacyBackupBase64
+      } catch {
+        nextError = error as? ServiceCatalogPreferencesError ?? .invalidStoredValue
       }
-      let envelope = try Self.decode(data)
-      values = envelope.byServiceID
-      migrationCompleted = envelope.migrationCompleted
-      legacyBackupBase64 = envelope.legacyBackupBase64
-    } catch {
-      self.error = error as? ServiceCatalogPreferencesError ?? .invalidStoredValue
     }
+    migrationCompleted = nextMigrationCompleted
+    legacyBackupBase64 = nextLegacyBackupBase64
+    // Decode before publishing: retained menu content must not see a cleared intermediate map.
+    if revision != nextRevision { revision = nextRevision }
+    if values != nextValues { values = nextValues }
+    if error != nextError { error = nextError }
   }
 
   public func save(
