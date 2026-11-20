@@ -1,0 +1,8 @@
+{"stage": "/private/tmp/dp-managed-diagnose-oe8h7cye", "ports": [60263, 60264], "timeout_seconds": 85}
+{
+  "lldb_exit": 0,
+  "stage": "/private/tmp/dp-managed-diagnose-oe8h7cye",
+  "result": "COMPLETED",
+  "host_exit": 1,
+  "breakpoint_hits": 2
+}

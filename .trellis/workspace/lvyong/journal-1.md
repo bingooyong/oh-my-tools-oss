@@ -416,3 +416,38 @@ Fixed exact-service Start navigation and settings Start/Stop with owner-bound co
 ### Status
 
 [OK] **Completed**
+
+
+## Session 14: MacDevPilot idle CPU fix and retained-menu acceptance
+<!-- trellis-session: v=2 fp=df36fdf1e439f4d1 -->
+
+**Date**: 2026-11-20
+**Task**: MacDevPilot idle CPU fix and retained-menu acceptance
+**Package**: mac-devpilot
+**Branch**: `fix/macdevpilot-idle-cpu-loop`
+
+### Summary
+
+Fixed no-op catalog/preference publication; installed universal Release and passed two 600s idle windows. AC7 remains partial due allVisible scan malformedRecord.
+
+### Main Changes
+
+- Two Core sources and two regression test files; publication spec and handoff updated.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f1c771c` | fix(mac-devpilot): silence unchanged catalog publications |
+
+### Testing
+
+- [OK] 525 Core tests PASS; native settings/Ports/SmartBreak PASS; unopened mean CPU 1.080%, retained/closed mean 0.873%.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Resolve independent managed-runtime gate: allVisible scan partial/malformedRecord before execution; task remains in_progress.

@@ -1,0 +1,78 @@
+{
+  "reviewed_utc": "2026-11-20T04:05:58.567832+00:00",
+  "result": "PASS_EVIDENCE_CONSISTENCY_WITH_AC7_PARTIAL",
+  "product_edits": [],
+  "compilation_or_test_reruns": false,
+  "live_app_or_service_operations": false,
+  "windows_recomputed": [
+    {
+      "artifact": "release-unopened",
+      "pid": 84456,
+      "process_started": "Fri Nov 20 11:19:08 2026",
+      "started_utc": "2026-11-20T03:22:58.088573+00:00",
+      "duration_s": 600.0255168329986,
+      "sample_count": 3482,
+      "cpu_mean_percent_recomputed": 1.0799540716538458,
+      "cpu_peak_percent_csv": 18.4928,
+      "samples_at_or_over_45_percent": 0,
+      "rss_initial_final_peak_mib": [
+        48.640625,
+        43.984375,
+        54.21875
+      ],
+      "csv_sha256": "9d935ac8af86ac80c29748ab80df3910a04d469dbf29074c1c845501df742bfe"
+    },
+    {
+      "artifact": "release-retained",
+      "pid": 84456,
+      "process_started": "Fri Nov 20 11:19:08 2026",
+      "started_utc": "2026-11-20T03:46:13.148908+00:00",
+      "duration_s": 600.1137350829995,
+      "sample_count": 3496,
+      "cpu_mean_percent_recomputed": 0.8731678169764399,
+      "cpu_peak_percent_csv": 23.8063,
+      "samples_at_or_over_45_percent": 0,
+      "rss_initial_final_peak_mib": [
+        39.109375,
+        43.59375,
+        61.609375
+      ],
+      "csv_sha256": "98889e9845a51cc1512d6049fa134392a7f79f6ff6ec689e68e7ba80cf5ddb9c"
+    }
+  ],
+  "source_test_hashes_match_prior_review": true,
+  "file_sha256": {
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogPreferences.swift": "febd0129ab7f1512e3efa5ee0e2796e20aa53b2e7c5ebadd1ce0ece0e028da57",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogModel.swift": "5047ba0bce26a09fb6178d1946ecb4c93f8560500b6ea2fbd1ace0e78e89ce47",
+    "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ServiceCatalogStorageTests.swift": "74656af9e406563fc323318e63213e0a3016cfc4bb77e36ec91d5583308cf119",
+    "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ServiceCatalogModelTests.swift": "78c5f1cb63814ae29b44ac247f98a4059056b1a2657da893253938a70faaab35"
+  },
+  "checks": {
+    "each_window_at_least_600s": true,
+    "same_pid_and_start_identity": true,
+    "cpu_metric_is_whole_process_not_exclusive_main_thread": true,
+    "whole_process_cpu_bounds_main_thread_cpu": true,
+    "timestamps_place_recorded_builds_and_target_debugger_logs_outside_acceptance_windows": true,
+    "retained_sample_started_seconds_after_last_detach": 142.1458637714386,
+    "real_menu_created_shown_and_closed": true,
+    "post_measurement_menu_and_settings_hidden": true,
+    "stopped_or_debugger_contaminated_baselines_not_promoted": true,
+    "native_command_wrapper_output_hashes_match": true,
+    "installed_and_rollback_executable_hashes_match_delivery": true,
+    "final_config_trust_service_preferences_hashes_match_pre_install": true,
+    "AC1_to_AC6_PASS_AC7_PARTIAL_task_in_progress_consistent": true
+  },
+  "findings_corrected_by_main": [
+    {
+      "issue": "Old 60s reproduction was described as concurrent with Release build, although recorded Release build had already ended",
+      "fix": "verification.md and baseline-running-974.json now identify uncontrolled host workload and do not claim a strict matched benchmark"
+    }
+  ],
+  "remaining_limits": [
+    "Managed-runtime harness and retry exit 1 before submission; LLDB confirms allVisible partial/malformedRecord, submitted=false, queryFailed; diagnostic completion exit 0 is not a harness PASS",
+    "Exact malformed lsof record/format compatibility is unresolved; do not weaken scan-completeness guard",
+    "10-minute RSS stability does not certify multi-day growth behavior",
+    "Real runtime covered Apple Silicon only; universal build is not Intel runtime acceptance",
+    "Ports/settings harness automated/programmatic checks are not full manual/VoiceOver acceptance"
+  ]
+}

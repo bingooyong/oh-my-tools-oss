@@ -1,0 +1,18 @@
+{
+  "pid": 974,
+  "process_started": "Fri Nov 20 08:40:23 2026",
+  "started_utc": "2026-11-20T03:05:31.089784+00:00",
+  "duration_s": 60.04138270799922,
+  "sample_count": 363,
+  "cpu_mean_percent": 0.0,
+  "cpu_peak_percent": 0.0,
+  "cpu_p95_percent": 0.0,
+  "rss_initial_kib": 24544,
+  "rss_final_kib": 24176,
+  "rss_peak_kib": 24560,
+  "rise_edges_at_20_percent": 0,
+  "rise_interval_median_s": null,
+  "method": "Delta cumulative process CPU / monotonic wall time; 0.15 s sleep; ps CPU time quantized to 10 ms; whole process bounds main-thread CPU",
+  "valid_for_idle_acceptance": false,
+  "invalid_reason": "target paused after LLDB detach; zero CPU invalid"
+}

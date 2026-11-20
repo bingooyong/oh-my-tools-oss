@@ -1,0 +1,12 @@
+/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ManagedRuntime-eea0de767cb941a9b701469563211dc9/Fixture.app/Contents/MacOS/MacDevPilot: replacing existing signature
+/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ManagedRuntime-eea0de767cb941a9b701469563211dc9/Fixture.app/Contents/Helpers/DevPilotRunner: replacing existing signature
+Traceback (most recent call last):
+  File "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/verify-managed-runtime.py", line 199, in <module>
+    main()
+    ~~~~^^
+  File "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/verify-managed-runtime.py", line 176, in main
+    raise RuntimeError(
+        f"Harness exit {result.returncode}: {result.stderr[-2000:]} (evidence {stage})"
+    )
+RuntimeError: Harness exit 1: start-fixture.python-queryFailed
+ (evidence /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/ManagedRuntime-eea0de767cb941a9b701469563211dc9)

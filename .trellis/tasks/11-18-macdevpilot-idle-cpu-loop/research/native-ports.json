@@ -1,0 +1,39 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/scripts/verify-ports-ui.py",
+    "--output-dir",
+    ".trellis/tasks/11-18-macdevpilot-idle-cpu-loop/research/native-ports"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-20T03:17:53.874377+00:00",
+  "durationSeconds": 52.619,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": ".trellis/tasks/11-18-macdevpilot-idle-cpu-loop/research/native-ports.txt",
+  "outputSHA256": "eea744bf14a6d5b19c4db283eb3b3dea7f0693f34978e0c14f64918cf12e35a8",
+  "outputTail": [
+    "      \"confirmed-action-survives-hide-once\",",
+    "      \"changed-socket-refuses-preparation\",",
+    "      \"details-demand-and-late-selection\",",
+    "      \"favorites-settings-and-stale-state\",",
+    "      \"settings-conflict-and-explicit-recovery\",",
+    "      \"conflict-details-and-multiple-occupants\",",
+    "      \"conflict-navigation-cancellation\"",
+    "    ],",
+    "    \"nativeButtonHitTest\": true,",
+    "    \"nativeCancelFocus\": true,",
+    "    \"nativeChecksPassed\": true,",
+    "    \"nativeConfirmAndCancel\": true,",
+    "    \"previewCount\": 9,",
+    "    \"realServiceActions\": false,",
+    "    \"schemaVersion\": 1,",
+    "    \"status\": \"AUTOMATED_CHECKS_PASS_INTERACTION_PENDING\",",
+    "    \"syntheticOnly\": true,",
+    "    \"voiceOverVerified\": false",
+    "  }",
+    "}"
+  ]
+}

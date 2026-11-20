@@ -1,0 +1,18 @@
+{
+  "pid": 974,
+  "process_started": "Fri Nov 20 08:40:23 2026",
+  "started_utc": "2026-11-20T03:01:53.216309+00:00",
+  "duration_s": 90.14760416700119,
+  "sample_count": 535,
+  "cpu_mean_percent": 9.340237134202315,
+  "cpu_peak_percent": 107.29337238850708,
+  "cpu_p95_percent": 73.58528472817837,
+  "rss_initial_kib": 69488,
+  "rss_final_kib": 47088,
+  "rss_peak_kib": 224784,
+  "rise_edges_at_20_percent": 35,
+  "rise_interval_median_s": 2.2659606454990353,
+  "method": "Delta cumulative process CPU / monotonic wall time; 0.15 s sleep; ps CPU time quantized to 10 ms; whole process bounds main-thread CPU",
+  "valid_for_idle_acceptance": false,
+  "invalid_reason": "LLDB attached during measurement; instrumentation contaminates CPU/RSS"
+}

@@ -1,0 +1,88 @@
+/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SmartBreakHarness-d98282dd04a1425e8a81e0f0012955ea/SmartBreakHarness.app: replacing existing signature
+{
+  "result": {
+    "assertions": [
+      "SB001 disabled without observers",
+      "SB001 no startup overlay",
+      "SB019 camera metadata does not request authorization",
+      "real workspace/display observer registration",
+      "real observer teardown",
+      "SB002 enable schedules",
+      "SB003 real native full-screen overlay visible",
+      "SB018 real primary display frame",
+      "SB020 repeated request retains one native session",
+      "simulated topology: awake primary can present",
+      "simulated topology: sleeping primary is not silently replaced",
+      "simulated topology: all displays uses awake secondary",
+      "simulated topology: final mirror guard always refuses",
+      "early finish disabled preserves overlay",
+      "native focused-window Escape remains emergency exit",
+      "SB006 disable synchronously dismisses and stops",
+      "SB017 re-enable starts full work cycle",
+      "SB007 meeting mode prevents manual and automatic presentation",
+      "SB013 pause freezes remaining work",
+      "SB012 resume grace",
+      "SB012 no immediate recovery pop-up",
+      "SB009 injected camera closes native overlay",
+      "SB010 injected mirror blocks presentation",
+      "restart preserves indefinite pause without restoring break",
+      "SB016 termination absorbs stale callbacks and actions",
+      "fresh signal regression setup",
+      "delayed zero-warning tick rechecks camera before opening",
+      "real timer starts native break",
+      "real production timer advances countdown",
+      "active countdown does not poll sensors each second",
+      "disabled remains stopped after timer wake",
+      "disabled performs no background sampling",
+      "real controller owns observers at App termination"
+    ],
+    "defaultPreferencesUsed": false,
+    "notRunRealScenarios": [
+      "camera-in-use transition",
+      "physical display mirroring",
+      "external display hotplug/multiple screens",
+      "system sleep/wake and lock",
+      "Intel and macOS14 runtime",
+      "real meeting application transition"
+    ],
+    "performanceSample": {
+      "additionalSensorSamples": 0,
+      "note": "Owned native overlay with real timer; injected sensor, short sample, not a device benchmark.",
+      "processCPUSeconds": 0.075985,
+      "wallSeconds": 2.289425041666618
+    },
+    "realServicesOrLoginMutated": false,
+    "realSystemProbe": {
+      "cameraAuthorizationAfter": 0,
+      "cameraAuthorizationBefore": 0,
+      "cameraInUse": false,
+      "cameraKnown": true,
+      "displayMirroring": false,
+      "externalDisplay": true,
+      "frontmostAvailable": true,
+      "idleReadable": true,
+      "mediaCapturePerformed": false,
+      "observerCountWhileEnabled": 13,
+      "screenCount": 1,
+      "standardFullScreen": false
+    },
+    "result": "PASS",
+    "simulatedTransitions": [
+      "camera-in-use",
+      "display-mirroring",
+      "elapsed work",
+      "manual deadlines"
+    ],
+    "terminationBefore": {
+      "idleDetectionDisabledInTestOnly": true,
+      "observerCount": 13,
+      "phase": "breakActive",
+      "realSystemMonitor": true,
+      "windowCount": 1
+    },
+    "terminationClosedWindows": true,
+    "terminationRemovedObservers": true,
+    "terminationStoppedScheduler": true
+  },
+  "app": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SmartBreakHarness-d98282dd04a1425e8a81e0f0012955ea/SmartBreakHarness.app"
+}
