@@ -1,0 +1,3 @@
+# All pending files preflight
+
+Bounded independent read-only review: no blocker. Qoder340 files/3,795,921bytes:301 Markdown,38 YAML,1 JSON; no symlinks or executables; metadata JSON parses. Two MCP auth documents byte-identical (39,606bytes, SHA256a62aa08f...); all10 JSON examples parse. CRM ZIP3,341,266bytes CRC passes,14 entries with no traversal; all13 logical files match package directory, including07. Legacy ZIP filename encoding noted without modifying source archive.346 text files checked for high-confidence secret literal formats: zero matches; two examples visibly abbreviated demos. No raw secret values were emitted. This is a release preflight of pending documents, not a repository-wide security audit.
