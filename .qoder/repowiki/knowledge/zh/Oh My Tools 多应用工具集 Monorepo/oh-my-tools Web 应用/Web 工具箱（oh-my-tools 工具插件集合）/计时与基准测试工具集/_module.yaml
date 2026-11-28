@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app/tools/measurement_timing
+title: 计时与基准测试工具集
+scope:
+    - apps/web/src/tools/chronometer/
+    - apps/web/src/tools/temperature-converter/
+    - apps/web/src/tools/benchmark-builder/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 05726529-b21b-4fee-9dee-aa3195b027bd
+kk_ordinal: 8
+kk_cards:
+    architecture_design:
+        id: 8070e40c-6202-4e41-b1f8-91cd0d44e5aa
+        title: 计时与基准测试工具集
+    coding_conventions:
+        id: 2409f81b-aa2e-452a-b6c8-27664d1c5083
+        title: 计时与基准测试工具集
+    overview:
+        id: 8caa8cf9-4ccb-4859-8fe8-844c337c411f
+        title: 计时与基准测试工具集
+    tech_stack:
+        id: fb7f0083-0f2e-4865-844d-14005ab8bc92
+        title: 计时与基准测试工具集

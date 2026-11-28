@@ -1,0 +1,52 @@
+schema_version: 1
+module_path: root
+title: Oh My Tools 多应用工具集 Monorepo
+scope:
+    - README.md
+    - AGENTS.md
+    - HANDOFF.md
+    - package.json
+    - pnpm-workspace.yaml
+    - pnpm-lock.yaml
+    - .npmrc
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 37034131-cec1-446d-8bbe-f8b5ac54ad05
+kk_cards:
+    architecture_design:
+        id: c4f38bb5-e7c4-45ac-bf36-772ec8941314
+        title: Oh My Tools 多应用工具集 Monorepo
+    coding_conventions:
+        id: f54c46c1-70d9-49df-8b9b-21c896e9452d
+        title: Oh My Tools 多应用工具集 Monorepo
+    overview:
+        id: 8562dc1a-25f6-4c65-b74a-260ba333da30
+        title: Oh My Tools 多应用工具集 Monorepo
+    tech_stack:
+        id: a5c3a3ba-7409-437d-b06b-f5daa6e48021
+        title: Oh My Tools 多应用工具集 Monorepo
+    unique_setup_and_commands:
+        id: 52a5f60b-a04b-48da-a0d1-6e3904b50dab
+        title: Oh My Tools 多应用工具集 Monorepo
+    build_system:
+        id: fbf61d3b-ed90-4e6b-8049-dee6de2ab965
+        title: pnpm workspace 多应用构建与 GitHub Actions CI/Release
+    configuration_system:
+        id: 58d7e463-6da5-49b7-ba64-12b137c8a6a4
+        title: 多宿主配置系统：Web (figue)、Tauri (tauri.conf.json)、macOS DevPilot (YAML + ConfigRepository) 与 Trellis/Codex 工具链配置
+    dependency_management:
+        id: 873eab89-1c29-4ef0-ba2e-60797e53d703
+        title: pnpm monorepo 多语言依赖管理（JS/TS + Rust + SwiftPM）
+    error_handling:
+        id: 3c384771-d0e3-4921-9d8f-a49cbbc168d4
+        title: 多语言错误处理：TypeScript 领域错误类型 + Rust Result/panic + Vue 验证层
+    frontend_style:
+        id: 77363222-b8fa-4eb6-8ff8-8e511a51b3cc
+        title: Web 前端样式体系：UnoCSS + Naive UI 原子化方案
+kk_repo_cards:
+    - build_system
+    - configuration_system
+    - dependency_management
+    - error_handling
+    - frontend_style

@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app/tools/math_calculators
+title: 数学计算工具集
+scope:
+    - apps/web/src/tools/math-evaluator/
+    - apps/web/src/tools/eta-calculator/
+    - apps/web/src/tools/percentage-calculator/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 3ed49634-1d7d-403a-8798-fa53ca747565
+kk_ordinal: 7
+kk_cards:
+    architecture_design:
+        id: d99b887c-4136-40e0-8c96-1ba577ce639b
+        title: 数学计算工具集
+    coding_conventions:
+        id: 51d2e793-3816-4993-918e-5ea54fc8f91d
+        title: 数学计算工具集
+    overview:
+        id: 2c22843e-de5e-430d-9099-746bf8fbb0ba
+        title: 数学计算工具集
+    tech_stack:
+        id: 03367444-651c-4631-a760-d2ac3ce1e349
+        title: 数学计算工具集

@@ -1,0 +1,27 @@
+schema_version: 1
+module_path: web_app/tool_registry
+title: 工具注册表与工具状态管理
+scope:
+    - apps/web/src/tools/registry/
+    - apps/web/src/tools/tool.ts
+    - apps/web/src/tools/tools.store.ts
+    - apps/web/src/tools/tools.types.ts
+    - apps/web/src/tools/recent-tools.ts
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 76151dce-3747-4a63-afc8-254d9261d3ee
+kk_ordinal: 3
+kk_cards:
+    architecture_design:
+        id: 8d7d0ec9-8557-41ec-ba97-9a4b40e2e507
+        title: 工具注册表与工具状态管理
+    coding_conventions:
+        id: 33cd65dd-2405-452e-96f5-59ab885e7575
+        title: 工具注册表与工具状态管理
+    overview:
+        id: a0c2da00-e721-4406-ae8f-2cbb640cd0b5
+        title: 工具注册表与工具状态管理
+    tech_stack:
+        id: d68350c8-a0a3-4570-9d2c-5a2f8feb7231
+        title: 工具注册表与工具状态管理

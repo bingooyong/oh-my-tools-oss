@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app/tools/converters
+title: 数字与日期格式转换工具集
+scope:
+    - apps/web/src/tools/date-time-converter/
+    - apps/web/src/tools/integer-base-converter/
+    - apps/web/src/tools/roman-numeral-converter/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 2318b9d3-f6a2-4f60-bb74-3b44b692bf83
+kk_ordinal: 2
+kk_cards:
+    architecture_design:
+        id: 0de1517b-18a2-47db-9f64-1250546ee454
+        title: 数字与日期格式转换工具集
+    coding_conventions:
+        id: 7e14ce95-68ce-4f84-9a20-5ecd3b858e1f
+        title: 数字与日期格式转换工具集
+    overview:
+        id: 6e9afb0c-5aef-43b4-b0fd-cebbe978f636
+        title: 数字与日期格式转换工具集
+    tech_stack:
+        id: 2c046936-9c02-4fb0-bad2-4de5537460cf
+        title: 数字与日期格式转换工具集

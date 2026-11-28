@@ -1,0 +1,19 @@
+schema_version: 1
+module_path: web_app/tools/crypto_security
+title: Web 端加密安全工具集
+scope:
+    - apps/web/src/tools/token-generator/
+    - apps/web/src/tools/hash-text/
+    - apps/web/src/tools/bcrypt/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 9f4345d0-7738-42a9-b6da-b4296e62ea86
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: 48a43d34-1b61-47fa-866c-e14307660c5b
+        title: Web 端加密安全工具集
+    overview:
+        id: 50b1a372-3248-4bad-8eda-91073e56ff1f
+        title: Web 端加密安全工具集

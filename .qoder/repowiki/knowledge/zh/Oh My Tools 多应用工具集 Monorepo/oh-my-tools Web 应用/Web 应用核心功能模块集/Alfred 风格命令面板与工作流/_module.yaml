@@ -1,0 +1,22 @@
+schema_version: 1
+module_path: web_app/core_modules/command_palette
+title: Alfred 风格命令面板与工作流
+scope:
+    - apps/web/src/modules/command-palette/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 2b5d6277-17ab-4a50-830c-0c0ac086f4bb
+kk_cards:
+    architecture_design:
+        id: a6cbb5f0-19ae-47e1-b92b-f3823c764451
+        title: Alfred 风格命令面板与工作流
+    coding_conventions:
+        id: 3d827bb4-5af0-4cd0-a62a-b5d53ed8f2f9
+        title: Alfred 风格命令面板与工作流
+    overview:
+        id: 7f245a98-15b0-43e5-8464-61d959d8e9b3
+        title: Alfred 风格命令面板与工作流
+    tech_stack:
+        id: ff08ff5c-631f-4f38-a2e1-735b38dc754e
+        title: Alfred 风格命令面板与工作流

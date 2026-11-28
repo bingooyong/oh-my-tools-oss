@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: mac_devpilot
+title: Mac DevPilot macOS 菜单栏开发工具
+scope:
+    - apps/mac-devpilot/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: f8186a7f-4f20-48c9-9716-9c4d19ab6653
+kk_ordinal: 2
+kk_cards:
+    architecture_design:
+        id: 198df36a-8388-4cef-ad59-5995fbf2b8b9
+        title: Mac DevPilot macOS 菜单栏开发工具
+    coding_conventions:
+        id: 7a048ed9-245c-44f7-9cb4-bbaaa8e3586c
+        title: Mac DevPilot macOS 菜单栏开发工具
+    overview:
+        id: 74df682a-79d2-4f23-98f2-f516869a9573
+        title: Mac DevPilot macOS 菜单栏开发工具
+    tech_stack:
+        id: 8f1e5d1c-d04b-4c25-855e-7fdc62d516f2
+        title: Mac DevPilot macOS 菜单栏开发工具
+    unique_setup_and_commands:
+        id: 2d792b1e-1775-4adc-a1c9-0df2d7f8b124
+        title: Mac DevPilot macOS 菜单栏开发工具

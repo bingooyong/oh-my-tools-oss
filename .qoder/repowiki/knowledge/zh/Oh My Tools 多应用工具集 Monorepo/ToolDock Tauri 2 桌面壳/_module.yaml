@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: desktop_shell
+title: ToolDock Tauri 2 桌面壳
+scope:
+    - apps/desktop/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 01a17a1c-35ae-48b5-90e9-5bb0c37eb900
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: 8381f320-0e0a-4180-a0bb-08fdfaae6d8f
+        title: ToolDock Tauri 2 桌面壳
+    coding_conventions:
+        id: 2baceb3d-d413-4291-b1c1-f74c18dda1a3
+        title: ToolDock Tauri 2 桌面壳
+    overview:
+        id: 1ebc542c-04ec-4806-8726-f892bbb5d4de
+        title: ToolDock Tauri 2 桌面壳
+    tech_stack:
+        id: 675ab8cd-9342-4ec6-8058-934e7a72eb54
+        title: ToolDock Tauri 2 桌面壳
+    unique_setup_and_commands:
+        id: 3a68b6f4-0f60-46c5-b800-a2f06038d2a6
+        title: ToolDock Tauri 2 桌面壳

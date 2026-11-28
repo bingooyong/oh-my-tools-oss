@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: plugin_sdk
+title: ToolDock 插件 SDK
+scope:
+    - packages/plugin-sdk/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 39eb2743-d1ba-45dd-aa0e-e45672c252b4
+kk_ordinal: 3
+kk_cards:
+    architecture_design:
+        id: 010bae21-1170-4439-b1ba-5679059a8b58
+        title: ToolDock 插件 SDK
+    coding_conventions:
+        id: 7064bc04-f842-4b0f-af5f-4a13b9c4f875
+        title: ToolDock 插件 SDK
+    overview:
+        id: 4764ab59-68b4-4e61-a0b7-6b1815f44caa
+        title: ToolDock 插件 SDK
+    tech_stack:
+        id: 7a1c7987-c93a-446f-a84f-81acb3223163
+        title: ToolDock 插件 SDK
+    unique_setup_and_commands:
+        id: c5629743-fe09-482a-850c-0b4d5cee1812
+        title: ToolDock 插件 SDK

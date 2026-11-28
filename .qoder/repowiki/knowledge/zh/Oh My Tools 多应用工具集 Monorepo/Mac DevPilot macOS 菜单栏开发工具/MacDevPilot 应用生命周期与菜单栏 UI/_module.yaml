@@ -1,0 +1,24 @@
+schema_version: 1
+module_path: mac_devpilot/app_lifecycle_and_menu_bar_ui
+title: MacDevPilot 应用生命周期与菜单栏 UI
+scope:
+    - apps/mac-devpilot/Apps/MacDevPilot/MacDevPilotApp.swift
+    - apps/mac-devpilot/Apps/MacDevPilot/BreakOverlayCoordinator.swift
+    - apps/mac-devpilot/Apps/MacDevPilot/ServiceMenuView.swift
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: abd37431-06f3-4589-ad17-289eacbe4ec8
+kk_cards:
+    architecture_design:
+        id: 9dbd078c-5eed-4184-86f7-8b0a170e0912
+        title: MacDevPilot 应用生命周期与菜单栏 UI
+    coding_conventions:
+        id: 0907841c-7ec8-455f-a8c9-fbc0bb6136ce
+        title: MacDevPilot 应用生命周期与菜单栏 UI
+    overview:
+        id: 546baff9-5686-40fd-b7da-8d09d8c3a63e
+        title: MacDevPilot 应用生命周期与菜单栏 UI
+    tech_stack:
+        id: cfa34d05-c42b-4675-80c7-275889665dae
+        title: MacDevPilot 应用生命周期与菜单栏 UI

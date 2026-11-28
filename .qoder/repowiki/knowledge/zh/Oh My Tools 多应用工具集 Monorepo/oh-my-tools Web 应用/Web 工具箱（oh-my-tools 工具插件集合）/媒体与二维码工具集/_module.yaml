@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app/tools/media_image
+title: 媒体与二维码工具集
+scope:
+    - apps/web/src/tools/qr-code-generator/
+    - apps/web/src/tools/wifi-qr-code-generator/
+    - apps/web/src/tools/svg-placeholder-generator/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 6b4e19ac-7f6e-4fe0-af54-9210513b6585
+kk_ordinal: 4
+kk_cards:
+    architecture_design:
+        id: ec466373-cd0f-47b4-b8e3-497893f818c2
+        title: 媒体与二维码工具集
+    coding_conventions:
+        id: b827c7fe-c85e-4abd-95e9-7a3c9d26d28c
+        title: 媒体与二维码工具集
+    overview:
+        id: 373c5821-ab77-433a-9e5d-6db2188f4c27
+        title: 媒体与二维码工具集
+    tech_stack:
+        id: 2c84df49-86cb-4ec2-baa9-902703a49cc7
+        title: 媒体与二维码工具集

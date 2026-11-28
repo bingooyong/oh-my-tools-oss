@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: mac_devpilot/smart_break_detection
+title: 智能休息控制与检测
+scope:
+    - apps/mac-devpilot/Apps/MacDevPilot/SmartBreakController.swift
+    - apps/mac-devpilot/Apps/MacDevPilot/SmartBreakDetectors.swift
+    - apps/mac-devpilot/Apps/MacDevPilot/SmartBreakViews.swift
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 464a7940-be8c-4321-8416-da126e6f8ca7
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: 2e627092-fdb5-414a-83ea-c8931d7940f3
+        title: 智能休息控制与检测
+    coding_conventions:
+        id: e13b2920-957f-41cf-8b42-1e4991d0cc1e
+        title: 智能休息控制与检测
+    overview:
+        id: 733296ab-0608-4737-9eb1-98abdf04179d
+        title: 智能休息控制与检测
+    tech_stack:
+        id: 806b8f25-f734-49b2-9a2a-09afef3e7a3d
+        title: 智能休息控制与检测

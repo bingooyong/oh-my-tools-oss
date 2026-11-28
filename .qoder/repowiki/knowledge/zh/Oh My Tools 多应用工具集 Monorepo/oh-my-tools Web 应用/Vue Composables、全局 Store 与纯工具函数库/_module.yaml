@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app/composables_and_utils
+title: Vue Composables、全局 Store 与纯工具函数库
+scope:
+    - apps/web/src/composable/
+    - apps/web/src/utils/
+    - apps/web/src/stores/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: d7f8df9c-45b6-4265-a2f4-d42622cf55c6
+kk_ordinal: 5
+kk_cards:
+    architecture_design:
+        id: d79fcff9-8bf2-4faa-ad86-82a40134e25e
+        title: Vue Composables、全局 Store 与纯工具函数库
+    coding_conventions:
+        id: 6768bcbe-38cb-489e-a3dc-b7e6639b4b55
+        title: Vue Composables、全局 Store 与纯工具函数库
+    overview:
+        id: 7f2a0a98-1939-4d42-9fd6-8f672937deef
+        title: Vue Composables、全局 Store 与纯工具函数库
+    tech_stack:
+        id: 4fb05e42-cac3-450d-8532-826cfbd3f1cd
+        title: Vue Composables、全局 Store 与纯工具函数库

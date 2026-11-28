@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app/tools/network_ip
+title: IPv4 网络工具集
+scope:
+    - apps/web/src/tools/ipv4-subnet-calculator/
+    - apps/web/src/tools/ipv4-address-converter/
+    - apps/web/src/tools/ipv4-range-expander/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: e25e095b-4a4a-4744-b499-7317ddcb4315
+kk_ordinal: 6
+kk_cards:
+    architecture_design:
+        id: fb2a23fc-1129-4131-b57e-132946aa1198
+        title: IPv4 网络工具集
+    coding_conventions:
+        id: ba881afa-e6ab-4020-8d9b-a35c793b93de
+        title: IPv4 网络工具集
+    overview:
+        id: 91c1f04c-3ba2-4344-a915-556f79900543
+        title: IPv4 网络工具集
+    tech_stack:
+        id: c39893c8-978d-4aa0-a8ab-e1eef3c735d3
+        title: IPv4 网络工具集

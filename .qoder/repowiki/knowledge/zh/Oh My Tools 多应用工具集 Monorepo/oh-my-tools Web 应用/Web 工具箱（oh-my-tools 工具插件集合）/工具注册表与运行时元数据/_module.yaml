@@ -1,0 +1,24 @@
+schema_version: 1
+module_path: web_app/tools/registry_and_runtime
+title: 工具注册表与运行时元数据
+scope:
+    - apps/web/src/tools/registry/
+    - apps/web/src/tools/tool.ts
+    - apps/web/src/tools/tools.store.ts
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: b4ec3e82-0f10-44fc-8369-63f195a92db7
+kk_cards:
+    architecture_design:
+        id: 7e3b8aeb-7a97-420f-9a90-2c2fceed59b6
+        title: 工具注册表与运行时元数据
+    coding_conventions:
+        id: 6eb3d69e-892b-4cb3-8c66-d33a4a7f5642
+        title: 工具注册表与运行时元数据
+    overview:
+        id: 56cb477f-b604-4899-a362-046b88c9e9e6
+        title: 工具注册表与运行时元数据
+    tech_stack:
+        id: 14375a90-156b-49a0-ba3a-924de7960982
+        title: 工具注册表与运行时元数据
