@@ -1,0 +1,24 @@
+{
+  "command": [
+    "bash",
+    "apps/mac-devpilot/scripts/build-app.sh",
+    "--configuration",
+    "Debug"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-28T07:17:34.792701+00:00",
+  "durationSeconds": 70.714,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/ServiceBrowser/build-debug.txt",
+  "outputSHA256": "4547513fd78b6d395da6b4492ceced98dcc08ba0b0204c5199c2f99de947855e",
+  "outputTail": [
+    "Running: xcodebuild (evidence: /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/local-Debug.json)",
+    "Exit: 0",
+    "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/local-package.LBYzkG/MacDevPilot.app/Contents/Helpers/DevPilotRunner: replacing existing signature",
+    "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/local-package.LBYzkG/MacDevPilot.app: replacing existing signature",
+    "Local ad-hoc app: /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/MacDevPilot.app"
+  ]
+}

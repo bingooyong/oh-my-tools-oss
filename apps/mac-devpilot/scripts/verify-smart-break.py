@@ -56,6 +56,7 @@ def main():
             "SmartBreakViews.swift",
             "BreakOverlayCoordinator.swift",
             "ServiceMenuView.swift",
+            "ServiceBrowserController.swift",
             "SettingsWindowController.swift",
             "ServicesSettingsView.swift",
             "PortsView.swift",

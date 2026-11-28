@@ -1,0 +1,22 @@
+{
+  "command": [
+    "xcrun",
+    "libtool",
+    "-static",
+    "-o",
+    "apps/mac-devpilot/Packages/DevPilotCore/.build/out/Products/Debug/libDevPilotCore.a",
+    "apps/mac-devpilot/Packages/DevPilotCore/.build/out/Products/Debug/DevPilotCore.o",
+    "apps/mac-devpilot/Packages/DevPilotCore/.build/out/Products/Debug/Yams.o",
+    "apps/mac-devpilot/Packages/DevPilotCore/.build/out/Products/Debug/CYaml.o"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-28T07:11:13.968408+00:00",
+  "durationSeconds": 5.518,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/ServiceBrowser/native-library.txt",
+  "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "outputTail": []
+}

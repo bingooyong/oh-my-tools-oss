@@ -1,0 +1,23 @@
+{
+  "command": [
+    "xcrun",
+    "swift-format",
+    "lint",
+    "--strict",
+    "apps/mac-devpilot/Apps/MacDevPilot/ServiceMenuView.swift",
+    "apps/mac-devpilot/Apps/MacDevPilot/ServiceBrowserController.swift",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceAccessInfo.swift",
+    "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ServiceAccessInfoTests.swift",
+    "apps/mac-devpilot/Tests/NativeSettingsHarness/NativeSettingsHarness.swift"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-28T07:19:16.700970+00:00",
+  "durationSeconds": 0.322,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/ServiceBrowser/swift-format-final.txt",
+  "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "outputTail": []
+}

@@ -1,0 +1,22 @@
+{
+  "command": [
+    "ruff",
+    "format",
+    "--check",
+    "apps/mac-devpilot/scripts/verify-settings-window.py",
+    "apps/mac-devpilot/scripts/verify-ports-ui.py",
+    "apps/mac-devpilot/scripts/verify-smart-break.py"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-28T07:19:16.700970+00:00",
+  "durationSeconds": 0.079,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/ServiceBrowser/python-format.txt",
+  "outputSHA256": "eee76f865de5a9f2456950f710ae5d5f9b5bd0ea02aa54f614c5eed6642a0bfd",
+  "outputTail": [
+    "3 files already formatted"
+  ]
+}

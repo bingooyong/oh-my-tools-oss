@@ -10,16 +10,25 @@ private actor HarnessCatalogRuntime: ServiceCatalogControlling {
   private(set) var stopCalls = 0
   private(set) var cancelCalls = 0
   private var serviceStates: [String: Bool] = [:]
+  private var statusOverride: ServiceStatus?
+  private var httpStatusOverride: Int?
 
   init(running: Bool = true, httpStatus: Int? = nil) {
     self.running = running
     self.httpStatus = httpStatus
   }
   func updateConfiguration(_ snapshot: ConfigSnapshot?) async {}
+  func setStatus(_ status: ServiceStatus?, httpStatus: Int? = nil) {
+    statusOverride = status
+    httpStatusOverride = httpStatus
+  }
   func observe(service: ServiceDefinition, snapshot: ConfigSnapshot) async
     -> CatalogServiceObservation
   {
     probeCalls += 1
+    if let statusOverride {
+      return .init(status: statusOverride, http: httpStatusOverride.map { .init(statusCode: $0) })
+    }
     if service.id == "dsh.web", let httpStatus {
       return .init(
         status: .unhealthy, canStart: false, canStop: true,
@@ -64,6 +73,21 @@ private actor HarnessCatalogRuntime: ServiceCatalogControlling {
 }
 
 private enum HarnessFailure: Error { case assertion(String) }
+
+@MainActor private final class HarnessChromeOpener: ChromeOpening {
+  enum Mode { case success, missing, failure }
+  var mode = Mode.success
+  private(set) var urls: [URL] = []
+
+  func open(_ url: URL) async throws {
+    urls.append(url)
+    switch mode {
+    case .success: return
+    case .missing: throw ChromeOpenError.notInstalled
+    case .failure: throw NSError(domain: "synthetic-private-error", code: 1)
+    }
+  }
+}
 
 @main struct NativeSettingsHarness {
   @MainActor static func main() {
@@ -170,6 +194,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       repository: repository, preferences: preferences, ports: portsPreferences,
       uiPreferences: uiPreferences, login: login)
     try await verifyStopConfirmation(catalog: catalog, runtime: runtime, openSettings: openSettings)
+    try await verifyBrowserShortcuts(temporary: temporary, output: output)
 
     let scenarios: [(String, ColorScheme, Bool, Int?)] = [
       ("menu-running-light", .light, true, nil),
@@ -246,6 +271,11 @@ private enum HarnessFailure: Error { case assertion(String) }
       "confirmationSurfaceIsolationVerified": true,
       "settingsActionsInvokedProgrammatically": true,
       "swiftUIActionClicksAutomated": false,
+      "browserButtonDispatchVerified": true,
+      "browserParentDisableVerified": true,
+      "browserFailureMessagesVerified": true,
+      "browserConflictReadOnlyAndStaleGatesVerified": true,
+      "realBrowserActions": false,
       "previewCount": try FileManager.default.contentsOfDirectory(atPath: output.path)
         .filter { $0.hasSuffix(".png") }.count,
     ]
@@ -308,6 +338,134 @@ private enum HarnessFailure: Error { case assertion(String) }
       }
     return DevPilotConfiguration(
       schemaVersion: 1, settings: GlobalSettings(), toolPaths: ToolPaths(), services: services)
+  }
+
+  private func verifyBrowserShortcuts(temporary: URL, output: URL) async throws {
+    let directory = temporary.appendingPathComponent("browser")
+    let repository = try ConfigRepository(directory: directory)
+    let suite = "com.devpilot.browser-harness." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: suite) else {
+      throw HarnessFailure.assertion("Browser isolated defaults unavailable")
+    }
+    defer { defaults.removePersistentDomain(forName: suite) }
+    func service(port: Int) -> ServiceDefinition {
+      ServiceDefinition(
+        id: "browser.web", name: "Paseo Web App",
+        config: .tmuxProcess(
+          .init(
+            tmuxSession: "synthetic-browser", workingDirectory: "/tmp/synthetic-browser",
+            executable: "node", arguments: [], unsetEnvironment: [], environment: [:],
+            logFile: "/tmp/synthetic-browser.log", expectedPorts: [8091, 8081],
+            health: .init(url: "http://127.0.0.1:\(port)/api/health"))))
+    }
+    try await repository.initializeIfMissing(
+      .init(
+        schemaVersion: 1, settings: GlobalSettings(), toolPaths: ToolPaths(),
+        services: [service(port: 8091)]))
+    let runtime = HarnessCatalogRuntime()
+    let catalog = ServiceCatalogModel(
+      repository: repository, preferences: ServiceCatalogPreferencesStore(preferences: defaults),
+      runtime: runtime)
+    await catalog.load()
+    let opener = HarnessChromeOpener()
+    let browser = ServiceBrowserController(opener: opener)
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 370, height: 360),
+      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    var disabledClicks = 0
+    window.contentView = NSHostingView(
+      rootView: ServiceChromeButton(
+        serviceName: "Disabled browser fixture", url: URL(string: "http://127.0.0.1:8091/")!,
+        identifier: "devpilot.browser.disabledFixture", isEnabled: true
+      ) { disabledClicks += 1 }
+      .disabled(true))
+    window.makeKeyAndOrderFront(nil)
+    defer { window.close() }
+    try await waitUntil("ancestor-disabled browser button stays disabled") {
+      self.alertButton("Chrome ↗", window: window)?.isEnabled == false
+    }
+    alertButton("Chrome ↗", window: window)?.performClick(nil)
+    guard disabledClicks == 0 else {
+      throw HarnessFailure.assertion("Disabled browser button dispatched its action")
+    }
+    window.contentView = NSHostingView(
+      rootView: ServiceMenuView(model: catalog, onOpenSettings: {}, browser: browser))
+    try await press("Chrome ↗", in: window)
+    try await waitUntil("Chrome button passes the exact configured origin") {
+      opener.urls == [URL(string: "http://127.0.0.1:8091/")!]
+        && browser.openingServiceIDs.isEmpty
+    }
+    guard browser.messages.isEmpty, catalog.trustedServiceIDs.isEmpty else {
+      throw HarnessFailure.assertion("Browser action mutated service trust or failed")
+    }
+    opener.mode = .missing
+    try await press("Chrome ↗", in: window)
+    try await waitUntil("missing Chrome has a fixed message") {
+      browser.messages["browser.web"] == "未找到 Google Chrome，请先安装后重试。"
+        && browser.openingServiceIDs.isEmpty
+    }
+    opener.mode = .failure
+    try await press("Chrome ↗", in: window)
+    try await waitUntil("Chrome open failure has a fixed message") {
+      browser.messages["browser.web"] == "无法在 Chrome 中打开此地址，请重试。"
+        && browser.openingServiceIDs.isEmpty
+    }
+    opener.mode = .success
+    for (status, httpStatus) in [
+      (ServiceStatus.unknown, Optional<Int>.none), (.unhealthy, 401), (.unhealthy, 403),
+    ] {
+      await runtime.setStatus(status, httpStatus: httpStatus)
+      catalog.refresh(serviceID: "browser.web")
+      try await waitUntil("browser fixture observation") {
+        catalog.observations["browser.web"]?.status == status
+          && catalog.observations["browser.web"]?.http?.statusCode == httpStatus
+      }
+      let countBeforeOpen = opener.urls.count
+      try await press("Chrome ↗", in: window)
+      try await waitUntil("manual browser navigation works without successful health") {
+        opener.urls.count == countBeforeOpen + 1
+          && opener.urls.last?.absoluteString == "http://127.0.0.1:8091/"
+          && browser.messages.isEmpty && browser.openingServiceIDs.isEmpty
+      }
+    }
+    for (suffix, scheme) in [("light", ColorScheme.light), ("dark", ColorScheme.dark)] {
+      try render(
+        ServiceMenuView(model: catalog, onOpenSettings: {}, browser: browser),
+        size: NSSize(width: 370, height: 360), scheme: scheme,
+        destination: output.appendingPathComponent("menu-browser-\(suffix).png"))
+    }
+    let url = URL(string: "http://127.0.0.1:8091/")!
+    let oldRevision = catalog.revision
+    let countBeforeRefusal = opener.urls.count
+    await runtime.setStatus(.portConflict)
+    catalog.refresh(serviceID: "browser.web")
+    try await waitUntil("conflict disables browser button") {
+      catalog.observations["browser.web"]?.status == .portConflict
+        && self.alertButton("Chrome ↗", window: window)?.isEnabled == false
+    }
+    guard
+      browser.open(serviceID: "browser.web", url: url, revision: oldRevision, catalog: catalog)
+        == nil
+    else { throw HarnessFailure.assertion("Conflict allowed browser navigation") }
+    try await catalog.save(service(port: 8081), expectedRevision: oldRevision)
+    guard
+      browser.open(serviceID: "browser.web", url: url, revision: oldRevision, catalog: catalog)
+        == nil
+    else { throw HarnessFailure.assertion("Stale card opened old browser target") }
+    try Data("schemaVersion: 999\n".utf8).write(to: directory.appendingPathComponent("config.yaml"))
+    await catalog.reload()
+    try await waitUntil("read-only last-good card disables browser button") {
+      catalog.isReadOnly && catalog.activeSnapshot == nil
+        && self.alertButton("Chrome ↗", window: window)?.isEnabled == false
+    }
+    guard
+      browser.open(
+        serviceID: "browser.web", url: URL(string: "http://127.0.0.1:8081/")!,
+        revision: catalog.revision, catalog: catalog) == nil,
+      opener.urls.count == countBeforeRefusal,
+      await runtime.startCalls == 0, await runtime.stopCalls == 0
+    else { throw HarnessFailure.assertion("Blocked browser action or service side effect") }
   }
 
   private func verifyEditor(

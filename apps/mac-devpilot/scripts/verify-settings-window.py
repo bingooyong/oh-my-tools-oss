@@ -50,6 +50,7 @@ def main():
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     sources = [
         root / "Apps/MacDevPilot/ServiceMenuView.swift",
+        root / "Apps/MacDevPilot/ServiceBrowserController.swift",
         root / "Apps/MacDevPilot/SmartBreakController.swift",
         root / "Apps/MacDevPilot/SmartBreakDetectors.swift",
         root / "Apps/MacDevPilot/SmartBreakViews.swift",
@@ -152,6 +153,11 @@ def main():
     assert report["settingsLifecycleActionsVerified"]
     assert report["settingsTrustAndDraftGatesVerified"]
     assert report["confirmationSurfaceIsolationVerified"]
+    assert report["browserButtonDispatchVerified"]
+    assert report["browserParentDisableVerified"]
+    assert report["browserFailureMessagesVerified"]
+    assert report["browserConflictReadOnlyAndStaleGatesVerified"]
+    assert not report["realBrowserActions"]
     assert not report["realServiceActions"] and not report["realLoginActions"]
     for artifact in run_output.iterdir():
         shutil.copy2(artifact, destination / artifact.name)
