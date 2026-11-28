@@ -1,0 +1,136 @@
+{
+  "recordedAtUTC": "2026-11-28T07:22:55.121179+00:00",
+  "result": "PASS_WITH_EXPLICIT_RUNTIME_LIMITS",
+  "core": {
+    "tests": 532,
+    "suites": 50,
+    "result": "PASS"
+  },
+  "native": {
+    "applicationActive": true,
+    "browserButtonDispatchVerified": true,
+    "browserConflictReadOnlyAndStaleGatesVerified": true,
+    "browserFailureMessagesVerified": true,
+    "browserParentDisableVerified": true,
+    "bundleID": "com.bingooyong.devpilot.settings-harness",
+    "configurationConflictVerified": true,
+    "confirmationSurfaceIsolationVerified": true,
+    "httpAuthenticationDiagnosticsVerified": true,
+    "independentDraftsVerified": true,
+    "interactiveReview": false,
+    "kindFilterVerified": true,
+    "menuClickAutomated": false,
+    "preferencesRetained": true,
+    "previewCount": 17,
+    "previewsUseSyntheticData": true,
+    "realBrowserActions": false,
+    "realLoginActions": false,
+    "realServiceActions": false,
+    "saveDoesNotExecuteVerified": true,
+    "serviceCount": 50,
+    "serviceTargetNavigationVerified": true,
+    "settingsActionsInvokedProgrammatically": true,
+    "settingsLifecycleActionsVerified": true,
+    "settingsTrustAndDraftGatesVerified": true,
+    "stopCancellationVerified": true,
+    "stopConfirmationActionVerified": true,
+    "stopKeyboardVerified": true,
+    "swiftUIActionClicksAutomated": false,
+    "windowKey": true,
+    "windowReusedAfterClose": true,
+    "windowVisible": true
+  },
+  "checks": [
+    {
+      "record": "full-core.json",
+      "exitCode": 0,
+      "result": "PASS"
+    },
+    {
+      "record": "native-library.json",
+      "exitCode": 0,
+      "result": "PASS"
+    },
+    {
+      "record": "native-settings.json",
+      "exitCode": 1,
+      "result": "FAIL"
+    },
+    {
+      "record": "native-settings-reviewed.json",
+      "exitCode": 0,
+      "result": "PASS"
+    },
+    {
+      "record": "build-debug.json",
+      "exitCode": 0,
+      "result": "PASS"
+    },
+    {
+      "record": "build-release.json",
+      "exitCode": 0,
+      "result": "PASS"
+    },
+    {
+      "record": "bundle-smoke.json",
+      "exitCode": 0,
+      "result": "PASS"
+    },
+    {
+      "record": "swift-format-final.json",
+      "exitCode": 0,
+      "result": "PASS"
+    },
+    {
+      "record": "ruff.json",
+      "exitCode": 0,
+      "result": "PASS"
+    },
+    {
+      "record": "python-format.json",
+      "exitCode": 0,
+      "result": "PASS"
+    }
+  ],
+  "initialFailure": "Initial native settings attempt failed before browser assertions: visible window did not become key/active within 2.5s. Retained native-settings.json; final reviewed source rerun passed the unchanged focus assertion and complete harness.",
+  "artifacts": [
+    {
+      "path": "apps/mac-devpilot/build/MacDevPilot.app/Contents/MacOS/MacDevPilot",
+      "sha256": "f953c9928fc87525177f5b2d104998d2acd16b10adff6d3886d1199d87e29ad1",
+      "architectures": [
+        "x86_64",
+        "arm64"
+      ]
+    },
+    {
+      "path": "apps/mac-devpilot/build/MacDevPilot.app/Contents/Helpers/DevPilotRunner",
+      "sha256": "e085612d63ea1c53842d9bb33ea853834f163730bed8c158869bf6f4e4a4af50",
+      "architectures": [
+        "x86_64",
+        "arm64"
+      ]
+    }
+  ],
+  "sourceSHA256": {
+    "apps/mac-devpilot/Apps/MacDevPilot/ServiceMenuView.swift": "57aa1fa6f99e4d09ee6ad7855d86c84c513d343d61a9ccaac429ce2419db71df",
+    "apps/mac-devpilot/Apps/MacDevPilot/ServiceBrowserController.swift": "ec0a916d4fadee6a49ac49b877d2965f9396aec53699398366bac3e8c367abc7",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceAccessInfo.swift": "bde56edff1c59eec36fe9178bd193feff8c09aab792bec154e05f2f07ab4aa95",
+    "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ServiceAccessInfoTests.swift": "08a43719814e2c4772e53dbaf75b385ed77869f884cec53215c3ee8cfd9f6d42",
+    "apps/mac-devpilot/MacDevPilot.xcodeproj/project.pbxproj": "fecced6e88f47bdc7b46c800462bd66d1fe60e7d890e854a7ee6e245a625415a",
+    "apps/mac-devpilot/Tests/NativeSettingsHarness/NativeSettingsHarness.swift": "cb961925388338cef783424b7d95f201c850e97d7635d7ee8a508ba6d2ac09c7",
+    "apps/mac-devpilot/scripts/verify-settings-window.py": "6f26033b4816127b691c05ae1ae8e70b6348ac27f4c41a55e3b848a98e591043",
+    "apps/mac-devpilot/scripts/verify-ports-ui.py": "30db9401ba756337ad35273d48a504aebae995d6fa988a5d3873b13cc6a9995f",
+    "apps/mac-devpilot/scripts/verify-smart-break.py": "57b82a5dd26faa90693d01a2d6d2dc53734800f5158d104b92dd10461468878c"
+  },
+  "scope": {
+    "installedAppReplaced": false,
+    "realBrowserOpened": false,
+    "realServiceActions": false,
+    "remotePublication": false
+  },
+  "limits": [
+    "Native Chrome NSButton.performClick and injected opener prove target dispatch and fixed error/blocked paths; no actual Chrome page-load assertion.",
+    "CUA could not access the isolated test app (Computer Use was not approved to use DevPilot Settings Verification); no new real MenuBarExtra mouse/hit-test or VoiceOver claim.",
+    "Intel and macOS14 were compiled, not exercised on physical hardware. No new idle CPU soak or unrelated Smart Break/Ports full acceptance."
+  ]
+}

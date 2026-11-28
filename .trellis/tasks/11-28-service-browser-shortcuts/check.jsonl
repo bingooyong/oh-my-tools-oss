@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Native package context and acceptance boundaries"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "No view IO, Swift6 builds and owned fixtures"}
+{"file": ".trellis/spec/mac-devpilot/native/service-catalog.md", "reason": "Service cards, active configuration, stable IDs and idle behavior"}
+{"file": ".trellis/tasks/11-28-service-browser-shortcuts/research/browser-api.md", "reason": "Verify explicit Chrome dispatch and fixed failure messages"}

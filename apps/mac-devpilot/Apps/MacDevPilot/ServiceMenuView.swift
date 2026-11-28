@@ -10,6 +10,7 @@ struct ServiceMenuView: View {
   let onConfigureService: @MainActor (String) -> Void
   let ports: PortsViewModel?
   let smartBreak: SmartBreakController?
+  @StateObject private var browser: ServiceBrowserController
   @State private var isMenuVisible = false
   @State private var stopOwner = UUID()
   @State private var selectedTab: MenuTab = .services
@@ -18,13 +19,15 @@ struct ServiceMenuView: View {
   init(
     model: ServiceCatalogModel, onOpenSettings: @escaping @MainActor () -> Void,
     ports: PortsViewModel? = nil, smartBreak: SmartBreakController? = nil,
-    onConfigureService: (@MainActor (String) -> Void)? = nil
+    onConfigureService: (@MainActor (String) -> Void)? = nil,
+    browser: ServiceBrowserController? = nil
   ) {
     self.model = model
     self.onOpenSettings = onOpenSettings
     self.onConfigureService = onConfigureService ?? { _ in onOpenSettings() }
     self.ports = ports
     self.smartBreak = smartBreak
+    _browser = StateObject(wrappedValue: browser ?? ServiceBrowserController())
   }
 
   var body: some View {
@@ -152,7 +155,7 @@ struct ServiceMenuView: View {
             }
           }
         }
-        .frame(height: min(480, CGFloat(services.count) * 136))
+        .frame(height: min(480, CGFloat(services.count) * 172))
       }
     }
   }
@@ -162,6 +165,8 @@ struct ServiceMenuView: View {
     let busy = model.busyServiceIDs.contains(service.id)
     let trusted = model.trustedServiceIDs.contains(service.id)
     let descriptor = ServiceEditorDescriptor.forService(service)
+    let access = ServiceAccessInfo(service: service)
+    let revision = model.revision
     return VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 10) {
         ServiceIcon(symbol: descriptor.symbolName, tint: .accentColor)
@@ -202,6 +207,40 @@ struct ServiceMenuView: View {
         }
         .buttonStyle(.borderless).disabled(busy || model.isReadOnly || !service.enabled)
         .accessibilityLabel("刷新 \(service.name)")
+      }
+      if !access.configuredPorts.isEmpty {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          Text("配置端口").foregroundStyle(.secondary)
+          Text(access.configuredPorts.map(String.init).joined(separator: " · "))
+            .font(.system(size: 10, design: .monospaced))
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 10))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("devpilot.service.\(service.id).ports")
+      }
+      if let url = access.browserURL {
+        HStack(spacing: 6) {
+          Text(url.absoluteString)
+            .font(.system(size: 10, design: .monospaced))
+            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            .help(url.absoluteString)
+            .accessibilityIdentifier("devpilot.service.\(service.id).webAddress")
+          Spacer(minLength: 0)
+          ServiceChromeButton(
+            serviceName: service.name, url: url,
+            identifier: "devpilot.service.\(service.id).openChrome",
+            isEnabled: browser.canOpen(
+              serviceID: service.id, url: url, revision: revision, catalog: model)
+          ) {
+            browser.open(serviceID: service.id, url: url, revision: revision, catalog: model)
+          }
+          .fixedSize()
+        }
+        if let message = browser.messages[service.id] {
+          Text(message).font(.system(size: 10)).foregroundStyle(.secondary)
+            .accessibilityIdentifier("devpilot.service.\(service.id).browserMessage")
+        }
       }
       if let message = model.operationMessages[service.id], !message.isEmpty {
         Text("上次操作：\(message)").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(3)
@@ -256,6 +295,41 @@ struct ServiceMenuView: View {
         .accessibilityIdentifier("devpilot.quit").keyboardShortcut("q")
       }.padding(.horizontal, 16).padding(.vertical, 11)
     }
+  }
+}
+
+/// A native button keeps keyboard navigation and click dispatch inside the menu window.
+struct ServiceChromeButton: NSViewRepresentable {
+  let serviceName: String
+  let url: URL
+  let identifier: String
+  let isEnabled: Bool
+  let action: @MainActor () -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(action) }
+
+  func makeNSView(context: Context) -> NSButton {
+    let button = NSButton(
+      title: "Chrome ↗", target: context.coordinator, action: #selector(Coordinator.press(_:)))
+    button.bezelStyle = .rounded
+    button.controlSize = .small
+    button.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+    updateNSView(button, context: context)
+    return button
+  }
+
+  func updateNSView(_ button: NSButton, context: Context) {
+    context.coordinator.action = action
+    button.isEnabled = isEnabled && context.environment.isEnabled
+    button.toolTip = "在 Google Chrome 中打开 \(url.absoluteString)"
+    button.setAccessibilityIdentifier(identifier)
+    button.setAccessibilityLabel("在 Chrome 中打开 \(serviceName)，\(url.absoluteString)")
+  }
+
+  @MainActor final class Coordinator: NSObject {
+    var action: @MainActor () -> Void
+    init(_ action: @escaping @MainActor () -> Void) { self.action = action }
+    @objc func press(_ sender: NSButton) { action() }
   }
 }
 

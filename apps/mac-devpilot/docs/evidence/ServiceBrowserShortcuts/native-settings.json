@@ -1,0 +1,31 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/scripts/verify-settings-window.py",
+    "--output-dir",
+    "apps/mac-devpilot/build/evidence/ServiceBrowser/native"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-28T07:11:33.394089+00:00",
+  "durationSeconds": 80.699,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 1,
+  "result": "FAIL",
+  "outputFile": "apps/mac-devpilot/build/evidence/ServiceBrowser/native-settings.txt",
+  "outputSHA256": "6909c558ba6d7ded83ab5e7acd34b6e5945d9c03290019dad4ab0c4e36b62dcc",
+  "outputTail": [
+    "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SettingsHarness-c816e68d91f848468ab8c1568b92a4a2/SettingsHarness.app: replacing existing signature",
+    "Traceback (most recent call last):",
+    "  File \"/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/verify-settings-window.py\", line 175, in <module>",
+    "    main()",
+    "    ~~~~^^",
+    "  File \"/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/scripts/verify-settings-window.py\", line 135, in main",
+    "    raise RuntimeError(",
+    "    ...<2 lines>...",
+    "    )",
+    "RuntimeError: Settings harness did not complete; launcher exit 0; evidence: /Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SettingsHarness-c816e68d91f848468ab8c1568b92a4a2",
+    "Settings harness failed: assertion(\"settings opens visible and key did not settle within 2.5 seconds; active=false, policy=1\\nNSWindow: visible=true, key=false, sheets=0, content=SwiftUIPopupButton title= id= label= [], SwiftUIPopupButton title=全部 id= label= [], SwiftUIPopupButton title=配置文件 id= label=配置文件 [], SwiftUIPopupButton title= id= label= []\")",
+    ""
+  ]
+}

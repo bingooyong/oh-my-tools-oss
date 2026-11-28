@@ -1,5 +1,15 @@
 # ToolDock Handoff
 
+## 2026-11-28 - Service ports and Chrome shortcuts
+
+- Added configured ports and a visible HTTP(S) root address/Chrome button to DevPilot service cards. The target comes from validated health origin, preserving actual host/scheme/effective port and stripping health paths; additional expected TCP ports are display metadata. No fabricated Colima page or schema migration.
+- Explicit Chrome action uses NSWorkspace and a MainActor injectable controller. Current configuration/revision and conflict checks reject stale/read-only/conflicting entries; unknown/HTTP401/403 retain manual access. Native button inherits disabled ancestors, preserving confirmation behavior. No lifecycle/trust/persistence/idle polling changes.
+- Verification: **532 Core tests /50 suites**, native50-service/17-preview harness, actual programmatic Chrome button target/error/gate assertions with an injected opener, strict Swift6/format/Ruff/diff, Debug/Release universal builds, signed bundle/helper refusal PASS. Initial native window-focus failure retained; final full run passed the unchanged focus assertion. Light/dark previews visually checked.
+- Evidence: `apps/mac-devpilot/docs/evidence/ServiceBrowserShortcuts/verification.json`. Final local Release: `apps/mac-devpilot/build/MacDevPilot.app` (App and Runner arm64/x86_64, ad-hoc signed). **Installed `/Applications/MacDevPilot.app` was not replaced**; observed PID856 remained running. Actual Chrome page load, real menu hit-test, VoiceOver and Intel/macOS14 hardware remain unverified. No production service actions, push or release.
+- Work branch `feat/devpilot-service-browser-shortcuts`; task `11-28-service-browser-shortcuts`. Unrelated CRM/.workbuddy/.qoder dirty files preserved. Broader V2, Smart Break and idle-CPU tasks remain open.
+
+---
+
 ## 2026-11-13 - DeepSeek Harness Start/Stop fixed and accepted
 
 - Installed universal Release `/Applications/MacDevPilot.app`; App PID54793, dsh pane55419/listener55612. Actual Settings clicks passed Start → Cancel Stop (same PIDs) → confirmed Stop (session/3080 absent) → normal App quit/reopen → Start. Final listener ran128s and responded anonymous HEAD401. HTTP401 means auth-required, not accepted health. User explicitly authorized this live dsh acceptance; ordinary test suites remain isolated.

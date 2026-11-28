@@ -1,0 +1,39 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/scripts/verify-settings-window.py",
+    "--output-dir",
+    "apps/mac-devpilot/build/evidence/ServiceBrowser/native"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-28T07:15:42.110877+00:00",
+  "durationSeconds": 61.386,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/evidence/ServiceBrowser/native-settings-reviewed.txt",
+  "outputSHA256": "7fa00b7b1853d602baac13d5357a727da3d41fc46f2d7ebd50812b8885bf1054",
+  "outputTail": [
+    "    \"realBrowserActions\": false,",
+    "    \"realLoginActions\": false,",
+    "    \"realServiceActions\": false,",
+    "    \"saveDoesNotExecuteVerified\": true,",
+    "    \"serviceCount\": 50,",
+    "    \"serviceTargetNavigationVerified\": true,",
+    "    \"settingsActionsInvokedProgrammatically\": true,",
+    "    \"settingsLifecycleActionsVerified\": true,",
+    "    \"settingsTrustAndDraftGatesVerified\": true,",
+    "    \"stopCancellationVerified\": true,",
+    "    \"stopConfirmationActionVerified\": true,",
+    "    \"stopKeyboardVerified\": true,",
+    "    \"swiftUIActionClicksAutomated\": false,",
+    "    \"windowKey\": true,",
+    "    \"windowReusedAfterClose\": true,",
+    "    \"windowVisible\": true",
+    "  },",
+    "  \"app\": \"/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/SettingsHarness-8c05add1905b4665a6f3803d9b4d0737/SettingsHarness.app\",",
+    "  \"previews\": \"/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/evidence/ServiceBrowser/native\"",
+    "}"
+  ]
+}
