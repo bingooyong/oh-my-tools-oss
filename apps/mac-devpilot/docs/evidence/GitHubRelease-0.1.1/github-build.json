@@ -1,0 +1,21 @@
+{
+  "runID": 46122485969,
+  "url": "https://github.com/bingooyong/oh-my-tools/actions/runs/46122485969",
+  "sourceCommit": "5021e82e3f426ce0ebbd8c39a38e7bd02cb612d6",
+  "status": "completed",
+  "conclusion": "failure",
+  "jobID": 140909798771,
+  "steps": [],
+  "publishJob": "skipped",
+  "annotations": [
+    {
+      "level": "failure",
+      "message": "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings"
+    },
+    {
+      "level": "notice",
+      "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+    }
+  ],
+  "fallback": "Exact clean tag local tests/build/package, authorized by release contract; hosted CI remains failed."
+}

@@ -1,0 +1,37 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/build/Release-0.1.1/install-release.py"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-28T07:51:42.854496+00:00",
+  "durationSeconds": 7.107,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/Release-0.1.1/installation-command.txt",
+  "outputSHA256": "fe01afdd2fa9846d7b85887523be71ad072a239d7e5f691542c4630a64606860",
+  "outputTail": [
+    "  },",
+    "  \"launch\": {",
+    "    \"activationPolicy\": \"accessory\",",
+    "    \"bundle\": \"/Applications/MacDevPilot.app\",",
+    "    \"pid\": 61411,",
+    "    \"serviceAutoStart\": false,",
+    "    \"survivedSeconds\": 5",
+    "  },",
+    "  \"rollback\": \"apps/mac-devpilot/build/Release-0.1.1/rollback-20261128T075142Z\",",
+    "  \"rollbackPrivate\": true,",
+    "  \"preferencesUnchanged\": true,",
+    "  \"supportFilesUnchanged\": true,",
+    "  \"serviceAutoStart\": false,",
+    "  \"serviceLifecycleActions\": false,",
+    "  \"loginRegistrationInvoked\": false,",
+    "  \"installedBundleMatchesVerifiedPackageSource\": true,",
+    "  \"signatureVerified\": true,",
+    "  \"sourceCommit\": \"5021e82e3f426ce0ebbd8c39a38e7bd02cb612d6\",",
+    "  \"dmgSHA256\": \"0306999ce93007f6c60105a2f6c27f609bc0726c768cf64376232387e79f0c7f\"",
+    "}"
+  ]
+}

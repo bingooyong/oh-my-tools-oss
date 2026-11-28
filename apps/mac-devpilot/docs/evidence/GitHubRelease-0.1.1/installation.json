@@ -1,0 +1,31 @@
+{
+  "result": "PASS",
+  "installedAtUTC": "2026-11-28T07:51:49.948955+00:00",
+  "installedPath": "/Applications/MacDevPilot.app",
+  "version": "0.1.1",
+  "buildNumber": "2",
+  "quit": {
+    "bundle": "/Applications/MacDevPilot.app",
+    "priorPIDs": [],
+    "quitNormally": true,
+    "serviceAutoStart": false
+  },
+  "launch": {
+    "activationPolicy": "accessory",
+    "bundle": "/Applications/MacDevPilot.app",
+    "pid": 61411,
+    "serviceAutoStart": false,
+    "survivedSeconds": 5
+  },
+  "rollback": "apps/mac-devpilot/build/Release-0.1.1/rollback-20261128T075142Z",
+  "rollbackPrivate": true,
+  "preferencesUnchanged": true,
+  "supportFilesUnchanged": true,
+  "serviceAutoStart": false,
+  "serviceLifecycleActions": false,
+  "loginRegistrationInvoked": false,
+  "installedBundleMatchesVerifiedPackageSource": true,
+  "signatureVerified": true,
+  "sourceCommit": "5021e82e3f426ce0ebbd8c39a38e7bd02cb612d6",
+  "dmgSHA256": "0306999ce93007f6c60105a2f6c27f609bc0726c768cf64376232387e79f0c7f"
+}

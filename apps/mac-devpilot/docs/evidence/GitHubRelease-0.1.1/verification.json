@@ -1,0 +1,100 @@
+{
+  "recordedAtUTC": "2026-11-28T08:02:36.849104+00:00",
+  "overallStatus": "INCOMPLETE_GITHUB_BUILD_BLOCKED",
+  "sourceCommit": "5021e82e3f426ce0ebbd8c39a38e7bd02cb612d6",
+  "tag": "mac-devpilot-v0.1.1",
+  "allPendingUserFilesCommitted": true,
+  "mainAndTagPushed": true,
+  "commits": {
+    "allPendingDocuments": "9b70d78",
+    "releasePreparation": "5021e82"
+  },
+  "core": {
+    "tests": 532,
+    "suites": 50,
+    "result": "PASS"
+  },
+  "localPackage": {
+    "result": "PASS",
+    "version": "0.1.1",
+    "buildNumber": "2",
+    "sourceDirty": false,
+    "dmgSHA256": "0306999ce93007f6c60105a2f6c27f609bc0726c768cf64376232387e79f0c7f"
+  },
+  "installation": {
+    "result": "PASS",
+    "installedAtUTC": "2026-11-28T07:51:49.948955+00:00",
+    "installedPath": "/Applications/MacDevPilot.app",
+    "version": "0.1.1",
+    "buildNumber": "2",
+    "quit": {
+      "bundle": "/Applications/MacDevPilot.app",
+      "priorPIDs": [],
+      "quitNormally": true,
+      "serviceAutoStart": false
+    },
+    "launch": {
+      "activationPolicy": "accessory",
+      "bundle": "/Applications/MacDevPilot.app",
+      "pid": 61411,
+      "serviceAutoStart": false,
+      "survivedSeconds": 5
+    },
+    "rollback": "apps/mac-devpilot/build/Release-0.1.1/rollback-20261128T075142Z",
+    "rollbackPrivate": true,
+    "preferencesUnchanged": true,
+    "supportFilesUnchanged": true,
+    "serviceAutoStart": false,
+    "serviceLifecycleActions": false,
+    "loginRegistrationInvoked": false,
+    "installedBundleMatchesVerifiedPackageSource": true,
+    "signatureVerified": true,
+    "sourceCommit": "5021e82e3f426ce0ebbd8c39a38e7bd02cb612d6",
+    "dmgSHA256": "0306999ce93007f6c60105a2f6c27f609bc0726c768cf64376232387e79f0c7f"
+  },
+  "hostedBuild": {
+    "runID": 46122485969,
+    "url": "https://github.com/bingooyong/oh-my-tools/actions/runs/46122485969",
+    "sourceCommit": "5021e82e3f426ce0ebbd8c39a38e7bd02cb612d6",
+    "status": "completed",
+    "conclusion": "failure",
+    "jobID": 140909798771,
+    "steps": [],
+    "publishJob": "skipped",
+    "annotations": [
+      {
+        "level": "failure",
+        "message": "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings"
+      },
+      {
+        "level": "notice",
+        "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+      }
+    ],
+    "fallback": "Exact clean tag local tests/build/package, authorized by release contract; hosted CI remains failed."
+  },
+  "release": {
+    "id": 461394849,
+    "tag": "mac-devpilot-v0.1.1",
+    "observedState": "draft",
+    "published": false,
+    "confirmedLocalUploadedAssets": [
+      "INSTALL.md",
+      "MacDevPilot-0.1.1-macos-universal.dmg",
+      "MacDevPilot-Service-Configuration-AI-Prompt.md"
+    ],
+    "source": "local exact tag fallback, not GitHub Actions output",
+    "uploadProcessRunning": false
+  },
+  "remaining": [
+    "Restore GitHub hosted runner availability through account Billing & plans; no billing settings changed by agent.",
+    "Resolve unpublished local-fallback draft before Actions publication; current workflow refuses an existing Release. Preserve immutable tag and never overwrite existing assets.",
+    "Rerun existing release workflow at unchanged exact tag; obtain Actions-produced package, verify assets and publish.",
+    "If using CI package for final installed/released binary identity, compare or install that package after CI succeeds."
+  ],
+  "userSteering": "User questioned local upload source and expects GitHub Actions build; local fallback publication paused, no final release published.",
+  "limits": [
+    "Installed App verified by process/version/bundle/signature/preferences/support checks; CUA access unavailable, no real menu hit-test or Chrome page-load claim.",
+    "Original imported Qoder Markdown contains intentional trailing-space hard breaks; source documents preserved."
+  ]
+}

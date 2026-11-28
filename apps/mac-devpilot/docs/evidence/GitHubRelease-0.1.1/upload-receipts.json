@@ -1,0 +1,26 @@
+[
+  {
+    "id": 803751194,
+    "name": "INSTALL.md",
+    "size": 5573,
+    "digest": "sha256:cf1e82d8466a9c530ea5e0659bb1a6df18d7053f85fb3dc4fab9f3c4d871bd7a",
+    "state": "uploaded",
+    "browser_download_url": "https://github.com/bingooyong/oh-my-tools/releases/download/untagged-4eb126a8008c61abdc27/INSTALL.md"
+  },
+  {
+    "id": 803752048,
+    "name": "MacDevPilot-0.1.1-macos-universal.dmg",
+    "size": 10378095,
+    "digest": "sha256:0306999ce93007f6c60105a2f6c27f609bc0726c768cf64376232387e79f0c7f",
+    "state": "uploaded",
+    "browser_download_url": "https://github.com/bingooyong/oh-my-tools/releases/download/untagged-4eb126a8008c61abdc27/MacDevPilot-0.1.1-macos-universal.dmg"
+  },
+  {
+    "id": 803754908,
+    "name": "MacDevPilot-Service-Configuration-AI-Prompt.md",
+    "size": 11705,
+    "digest": "sha256:6e6803a2a31b81397ccb9383e7e65a1780d74ab3c655feca5c5251a0603584f7",
+    "state": "uploaded",
+    "browser_download_url": "https://github.com/bingooyong/oh-my-tools/releases/download/untagged-4eb126a8008c61abdc27/MacDevPilot-Service-Configuration-AI-Prompt.md"
+  }
+]

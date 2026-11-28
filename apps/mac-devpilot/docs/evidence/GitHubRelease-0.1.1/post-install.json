@@ -1,0 +1,9 @@
+{
+  "verifiedAtUTC": "2026-11-28T07:57:09.888654+00:00",
+  "pid": 61411,
+  "processRunning": true,
+  "installedVersion": "0.1.1",
+  "installedExecutableSHA256": "6f2216b0de993f5dad53260211aa309eae537206cd6b636828e259a9f1a46e35",
+  "rollbackPrivate": true,
+  "actualGUI": "CUA rejected app access: Computer Use was not approved to use DevPilot; no permission change attempted."
+}
