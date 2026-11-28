@@ -144,6 +144,10 @@ jobs:
 
           - Manage Colima, DeepSeek Harness and additional Node/Python services from a configuration-driven Services page.
           - Start services, inspect health, confirm owned-service stops, and choose per-service menu visibility and startup preferences.
+          - See configured service ports and explicitly open each HTTP(S) service entry in Google Chrome at its root address.
+          - Use optional Smart Break reminders, disabled by default, with a separate guide and local settings.
+          - Retain service lifecycle checks and explain HTTP 401/403 responses without changing health or ownership policy.
+          - Avoid repeated catalog publications when configuration and display preferences are unchanged.
           - Inspect listening ports; ordinary process termination is disabled by default.
           - Includes a standalone AI configuration prompt, disabled example YAML, installation guide and SHA-256 checksums.
 
