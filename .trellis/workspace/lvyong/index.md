@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 14
-- **Last Active**: 2026-11-20
+- **Total Sessions**: 15
+- **Last Active**: 2026-11-28
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~453 | Active |
+| `journal-1.md` | ~490 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 15 | 2026-11-28 | DevPilot 服务端口与 Chrome 快捷访问 | `e38481d` | `feat/devpilot-service-browser-shortcuts` |
 | 14 | 2026-11-20 | MacDevPilot idle CPU fix and retained-menu acceptance | `f1c771c` | `fix/macdevpilot-idle-cpu-loop` |
 | 13 | 2026-11-13 | DeepSeek Harness lifecycle controls and real acceptance | `a31e5ca` | `main` |
 | 12 | 2026-11-13 | 修复服务 HTTP 认证状态并安装合并 | `45712b5` | `main` |

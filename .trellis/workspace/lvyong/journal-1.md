@@ -451,3 +451,40 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 ### Next Steps
 
 - Resolve independent managed-runtime gate: allVisible scan partial/malformedRecord before execution; task remains in_progress.
+
+
+## Session 15: DevPilot 服务端口与 Chrome 快捷访问
+<!-- trellis-session: v=2 fp=c768961ec6dcd009 -->
+
+**Date**: 2026-11-28
+**Task**: DevPilot 服务端口与 Chrome 快捷访问
+**Package**: mac-devpilot
+**Branch**: `feat/devpilot-service-browser-shortcuts`
+
+### Summary
+
+服务卡片展示配置端口和 HTTP origin；显式 Chrome 动作、固定错误与当前配置校验。532 Core/50 suites、50服务17预览原生隔离、Debug/Release universal 和签名/helper检查通过。实际 Chrome 页加载未验证；当前安装App未替换。
+
+### Main Changes
+
+- 端口与网页入口纯配置投影；不猜测额外 TCP 端口协议；无新 schema/依赖/探测/持久化
+- 独立 review 修复原生按钮继承 disabled 状态；用户既有8项 dirty资料保留
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e38481d` | feat(mac-devpilot): show service ports and open pages in Chrome |
+
+### Testing
+
+- [OK] Core532/50 PASS；native NSButton到注入opener精确8091及失败/禁用/陈旧目标回归PASS
+- [OK] Swift6严格编译、格式/Ruff、Debug/Release arm64+x86_64、bundle签名/helper拒绝PASS
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 需要用户后续明确要求才替换 /Applications/MacDevPilot.app；真实Chrome页面加载及物理菜单交互另行验证
