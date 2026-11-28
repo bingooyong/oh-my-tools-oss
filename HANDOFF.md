@@ -1,5 +1,15 @@
 # ToolDock Handoff
 
+## 2026-11-28 - 0.1.1 installed; GitHub build blocked, Release remains draft
+
+- User authorized all pending changes committed, installed App replacement and GitHub build/release. Committed all prior CRM/.workbuddy/Qoder material as9b70d78 and release metadata0.1.1/build2 as5021e82; fast-forwardedmain, pushedmain and immutabletag `mac-devpilot-v0.1.1` at5021e82e3f426ce0ebbd8c39a38e7bd02cb612d6.
+- GitHub run46122485969 failed before any build step: account payments/spending limit; publish skipped. This is **not hosted CI PASS**. Exact clean tag local fallback passedCore532/50, universalRelease, signatures/helper refusal and read-onlyDMG checks. DMG SHA2560306999ce93007f6c60105a2f6c27f609bc0726c768cf64376232387e79f0c7f.
+- Installed verified0.1.1/build2 at `/Applications/MacDevPilot.app`; launchedPID61411. Old App was already absent at install (`priorPIDs=[]`). Entire preferences and support files unchanged; no service/login mutations. Private rollback: `apps/mac-devpilot/build/Release-0.1.1/rollback-20261128T075142Z`. CUA access unavailable; no actual menu/browser claim.
+- Created unpublished draftRelease461394849; three local fallback assets confirmed uploaded (INSTALL, DMG, AI prompt). User then questioned local-vs-Actions build source. **Local fallback publication paused; upload process exited. Do not report Release published.** Task `11-28-devpilot-release-0-1-1` remains in_progress. Need runner account availability, reconcile draft before retry (workflow refuses existingRelease), rerun unchangedtag and verify Actions-built assets before publication. No billing changes, self-hostedrunner, forcedtag or asset overwrite.
+- Evidence: `apps/mac-devpilot/docs/evidence/GitHubRelease-0.1.1/verification.json`. GitHubAPI intermittently EOF/TLS failed; per-command existing localproxy127.0.0.1:7890 and PythonTLS were usable. Do not expose tokens or private snapshots. ToolDockLatest/repo private visibility unchanged.
+
+---
+
 ## 2026-11-28 - Service ports and Chrome shortcuts
 
 - Added configured ports and a visible HTTP(S) root address/Chrome button to DevPilot service cards. The target comes from validated health origin, preserving actual host/scheme/effective port and stripping health paths; additional expected TCP ports are display metadata. No fabricated Colima page or schema migration.

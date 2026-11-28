@@ -1,0 +1,41 @@
+{
+  "command": [
+    "python3",
+    "apps/mac-devpilot/scripts/package-release.py",
+    "--tag",
+    "mac-devpilot-v0.1.1",
+    "--output-dir",
+    "apps/mac-devpilot/build/Release-0.1.1/assets"
+  ],
+  "cwd": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools",
+  "startedAtUTC": "2026-11-28T07:48:55.959666+00:00",
+  "durationSeconds": 19.566,
+  "os": "26.6.2",
+  "arch": "arm64",
+  "exitCode": 0,
+  "result": "PASS",
+  "outputFile": "apps/mac-devpilot/build/Release-0.1.1/package.txt",
+  "outputSHA256": "f67fbdef37f75c5d4d7cc86ca272e12448c7a308f1cd7a273e83d53566823f65",
+  "outputTail": [
+    "    \"INSTALL.md\",",
+    "    \"MacDevPilot-Service-Configuration-AI-Prompt.md\",",
+    "    \"MacDevPilot.app\",",
+    "    \"SERVICE-CATALOG.md\",",
+    "    \"SMART-BREAK.md\",",
+    "    \"devpilot.example.yaml\"",
+    "  ],",
+    "  \"dmg\": {",
+    "    \"file\": \"MacDevPilot-0.1.1-macos-universal.dmg\",",
+    "    \"sha256\": \"0306999ce93007f6c60105a2f6c27f609bc0726c768cf64376232387e79f0c7f\"",
+    "  },",
+    "  \"verification\": {",
+    "    \"signature\": true,",
+    "    \"universalArchitectures\": true,",
+    "    \"helperRefusesUnsupportedRequests\": true,",
+    "    \"dmgReadOnlyMount\": true,",
+    "    \"mountedPayloadMatchesSource\": true,",
+    "    \"appLaunched\": false",
+    "  }",
+    "}"
+  ]
+}
