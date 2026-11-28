@@ -1,0 +1,28 @@
+schema_version: 1
+module_path: agent_skills
+title: Trellis 多代理技能与平台钩子配置
+scope:
+    - .agents/
+    - .claude/
+    - .codex/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 5eb7cda6-3f98-40be-bebb-1ade7a4955d5
+kk_ordinal: 5
+kk_cards:
+    architecture_design:
+        id: 7a98d7a0-12d6-463c-8958-90a2bbb13d10
+        title: Trellis 多代理技能与平台钩子配置
+    coding_conventions:
+        id: 7b6c77fa-8386-4554-8a82-3911c94c63ab
+        title: Trellis 多代理技能与平台钩子配置
+    overview:
+        id: 8f4ea3d2-bc43-491b-9297-3299ff512c29
+        title: Trellis 多代理技能与平台钩子配置
+    tech_stack:
+        id: 2346530e-0294-4bfb-931f-d38f3cdc99f0
+        title: Trellis 多代理技能与平台钩子配置
+    unique_setup_and_commands:
+        id: 9c86e176-84b2-4d50-969b-083409fcbfd8
+        title: Trellis 多代理技能与平台钩子配置

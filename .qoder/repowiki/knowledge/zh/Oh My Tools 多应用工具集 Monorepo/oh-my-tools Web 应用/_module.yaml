@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app
+title: oh-my-tools Web 应用
+scope:
+    - apps/web/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 1b3e91da-b1bb-4046-9cfa-785f2ff192e9
+kk_cards:
+    architecture_design:
+        id: b11f81a3-273a-4149-84e8-48df210b0acf
+        title: oh-my-tools Web 应用
+    coding_conventions:
+        id: cf5e2f5d-aa63-435c-8f66-b57298c176c9
+        title: oh-my-tools Web 应用
+    overview:
+        id: 5d0dac20-7197-448d-9111-e6174a635bf8
+        title: oh-my-tools Web 应用
+    tech_stack:
+        id: ba96af8e-7744-43c2-be53-5e6f4bb3dbbe
+        title: oh-my-tools Web 应用
+    unique_setup_and_commands:
+        id: d3f08543-79ed-488f-b834-0c595f4912f1
+        title: oh-my-tools Web 应用

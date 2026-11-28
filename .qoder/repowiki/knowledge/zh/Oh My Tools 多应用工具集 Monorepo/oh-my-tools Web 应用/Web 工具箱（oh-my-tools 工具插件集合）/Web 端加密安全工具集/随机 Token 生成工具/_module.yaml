@@ -1,0 +1,23 @@
+schema_version: 1
+module_path: web_app/tools/crypto_security/token_generator
+title: 随机 Token 生成工具
+scope:
+    - apps/web/src/tools/token-generator/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 8962f7ec-9d35-4214-ae2c-07ab07c5b2a7
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: d80f34d9-cabf-4d28-b8d7-d18a1ccf423f
+        title: 随机 Token 生成工具
+    coding_conventions:
+        id: 86f87f8d-eba4-4229-8865-c8f2fc8baef9
+        title: 随机 Token 生成工具
+    overview:
+        id: 103e1a28-f4e6-43f8-bc64-9c31f73108bd
+        title: 随机 Token 生成工具
+    tech_stack:
+        id: 5908daa5-d36b-47c7-900e-2f96fe4b49d8
+        title: 随机 Token 生成工具

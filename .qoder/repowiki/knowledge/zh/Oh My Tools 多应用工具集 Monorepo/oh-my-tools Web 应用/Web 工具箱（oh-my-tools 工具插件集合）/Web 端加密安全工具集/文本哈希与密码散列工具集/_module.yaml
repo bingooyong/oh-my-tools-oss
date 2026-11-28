@@ -1,0 +1,23 @@
+schema_version: 1
+module_path: web_app/tools/crypto_security/hashing_and_passwords
+title: 文本哈希与密码散列工具集
+scope:
+    - apps/web/src/tools/hash-text/
+    - apps/web/src/tools/bcrypt/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: f3ec3ff3-90e0-4573-9cac-d423ae1701b0
+kk_cards:
+    architecture_design:
+        id: dd53aae5-bfa9-4582-8eef-13d22770ca56
+        title: 文本哈希与密码散列工具集
+    coding_conventions:
+        id: 83391f6c-8fc5-4e60-ab72-314849f5b1fb
+        title: 文本哈希与密码散列工具集
+    overview:
+        id: b8e31184-6e34-4a15-bc97-40a5fb4cc0f0
+        title: 文本哈希与密码散列工具集
+    tech_stack:
+        id: 3da235e6-d75b-4d5d-9112-60c335d11a44
+        title: 文本哈希与密码散列工具集

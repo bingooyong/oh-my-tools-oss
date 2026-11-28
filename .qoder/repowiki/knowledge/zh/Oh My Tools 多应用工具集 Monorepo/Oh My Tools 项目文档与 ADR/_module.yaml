@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: documentation
+title: Oh My Tools 项目文档与 ADR
+scope:
+    - docs/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 70e6e075-01d3-420f-a9b5-0bdd10184336
+kk_ordinal: 6
+kk_cards:
+    architecture_design:
+        id: bacbb7a4-702d-43a1-bb89-427214a732cc
+        title: Oh My Tools 项目文档与 ADR
+    coding_conventions:
+        id: 29bffc60-9a42-4395-807d-c8c8b6d3ac00
+        title: Oh My Tools 项目文档与 ADR
+    overview:
+        id: 537ab9fe-d667-489a-832d-cdb884e7e355
+        title: Oh My Tools 项目文档与 ADR
+    tech_stack:
+        id: 062fdccb-584f-40c0-93ff-2c4ea7603814
+        title: Oh My Tools 项目文档与 ADR
+    unique_setup_and_commands:
+        id: 760fc128-8833-4a23-a24e-c51ca1ec01ca
+        title: Oh My Tools 项目文档与 ADR

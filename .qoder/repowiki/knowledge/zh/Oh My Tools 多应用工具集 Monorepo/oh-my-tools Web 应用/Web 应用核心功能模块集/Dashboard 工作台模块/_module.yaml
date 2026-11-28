@@ -1,0 +1,23 @@
+schema_version: 1
+module_path: web_app/core_modules/dashboard
+title: Dashboard 工作台模块
+scope:
+    - apps/web/src/modules/dashboard/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 9b875aa9-6685-4280-8059-34e40edf4be8
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: 1c664361-7e0a-4219-94d8-347c9113ef94
+        title: Dashboard 工作台模块
+    coding_conventions:
+        id: f82aa21d-7085-49d8-9f42-4c1d2267db0f
+        title: Dashboard 工作台模块
+    overview:
+        id: 6976059d-726a-422f-b101-fed04db5b59a
+        title: Dashboard 工作台模块
+    tech_stack:
+        id: 7fdcf4d7-c65a-4ae0-9fab-dabd79bddeab
+        title: Dashboard 工作台模块

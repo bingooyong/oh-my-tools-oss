@@ -1,0 +1,431 @@
+# 知识卡导出索引文件
+schema_version: 1
+locale: zh-CN
+commit: 51dde07e6f21f8f4d739c351172ca13560f42aeb
+branch: main
+exported_at: "2026-11-22T16:31:23Z"
+modules:
+    agent_skills:
+        dir_name: Trellis 多代理技能与平台钩子配置
+        title: Trellis 多代理技能与平台钩子配置
+        scope:
+            - .agents/
+            - .claude/
+            - .codex/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    build_scripts:
+        dir_name: CI_CD 构建与发布脚本
+        title: CI/CD 构建与发布脚本
+        scope:
+            - scripts/
+            - .github/workflows/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    desktop_shell:
+        dir_name: ToolDock Tauri 2 桌面壳
+        title: ToolDock Tauri 2 桌面壳
+        scope:
+            - apps/desktop/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    documentation:
+        dir_name: Oh My Tools 项目文档与 ADR
+        title: Oh My Tools 项目文档与 ADR
+        scope:
+            - docs/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    example_plugins:
+        dir_name: ToolDock 示例插件集
+        title: ToolDock 示例插件集
+        scope:
+            - plugins/examples/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    mac_devpilot:
+        dir_name: Mac DevPilot macOS 菜单栏开发工具
+        title: Mac DevPilot macOS 菜单栏开发工具
+        scope:
+            - apps/mac-devpilot/
+        source_files: []
+        children:
+            - mac_devpilot/app_lifecycle_and_menu_bar_ui
+            - mac_devpilot/build_scripts_and_docs
+            - mac_devpilot/smart_break_detection
+            - mac_devpilot/test_harnesses
+        depends_on: []
+        related_to: []
+    mac_devpilot/app_lifecycle_and_menu_bar_ui:
+        dir_name: MacDevPilot 应用生命周期与菜单栏 UI
+        title: MacDevPilot 应用生命周期与菜单栏 UI
+        scope:
+            - apps/mac-devpilot/Apps/MacDevPilot/MacDevPilotApp.swift
+            - apps/mac-devpilot/Apps/MacDevPilot/BreakOverlayCoordinator.swift
+            - apps/mac-devpilot/Apps/MacDevPilot/ServiceMenuView.swift
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    mac_devpilot/build_scripts_and_docs:
+        dir_name: Mac DevPilot 构建脚本与可复现证据
+        title: Mac DevPilot 构建脚本与可复现证据
+        scope:
+            - apps/mac-devpilot/scripts/
+            - apps/mac-devpilot/docs/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    mac_devpilot/smart_break_detection:
+        dir_name: 智能休息控制与检测
+        title: 智能休息控制与检测
+        scope:
+            - apps/mac-devpilot/Apps/MacDevPilot/SmartBreakController.swift
+            - apps/mac-devpilot/Apps/MacDevPilot/SmartBreakDetectors.swift
+            - apps/mac-devpilot/Apps/MacDevPilot/SmartBreakViews.swift
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    mac_devpilot/test_harnesses:
+        dir_name: MacDevPilot 原生与 UI 测试夹具
+        title: MacDevPilot 原生与 UI 测试夹具
+        scope:
+            - apps/mac-devpilot/Tests/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    plugin_sdk:
+        dir_name: ToolDock 插件 SDK
+        title: ToolDock 插件 SDK
+        scope:
+            - packages/plugin-sdk/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    root:
+        dir_name: Oh My Tools 多应用工具集 Monorepo
+        title: Oh My Tools 多应用工具集 Monorepo
+        scope:
+            - README.md
+            - AGENTS.md
+            - HANDOFF.md
+            - package.json
+            - pnpm-workspace.yaml
+            - pnpm-lock.yaml
+            - .npmrc
+        source_files: []
+        children:
+            - agent_skills
+            - build_scripts
+            - desktop_shell
+            - documentation
+            - example_plugins
+            - mac_devpilot
+            - plugin_sdk
+            - web_app
+        depends_on: []
+        related_to: []
+    web_app:
+        dir_name: oh-my-tools Web 应用
+        title: oh-my-tools Web 应用
+        scope:
+            - apps/web/
+        source_files: []
+        children:
+            - web_app/composables_and_utils
+            - web_app/core_modules
+            - web_app/page_routes_and_layouts
+            - web_app/plugins_and_app_shell
+            - web_app/shared_ui_components
+            - web_app/tool_registry
+            - web_app/tools
+        depends_on: []
+        related_to: []
+    web_app/composables_and_utils:
+        dir_name: Vue Composables、全局 Store 与纯工具函数库
+        title: Vue Composables、全局 Store 与纯工具函数库
+        scope:
+            - apps/web/src/composable/
+            - apps/web/src/utils/
+            - apps/web/src/stores/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/core_modules:
+        dir_name: Web 应用核心功能模块集
+        title: Web 应用核心功能模块集
+        scope:
+            - apps/web/src/modules/
+        source_files: []
+        children:
+            - web_app/core_modules/command_palette
+            - web_app/core_modules/dashboard
+            - web_app/core_modules/utilities
+        depends_on: []
+        related_to: []
+    web_app/core_modules/command_palette:
+        dir_name: Alfred 风格命令面板与工作流
+        title: Alfred 风格命令面板与工作流
+        scope:
+            - apps/web/src/modules/command-palette/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/core_modules/dashboard:
+        dir_name: Dashboard 工作台模块
+        title: Dashboard 工作台模块
+        scope:
+            - apps/web/src/modules/dashboard/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/core_modules/utilities:
+        dir_name: 通用工具与跨模块支撑
+        title: 通用工具与跨模块支撑
+        scope:
+            - apps/web/src/modules/i18n/
+            - apps/web/src/modules/quick-panel/
+            - apps/web/src/modules/shared/
+            - apps/web/src/modules/tracker/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/page_routes_and_layouts:
+        dir_name: 页面路由与布局层
+        title: 页面路由与布局层
+        scope:
+            - apps/web/src/pages/
+            - apps/web/src/layouts/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/plugins_and_app_shell:
+        dir_name: Web 应用启动与插件容器
+        title: Web 应用启动与插件容器
+        scope:
+            - apps/web/src/plugins/
+            - apps/web/src/App.vue
+            - apps/web/src/main.ts
+            - apps/web/src/router.ts
+            - apps/web/src/config.ts
+            - apps/web/src/themes.ts
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/shared_ui_components:
+        dir_name: 共享 UI 组件库与业务页面组件
+        title: 共享 UI 组件库与业务页面组件
+        scope:
+            - apps/web/src/components/
+            - apps/web/src/ui/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tool_registry:
+        dir_name: 工具注册表与工具状态管理
+        title: 工具注册表与工具状态管理
+        scope:
+            - apps/web/src/tools/registry/
+            - apps/web/src/tools/tool.ts
+            - apps/web/src/tools/tools.store.ts
+            - apps/web/src/tools/tools.types.ts
+            - apps/web/src/tools/recent-tools.ts
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools:
+        dir_name: Web 工具箱（oh-my-tools 工具插件集合）
+        title: Web 工具箱（oh-my-tools 工具插件集合）
+        scope:
+            - apps/web/src/tools/
+        source_files: []
+        children:
+            - web_app/tools/converters
+            - web_app/tools/crypto_security
+            - web_app/tools/data_validators
+            - web_app/tools/development_tools
+            - web_app/tools/math_calculators
+            - web_app/tools/measurement_timing
+            - web_app/tools/media_image
+            - web_app/tools/network_ip
+            - web_app/tools/registry_and_runtime
+            - web_app/tools/shared_files
+            - web_app/tools/text_manipulation
+            - web_app/tools/web_utilities
+        depends_on: []
+        related_to: []
+    web_app/tools/converters:
+        dir_name: 数字与日期格式转换工具集
+        title: 数字与日期格式转换工具集
+        scope:
+            - apps/web/src/tools/date-time-converter/
+            - apps/web/src/tools/integer-base-converter/
+            - apps/web/src/tools/roman-numeral-converter/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/crypto_security:
+        dir_name: Web 端加密安全工具集
+        title: Web 端加密安全工具集
+        scope:
+            - apps/web/src/tools/token-generator/
+            - apps/web/src/tools/hash-text/
+            - apps/web/src/tools/bcrypt/
+        source_files: []
+        children:
+            - web_app/tools/crypto_security/hashing_and_passwords
+            - web_app/tools/crypto_security/token_generator
+        depends_on: []
+        related_to: []
+    web_app/tools/crypto_security/hashing_and_passwords:
+        dir_name: 文本哈希与密码散列工具集
+        title: 文本哈希与密码散列工具集
+        scope:
+            - apps/web/src/tools/hash-text/
+            - apps/web/src/tools/bcrypt/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/crypto_security/token_generator:
+        dir_name: 随机 Token 生成工具
+        title: 随机 Token 生成工具
+        scope:
+            - apps/web/src/tools/token-generator/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/data_validators:
+        dir_name: Web 工具集：电话号码、IBAN 与 MAC 地址处理
+        title: Web 工具集：电话号码、IBAN 与 MAC 地址处理
+        scope:
+            - apps/web/src/tools/phone-parser-and-formatter/
+            - apps/web/src/tools/iban-validator-and-parser/
+            - apps/web/src/tools/mac-address-generator/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/development_tools:
+        dir_name: 开发工具集（Git 备忘录、随机端口生成器、Crontab 表达式生成器）
+        title: 开发工具集（Git 备忘录、随机端口生成器、Crontab 表达式生成器）
+        scope:
+            - apps/web/src/tools/git-memo/
+            - apps/web/src/tools/random-port-generator/
+            - apps/web/src/tools/crontab-generator/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/math_calculators:
+        dir_name: 数学计算工具集
+        title: 数学计算工具集
+        scope:
+            - apps/web/src/tools/math-evaluator/
+            - apps/web/src/tools/eta-calculator/
+            - apps/web/src/tools/percentage-calculator/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/measurement_timing:
+        dir_name: 计时与基准测试工具集
+        title: 计时与基准测试工具集
+        scope:
+            - apps/web/src/tools/chronometer/
+            - apps/web/src/tools/temperature-converter/
+            - apps/web/src/tools/benchmark-builder/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/media_image:
+        dir_name: 媒体与二维码工具集
+        title: 媒体与二维码工具集
+        scope:
+            - apps/web/src/tools/qr-code-generator/
+            - apps/web/src/tools/wifi-qr-code-generator/
+            - apps/web/src/tools/svg-placeholder-generator/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/network_ip:
+        dir_name: IPv4 网络工具集
+        title: IPv4 网络工具集
+        scope:
+            - apps/web/src/tools/ipv4-subnet-calculator/
+            - apps/web/src/tools/ipv4-address-converter/
+            - apps/web/src/tools/ipv4-range-expander/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/registry_and_runtime:
+        dir_name: 工具注册表与运行时元数据
+        title: 工具注册表与运行时元数据
+        scope:
+            - apps/web/src/tools/registry/
+            - apps/web/src/tools/tool.ts
+            - apps/web/src/tools/tools.store.ts
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/shared_files:
+        dir_name: 工具注册与分类目录
+        title: 工具注册与分类目录
+        scope:
+            - apps/web/src/tools/index.ts
+            - apps/web/src/tools/recent-tools.ts
+            - apps/web/src/tools/tools.types.ts
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/text_manipulation:
+        dir_name: 文本工具集（Lorem Ipsum、文本统计、Emoji 选择器）
+        title: 文本工具集（Lorem Ipsum、文本统计、Emoji 选择器）
+        scope:
+            - apps/web/src/tools/lorem-ipsum-generator/
+            - apps/web/src/tools/text-statistics/
+            - apps/web/src/tools/emoji-picker/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_app/tools/web_utilities:
+        dir_name: Web URL 与 HTML 工具集
+        title: Web URL 与 HTML 工具集
+        scope:
+            - apps/web/src/tools/url-encoder/
+            - apps/web/src/tools/html-entities/
+            - apps/web/src/tools/url-parser/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []

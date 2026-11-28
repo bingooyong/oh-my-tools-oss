@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app/tools/web_utilities
+title: Web URL 与 HTML 工具集
+scope:
+    - apps/web/src/tools/url-encoder/
+    - apps/web/src/tools/html-entities/
+    - apps/web/src/tools/url-parser/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: d56e0bc7-82a2-4f94-97b5-c7cbc54f6970
+kk_ordinal: 3
+kk_cards:
+    architecture_design:
+        id: 8bf81412-eafd-4030-9297-8d5d3347fa24
+        title: Web URL 与 HTML 工具集
+    coding_conventions:
+        id: 543bea6f-a32c-4cb8-b5f0-12bd4ba956a2
+        title: Web URL 与 HTML 工具集
+    overview:
+        id: ac1a6529-b99f-474e-a454-bba3db22df7a
+        title: Web URL 与 HTML 工具集
+    tech_stack:
+        id: 01840b26-d631-45e8-b58f-b8da9b4b184f
+        title: Web URL 与 HTML 工具集

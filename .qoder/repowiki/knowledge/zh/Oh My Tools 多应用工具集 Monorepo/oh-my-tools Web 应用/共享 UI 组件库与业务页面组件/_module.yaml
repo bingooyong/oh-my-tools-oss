@@ -1,0 +1,23 @@
+schema_version: 1
+module_path: web_app/shared_ui_components
+title: 共享 UI 组件库与业务页面组件
+scope:
+    - apps/web/src/components/
+    - apps/web/src/ui/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 0e0a1ae8-2a16-44da-9714-ecfcf9583db4
+kk_cards:
+    architecture_design:
+        id: e19221ab-261b-4fbd-b5f0-06d8f0882147
+        title: 共享 UI 组件库与业务页面组件
+    coding_conventions:
+        id: 20b403f5-a1a1-45b6-bb6f-5d1e1ed8f7b6
+        title: 共享 UI 组件库与业务页面组件
+    overview:
+        id: 448bc6ab-98f8-4cca-9522-5a102a722371
+        title: 共享 UI 组件库与业务页面组件
+    tech_stack:
+        id: 25225109-e120-40af-990a-1a900a323e70
+        title: 共享 UI 组件库与业务页面组件

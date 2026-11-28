@@ -121,7 +121,7 @@ WorkBuddy 连接器市场官方开发文档（open.workbuddy.cn/docs/connector�
 
 **OAuth 细分**：
 - **动态注册（mcp_oauth）**：WorkBuddy 云端通过 DCR（RFC 7591）自动注册客户端。需实现 `/.well-known/oauth-protected-resource`、`/.well-known/oauth-authorization-server`、`/oauth/register`、`/oauth/authorize`（支持 PKCE S256）、`/oauth/token` 五个端点
-- **预注册（oauth2_code）**：直接提供 client_id/secret/授权端点/Token 端点，WorkBuddy 云端预注册。回调域名需命中白名单（*.workbuddy.cn / *.codebuddy.cn / *.workbuddy.ai / copilot.tencent.com 等），client_name 为 CodeBuddy 或 WorkBuddy
+- **预注册（oauth2_code）**：直接提供 client_id/secret/授权端点/Token 端点，WorkBuddy 云端预注册。回调域名需命中白名单（*.workbuddy.cn / *.codebuddy.cn / *.workbuddy.ai / copilot.tencent.com 等），client_name 为 WorkBuddy Connector 和 CodeBuddy（2026-11-23 官方文档更新，旧版为 CodeBuddy/WorkBuddy）
 
 **mcp.json 字段速查**：
 

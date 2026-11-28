@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app/tools/text_manipulation
+title: 文本工具集（Lorem Ipsum、文本统计、Emoji 选择器）
+scope:
+    - apps/web/src/tools/lorem-ipsum-generator/
+    - apps/web/src/tools/text-statistics/
+    - apps/web/src/tools/emoji-picker/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: f34393d7-d586-4900-a449-79c37312f5d1
+kk_ordinal: 9
+kk_cards:
+    architecture_design:
+        id: 78042468-f754-4f96-a8d4-2a4df39b0f25
+        title: 文本工具集（Lorem Ipsum、文本统计、Emoji 选择器）
+    coding_conventions:
+        id: c2fbb90d-0a96-41f7-ae7a-366241598427
+        title: 文本工具集（Lorem Ipsum、文本统计、Emoji 选择器）
+    overview:
+        id: 1cc31d08-650a-4941-9457-cfe92366c070
+        title: 文本工具集（Lorem Ipsum、文本统计、Emoji 选择器）
+    tech_stack:
+        id: 5949d850-f47a-4837-95e4-4a18d9085819
+        title: 文本工具集（Lorem Ipsum、文本统计、Emoji 选择器）

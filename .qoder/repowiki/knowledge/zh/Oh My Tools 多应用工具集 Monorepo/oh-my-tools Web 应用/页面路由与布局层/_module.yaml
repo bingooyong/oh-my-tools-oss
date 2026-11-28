@@ -1,0 +1,24 @@
+schema_version: 1
+module_path: web_app/page_routes_and_layouts
+title: 页面路由与布局层
+scope:
+    - apps/web/src/pages/
+    - apps/web/src/layouts/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 941c6803-9b96-4eed-ac1c-40fa1c8645ec
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: 2ae305d2-f914-45c4-896d-5ef799f1dd45
+        title: 页面路由与布局层
+    coding_conventions:
+        id: 9948eb13-6a0e-4bbd-854b-ebf55541a25a
+        title: 页面路由与布局层
+    overview:
+        id: 6ae5b75f-2702-49f5-a94f-3b32f39d0b7a
+        title: 页面路由与布局层
+    tech_stack:
+        id: 272f169d-05ca-49ec-ae2c-37dabc6f1654
+        title: 页面路由与布局层

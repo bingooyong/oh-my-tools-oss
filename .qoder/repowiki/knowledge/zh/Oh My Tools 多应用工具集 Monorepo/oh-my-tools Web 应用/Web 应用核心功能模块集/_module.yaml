@@ -1,0 +1,23 @@
+schema_version: 1
+module_path: web_app/core_modules
+title: Web 应用核心功能模块集
+scope:
+    - apps/web/src/modules/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 36720620-35fd-40a2-aa19-807ba63666f3
+kk_ordinal: 2
+kk_cards:
+    architecture_design:
+        id: 0b8f1ec0-6636-4516-9fbf-59bf15457fdd
+        title: Web 应用核心功能模块集
+    coding_conventions:
+        id: 369a11c8-87b8-45c4-bacb-2a7e61daedb0
+        title: Web 应用核心功能模块集
+    overview:
+        id: 542d2ca1-d721-42a4-b455-0f4b720a57b2
+        title: Web 应用核心功能模块集
+    tech_stack:
+        id: c3377e3f-3460-48e5-aee8-14f8c623a1f0
+        title: Web 应用核心功能模块集

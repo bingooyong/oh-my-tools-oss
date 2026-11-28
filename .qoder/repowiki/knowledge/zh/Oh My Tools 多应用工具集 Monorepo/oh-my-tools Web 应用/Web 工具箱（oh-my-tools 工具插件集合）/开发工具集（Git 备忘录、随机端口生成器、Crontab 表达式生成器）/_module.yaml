@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app/tools/development_tools
+title: 开发工具集（Git 备忘录、随机端口生成器、Crontab 表达式生成器）
+scope:
+    - apps/web/src/tools/git-memo/
+    - apps/web/src/tools/random-port-generator/
+    - apps/web/src/tools/crontab-generator/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: f3639398-d186-4ce8-b0fa-42f3a654f602
+kk_ordinal: 5
+kk_cards:
+    architecture_design:
+        id: e904c713-3dda-4b78-9676-4344cc6c8eaa
+        title: 开发工具集（Git 备忘录、随机端口生成器、Crontab 表达式生成器）
+    coding_conventions:
+        id: 3c4471a8-7d63-4dce-9f23-6fb30da6fb6b
+        title: 开发工具集（Git 备忘录、随机端口生成器、Crontab 表达式生成器）
+    overview:
+        id: 9a5156a3-78d8-4296-af15-346b56847c46
+        title: 开发工具集（Git 备忘录、随机端口生成器、Crontab 表达式生成器）
+    tech_stack:
+        id: 7fd37424-5feb-4cd1-923e-55cbc68f686a
+        title: 开发工具集（Git 备忘录、随机端口生成器、Crontab 表达式生成器）

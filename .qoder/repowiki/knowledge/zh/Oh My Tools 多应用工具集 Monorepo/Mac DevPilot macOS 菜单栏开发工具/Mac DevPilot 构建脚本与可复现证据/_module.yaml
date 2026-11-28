@@ -1,0 +1,27 @@
+schema_version: 1
+module_path: mac_devpilot/build_scripts_and_docs
+title: Mac DevPilot 构建脚本与可复现证据
+scope:
+    - apps/mac-devpilot/scripts/
+    - apps/mac-devpilot/docs/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 9e1a0270-c6a3-42a1-b813-80687bb3c03c
+kk_ordinal: 3
+kk_cards:
+    architecture_design:
+        id: 9e60ba2d-fb60-4cd9-8be3-e7fd02c117bc
+        title: Mac DevPilot 构建脚本与可复现证据
+    coding_conventions:
+        id: d1028ca7-bf38-4883-acc8-053d69e4a136
+        title: Mac DevPilot 构建脚本与可复现证据
+    overview:
+        id: 79a97c79-90b9-49ec-9128-a79b480c9a82
+        title: Mac DevPilot 构建脚本与可复现证据
+    tech_stack:
+        id: a0940e89-882f-433a-870c-9710e6a19a38
+        title: Mac DevPilot 构建脚本与可复现证据
+    unique_setup_and_commands:
+        id: e2bd54b8-3a0f-4535-b423-a1d9df93fde9
+        title: Mac DevPilot 构建脚本与可复现证据

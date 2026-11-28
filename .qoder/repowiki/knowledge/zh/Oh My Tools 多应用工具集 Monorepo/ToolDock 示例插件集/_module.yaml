@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: example_plugins
+title: ToolDock 示例插件集
+scope:
+    - plugins/examples/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 6cb5003f-6dba-476a-b637-4b8c087c67a0
+kk_ordinal: 4
+kk_cards:
+    architecture_design:
+        id: 6a09a87f-2f28-4c37-9490-38002841cefa
+        title: ToolDock 示例插件集
+    coding_conventions:
+        id: 909e8b2b-25a7-4332-8cc5-41d51f063646
+        title: ToolDock 示例插件集
+    overview:
+        id: e2760dac-2625-4174-b066-4b28878fb700
+        title: ToolDock 示例插件集
+    tech_stack:
+        id: 2174e0b7-570a-4afa-835f-c1a0802b0c60
+        title: ToolDock 示例插件集
+    unique_setup_and_commands:
+        id: cb2c13ac-2397-4b40-bd58-b2a60ef9ed1b
+        title: ToolDock 示例插件集

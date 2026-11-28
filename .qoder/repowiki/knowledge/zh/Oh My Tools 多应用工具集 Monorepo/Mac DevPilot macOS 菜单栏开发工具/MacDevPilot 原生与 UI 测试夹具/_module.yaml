@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: mac_devpilot/test_harnesses
+title: MacDevPilot 原生与 UI 测试夹具
+scope:
+    - apps/mac-devpilot/Tests/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 1e36fe51-c89d-45d6-8a12-eafc25b1fab0
+kk_ordinal: 2
+kk_cards:
+    architecture_design:
+        id: f4769301-5b7e-4cdd-8244-c502d1acf5b0
+        title: MacDevPilot 原生与 UI 测试夹具
+    coding_conventions:
+        id: edc6ea60-ce8f-419b-8987-a24e227aa5ca
+        title: MacDevPilot 原生与 UI 测试夹具
+    overview:
+        id: ca4b29d0-6aac-48a2-87f3-6376b00d3856
+        title: MacDevPilot 原生与 UI 测试夹具
+    tech_stack:
+        id: 87766c34-93ce-4f02-9a95-5e62b1085c28
+        title: MacDevPilot 原生与 UI 测试夹具
+    unique_setup_and_commands:
+        id: ccb0c6a2-c819-46f7-8ab3-d71ae08d5659
+        title: MacDevPilot 原生与 UI 测试夹具

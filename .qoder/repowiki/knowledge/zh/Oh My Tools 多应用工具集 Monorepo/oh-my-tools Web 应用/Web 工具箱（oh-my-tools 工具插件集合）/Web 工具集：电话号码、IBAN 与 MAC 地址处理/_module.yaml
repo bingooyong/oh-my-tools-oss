@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app/tools/data_validators
+title: Web 工具集：电话号码、IBAN 与 MAC 地址处理
+scope:
+    - apps/web/src/tools/phone-parser-and-formatter/
+    - apps/web/src/tools/iban-validator-and-parser/
+    - apps/web/src/tools/mac-address-generator/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 4a9686c0-63c2-4054-9fec-714ae5b89684
+kk_ordinal: 10
+kk_cards:
+    architecture_design:
+        id: 40ba308b-0e85-47e8-92bb-4bcc5d0c47cf
+        title: Web 工具集：电话号码、IBAN 与 MAC 地址处理
+    coding_conventions:
+        id: 46627108-b883-4dcb-ab66-16e10a1eca2c
+        title: Web 工具集：电话号码、IBAN 与 MAC 地址处理
+    overview:
+        id: 52addfae-90d4-4a4d-85bd-96770c224afe
+        title: Web 工具集：电话号码、IBAN 与 MAC 地址处理
+    tech_stack:
+        id: 7d0ed7da-9877-4d01-94e3-ee7b47379dc8
+        title: Web 工具集：电话号码、IBAN 与 MAC 地址处理

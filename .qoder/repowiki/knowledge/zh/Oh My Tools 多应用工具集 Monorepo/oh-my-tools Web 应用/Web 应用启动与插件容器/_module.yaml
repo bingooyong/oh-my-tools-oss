@@ -1,0 +1,31 @@
+schema_version: 1
+module_path: web_app/plugins_and_app_shell
+title: Web 应用启动与插件容器
+scope:
+    - apps/web/src/plugins/
+    - apps/web/src/App.vue
+    - apps/web/src/main.ts
+    - apps/web/src/router.ts
+    - apps/web/src/config.ts
+    - apps/web/src/themes.ts
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 80b75e4f-40da-4059-8ec5-2eb5e3c8cc41
+kk_ordinal: 6
+kk_cards:
+    architecture_design:
+        id: 436c849e-0502-4bfe-a456-d86a76effe77
+        title: Web 应用启动与插件容器
+    coding_conventions:
+        id: a8a2f0ec-fa56-4cea-b8ac-fcc68190fa01
+        title: Web 应用启动与插件容器
+    overview:
+        id: a3784fb5-9e31-46a6-a5e3-47d4567311c3
+        title: Web 应用启动与插件容器
+    tech_stack:
+        id: 580ccb0c-35d8-421c-bd39-b1c38e760622
+        title: Web 应用启动与插件容器
+    unique_setup_and_commands:
+        id: 547d3211-0c23-47c4-8c35-e7931151cd13
+        title: Web 应用启动与插件容器

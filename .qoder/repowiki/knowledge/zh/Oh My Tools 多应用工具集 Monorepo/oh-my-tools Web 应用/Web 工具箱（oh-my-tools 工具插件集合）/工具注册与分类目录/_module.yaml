@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_app/tools/shared_files
+title: 工具注册与分类目录
+scope:
+    - apps/web/src/tools/index.ts
+    - apps/web/src/tools/recent-tools.ts
+    - apps/web/src/tools/tools.types.ts
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 4044017c-8335-4b1b-94b8-7156e7ef101a
+kk_ordinal: 11
+kk_cards:
+    architecture_design:
+        id: 48838be2-0135-48b3-9dab-45ae4733243f
+        title: 工具注册与分类目录
+    coding_conventions:
+        id: b18476cb-9ec0-4ca1-a1d1-22694fe8d592
+        title: 工具注册与分类目录
+    overview:
+        id: 0662541a-be84-4e3d-a769-a09443f399e0
+        title: 工具注册与分类目录
+    tech_stack:
+        id: 8127af66-503d-4169-8697-39c677b8cbb6
+        title: 工具注册与分类目录

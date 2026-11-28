@@ -1,0 +1,23 @@
+schema_version: 1
+module_path: web_app/tools
+title: Web 工具箱（oh-my-tools 工具插件集合）
+scope:
+    - apps/web/src/tools/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: d40681f6-46e1-4a61-9236-c6a7e58216fd
+kk_ordinal: 4
+kk_cards:
+    architecture_design:
+        id: bb36f7c0-5f8b-4f75-b481-85095de7326a
+        title: Web 工具箱（oh-my-tools 工具插件集合）
+    coding_conventions:
+        id: e7922460-2852-4b5a-9539-150456d37b94
+        title: Web 工具箱（oh-my-tools 工具插件集合）
+    overview:
+        id: 211587f5-d293-4992-8449-044ad1b3f31f
+        title: Web 工具箱（oh-my-tools 工具插件集合）
+    tech_stack:
+        id: 76565cd9-7742-48a6-bbe3-1f0b23023c35
+        title: Web 工具箱（oh-my-tools 工具插件集合）

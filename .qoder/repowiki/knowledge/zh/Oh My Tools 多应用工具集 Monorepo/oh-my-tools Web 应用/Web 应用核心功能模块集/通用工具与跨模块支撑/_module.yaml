@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: web_app/core_modules/utilities
+title: 通用工具与跨模块支撑
+scope:
+    - apps/web/src/modules/i18n/
+    - apps/web/src/modules/quick-panel/
+    - apps/web/src/modules/shared/
+    - apps/web/src/modules/tracker/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 2d8ad804-1053-4b49-a401-4e130de77bda
+kk_ordinal: 2
+kk_cards:
+    architecture_design:
+        id: 4e9c4c45-4115-4add-a2cf-257a95e5a5ac
+        title: 通用工具与跨模块支撑
+    coding_conventions:
+        id: 819dfeea-0e72-4a64-9742-8a7ab7ab6baa
+        title: 通用工具与跨模块支撑
+    overview:
+        id: 8e5d05c4-7bc6-49f4-ab9a-000bc76f3626
+        title: 通用工具与跨模块支撑
+    tech_stack:
+        id: 327cf345-c1a2-4043-9a07-fbefe34e258e
+        title: 通用工具与跨模块支撑
