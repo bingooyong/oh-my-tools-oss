@@ -564,3 +564,60 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 ### Status
 
 [OK] **Completed**
+
+
+## Session 18: MacDevPilot Alfred 风格剪贴板与本地安装
+<!-- trellis-session: v=2 fp=239634a7579a8661 -->
+
+**Date**: 2026-12-04
+**Task**: MacDevPilot Alfred 风格剪贴板与本地安装
+**Package**: mac-devpilot
+**Branch**: `main`
+
+### Summary
+
+参照 Alfred 实现剪贴板分栏预览、图片采集与类型筛选，升级 SQLite schema v2，构建打包并原子安装到 /Applications，实测文本与图片入库。
+
+### Main Changes
+
+### Main Changes
+
+- 将剪贴板历史面板改为 Alfred 风格分栏：左侧可搜索、可按全部／文本／图片筛选的列表，右侧显示选中项的图片或全文预览及来源、时间、尺寸元数据，并新增 ⌘1–⌘9 快速复制。
+- 采集链路新增图片分支：判定 `ClipboardCaptureKind`（文本／图片），拒绝 Finder 文件图标复制、RTFD 与 PDF，PNG／TIFF／JPEG 规范化为 PNG 并施加原始读取、正文、边长与像素上限。
+- Core 仓储与私有 SQLite 升级为 schema v2，文本与图片分容器量（普通文本 500 条／8 MiB，普通图片 100 条／64 MiB，固定项 50 条），v1 → v2 在单事务内迁移并保留既有行。
+- 偏好新增 `captureImages`（默认开启，旧 v1 负载缺省时向后兼容），设置界面同步暴露图片开关与新的采集状态文案。
+- 从 `main` 构建通用 Release，打包并摘要校验后以「校验来源 → 正常退出旧实例 → 原子换包 → 启动校验 → 保留回滚包」流程安装到 `/Applications/MacDevPilot.app`。
+
+### Testing
+
+- [OK] Core 全量 568 tests / 51 suites PASS，剪贴板定向 29 tests PASS。
+- [OK] 剪贴板 sampler 夹具 PASS，覆盖 PNG／TIFF 采集与规范化、图片去重、`restoreMarkerType` 回写、自写不重录、Finder 文件图标与 `captureImages` 关闭时先于读字节拒绝。
+- [OK] 原生设置／面板夹具 PASS，覆盖分栏面板、全部／文本／图片筛选、图片与全文预览、⌘1–⌘9 快速复制与选中项锚定。
+- [OK] Debug arm64 构建成功，9 个改动 Swift 文件 `swift-format lint --strict` 通过，`git diff --check` 干净。
+- [OK] 生产安装实测：合成文本 3 秒内入库（20 → 21 条），合成 PNG 入库为 image 行（8×8）；生产库由 `user_version = 1` 升级到 `2`，原有 20 条文本条目保留，目录与文件权限维持 0700／0600。
+- [注意] `verify-native-ui.sh` 退出 65 属预期：UITest 目标按设计 fail closed，不允许触碰真实服务。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 真实全局热键 ⌘1、通用剪贴板权限提示与撤销、跨 App 焦点、中文输入法候选、VoiceOver、睡眠与锁屏，以及 macOS 14／Intel 实机仍需带辅助功能授权的人工会话验证；本次自动化会话缺少该授权，合成按键无法触发 Carbon 全局热键。
+- 文本与图片同处一次复制时按图片入库，文本不单独记录；该优先级由 Core 测试与剪贴板契约固定，若要改为保留文本需同步修改两者。
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `dd680d6` | feat(mac-devpilot): add Alfred-style clipboard preview and image capture |
+| `5d112da` | docs(trellis): record Alfred-style clipboard preview and image contracts |
+| `d13df85` | merge(mac-devpilot): add Alfred-style clipboard preview and image capture |
+| `2a42e52` | docs(trellis): record Alfred-style clipboard scope and live install evidence |
+| `ae6e72f` | docs(trellis): record local install provenance and runtime verification contract |
+| `eff82dc` | docs(trellis): state clipboard text and image classification precedence |
+
+### Status
+
+[OK] **Completed**
