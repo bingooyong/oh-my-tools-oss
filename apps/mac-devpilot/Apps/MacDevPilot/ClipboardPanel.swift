@@ -10,6 +10,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
 
   private let model: ClipboardController
   private let selection = ClipboardPanelSelection()
+  private let imageCache = ClipboardImageCache(limit: 40)
+  private let appCache = ClipboardAppMetadataCache()
   private weak var searchField: NSTextField?
   private weak var previousWindow: NSWindow?
   private var previousApplication: NSRunningApplication?
@@ -37,6 +39,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
     }
     selection.query = ""
     selection.pinnedOnly = false
+    selection.kindFilter = nil
     selection.id = model.entries.first?.id
     selection.didCopy = false
 
@@ -82,14 +85,14 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
 
   private func makePanel() -> ClipboardHistoryPanel {
     let panel = ClipboardHistoryPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 530, height: 465),
+      contentRect: NSRect(x: 0, y: 0, width: 780, height: 520),
       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     panel.title = "剪贴板历史"
     panel.identifier = NSUserInterfaceItemIdentifier("devpilot.clipboard.window")
     panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = true
     panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-    panel.contentMinSize = NSSize(width: 350, height: 270)
+    panel.contentMinSize = NSSize(width: 560, height: 360)
     panel.delegate = self
     panel.handleKey = { [weak self] in self?.handleKey($0) ?? false }
 
@@ -104,7 +107,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
 
     let history = NSHostingView(
       rootView: ClipboardHistoryView(
-        model: model, selection: selection, onCopy: { [weak self] in self?.copySelected() },
+        model: model, selection: selection, imageCache: imageCache, appCache: appCache,
+        onCopy: { [weak self] in self?.copySelected() },
         onFilterChanged: { [weak self] in self?.selectFirstResult() },
         onOpenSettings: { [weak self] in self?.openSettings() }))
     history.translatesAutoresizingMaskIntoConstraints = false
@@ -134,6 +138,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
   private func dismiss(restoringFocus: Bool) {
     copyFeedbackTask?.cancel()
     copyFeedbackTask = nil
+    imageCache.clear()
     guard let panel = window else { return }
     let shouldRestore =
       restoringFocus && panel.isKeyWindow && NSApp.isActive
@@ -155,6 +160,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
     previousWindow = nil
     previousApplication = nil
     selection.query = ""
+    selection.pinnedOnly = false
+    selection.kindFilter = nil
     selection.id = nil
     selection.didCopy = false
   }
@@ -165,7 +172,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
   }
 
   private var results: [ClipboardEntry] {
-    model.filteredEntries(query: selection.query, pinnedOnly: selection.pinnedOnly)
+    model.filteredEntries(
+      query: selection.query, pinnedOnly: selection.pinnedOnly, kind: selection.kindFilter)
   }
 
   private func selectFirstResult() { selection.id = results.first?.id }
@@ -186,6 +194,14 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
       copySelected()
       return true
     }
+    if modifiers == .command, let index = Self.quickCopyIndex(for: event) {
+      let entries = results
+      if index < entries.count {
+        selection.id = entries[index].id
+        if !event.isARepeat { copySelected() }
+      }
+      return true
+    }
     guard modifiers.isEmpty else { return false }
 
     switch event.keyCode {
@@ -200,6 +216,26 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
       return true
     default:
       return false
+    }
+  }
+
+  private static func quickCopyIndex(for event: NSEvent) -> Int? {
+    if let chars = event.charactersIgnoringModifiers, chars.count == 1,
+      let scalar = chars.unicodeScalars.first, (49...57).contains(scalar.value)
+    {
+      return Int(scalar.value - 49)
+    }
+    switch Int(event.keyCode) {
+    case kVK_ANSI_1, kVK_ANSI_Keypad1: return 0
+    case kVK_ANSI_2, kVK_ANSI_Keypad2: return 1
+    case kVK_ANSI_3, kVK_ANSI_Keypad3: return 2
+    case kVK_ANSI_4, kVK_ANSI_Keypad4: return 3
+    case kVK_ANSI_5, kVK_ANSI_Keypad5: return 4
+    case kVK_ANSI_6, kVK_ANSI_Keypad6: return 5
+    case kVK_ANSI_7, kVK_ANSI_Keypad7: return 6
+    case kVK_ANSI_8, kVK_ANSI_Keypad8: return 7
+    case kVK_ANSI_9, kVK_ANSI_Keypad9: return 8
+    default: return nil
     }
   }
 
@@ -251,42 +287,139 @@ private final class ClipboardHistoryPanel: NSPanel {
 private final class ClipboardPanelSelection: ObservableObject {
   @Published var query = ""
   @Published var pinnedOnly = false
+  @Published var kindFilter: ClipboardEntryKind?
   @Published var id: UUID?
   @Published var didCopy = false
+}
+
+@MainActor
+private final class ClipboardImageCache {
+  private let cache = NSCache<NSUUID, NSImage>()
+
+  init(limit: Int = 40) {
+    cache.countLimit = limit
+  }
+
+  func image(for entry: ClipboardEntry) -> NSImage? {
+    guard let clipboardImage = entry.image else { return nil }
+    let key = entry.id as NSUUID
+    if let cached = cache.object(forKey: key) {
+      return cached
+    }
+    guard let decoded = NSImage(data: clipboardImage.pngData) else { return nil }
+    decoded.size = NSSize(width: clipboardImage.pixelWidth, height: clipboardImage.pixelHeight)
+    cache.setObject(decoded, forKey: key)
+    return decoded
+  }
+
+  func clear() {
+    cache.removeAllObjects()
+  }
+}
+
+@MainActor
+private final class ClipboardAppMetadataCache {
+  private let icons = NSCache<NSString, NSImage>()
+  private var names: [String: String] = [:]
+  private var missingBundleIDs: Set<String> = []
+
+  init() {
+    icons.countLimit = 64
+  }
+
+  func icon(for bundleID: String?) -> NSImage? {
+    guard let bundleID = bundleID?.lowercased(), !bundleID.isEmpty else { return nil }
+    let key = bundleID as NSString
+    if let cached = icons.object(forKey: key) { return cached }
+    if missingBundleIDs.contains(bundleID) { return nil }
+    guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+      missingBundleIDs.insert(bundleID)
+      return nil
+    }
+    let icon = NSWorkspace.shared.icon(forFile: appURL.path)
+    icon.size = NSSize(width: 24, height: 24)
+    icons.setObject(icon, forKey: key)
+    if names[bundleID] == nil {
+      let displayName = FileManager.default.displayName(atPath: appURL.path)
+      names[bundleID] =
+        displayName.hasSuffix(".app") ? String(displayName.dropLast(4)) : displayName
+    }
+    return icon
+  }
+
+  func displayName(for bundleID: String?) -> String? {
+    guard let bundleID = bundleID?.lowercased(), !bundleID.isEmpty else { return nil }
+    if let cached = names[bundleID] { return cached }
+    if missingBundleIDs.contains(bundleID) { return nil }
+    _ = icon(for: bundleID)
+    return names[bundleID]
+  }
+}
+
+private enum ClipboardKindFilter: Hashable, CaseIterable {
+  case all, text, image
+
+  var title: String {
+    switch self {
+    case .all: "全部"
+    case .text: "文本"
+    case .image: "图片"
+    }
+  }
+
+  var entryKind: ClipboardEntryKind? {
+    switch self {
+    case .all: nil
+    case .text: .text
+    case .image: .image
+    }
+  }
+
+  init(kind: ClipboardEntryKind?) {
+    switch kind {
+    case nil: self = .all
+    case .text: self = .text
+    case .image: self = .image
+    }
+  }
 }
 
 private struct ClipboardHistoryView: View {
   @ObservedObject var model: ClipboardController
   @ObservedObject var selection: ClipboardPanelSelection
+  let imageCache: ClipboardImageCache
+  let appCache: ClipboardAppMetadataCache
   let onCopy: () -> Void
   let onFilterChanged: () -> Void
   let onOpenSettings: () -> Void
 
   private var entries: [ClipboardEntry] {
-    model.filteredEntries(query: selection.query, pinnedOnly: selection.pinnedOnly)
+    model.filteredEntries(
+      query: selection.query, pinnedOnly: selection.pinnedOnly, kind: selection.kindFilter)
+  }
+
+  private var selectedEntry: ClipboardEntry? {
+    entries.first(where: { $0.id == selection.id }) ?? entries.first
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack {
-        Toggle("只看固定", isOn: $selection.pinnedOnly)
-          .toggleStyle(.checkbox)
-          .accessibilityIdentifier("devpilot.clipboard.pinnedOnly")
-          .onChange(of: selection.pinnedOnly) { _, _ in onFilterChanged() }
-        Spacer()
-        Button("剪贴板设置", action: onOpenSettings)
-          .accessibilityIdentifier("devpilot.clipboard.openSettings")
-      }
-      .padding(.horizontal, 16)
+      filterBar.padding(.horizontal, 16)
 
       if model.captureStatus != .monitoring {
         statusRow.padding(.horizontal, 16)
       }
 
+      Divider()
+
       if entries.isEmpty {
         emptyState
       } else {
-        resultsList
+        HStack(spacing: 0) {
+          resultsList.frame(width: 310)
+          Divider()
+          previewPane.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
       }
 
       Divider()
@@ -301,9 +434,44 @@ private struct ClipboardHistoryView: View {
     }
   }
 
+  private var filterBar: some View {
+    HStack(spacing: 12) {
+      Picker(
+        "类型筛选",
+        selection: Binding(
+          get: { ClipboardKindFilter(kind: selection.kindFilter) },
+          set: { filter in
+            if selection.kindFilter != filter.entryKind {
+              selection.kindFilter = filter.entryKind
+              onFilterChanged()
+            }
+          })
+      ) {
+        ForEach(ClipboardKindFilter.allCases, id: \.self) { filter in
+          Text(filter.title).tag(filter)
+        }
+      }
+      .pickerStyle(.segmented)
+      .labelsHidden()
+      .frame(width: 156)
+      .accessibilityLabel("类型筛选")
+      .accessibilityIdentifier("devpilot.clipboard.kindFilter")
+
+      Toggle("只看固定", isOn: $selection.pinnedOnly)
+        .toggleStyle(.checkbox)
+        .accessibilityIdentifier("devpilot.clipboard.pinnedOnly")
+        .onChange(of: selection.pinnedOnly) { _, _ in onFilterChanged() }
+
+      Spacer()
+
+      Button("剪贴板设置", action: onOpenSettings)
+        .accessibilityIdentifier("devpilot.clipboard.openSettings")
+    }
+  }
+
   private var statusRow: some View {
     HStack {
-      Text(model.captureStatus.message).foregroundStyle(.secondary)
+      Text(model.captureStatusMessage).foregroundStyle(.secondary)
       Spacer(minLength: 4)
       switch model.captureStatus {
       case .paused:
@@ -320,13 +488,13 @@ private struct ClipboardHistoryView: View {
   }
 
   private var emptyState: some View {
-    VStack(spacing: 5) {
-      Text(selection.query.isEmpty && !selection.pinnedOnly ? "还没有剪贴板历史" : "没有匹配的历史")
+    let isUnfiltered =
+      selection.query.isEmpty && !selection.pinnedOnly && selection.kindFilter == nil
+    return VStack(spacing: 5) {
+      Text(isUnfiltered ? "还没有剪贴板历史" : "没有匹配的历史")
         .font(.headline)
-      if selection.query.isEmpty && !selection.pinnedOnly {
-        if model.captureStatus == .disabled {
-          Text("可在设置中启用历史采集。").foregroundStyle(.secondary)
-        }
+      if isUnfiltered, model.captureStatus == .disabled {
+        Text("可在设置中启用历史采集。").foregroundStyle(.secondary)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -336,12 +504,13 @@ private struct ClipboardHistoryView: View {
   private var resultsList: some View {
     ScrollViewReader { reader in
       ScrollView {
-        LazyVStack(alignment: .leading, spacing: 4) {
-          ForEach(entries) { entry in
-            row(entry).id(entry.id)
+        LazyVStack(alignment: .leading, spacing: 3) {
+          ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+            row(entry, index: index).id(entry.id)
           }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
       }
       .onChange(of: selection.id) { _, id in
         if let id { reader.scrollTo(id) }
@@ -350,42 +519,236 @@ private struct ClipboardHistoryView: View {
     }
   }
 
-  private func row(_ entry: ClipboardEntry) -> some View {
+  private func row(_ entry: ClipboardEntry, index: Int) -> some View {
     let isSelected = selection.id == entry.id
     return Button {
       selection.id = entry.id
     } label: {
-      HStack(alignment: .center, spacing: 10) {
-        VStack(alignment: .leading, spacing: 3) {
-          Text(verbatim: String(entry.text.prefix(220)))
-            .lineLimit(2)
-            .foregroundStyle(.primary)
-          HStack(spacing: 6) {
-            Text(entry.copiedAt, style: .relative)
-            if entry.isPersisted {
-              Text("已保存在本机")
-            }
-          }
-          .font(.caption).foregroundStyle(.secondary)
+      HStack(alignment: .center, spacing: 8) {
+        rowSourceIcon(for: entry)
+        if entry.kind == .image {
+          imageRowSummary(for: entry)
+        } else {
+          textRowSummary(for: entry)
         }
         Spacer(minLength: 4)
-        if entry.isPinned {
-          Image(systemName: "pin.fill").foregroundStyle(.secondary).accessibilityLabel("已固定")
+        HStack(spacing: 5) {
+          if entry.isPinned {
+            Image(systemName: "pin.fill")
+              .font(.system(size: 10))
+              .foregroundStyle(.secondary)
+              .accessibilityLabel("已固定")
+          }
+          if isSelected {
+            Text("↩")
+              .font(.system(size: 11, weight: .medium, design: .monospaced))
+              .foregroundStyle(.secondary)
+          } else if index < 9 {
+            Text("⌘\(index + 1)")
+              .font(.system(size: 10, weight: .regular, design: .monospaced))
+              .foregroundStyle(.tertiary)
+          }
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, 10)
-      .padding(.vertical, 7)
+      .padding(.horizontal, 8)
+      .padding(.vertical, 6)
       .contentShape(Rectangle())
       .background(
-        isSelected ? Color.accentColor.opacity(0.16) : .clear,
+        isSelected ? Color.accentColor.opacity(0.18) : .clear,
         in: RoundedRectangle(cornerRadius: 6))
     }
     .buttonStyle(.plain)
+    .simultaneousGesture(
+      TapGesture(count: 2).onEnded {
+        guard !selection.didCopy else { return }
+        selection.id = entry.id
+        onCopy()
+      }
+    )
     .disabled(selection.didCopy)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
-    .accessibilityHint("选中以管理或复制")
+    .accessibilityHint("选中以预览，双击或按回车复制")
     .accessibilityIdentifier("devpilot.clipboard.entry.\(entry.id.uuidString)")
+  }
+
+  @ViewBuilder
+  private func rowSourceIcon(for entry: ClipboardEntry) -> some View {
+    if let appIcon = appCache.icon(for: entry.sourceBundleID) {
+      Image(nsImage: appIcon)
+        .resizable()
+        .interpolation(.high)
+        .frame(width: 20, height: 20)
+    } else {
+      Image(systemName: entry.kind == .image ? "photo" : "doc.text")
+        .font(.system(size: 13))
+        .foregroundStyle(.secondary)
+        .frame(width: 20, height: 20)
+    }
+  }
+
+  private func imageRowSummary(for entry: ClipboardEntry) -> some View {
+    HStack(alignment: .center, spacing: 7) {
+      if let thumbnail = imageCache.image(for: entry) {
+        Image(nsImage: thumbnail)
+          .resizable()
+          .interpolation(.medium)
+          .aspectRatio(contentMode: .fill)
+          .frame(width: 28, height: 22)
+          .clipShape(RoundedRectangle(cornerRadius: 4))
+          .overlay(
+            RoundedRectangle(cornerRadius: 4)
+              .stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
+      }
+      VStack(alignment: .leading, spacing: 2) {
+        Text(verbatim: entry.displayTitle)
+          .font(.system(size: 12, weight: .medium))
+          .lineLimit(1)
+          .foregroundStyle(.primary)
+        rowMetadataSubtitle(for: entry)
+      }
+    }
+  }
+
+  private func textRowSummary(for entry: ClipboardEntry) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(verbatim: String(entry.text.prefix(220)))
+        .lineLimit(2)
+        .foregroundStyle(.primary)
+      rowMetadataSubtitle(for: entry)
+    }
+  }
+
+  private func rowMetadataSubtitle(for entry: ClipboardEntry) -> some View {
+    HStack(spacing: 6) {
+      Text(entry.copiedAt, style: .relative)
+      if entry.isPersisted {
+        Text("已保存在本机")
+      }
+    }
+    .font(.caption)
+    .foregroundStyle(.secondary)
+  }
+
+  @ViewBuilder
+  private var previewPane: some View {
+    if let entry = selectedEntry {
+      VStack(alignment: .leading, spacing: 0) {
+        switch entry.kind {
+        case .image:
+          imagePreviewContent(for: entry)
+        case .text:
+          textPreviewContent(for: entry)
+        }
+        Divider()
+        previewFooter(for: entry)
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+    } else {
+      emptyState
+    }
+  }
+
+  private func imagePreviewContent(for entry: ClipboardEntry) -> some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: 8)
+        .fill(Color(nsColor: .underPageBackgroundColor))
+      if let nsImage = imageCache.image(for: entry) {
+        Image(nsImage: nsImage)
+          .resizable()
+          .interpolation(.high)
+          .aspectRatio(contentMode: .fit)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .padding(12)
+      } else {
+        VStack(spacing: 6) {
+          Image(systemName: "photo")
+            .font(.system(size: 28))
+            .foregroundStyle(.secondary)
+          Text("无法预览图片")
+            .foregroundStyle(.secondary)
+        }
+      }
+    }
+    .overlay(
+      RoundedRectangle(cornerRadius: 8)
+        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+    )
+    .padding(14)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .accessibilityIdentifier("devpilot.clipboard.preview.image")
+  }
+
+  private func textPreviewContent(for entry: ClipboardEntry) -> some View {
+    ScrollView {
+      Text(verbatim: entry.text)
+        .font(.system(size: 13))
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .accessibilityIdentifier("devpilot.clipboard.preview.text")
+  }
+
+  private func previewFooter(for entry: ClipboardEntry) -> some View {
+    let sourceName = appCache.displayName(for: entry.sourceBundleID) ?? entry.sourceBundleID
+    let timestamp = entry.copiedAt.formatted(date: .abbreviated, time: .standard)
+    return VStack(alignment: .leading, spacing: 3) {
+      HStack(spacing: 6) {
+        Text("Copied \(timestamp)")
+        if let sourceName {
+          Text("·")
+          Text(verbatim: sourceName)
+            .lineLimit(1)
+        }
+      }
+      HStack(spacing: 6) {
+        switch entry.kind {
+        case .image:
+          if let image = entry.image {
+            Text("\(image.pixelWidth) × \(image.pixelHeight)")
+            Text("·")
+            Text(ClipboardEntry.formattedByteSize(image.pngData.count))
+            Text("·")
+            Text("PNG")
+          }
+        case .text:
+          Text("\(entry.text.count) 字符")
+          Text("·")
+          Text(ClipboardEntry.formattedByteSize(entry.text.utf8.count))
+          Text("·")
+          Text("\(Self.lineCount(of: entry.text)) 行")
+        }
+        if entry.isPersisted {
+          Text("·")
+          Text("已保存在本机")
+        }
+      }
+    }
+    .font(.caption)
+    .foregroundStyle(.secondary)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 14)
+    .padding(.vertical, 10)
+  }
+
+  private static func lineCount(of text: String) -> Int {
+    guard !text.isEmpty else { return 0 }
+    var lines = 1
+    var previousWasCR = false
+    for byte in text.utf8 {
+      if byte == 0x0A {
+        if !previousWasCR { lines += 1 }
+        previousWasCR = false
+      } else if byte == 0x0D {
+        lines += 1
+        previousWasCR = true
+      } else {
+        previousWasCR = false
+      }
+    }
+    return lines
   }
 
   private var actionRow: some View {
@@ -398,11 +761,11 @@ private struct ClipboardHistoryView: View {
           .foregroundStyle(.orange).lineLimit(2)
           .accessibilityIdentifier("devpilot.clipboard.operationStatus")
       } else {
-        Text("↑↓ 选择  ·  ↩ / ⌘C 复制  ·  Esc 关闭")
+        Text("↑↓ 选择  ·  ↩ / ⌘C / ⌘1-9 复制  ·  Esc 关闭")
           .foregroundStyle(.secondary).lineLimit(1)
       }
       Spacer(minLength: 0)
-      if let entry = entries.first(where: { $0.id == selection.id }) {
+      if let entry = selectedEntry {
         Menu {
           Button(entry.isPinned ? "取消固定" : "固定") {
             Task { await model.setPinned(!entry.isPinned, id: entry.id) }

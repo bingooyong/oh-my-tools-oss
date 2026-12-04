@@ -15,9 +15,9 @@ final class ClipboardDiskStorage {
     "\(databaseName)-journal", "\(databaseName)-wal", "\(databaseName)-shm", databaseName,
   ]
   private static let applicationID = 0x4450_4342
-  private static let databaseLimit = 32 * 1024 * 1024
-  private static let journalLimit = 48 * 1024 * 1024
-  private static let schema = """
+  private static let databaseLimit = 128 * 1024 * 1024
+  private static let journalLimit = 160 * 1024 * 1024
+  private static let schemaV1 = """
     CREATE TABLE clipboard_entry (
       id TEXT PRIMARY KEY NOT NULL,
       body BLOB UNIQUE NOT NULL CHECK(length(body) BETWEEN 1 AND 65536),
@@ -26,6 +26,23 @@ final class ClipboardDiskStorage {
       pinned INTEGER NOT NULL CHECK(pinned IN (0, 1))
     ) STRICT
     """
+  private static let schemaV2 = """
+    CREATE TABLE clipboard_entry (
+      id TEXT PRIMARY KEY NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('text', 'image')),
+      content_hash TEXT UNIQUE NOT NULL CHECK(length(content_hash) = 64),
+      body BLOB NOT NULL CHECK(length(body) BETWEEN 1 AND 10485760),
+      pixel_width INTEGER NOT NULL CHECK(pixel_width >= 0 AND pixel_width <= 16384),
+      pixel_height INTEGER NOT NULL CHECK(pixel_height >= 0 AND pixel_height <= 16384),
+      copied_at REAL NOT NULL,
+      source TEXT CHECK(source IS NULL OR length(source) BETWEEN 1 AND 255),
+      pinned INTEGER NOT NULL CHECK(pinned IN (0, 1))
+    ) STRICT
+    """
+  private static let schemaV2MigrationStaging = schemaV2.replacingOccurrences(
+    of: "CREATE TABLE clipboard_entry (", with: "CREATE TABLE clipboard_entry_v2 (")
+  private static let schemaV2Renamed = schemaV2.replacingOccurrences(
+    of: "CREATE TABLE clipboard_entry (", with: "CREATE TABLE \"clipboard_entry\" (")
 
   private let directory: ClipboardPrivateDirectory
   private let connection: ClipboardSQLiteConnection
@@ -78,11 +95,11 @@ final class ClipboardDiskStorage {
     if isNew {
       try connection.transaction {
         try connection.execute("PRAGMA application_id = \(Self.applicationID)")
-        try connection.execute("PRAGMA user_version = 1")
-        try connection.execute(Self.schema)
+        try connection.execute("PRAGMA user_version = 2")
+        try connection.execute(Self.schemaV2)
       }
     }
-    try validateSchema()
+    let schemaVersion = try validateSchema()
     guard try connection.string("PRAGMA journal_mode = DELETE") == "delete",
       try connection.string("PRAGMA quick_check(1)") == "ok"
     else { throw ClipboardHistoryError.storageUnavailable }
@@ -94,60 +111,98 @@ final class ClipboardDiskStorage {
     guard try connection.integer("PRAGMA max_page_count = \(limit)") == limit else {
       throw ClipboardHistoryError.unsafeStorage
     }
+    if schemaVersion == 1 {
+      try migrateV1ToV2()
+      guard try validateSchema() == 2 else { throw ClipboardHistoryError.unsupportedSchema }
+    }
     try validateFiles()
   }
 
   func readEntries() throws -> [ClipboardEntry] {
     try validateFiles()
     var entries: [ClipboardEntry] = []
-    var bytes = 0
+    var textBytes = 0
+    var imageBytes = 0
     var regularCount = 0
+    var regularImageCount = 0
     var pinnedCount = 0
     let rowLimit =
       ClipboardHistoryRepository.maximumRegularEntries
       + ClipboardHistoryRepository.maximumPinnedEntries + 1
     let version = try connection.integer("PRAGMA data_version")
     try connection.statement(
-      "SELECT id, body, copied_at, source, pinned FROM clipboard_entry LIMIT \(rowLimit)"
+      """
+      SELECT id, kind, content_hash, body, pixel_width, pixel_height, copied_at, source, pinned
+      FROM clipboard_entry LIMIT \(rowLimit)
+      """
     ) { query in
       while let row = try query.next() {
         guard let rawID = row.text(at: 0), let id = UUID(uuidString: rawID),
           rawID == id.uuidString,
-          let body = row.data(at: 1, maximum: ClipboardCapturePolicy.maximumTextBytes),
-          let timestamp = row.real(at: 2), timestamp.isFinite,
-          let pinned = row.integer(at: 4), pinned == 0 || pinned == 1
+          let rawKind = row.text(at: 1), let kind = ClipboardEntryKind(rawValue: rawKind),
+          let contentHash = row.text(at: 2), contentHash.count == 64,
+          let body = row.data(at: 3, maximum: ClipboardCapturePolicy.maximumImageBytes),
+          let pixelWidth = row.integer(at: 4), let pixelHeight = row.integer(at: 5),
+          let timestamp = row.real(at: 6), timestamp.isFinite,
+          let pinned = row.integer(at: 8), pinned == 0 || pinned == 1
         else { throw ClipboardHistoryError.storageUnavailable }
-        let text = String(decoding: body, as: UTF8.self)
-        guard text.utf8.elementsEqual(body) else {
-          throw ClipboardHistoryError.storageUnavailable
-        }
-        let source = row.text(at: 3)
-        if !row.isNull(at: 3)
+        let source = row.text(at: 7)
+        if !row.isNull(at: 7)
           && (source == nil || ClipboardHistoryRepository.validBundleID(source) != source)
         {
           throw ClipboardHistoryError.storageUnavailable
         }
-        // Defense in depth for rows read from a user editable file. Treat it as a storage fault.
-        guard ClipboardCapturePolicy.permitsText(text) else {
+        let copiedAt = Date(timeIntervalSinceReferenceDate: timestamp)
+        let isPinned = pinned == 1
+        let entry: ClipboardEntry
+        switch kind {
+        case .text:
+          guard pixelWidth == 0, pixelHeight == 0,
+            body.count <= ClipboardCapturePolicy.maximumTextBytes
+          else { throw ClipboardHistoryError.storageUnavailable }
+          let text = String(decoding: body, as: UTF8.self)
+          // Defense in depth for rows read from a user editable file. Treat it as a storage fault.
+          guard text.utf8.elementsEqual(body), ClipboardCapturePolicy.permitsText(text) else {
+            throw ClipboardHistoryError.storageUnavailable
+          }
+          entry = ClipboardEntry(
+            id: id, kind: .text, text: text, image: nil, copiedAt: copiedAt,
+            sourceBundleID: source, isPinned: isPinned, isPersisted: true)
+          textBytes += body.count
+        case .image:
+          guard
+            ClipboardCapturePolicy.permitsImage(
+              pngData: body, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
+          else { throw ClipboardHistoryError.storageUnavailable }
+          let image = ClipboardImage(
+            pngData: body, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
+          entry = ClipboardEntry(
+            id: id, kind: .image, text: "", image: image, copiedAt: copiedAt,
+            sourceBundleID: source, isPinned: isPinned, isPersisted: true)
+          imageBytes += body.count
+        }
+        guard contentHash == entry.contentHashHex else {
           throw ClipboardHistoryError.storageUnavailable
         }
-        bytes += body.count
-        if pinned == 1 {
+        if isPinned {
           pinnedCount += 1
         } else {
           regularCount += 1
+          if kind == .image {
+            regularImageCount += 1
+          }
         }
-        guard bytes <= ClipboardHistoryRepository.maximumTextBytes,
+        guard textBytes <= ClipboardHistoryRepository.maximumTextBytes,
+          imageBytes <= ClipboardHistoryRepository.maximumTotalImageBytes,
           pinnedCount <= ClipboardHistoryRepository.maximumPinnedEntries,
-          regularCount <= ClipboardHistoryRepository.maximumRegularEntries
+          regularCount <= ClipboardHistoryRepository.maximumRegularEntries,
+          regularImageCount <= ClipboardHistoryRepository.maximumImageEntries
         else { throw ClipboardHistoryError.storageUnavailable }
-        entries.append(
-          ClipboardEntry(
-            id: id, text: text, copiedAt: Date(timeIntervalSinceReferenceDate: timestamp),
-            sourceBundleID: source, isPinned: pinned == 1, isPersisted: true))
+        entries.append(entry)
       }
     }
     guard Set(entries.map(\.id)).count == entries.count,
+      Set(entries.map(\.contentHashHex)).count == entries.count,
       try connection.integer("PRAGMA data_version") == version
     else {
       throw ClipboardHistoryError.storageUnavailable
@@ -176,18 +231,40 @@ final class ClipboardDiskStorage {
       }
       try connection.statement(
         """
-        INSERT INTO clipboard_entry (id, body, copied_at, source, pinned)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO clipboard_entry (
+          id, kind, content_hash, body, pixel_width, pixel_height, copied_at, source, pinned
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           copied_at = excluded.copied_at, source = excluded.source, pinned = excluded.pinned
         """
       ) { query in
         for entry in updates {
+          let body: Data
+          let pixelWidth: Int32
+          let pixelHeight: Int32
+          switch entry.kind {
+          case .text:
+            body = Data(entry.text.utf8)
+            pixelWidth = 0
+            pixelHeight = 0
+          case .image:
+            guard let image = entry.image else {
+              throw ClipboardHistoryError.storageUnavailable
+            }
+            body = image.pngData
+            pixelWidth = Int32(image.pixelWidth)
+            pixelHeight = Int32(image.pixelHeight)
+          }
           try query.bind(entry.id.uuidString, at: 1)
-          try query.bind(Data(entry.text.utf8), at: 2)
-          try query.bind(entry.copiedAt.timeIntervalSinceReferenceDate, at: 3)
-          try query.bind(entry.sourceBundleID, at: 4)
-          try query.bind(Int32(entry.isPinned ? 1 : 0), at: 5)
+          try query.bind(entry.kind.rawValue, at: 2)
+          try query.bind(entry.contentHashHex, at: 3)
+          try query.bind(body, at: 4)
+          try query.bind(pixelWidth, at: 5)
+          try query.bind(pixelHeight, at: 6)
+          try query.bind(entry.copiedAt.timeIntervalSinceReferenceDate, at: 7)
+          try query.bind(entry.sourceBundleID, at: 8)
+          try query.bind(Int32(entry.isPinned ? 1 : 0), at: 9)
           try query.runAndReset()
         }
       }
@@ -473,7 +550,8 @@ final class ClipboardDiskStorage {
     func bigEndianInteger(at offset: Int) -> Int {
       header[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
     }
-    guard bigEndianInteger(at: 60) == 1, bigEndianInteger(at: 68) == applicationID else {
+    let userVersion = bigEndianInteger(at: 60)
+    guard userVersion == 1 || userVersion == 2, bigEndianInteger(at: 68) == applicationID else {
       throw ClipboardHistoryError.unsupportedSchema
     }
   }
@@ -491,16 +569,120 @@ final class ClipboardDiskStorage {
     }
   }
 
-  private func validateSchema() throws {
-    guard try connection.integer("PRAGMA application_id") == Self.applicationID,
-      try connection.integer("PRAGMA user_version") == 1
-    else { throw ClipboardHistoryError.unsupportedSchema }
+  @discardableResult
+  private func validateSchema() throws -> Int {
+    guard try connection.integer("PRAGMA application_id") == Self.applicationID else {
+      throw ClipboardHistoryError.unsupportedSchema
+    }
+    let userVersion = try connection.integer("PRAGMA user_version")
+    guard userVersion == 1 || userVersion == 2 else {
+      throw ClipboardHistoryError.unsupportedSchema
+    }
     let query = "SELECT sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' LIMIT 2"
     try connection.statement(query) { statement in
-      guard try statement.next()?.text(at: 0) == Self.schema,
-        try statement.next() == nil
-      else { throw ClipboardHistoryError.unsupportedSchema }
+      guard let sql = try statement.next()?.text(at: 0), try statement.next() == nil else {
+        throw ClipboardHistoryError.unsupportedSchema
+      }
+      switch userVersion {
+      case 1:
+        guard sql == Self.schemaV1 else { throw ClipboardHistoryError.unsupportedSchema }
+      case 2:
+        guard sql == Self.schemaV2 || sql == Self.schemaV2Renamed else {
+          throw ClipboardHistoryError.unsupportedSchema
+        }
+      default:
+        throw ClipboardHistoryError.unsupportedSchema
+      }
     }
+    return userVersion
+  }
+
+  private func migrateV1ToV2() throws {
+    try connection.transaction {
+      let migrated = try readV1Entries()
+      try connection.execute(Self.schemaV2MigrationStaging)
+      try connection.statement(
+        """
+        INSERT INTO clipboard_entry_v2 (
+          id, kind, content_hash, body, pixel_width, pixel_height, copied_at, source, pinned
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
+      ) { query in
+        for entry in migrated {
+          try query.bind(entry.id.uuidString, at: 1)
+          try query.bind(ClipboardEntryKind.text.rawValue, at: 2)
+          try query.bind(entry.contentHashHex, at: 3)
+          try query.bind(Data(entry.text.utf8), at: 4)
+          try query.bind(Int32(0), at: 5)
+          try query.bind(Int32(0), at: 6)
+          try query.bind(entry.copiedAt.timeIntervalSinceReferenceDate, at: 7)
+          try query.bind(entry.sourceBundleID, at: 8)
+          try query.bind(Int32(entry.isPinned ? 1 : 0), at: 9)
+          try query.runAndReset()
+        }
+      }
+      try connection.execute("DROP TABLE clipboard_entry")
+      try connection.execute("ALTER TABLE clipboard_entry_v2 RENAME TO clipboard_entry")
+      try connection.execute("PRAGMA user_version = 2")
+      try validateFiles()
+    }
+  }
+
+  private func readV1Entries() throws -> [ClipboardEntry] {
+    var entries: [ClipboardEntry] = []
+    var bytes = 0
+    var regularCount = 0
+    var pinnedCount = 0
+    let rowLimit =
+      ClipboardHistoryRepository.maximumRegularEntries
+      + ClipboardHistoryRepository.maximumPinnedEntries + 1
+    try connection.statement(
+      "SELECT id, body, copied_at, source, pinned FROM clipboard_entry LIMIT \(rowLimit)"
+    ) { query in
+      while let row = try query.next() {
+        guard let rawID = row.text(at: 0), let id = UUID(uuidString: rawID),
+          rawID == id.uuidString,
+          let body = row.data(at: 1, maximum: ClipboardCapturePolicy.maximumTextBytes),
+          let timestamp = row.real(at: 2), timestamp.isFinite,
+          let pinned = row.integer(at: 4), pinned == 0 || pinned == 1
+        else { throw ClipboardHistoryError.storageUnavailable }
+        let text = String(decoding: body, as: UTF8.self)
+        guard text.utf8.elementsEqual(body) else {
+          throw ClipboardHistoryError.storageUnavailable
+        }
+        let source = row.text(at: 3)
+        if !row.isNull(at: 3)
+          && (source == nil || ClipboardHistoryRepository.validBundleID(source) != source)
+        {
+          throw ClipboardHistoryError.storageUnavailable
+        }
+        guard ClipboardCapturePolicy.permitsText(text) else {
+          throw ClipboardHistoryError.storageUnavailable
+        }
+        bytes += body.count
+        if pinned == 1 {
+          pinnedCount += 1
+        } else {
+          regularCount += 1
+        }
+        guard bytes <= ClipboardHistoryRepository.maximumTextBytes,
+          pinnedCount <= ClipboardHistoryRepository.maximumPinnedEntries,
+          regularCount <= ClipboardHistoryRepository.maximumRegularEntries
+        else { throw ClipboardHistoryError.storageUnavailable }
+        entries.append(
+          ClipboardEntry(
+            id: id, kind: .text, text: text, image: nil,
+            copiedAt: Date(timeIntervalSinceReferenceDate: timestamp),
+            sourceBundleID: source, isPinned: pinned == 1, isPersisted: true))
+      }
+    }
+    guard Set(entries.map(\.id)).count == entries.count,
+      Set(entries.map(\.contentHashHex)).count == entries.count
+    else {
+      throw ClipboardHistoryError.storageUnavailable
+    }
+    return entries
   }
 }
 
@@ -844,7 +1026,8 @@ private final class ClipboardSQLiteConnection {
       throw ClipboardHistoryError.storageUnavailable
     }
     database = opened
-    sqlite3_limit(database, SQLITE_LIMIT_LENGTH, 131_072)
+    sqlite3_limit(
+      database, SQLITE_LIMIT_LENGTH, Int32(ClipboardCapturePolicy.maximumImageBytes + 64 * 1024))
   }
 
   deinit { sqlite3_close(database) }
