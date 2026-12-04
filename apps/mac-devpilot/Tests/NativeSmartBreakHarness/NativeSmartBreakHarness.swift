@@ -27,6 +27,7 @@ private final class HarnessMonitor: SmartBreakMonitoring {
   var running = false
   var mirror = false
   var camera = false
+  var idleSeconds: TimeInterval = 0
   private(set) var sampleCount = 0
   func start(
     settings: SmartBreakSettings,
@@ -48,8 +49,52 @@ private final class HarnessMonitor: SmartBreakMonitoring {
     value.externalDisplayConnected = false
     value.fullScreen = false
     value.frontmostBundleIdentifier = "test.smartbreak.harness"
-    value.idleSeconds = 0
+    value.idleSeconds = idleSeconds
     return value
+  }
+}
+
+@MainActor
+final class HarnessHotKey: SmartBreakHotKeyControlling {
+  private(set) var isRegistered = false
+  private(set) var registrationError: String?
+  private(set) var registeredShortcut: SmartBreakShortcut?
+  private(set) var registerCalls = 0
+  private(set) var unregisterCalls = 0
+  var simulateConflict = false
+  private var handler: (@MainActor () -> Void)?
+
+  func register(shortcut: SmartBreakShortcut, onTrigger: @escaping @MainActor () -> Void) -> Bool {
+    registerCalls += 1
+    isRegistered = false
+    registeredShortcut = nil
+    handler = nil
+    guard (try? shortcut.validate()) != nil else {
+      registrationError = SmartBreakSettingsError.invalidSettings.message
+      return false
+    }
+    if simulateConflict {
+      registrationError = "全局快捷键 \(shortcut.displayTitle) 已被其他应用占用，请在设置中更换组合键。"
+      return false
+    }
+    isRegistered = true
+    registrationError = nil
+    registeredShortcut = shortcut
+    handler = onTrigger
+    return true
+  }
+
+  func unregister() {
+    unregisterCalls += 1
+    isRegistered = false
+    registrationError = nil
+    registeredShortcut = nil
+    handler = nil
+  }
+
+  func trigger() {
+    guard isRegistered else { return }
+    handler?()
   }
 }
 
@@ -120,6 +165,7 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     report["terminationClosedWindows"] = presenter?.windowCount == 0
     report["terminationStoppedScheduler"] = controller?.snapshot.phase == .terminated
     report["terminationRemovedObservers"] = controller?.activeObserverCount == 0
+    report["terminationRemovedHotKey"] = !(controller?.isHotKeyRegistered ?? true)
     try? writeReport()
     UserDefaults.standard.removePersistentDomain(forName: suite)
   }
@@ -128,18 +174,72 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     let defaults = try require(UserDefaults(suiteName: suite), "isolated defaults")
     defaults.removePersistentDomain(forName: suite)
     let store = SmartBreakPreferencesStore(preferences: defaults)
+    try check(
+      store.values.breakDurationMinutes == 3 && !store.values.allowEarlyFinish
+        && store.values.forceBreakMode && store.values.shortcutEnabled
+        && store.values.shortcut == .defaultToggle && store.values.screensaverCoversAllDisplays
+        && store.values.v2DefaultsApplied,
+      "v2 default smart-break settings applied")
+
+    let migrationSuite = suite + ".v1migration"
+    let migrationDefaults = try require(
+      UserDefaults(suiteName: migrationSuite), "isolated migration defaults")
+    migrationDefaults.removePersistentDomain(forName: migrationSuite)
+    defer { UserDefaults.standard.removePersistentDomain(forName: migrationSuite) }
+    let legacyV1 = Data(
+      #"{"schemaVersion":1,"settings":{"enabled":false,"breakDurationMinutes":1,"allowEarlyFinish":true}}"#
+        .utf8)
+    migrationDefaults.set(legacyV1, forKey: SmartBreakPreferencesStore.storageKey)
+    let migratedStore = SmartBreakPreferencesStore(preferences: migrationDefaults)
+    try check(
+      !migratedStore.requiresRecovery && migratedStore.values.breakDurationMinutes == 3
+        && !migratedStore.values.allowEarlyFinish && migratedStore.values.forceBreakMode
+        && migratedStore.values.shortcutEnabled && migratedStore.values.shortcut == .defaultToggle
+        && migratedStore.values.v2DefaultsApplied
+        && migrationDefaults.data(forKey: SmartBreakPreferencesStore.storageKey) == legacyV1,
+      "legacy v1 JSON upgrades to 3m and buttonless defaults without mutating storage")
+
     let clock = HarnessClock()
     let monitor = HarnessMonitor()
+    let hotKey = HarnessHotKey()
     let overlay = BreakOverlayCoordinator()
     presenter = overlay
     let model = SmartBreakController(
-      store: store, presenter: overlay, monitor: monitor,
+      store: store, presenter: overlay, monitor: monitor, hotKey: hotKey,
       monotonicNow: { clock.uptime }, wallNow: { clock.date }, automaticallyTicks: false)
     controller = model
     model.start()
     try check(
       model.snapshot.phase == .disabled && !monitor.running, "SB001 disabled without observers")
     try check(overlay.windowCount == 0, "SB001 no startup overlay")
+    try check(
+      model.isHotKeyRegistered && hotKey.isRegistered
+        && hotKey.registeredShortcut == .defaultToggle,
+      "default toggle shortcut registers while scheduled reminders disabled")
+
+    model.setShortcutRecording(true)
+    try check(
+      !model.isHotKeyRegistered && !hotKey.isRegistered,
+      "shortcut recording suspends hotkey registration")
+    model.setShortcutRecording(false)
+    try check(
+      model.isHotKeyRegistered && hotKey.isRegistered,
+      "ending shortcut recording restores hotkey registration")
+
+    hotKey.simulateConflict = true
+    var conflictSettings = model.settings
+    conflictSettings.shortcut = SmartBreakShortcut(keyCode: 11, command: true, shift: true)
+    model.save(conflictSettings)
+    try check(
+      !model.isHotKeyRegistered && model.hotKeyErrorMessage != nil,
+      "hotkey registration conflict surfaces error message")
+    hotKey.simulateConflict = false
+    var restoredShortcutSettings = model.settings
+    restoredShortcutSettings.shortcut = .defaultToggle
+    model.save(restoredShortcutSettings)
+    try check(
+      model.isHotKeyRegistered && model.hotKeyErrorMessage == nil,
+      "restoring non-conflicting shortcut clears hotkey error")
 
     let cameraBefore = AVCaptureDevice.authorizationStatus(for: .video).rawValue
     let real = SystemSmartBreakMonitor()
@@ -195,7 +295,7 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     try check(
       monitor.sampleCount == samplesBeforeBurst,
       "ordinary monitor events defer sampling while a burst is pending")
-    try await Task.sleep(for: .milliseconds(150))
+    try await Task.sleep(for: .milliseconds(250))
     try check(
       monitor.sampleCount == samplesBeforeBurst + 1,
       "ordinary monitor event burst performs exactly one delayed sample")
@@ -216,12 +316,65 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     try check(
       monitor.sampleCount == samplesBeforeStop,
       "disable cancels a deferred monitor refresh")
+
+    try check(!model.settings.enabled, "manual screensaver starts while reminders disabled")
+    hotKey.trigger()
+    try await Task.sleep(for: .milliseconds(150))
+    try check(
+      model.snapshot.phase == .breakActive
+        && model.snapshot.sessionKind == .manualScreensaver
+        && !monitor.running
+        && overlay.windowCount >= 1
+        && overlay.visibleWindowCount == displays.screens.count,
+      "manual screensaver opens fullscreen overlay while reminders disabled")
+    let screensaverWindow = try require(breakWindow(), "manual screensaver window")
+    let screensaverContent = try require(
+      screensaverWindow.contentView, "manual screensaver content view")
+    screensaverContent.layoutSubtreeIfNeeded()
+    try check(
+      buttonCount(in: screensaverContent) == 0,
+      "manual screensaver overlay contains zero buttons")
+    try captureBreak("screensaver-manual.png")
+    let screensaverEscape = try require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: screensaverWindow.windowNumber, context: nil, characters: "\u{1b}",
+        charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53),
+      "screensaver Escape event")
+    screensaverWindow.keyDown(with: screensaverEscape)
+    screensaverWindow.keyDown(with: screensaverEscape)
+    try check(
+      overlay.windowCount >= 1 && model.snapshot.phase == .breakActive
+        && model.snapshot.sessionKind == .manualScreensaver,
+      "two Escape presses do not dismiss manual screensaver when shortcut is enabled")
+    monitor.camera = true
+    monitor.idleSeconds = 600
+    for _ in 0..<20 {
+      clock.uptime += 10
+      model.refresh()
+    }
+    clock.uptime += 1200
+    model.refresh()
+    try check(
+      overlay.windowCount >= 1 && model.snapshot.phase == .breakActive
+        && model.snapshot.sessionKind == .manualScreensaver
+        && model.snapshot.elapsedBreakSeconds >= 200,
+      "camera, idle, and elapsed time do not auto-close manual screensaver")
+    monitor.camera = false
+    monitor.idleSeconds = 0
+    hotKey.trigger()
+    try check(
+      model.snapshot.phase == .disabled && model.snapshot.sessionKind == nil
+        && overlay.windowCount == 0,
+      "second hotkey trigger exits manual screensaver cleanly to disabled")
+
     model.setEnabled(true)
     model.startBreakNow()
     try await Task.sleep(for: .milliseconds(200))
     try check(
-      model.snapshot.phase == .breakActive && overlay.visibleWindowCount == 1,
-      "SB003 real native full-screen overlay visible")
+      model.snapshot.phase == .breakActive && model.snapshot.sessionKind == .scheduled
+        && model.snapshot.remainingBreakSeconds == 180 && overlay.visibleWindowCount == 1,
+      "SB003 real native 3-minute full-screen overlay visible")
     let primary = try require(
       displays.screens.first { $0.id == displays.primaryDisplayID }, "primary display")
     try check(overlay.windowFrames == [primary.frame], "SB018 real primary display frame")
@@ -240,8 +393,7 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
       .init(
         screens: [primary], primaryDisplayID: primary.id, mirrored: false))
     let geometryOverlay = BreakOverlayCoordinator(displays: { geometry.value })
-    let noop = SmartBreakActions(
-      finish: {}, emergencyExit: {}, snooze: {}, pause: {}, disable: {}, quit: {})
+    let noop = SmartBreakActions(toggleShortcut: {}, emergencyExit: {}, quit: {})
     try check(
       geometryOverlay.render(snapshot: model.snapshot, settings: model.settings, actions: noop),
       "simulated topology: awake primary can present")
@@ -256,6 +408,37 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
       geometryOverlay.render(snapshot: model.snapshot, settings: allDisplays, actions: noop)
         && geometryOverlay.windowCount == 1, "simulated topology: all displays uses awake secondary"
     )
+    geometry.value = .init(
+      screens: [primary, secondary], primaryDisplayID: primary.id, mirrored: false)
+    let screensaverSnapshot = SmartBreakSnapshot(
+      phase: .breakActive, sessionID: UUID(), sessionKind: .manualScreensaver)
+    var screensaverAll = model.settings
+    screensaverAll.screensaverCoversAllDisplays = true
+    try check(
+      geometryOverlay.render(
+        snapshot: screensaverSnapshot, settings: screensaverAll, actions: noop)
+        && geometryOverlay.windowCount == 2,
+      "simulated topology: screensaver covers all displays when enabled")
+    var screensaverPrimary = screensaverAll
+    screensaverPrimary.screensaverCoversAllDisplays = false
+    try check(
+      geometryOverlay.render(
+        snapshot: screensaverSnapshot, settings: screensaverPrimary, actions: noop)
+        && geometryOverlay.windowCount == 1,
+      "simulated topology: screensaver uses primary display only when configured")
+    let warningSnapshot = SmartBreakSnapshot(
+      phase: .warning, remainingWorkSeconds: 5, sessionKind: .scheduled)
+    try check(
+      geometryOverlay.render(snapshot: warningSnapshot, settings: model.settings, actions: noop)
+        && geometryOverlay.windowCount == 1,
+      "simulated topology: warning toast presents on awake primary")
+    let warnWindow = try require(warningWindow(), "warning toast window")
+    let warnContent = try require(warnWindow.contentView, "warning toast content view")
+    warnContent.layoutSubtreeIfNeeded()
+    try check(
+      warnWindow.ignoresMouseEvents && !warnWindow.canBecomeKey
+        && buttonCount(in: warnContent) == 0,
+      "warning toast is click-through, non-activating, and buttonless")
     geometry.value = .init(screens: [secondary], primaryDisplayID: primary.id, mirrored: true)
     try check(
       !geometryOverlay.render(snapshot: model.snapshot, settings: allDisplays, actions: noop)
@@ -263,12 +446,13 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     )
     geometryOverlay.dismiss()
 
-    var settings = model.settings
-    settings.allowEarlyFinish = false
-    model.save(settings)
+    try check(!model.settings.allowEarlyFinish, "v2 disables early finish by default")
     model.endBreak()
     try check(model.snapshot.phase == .breakActive, "early finish disabled preserves overlay")
     let window = try require(breakWindow(), "native break window")
+    let breakContent = try require(window.contentView, "break overlay content view")
+    breakContent.layoutSubtreeIfNeeded()
+    try check(buttonCount(in: breakContent) == 0, "scheduled break overlay contains zero buttons")
     let escape = try require(
       NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -276,8 +460,17 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
         charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53), "Escape event")
     window.keyDown(with: escape)
     try check(
+      overlay.windowCount == 1 && model.snapshot.phase == .breakActive,
+      "first Escape keeps scheduled break overlay open")
+    try await Task.sleep(for: .milliseconds(1600))
+    window.keyDown(with: escape)
+    try check(
+      overlay.windowCount == 1 && model.snapshot.phase == .breakActive,
+      "Escape after 1.5s resets emergency prompt without dismissing")
+    window.keyDown(with: escape)
+    try check(
       overlay.windowCount == 0 && model.snapshot.phase == .monitoring,
-      "native focused-window Escape remains emergency exit")
+      "second Escape within 1.5s triggers emergency exit")
 
     // Re-enable deliberately starts a fresh cycle, without a prior incomplete break.
     model.setEnabled(false)
@@ -327,8 +520,9 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     model.pause(minutes: nil)
     model.shutdown()
     let restoredStore = SmartBreakPreferencesStore(preferences: defaults)
+    let restoredHotKey = HarnessHotKey()
     let restored = SmartBreakController(
-      store: restoredStore, presenter: overlay, monitor: monitor,
+      store: restoredStore, presenter: overlay, monitor: monitor, hotKey: restoredHotKey,
       monotonicNow: { clock.uptime }, wallNow: { clock.date }, automaticallyTicks: false)
     controller = restored
     restored.start()
@@ -344,7 +538,8 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     restored.refresh()
     restored.setEnabled(true)
     try check(
-      overlay.windowCount == 0 && restored.snapshot.phase == .terminated && !monitor.running,
+      overlay.windowCount == 0 && restored.snapshot.phase == .terminated && !monitor.running
+        && !restored.isHotKeyRegistered && !restoredHotKey.isRegistered,
       "SB016 termination absorbs stale callbacks and actions")
 
     // A delayed tick must re-read camera state before crossing a zero-warning deadline.
@@ -356,7 +551,8 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     let deadlineMonitor = HarnessMonitor()
     let deadlineController = SmartBreakController(
       store: restoredStore, presenter: overlay, monitor: deadlineMonitor,
-      monotonicNow: { deadlineClock.uptime }, wallNow: { deadlineClock.date })
+      hotKey: HarnessHotKey(), monotonicNow: { deadlineClock.uptime },
+      wallNow: { deadlineClock.date })
     controller = deadlineController
     deadlineController.start()
     for _ in 0..<59 {
@@ -386,18 +582,21 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     // Actual one-second production Task clock, no accelerated elapsed-time injection.
     let timedMonitor = HarnessMonitor()
     let timed = SmartBreakController(
-      store: restoredStore, presenter: overlay, monitor: timedMonitor)
+      store: restoredStore, presenter: overlay, monitor: timedMonitor, hotKey: HarnessHotKey())
     controller = timed
     timed.start()
     timed.startBreakNow()
-    try check(timed.snapshot.phase == .breakActive, "real timer starts native break")
+    try check(
+      timed.snapshot.phase == .breakActive && timed.settings.breakDurationMinutes == 3
+        && timed.snapshot.remainingBreakSeconds == 180,
+      "real timer starts 3-minute default native break")
     let cpuStart = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
     let wallStart = ProcessInfo.processInfo.systemUptime
     let samplesAtStart = timedMonitor.sampleCount
     try await Task.sleep(for: .milliseconds(2200))
     try check(
-      timed.snapshot.remainingBreakSeconds < 60 && timed.snapshot.remainingBreakSeconds > 55,
-      "real production timer advances countdown")
+      timed.snapshot.remainingBreakSeconds < 180 && timed.snapshot.remainingBreakSeconds > 175,
+      "real production timer advances 3-minute countdown")
     report["performanceSample"] = [
       "wallSeconds": ProcessInfo.processInfo.systemUptime - wallStart,
       "processCPUSeconds": Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - cpuStart) / 1e9,
@@ -503,6 +702,7 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     report["terminationBefore"] = [
       "windowCount": overlay.windowCount,
       "observerCount": model.activeObserverCount,
+      "hotKeyRegistered": model.isHotKeyRegistered,
       "phase": model.snapshot.phase.rawValue,
       "realSystemMonitor": true,
       "idleDetectionDisabledInTestOnly": true,
@@ -531,8 +731,17 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
 
   private func breakWindow() -> NSWindow? {
     NSApplication.shared.windows.first {
-      $0.identifier?.rawValue.hasPrefix("devpilot.smartBreak.breakWindow") == true
+      $0.isVisible && $0.identifier?.rawValue.hasPrefix("devpilot.smartBreak.breakWindow") == true
     }
+  }
+  private func warningWindow() -> NSWindow? {
+    NSApplication.shared.windows.first {
+      $0.isVisible && $0.identifier?.rawValue.hasPrefix("devpilot.smartBreak.warningWindow") == true
+    }
+  }
+  private func buttonCount(in view: NSView) -> Int {
+    let current = view is NSButton ? 1 : 0
+    return current + view.subviews.reduce(0) { $0 + buttonCount(in: $1) }
   }
   private func captureBreak(_ name: String) throws {
     try capture(require(breakWindow(), "break screenshot"), name: name)

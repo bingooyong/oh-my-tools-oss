@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import Carbon.HIToolbox
 import CoreGraphics
 import DevPilotCore
 
@@ -228,5 +229,158 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
       }
     }
     subscriptions.append((center, token))
+  }
+}
+
+@MainActor
+protocol SmartBreakHotKeyControlling: AnyObject {
+  var isRegistered: Bool { get }
+  var registrationError: String? { get }
+  func register(shortcut: SmartBreakShortcut, onTrigger: @escaping @MainActor () -> Void) -> Bool
+  func unregister()
+}
+
+@MainActor
+final class CarbonSmartBreakHotKeyController: SmartBreakHotKeyControlling {
+  private static let hotKeySignature: OSType = 0x4456_5042  // "DVPB"
+
+  private final class HotKeyContext: @unchecked Sendable {
+    weak var controller: CarbonSmartBreakHotKeyController?
+    let generation: UInt32
+    let hotKeyID: EventHotKeyID
+    let onTrigger: @MainActor () -> Void
+
+    init(
+      controller: CarbonSmartBreakHotKeyController,
+      generation: UInt32,
+      hotKeyID: EventHotKeyID,
+      onTrigger: @escaping @MainActor () -> Void
+    ) {
+      self.controller = controller
+      self.generation = generation
+      self.hotKeyID = hotKeyID
+      self.onTrigger = onTrigger
+    }
+  }
+
+  private(set) var isRegistered = false
+  private(set) var registrationError: String?
+  private var generation: UInt32 = 0
+  private nonisolated(unsafe) var hotKeyRef: EventHotKeyRef?
+  private nonisolated(unsafe) var eventHandlerRef: EventHandlerRef?
+  private nonisolated(unsafe) var contextPointer: UnsafeMutableRawPointer?
+
+  private nonisolated static let eventHandler: EventHandlerUPP = { _, event, userData in
+    guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+    var incomingID = EventHotKeyID()
+    let status = GetEventParameter(
+      event,
+      EventParamName(kEventParamDirectObject),
+      EventParamType(typeEventHotKeyID),
+      nil,
+      MemoryLayout<EventHotKeyID>.size,
+      nil,
+      &incomingID)
+    let context = Unmanaged<HotKeyContext>.fromOpaque(userData).takeUnretainedValue()
+    guard status == noErr,
+      incomingID.signature == context.hotKeyID.signature,
+      incomingID.id == context.hotKeyID.id
+    else { return OSStatus(eventNotHandledErr) }
+    if Thread.isMainThread {
+      MainActor.assumeIsolated {
+        guard let controller = context.controller, controller.isRegistered,
+          controller.generation == context.generation
+        else { return }
+        context.onTrigger()
+      }
+    } else {
+      Task { @MainActor in
+        guard let controller = context.controller, controller.isRegistered,
+          controller.generation == context.generation
+        else { return }
+        context.onTrigger()
+      }
+    }
+    return noErr
+  }
+
+  deinit {
+    if Thread.isMainThread {
+      releaseCarbonResources()
+    }
+  }
+
+  func register(shortcut: SmartBreakShortcut, onTrigger: @escaping @MainActor () -> Void) -> Bool {
+    unregister()
+    guard (try? shortcut.validate()) != nil else {
+      registrationError = SmartBreakSettingsError.invalidSettings.message
+      return false
+    }
+    generation &+= 1
+    if generation == 0 { generation = 1 }
+    let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: generation)
+    var carbonModifiers: UInt32 = 0
+    if shortcut.command { carbonModifiers |= UInt32(cmdKey) }
+    if shortcut.shift { carbonModifiers |= UInt32(shiftKey) }
+    if shortcut.option { carbonModifiers |= UInt32(optionKey) }
+    if shortcut.control { carbonModifiers |= UInt32(controlKey) }
+
+    let context = HotKeyContext(
+      controller: self, generation: generation, hotKeyID: hotKeyID, onTrigger: onTrigger)
+    let retained = Unmanaged.passRetained(context).toOpaque()
+    var spec = EventTypeSpec(
+      eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    var installedHandler: EventHandlerRef?
+    let installStatus = InstallEventHandler(
+      GetApplicationEventTarget(), Self.eventHandler, 1, &spec, retained, &installedHandler)
+    guard installStatus == noErr, let installedHandler else {
+      if let installedHandler { _ = RemoveEventHandler(installedHandler) }
+      Unmanaged<HotKeyContext>.fromOpaque(retained).release()
+      isRegistered = false
+      registrationError = "全局快捷键 \(shortcut.displayTitle) 已被其他应用占用，请在设置中更换组合键。"
+      return false
+    }
+
+    var registeredHotKey: EventHotKeyRef?
+    let registerStatus = RegisterEventHotKey(
+      UInt32(shortcut.keyCode), carbonModifiers, hotKeyID, GetApplicationEventTarget(), 0,
+      &registeredHotKey)
+    guard registerStatus == noErr, let registeredHotKey else {
+      if let registeredHotKey { _ = UnregisterEventHotKey(registeredHotKey) }
+      _ = RemoveEventHandler(installedHandler)
+      Unmanaged<HotKeyContext>.fromOpaque(retained).release()
+      isRegistered = false
+      registrationError = "全局快捷键 \(shortcut.displayTitle) 已被其他应用占用，请在设置中更换组合键。"
+      return false
+    }
+
+    eventHandlerRef = installedHandler
+    hotKeyRef = registeredHotKey
+    contextPointer = retained
+    isRegistered = true
+    registrationError = nil
+    return true
+  }
+
+  func unregister() {
+    generation &+= 1
+    releaseCarbonResources()
+    isRegistered = false
+    registrationError = nil
+  }
+
+  private nonisolated func releaseCarbonResources() {
+    if let hotKeyRef {
+      _ = UnregisterEventHotKey(hotKeyRef)
+      self.hotKeyRef = nil
+    }
+    if let eventHandlerRef {
+      _ = RemoveEventHandler(eventHandlerRef)
+      self.eventHandlerRef = nil
+    }
+    if let contextPointer {
+      Unmanaged<HotKeyContext>.fromOpaque(contextPointer).release()
+      self.contextPointer = nil
+    }
   }
 }

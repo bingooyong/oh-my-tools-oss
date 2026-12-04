@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import DevPilotCore
 import SwiftUI
@@ -50,6 +51,7 @@ struct SmartBreakSettingsView: View {
           .accessibilityIdentifier("devpilot.smartBreak.settings.error")
       }
       VStack(alignment: .leading, spacing: 16) {
+        screensaverSection
         rhythm
         presentation
         smartPause
@@ -87,6 +89,23 @@ struct SmartBreakSettingsView: View {
     .background(.teal.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
   }
 
+  private var screensaverSection: some View {
+    section("前台屏保与快捷键", symbol: "sparkles.tv") {
+      Toggle("启用全局快捷键", isOn: setting(\.shortcutEnabled))
+        .accessibilityIdentifier("devpilot.smartBreak.shortcutEnabled")
+      ShortcutRecorderRow(controller: controller, isVisible: isVisible)
+      Toggle("手动屏保覆盖所有显示器", isOn: setting(\.screensaverCoversAllDisplays))
+        .accessibilityIdentifier("devpilot.smartBreak.screensaverAllDisplays")
+      if let hotKeyError = controller.hotKeyErrorMessage {
+        Label(hotKeyError, systemImage: "exclamationmark.triangle")
+          .font(.caption).foregroundStyle(.orange)
+          .accessibilityIdentifier("devpilot.smartBreak.hotKeyError")
+      }
+      Text("即使关闭定时休息提醒，全局快捷键与前台屏保仍可随时开启。手动唤起的屏保不会自动结束，仅支持手动退出。")
+        .font(.caption).foregroundStyle(.secondary)
+    }
+  }
+
   private var rhythm: some View {
     section("工作与休息", symbol: "timer") {
       HStack(alignment: .top, spacing: 24) {
@@ -95,7 +114,7 @@ struct SmartBreakSettingsView: View {
           range: 15...240, identifier: "workMinutes")
         Divider()
         durationControl(
-          title: "每次休息", value: setting(\.breakDurationMinutes), presets: [1, 3, 5],
+          title: "每次休息", value: setting(\.breakDurationMinutes), presets: [3, 5, 10],
           range: 1...10, identifier: "breakMinutes")
       }
       Text("修改工作或休息时长后，从一个新的工作周期开始。")
@@ -105,7 +124,7 @@ struct SmartBreakSettingsView: View {
         "提前提醒：\(controller.settings.warningSeconds) 秒",
         value: setting(\.warningSeconds), in: 0...60
       ).accessibilityIdentifier("devpilot.smartBreak.warningSeconds")
-      Text("设为 0 可关闭提前提醒。提醒期间可以延后或暂停。")
+      Text("设为 0 可关闭提前提醒。提醒为轻量提示，不打断当前输入。")
         .font(.caption).foregroundStyle(.secondary)
     }
   }
@@ -116,11 +135,7 @@ struct SmartBreakSettingsView: View {
         .accessibilityIdentifier("devpilot.smartBreak.countdown")
       Toggle("休息结束时播放提示音", isOn: setting(\.playCompletionSound))
         .accessibilityIdentifier("devpilot.smartBreak.sound")
-      Toggle("强制休息模式", isOn: setting(\.forceBreakMode))
-        .accessibilityIdentifier("devpilot.smartBreak.forceMode")
-      Toggle("允许提前结束休息", isOn: setting(\.allowEarlyFinish))
-        .accessibilityIdentifier("devpilot.smartBreak.allowEarlyFinish")
-      Text("强制模式下点击背景不会关闭。紧急退出、Esc 和退出 DevPilot 始终可用，不锁定系统输入。")
+      Text("休息界面为纯静默界面，无快捷跳过按钮；定时休息如需紧急退出，请在休息界面连按两次 Esc。")
         .font(.caption).foregroundStyle(.secondary)
       Divider()
       Picker("显示范围", selection: setting(\.displayStrategy)) {
@@ -392,6 +407,7 @@ struct SmartBreakMenuView: View {
         .disabled(controller.store.requiresRecovery)
         .accessibilityIdentifier("devpilot.smartBreak.menu.enabled")
       }
+      screensaverCard
       if controller.settings.enabled {
         timerCard
         if !controller.snapshot.reasons.isEmpty {
@@ -404,22 +420,12 @@ struct SmartBreakMenuView: View {
             .font(.caption).foregroundStyle(.secondary)
         }
         SmartBreakPauseControls(controller: controller)
-        HStack {
-          if controller.snapshot.phase == .breakActive {
-            Button("紧急退出休息") { controller.endBreak(emergency: true) }
-              .accessibilityIdentifier("devpilot.smartBreak.menu.emergency")
-          } else {
-            Button("现在休息", action: controller.startBreakNow)
-              .disabled(!canStartBreak)
-              .accessibilityIdentifier("devpilot.smartBreak.menu.start")
-          }
-          Spacer()
-          Button("延后 5 分钟", action: controller.snooze)
-            .disabled(
-              controller.snapshot.phase == .paused || controller.snapshot.phase == .suppressed
-            )
-            .accessibilityIdentifier("devpilot.smartBreak.menu.snooze")
-        }.controlSize(.small)
+        Button(
+          "立即休息 \(controller.settings.breakDurationMinutes) 分钟", action: controller.startBreakNow
+        )
+        .controlSize(.small)
+        .disabled(!canStartBreak)
+        .accessibilityIdentifier("devpilot.smartBreak.menu.start")
       } else {
         Text("开启后，每 \(controller.settings.workIntervalMinutes) 分钟提醒休息。开会、镜像投屏时保持安静。")
           .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -435,10 +441,65 @@ struct SmartBreakMenuView: View {
     .onDisappear { relay.setVisible(false) }
   }
 
+  private var isManualScreensaver: Bool {
+    controller.snapshot.phase == .breakActive
+      && controller.snapshot.sessionKind == .manualScreensaver
+  }
+
+  private var isScheduledBreak: Bool {
+    controller.snapshot.phase == .breakActive
+      && controller.snapshot.sessionKind == .scheduled
+  }
+
+  private var screensaverCard: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 3) {
+          HStack(spacing: 6) {
+            Text("前台屏保")
+              .font(.system(size: 12, weight: .semibold))
+            if controller.settings.shortcutEnabled {
+              Text(controller.settings.shortcut.displayTitle)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
+            }
+          }
+          Text(
+            isManualScreensaver
+              ? "已开启 \(SmartBreakTime.clock(controller.snapshot.elapsedBreakSeconds)) · 仅手动退出"
+              : "随时静默屏幕，不受定时开关影响"
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .monospacedDigit()
+        }
+        Spacer(minLength: 8)
+        Button(isManualScreensaver ? "退出前台屏保" : "开启前台屏保") {
+          controller.toggleScreensaver()
+        }
+        .controlSize(.small)
+        .buttonStyle(.bordered)
+        .disabled(controller.store.requiresRecovery || isScheduledBreak)
+        .accessibilityIdentifier("devpilot.smartBreak.menu.screensaver")
+      }
+      if let hotKeyError = controller.hotKeyErrorMessage {
+        Text(hotKeyError)
+          .font(.caption2)
+          .foregroundStyle(.orange)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .padding(12)
+    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+  }
+
   private var timerCard: some View {
     HStack(alignment: .firstTextBaseline) {
       VStack(alignment: .leading, spacing: 5) {
-        Text(controller.snapshot.phase == .breakActive ? "本次休息剩余" : "距离下次休息")
+        Text(timerCardTitle)
           .font(.caption).foregroundStyle(.secondary)
         Text(SmartBreakTime.clock(displayRemaining))
           .font(.system(size: 30, weight: .light, design: .rounded)).monospacedDigit()
@@ -453,8 +514,15 @@ struct SmartBreakMenuView: View {
     .padding(14).background(.teal.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
   }
 
+  private var timerCardTitle: String {
+    if isManualScreensaver { return "前台屏保已开启" }
+    if controller.snapshot.phase == .breakActive { return "本次休息剩余" }
+    return "距离下次休息"
+  }
+
   private var displayRemaining: TimeInterval {
-    controller.snapshot.phase == .breakActive
+    if isManualScreensaver { return controller.snapshot.elapsedBreakSeconds }
+    return controller.snapshot.phase == .breakActive
       ? controller.snapshot.remainingBreakSeconds
       : controller.snapshot.remainingWorkSeconds + controller.snapshot.graceRemainingSeconds
   }
@@ -531,5 +599,146 @@ enum SmartBreakTime {
   static func clock(_ seconds: TimeInterval) -> String {
     let value = seconds.isFinite ? Int(max(0, min(86_400, seconds)).rounded(.up)) : 0
     return String(format: "%02d:%02d", value / 60, value % 60)
+  }
+}
+
+private struct ShortcutRecorderRow: View {
+  let controller: SmartBreakController
+  let isVisible: Bool
+  @StateObject private var recorder = ShortcutRecorderMonitor()
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 10) {
+        Text("切换快捷键")
+        Text(controller.settings.shortcut.displayTitle)
+          .font(.system(.callout, design: .monospaced))
+          .padding(.horizontal, 10)
+          .padding(.vertical, 4)
+          .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+          .accessibilityIdentifier("devpilot.smartBreak.shortcutBadge")
+        Button(controller.isRecordingShortcut ? "按 Esc 取消" : "录制快捷键") {
+          if controller.isRecordingShortcut {
+            recorder.stop()
+          } else {
+            recorder.start(controller: controller)
+          }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(!controller.settings.shortcutEnabled)
+        .accessibilityIdentifier("devpilot.smartBreak.recordShortcut")
+        Button("恢复默认") {
+          recorder.stop()
+          var next = controller.settings
+          next.shortcut = .defaultToggle
+          recorder.validationError = nil
+          controller.save(next)
+        }
+        .buttonStyle(.borderless)
+        .font(.caption)
+        .disabled(
+          !controller.settings.shortcutEnabled
+            || controller.settings.shortcut == .defaultToggle
+        )
+        .accessibilityIdentifier("devpilot.smartBreak.resetShortcut")
+        Spacer(minLength: 8)
+        Button("立即开启屏保") {
+          recorder.stop()
+          controller.startManualScreensaver()
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .accessibilityIdentifier("devpilot.smartBreak.startScreensaver")
+      }
+      if let validationError = recorder.validationError {
+        Text(validationError)
+          .font(.caption)
+          .foregroundStyle(.orange)
+          .accessibilityIdentifier("devpilot.smartBreak.shortcutValidationError")
+      }
+    }
+    .onChange(of: isVisible) { _, visible in
+      if !visible { recorder.stop() }
+    }
+    .onChange(of: controller.settings.shortcutEnabled) { _, enabled in
+      if !enabled { recorder.stop() }
+    }
+    .onDisappear { recorder.stop() }
+  }
+}
+
+@MainActor
+private final class ShortcutRecorderMonitor: ObservableObject {
+  @Published var validationError: String?
+  private weak var controller: SmartBreakController?
+  private nonisolated(unsafe) var monitor: Any?
+
+  deinit {
+    if Thread.isMainThread, let monitor {
+      NSEvent.removeMonitor(monitor)
+    }
+  }
+
+  func start(controller: SmartBreakController) {
+    stop()
+    self.controller = controller
+    validationError = nil
+    controller.setShortcutRecording(true)
+    monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      guard Thread.isMainThread else { return event }
+      let keyCode = event.keyCode
+      let rawFlags = event.modifierFlags.rawValue
+      let consumed = MainActor.assumeIsolated {
+        self?.handle(keyCode: keyCode, modifierFlagsRaw: rawFlags) ?? false
+      }
+      return consumed ? nil : event
+    }
+  }
+
+  func stop() {
+    if let monitor {
+      NSEvent.removeMonitor(monitor)
+      self.monitor = nil
+    }
+    controller?.setShortcutRecording(false)
+  }
+
+  private func handle(keyCode: UInt16, modifierFlagsRaw: UInt) -> Bool {
+    if keyCode == 53 {
+      stop()
+      return true
+    }
+    let flags = NSEvent.ModifierFlags(rawValue: modifierFlagsRaw).intersection([
+      .command, .shift, .option, .control,
+    ])
+    let candidate = SmartBreakShortcut(
+      keyCode: keyCode,
+      command: flags.contains(.command),
+      shift: flags.contains(.shift),
+      option: flags.contains(.option),
+      control: flags.contains(.control))
+    guard SmartBreakShortcut.supportedKeyNames[keyCode] != nil else {
+      validationError = "不支持该按键（\(candidate.keyLabel)），请使用字母、数字、常用符号、空格或 F1–F12。"
+      return true
+    }
+    guard candidate.command || candidate.control || candidate.option else {
+      validationError = "快捷键必须包含 ⌘、⌃ 或 ⌥ 修饰键。"
+      return true
+    }
+    guard (try? candidate.validate()) != nil else {
+      validationError = "组合键 \(candidate.displayTitle) 与系统或应用快捷键冲突，请更换组合键。"
+      return true
+    }
+    guard let controller else {
+      stop()
+      return true
+    }
+    var next = controller.settings
+    next.shortcut = candidate
+    controller.save(next)
+    validationError = nil
+    stop()
+    return true
   }
 }

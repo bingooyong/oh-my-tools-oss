@@ -8,6 +8,8 @@ public struct BreakScheduler: Sendable {
   private var lastNow: TimeInterval?
   private var lastWallDate = Date(timeIntervalSinceReferenceDate: 0)
   private var activeElapsed: TimeInterval = 0
+  private var frozenWorkRemaining: TimeInterval?
+  private var frozenWorkElapsed: TimeInterval?
   private var generatedHistory: [SmartBreakHistoryEntry] = []
   private let maximumTickGap: TimeInterval = 15
 
@@ -22,6 +24,11 @@ public struct BreakScheduler: Sendable {
   public mutating func configure(_ updated: SmartBreakSettings, now: TimeInterval) {
     guard snapshot.phase != .terminated else { return }
     let next = (try? updated.validate()) != nil ? updated : SmartBreakSettings()
+    if snapshot.phase == .breakActive && snapshot.sessionKind == .manualScreensaver {
+      settings = next
+      if !next.enabled { snapshot.pause = nil }
+      return
+    }
     let reset =
       settings.enabled != next.enabled
       || settings.workIntervalMinutes != next.workIntervalMinutes
@@ -33,12 +40,90 @@ public struct BreakScheduler: Sendable {
         phase: next.enabled ? .monitoring : .disabled,
         remainingWorkSeconds: Double(next.workIntervalMinutes * 60))
       activeElapsed = 0
+      frozenWorkRemaining = nil
+      frozenWorkElapsed = nil
       lastNow = now.isFinite ? now : nil
     }
   }
 
+  public mutating func startManualScreensaver(now: TimeInterval, wallDate: Date) {
+    guard snapshot.phase != .terminated, now.isFinite, now >= 0,
+      wallDate.timeIntervalSinceReferenceDate.isFinite
+    else { return }
+    if snapshot.phase == .breakActive && snapshot.sessionKind == .manualScreensaver { return }
+    if snapshot.sessionID != nil {
+      interrupt(outcome: .interrupted, endedAt: wallDate)
+    }
+    frozenWorkRemaining = snapshot.remainingWorkSeconds
+    frozenWorkElapsed = snapshot.elapsedWorkSeconds
+    snapshot.phase = .breakActive
+    snapshot.sessionKind = .manualScreensaver
+    snapshot.sessionID = UUID()
+    snapshot.remainingBreakSeconds = 0
+    snapshot.elapsedBreakSeconds = 0
+    snapshot.reasons = []
+    activeElapsed = 0
+    lastNow = now
+    lastWallDate = wallDate
+  }
+
+  public mutating func exitManualScreensaver(now: TimeInterval, wallDate: Date) {
+    guard snapshot.phase == .breakActive, snapshot.sessionKind == .manualScreensaver else { return }
+    if now.isFinite, let lastNow, now >= lastNow, now - lastNow <= maximumTickGap {
+      activeElapsed += now - lastNow
+    }
+    let minimumRest = Double(settings.breakDurationMinutes * 60)
+    if activeElapsed >= minimumRest {
+      record(.completed, endedAt: wallDate)
+      resetWork()
+      snapshot.graceRemainingSeconds = 0
+    } else {
+      snapshot.remainingWorkSeconds =
+        frozenWorkRemaining ?? Double(settings.workIntervalMinutes * 60)
+      snapshot.elapsedWorkSeconds = frozenWorkElapsed ?? 0
+      if settings.enabled && snapshot.remainingWorkSeconds <= Double(settings.warningSeconds) {
+        snapshot.graceRemainingSeconds = Double(min(60, settings.resumeGraceSeconds))
+      }
+    }
+    snapshot.sessionID = nil
+    snapshot.sessionKind = nil
+    snapshot.remainingBreakSeconds = 0
+    snapshot.elapsedBreakSeconds = 0
+    activeElapsed = 0
+    frozenWorkRemaining = nil
+    frozenWorkElapsed = nil
+    lastNow = now.isFinite ? now : nil
+    if wallDate.timeIntervalSinceReferenceDate.isFinite {
+      lastWallDate = wallDate
+    }
+    if !settings.enabled {
+      snapshot.phase = .disabled
+      snapshot.pause = nil
+      snapshot.graceRemainingSeconds = 0
+    } else if let pause = snapshot.pause, pause.until == nil || pause.until! > wallDate {
+      snapshot.phase = .paused
+    } else {
+      snapshot.pause = nil
+      snapshot.phase = .monitoring
+    }
+  }
+
   public mutating func tick(now: TimeInterval, wallDate: Date, signals: SmartPauseSnapshot) {
-    guard snapshot.phase != .terminated, settings.enabled else { return }
+    guard snapshot.phase != .terminated else { return }
+    if snapshot.phase == .breakActive && snapshot.sessionKind == .manualScreensaver {
+      guard now.isFinite, now >= 0, wallDate.timeIntervalSinceReferenceDate.isFinite else {
+        lastNow = nil
+        return
+      }
+      let rawDelta = lastNow.map { now - $0 } ?? 0
+      let delta = (rawDelta < 0 || rawDelta > maximumTickGap) ? 0 : rawDelta
+      lastNow = now
+      lastWallDate = wallDate
+      activeElapsed += delta
+      snapshot.elapsedBreakSeconds = activeElapsed
+      return
+    }
+    guard settings.enabled else { return }
     guard now.isFinite, now >= 0, wallDate.timeIntervalSinceReferenceDate.isFinite else {
       interrupt(outcome: .interrupted, endedAt: lastWallDate)
       snapshot.phase = .suppressed
@@ -91,10 +176,13 @@ public struct BreakScheduler: Sendable {
     if snapshot.phase == .breakActive {
       let consumed = min(delta, snapshot.remainingBreakSeconds)
       activeElapsed += consumed
+      snapshot.elapsedBreakSeconds = activeElapsed
       snapshot.remainingBreakSeconds = max(0, snapshot.remainingBreakSeconds - consumed)
       if snapshot.remainingBreakSeconds <= 0 {
         record(.completed, endedAt: wallDate)
         snapshot.sessionID = nil
+        snapshot.sessionKind = nil
+        snapshot.elapsedBreakSeconds = 0
         activeElapsed = 0
         resetWork()
         snapshot.phase = .completed
@@ -122,6 +210,10 @@ public struct BreakScheduler: Sendable {
 
   public mutating func pause(_ pause: SmartBreakPause, now: TimeInterval) {
     guard operational, pause.until?.timeIntervalSinceReferenceDate.isFinite != false else { return }
+    if snapshot.phase == .breakActive && snapshot.sessionKind == .manualScreensaver {
+      snapshot.pause = pause
+      return
+    }
     interrupt(outcome: .interrupted, endedAt: lastWallDate)
     snapshot.pause = pause
     snapshot.phase = .paused
@@ -132,6 +224,10 @@ public struct BreakScheduler: Sendable {
 
   public mutating func resume(now: TimeInterval) {
     guard operational, snapshot.pause != nil else { return }
+    if snapshot.phase == .breakActive && snapshot.sessionKind == .manualScreensaver {
+      snapshot.pause = nil
+      return
+    }
     snapshot.pause = nil
     snapshot.phase = .monitoring
     snapshot.reasons = []
@@ -141,11 +237,14 @@ public struct BreakScheduler: Sendable {
 
   public mutating func snooze(now: TimeInterval, seconds: TimeInterval = 300) {
     guard operational, snapshot.pause == nil, snapshot.phase != .suppressed,
+      snapshot.sessionKind != .manualScreensaver,
       seconds.isFinite, (1...14_400).contains(seconds)
     else { return }
     if snapshot.sessionID != nil { record(.snoozed, endedAt: lastWallDate) }
     snapshot.sessionID = nil
+    snapshot.sessionKind = nil
     snapshot.remainingBreakSeconds = 0
+    snapshot.elapsedBreakSeconds = 0
     activeElapsed = 0
     snapshot.remainingWorkSeconds = seconds
     snapshot.elapsedWorkSeconds = 0
@@ -168,6 +267,7 @@ public struct BreakScheduler: Sendable {
     now: TimeInterval, wallDate: Date, emergency: Bool = false
   ) {
     guard operational, snapshot.phase == .breakActive,
+      snapshot.sessionKind != .manualScreensaver,
       emergency || settings.allowEarlyFinish
     else { return }
     if now.isFinite, let lastNow, now >= lastNow, now - lastNow <= maximumTickGap {
@@ -175,7 +275,9 @@ public struct BreakScheduler: Sendable {
     }
     record(emergency ? .emergencyExit : .earlyFinish, endedAt: wallDate)
     snapshot.sessionID = nil
+    snapshot.sessionKind = nil
     snapshot.remainingBreakSeconds = 0
+    snapshot.elapsedBreakSeconds = 0
     activeElapsed = 0
     resetWork()
     snapshot.phase = .monitoring
@@ -190,6 +292,8 @@ public struct BreakScheduler: Sendable {
     snapshot.pause = nil
     snapshot.reasons = []
     snapshot.graceRemainingSeconds = 0
+    frozenWorkRemaining = nil
+    frozenWorkElapsed = nil
     lastNow = nil
   }
 
@@ -204,8 +308,10 @@ public struct BreakScheduler: Sendable {
   private mutating func beginBreak() {
     guard snapshot.sessionID == nil else { return }
     snapshot.phase = .breakActive
+    snapshot.sessionKind = .scheduled
     snapshot.sessionID = UUID()
     snapshot.remainingBreakSeconds = Double(settings.breakDurationMinutes * 60)
+    snapshot.elapsedBreakSeconds = 0
     activeElapsed = 0
   }
 
@@ -213,7 +319,9 @@ public struct BreakScheduler: Sendable {
     guard snapshot.sessionID != nil else { return }
     record(outcome, endedAt: endedAt)
     snapshot.sessionID = nil
+    snapshot.sessionKind = nil
     snapshot.remainingBreakSeconds = 0
+    snapshot.elapsedBreakSeconds = 0
     activeElapsed = 0
     resetWork()
   }

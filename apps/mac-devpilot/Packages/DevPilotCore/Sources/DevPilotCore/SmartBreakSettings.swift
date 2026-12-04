@@ -23,6 +23,71 @@ public struct SmartBreakApplicationRule: Codable, Equatable, Sendable, Identifia
   }
 }
 
+public enum SmartBreakSessionKind: String, Codable, Sendable {
+  case scheduled, manualScreensaver
+}
+
+public struct SmartBreakShortcut: Codable, Equatable, Sendable {
+  public var keyCode: UInt16
+  public var command: Bool
+  public var shift: Bool
+  public var option: Bool
+  public var control: Bool
+
+  public static let defaultToggle = SmartBreakShortcut(
+    keyCode: 35, command: true, shift: true, option: false, control: false)
+
+  public static let supportedKeyNames: [UInt16: String] = [
+    0: "A", 11: "B", 8: "C", 2: "D", 14: "E", 3: "F", 5: "G", 4: "H",
+    34: "I", 38: "J", 40: "K", 37: "L", 46: "M", 45: "N", 31: "O", 35: "P",
+    12: "Q", 15: "R", 1: "S", 17: "T", 32: "U", 9: "V", 13: "W", 7: "X",
+    16: "Y", 6: "Z",
+    29: "0", 18: "1", 19: "2", 20: "3", 21: "4", 23: "5", 22: "6", 26: "7",
+    28: "8", 25: "9",
+    27: "-", 24: "=", 33: "[", 30: "]", 42: "\\", 41: ";", 39: "'", 43: ",",
+    47: ".", 44: "/", 50: "`", 49: "Space",
+    122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6",
+    98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12",
+  ]
+
+  private static let reservedSingleCommandKeyCodes: Set<UInt16> = [12, 13, 4, 46, 43, 48, 49]
+
+  public init(
+    keyCode: UInt16 = 35, command: Bool = true, shift: Bool = true, option: Bool = false,
+    control: Bool = false
+  ) {
+    self.keyCode = keyCode
+    self.command = command
+    self.shift = shift
+    self.option = option
+    self.control = control
+  }
+
+  public var keyLabel: String {
+    Self.supportedKeyNames[keyCode] ?? "Key \(keyCode)"
+  }
+
+  public var displayTitle: String {
+    var result = ""
+    if control { result += "⌃" }
+    if option { result += "⌥" }
+    if shift { result += "⇧" }
+    if command { result += "⌘" }
+    result += keyLabel
+    return result
+  }
+
+  public func validate() throws {
+    guard command || control || option,
+      Self.supportedKeyNames[keyCode] != nil,
+      !(command && !shift && !option && !control
+        && Self.reservedSingleCommandKeyCodes.contains(keyCode))
+    else {
+      throw SmartBreakSettingsError.invalidSettings
+    }
+  }
+}
+
 public enum SmartBreakSettingsError: Error, Equatable, Sendable {
   case invalidSettings, unsupportedVersion, corruptStorage, recoveryRequired, conflict
   case backupFailed, verificationFailed
@@ -43,12 +108,12 @@ public enum SmartBreakSettingsError: Error, Equatable, Sendable {
 public struct SmartBreakSettings: Codable, Equatable, Sendable {
   public var enabled = false
   public var workIntervalMinutes = 60
-  public var breakDurationMinutes = 1
+  public var breakDurationMinutes = 3
   public var warningSeconds = 10
   public var showCountdown = true
   public var playCompletionSound = false
   public var forceBreakMode = true
-  public var allowEarlyFinish = true
+  public var allowEarlyFinish = false
   public var suppressDuringCameraUse = true
   public var suppressDuringFullScreen = true
   public var suppressWhenExternalDisplayConnected = false
@@ -57,6 +122,10 @@ public struct SmartBreakSettings: Codable, Equatable, Sendable {
   public var resumeGraceSeconds = 120
   public var displayStrategy: SmartBreakDisplayStrategy = .primary
   public var applicationRules = Self.defaultApplicationRules
+  public var shortcutEnabled = true
+  public var shortcut = SmartBreakShortcut.defaultToggle
+  public var screensaverCoversAllDisplays = true
+  public var v2DefaultsApplied = true
 
   public init() {}
 
@@ -89,6 +158,7 @@ public struct SmartBreakSettings: Codable, Equatable, Sendable {
         !rule.name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
       else { throw SmartBreakSettingsError.invalidSettings }
     }
+    try shortcut.validate()
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -96,16 +166,19 @@ public struct SmartBreakSettings: Codable, Equatable, Sendable {
     case playCompletionSound, forceBreakMode, allowEarlyFinish, suppressDuringCameraUse
     case suppressDuringFullScreen, suppressWhenExternalDisplayConnected, pauseWhenIdle
     case idleThresholdSeconds, resumeGraceSeconds, displayStrategy, applicationRules
+    case shortcutEnabled, shortcut, screensaverCoversAllDisplays, v2DefaultsApplied
   }
 
   public init(from decoder: Decoder) throws {
     self.init()
     let c = try decoder.container(keyedBy: CodingKeys.self)
+    let hasV2 = try c.decodeIfPresent(Bool.self, forKey: .v2DefaultsApplied) ?? false
     enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? enabled
     workIntervalMinutes =
       try c.decodeIfPresent(Int.self, forKey: .workIntervalMinutes) ?? workIntervalMinutes
-    breakDurationMinutes =
-      try c.decodeIfPresent(Int.self, forKey: .breakDurationMinutes) ?? breakDurationMinutes
+    if let rawBreakMinutes = try c.decodeIfPresent(Int.self, forKey: .breakDurationMinutes) {
+      breakDurationMinutes = (!hasV2 && rawBreakMinutes == 1) ? 3 : rawBreakMinutes
+    }
     warningSeconds = try c.decodeIfPresent(Int.self, forKey: .warningSeconds) ?? warningSeconds
     showCountdown = try c.decodeIfPresent(Bool.self, forKey: .showCountdown) ?? showCountdown
     playCompletionSound =
@@ -113,6 +186,10 @@ public struct SmartBreakSettings: Codable, Equatable, Sendable {
     forceBreakMode = try c.decodeIfPresent(Bool.self, forKey: .forceBreakMode) ?? forceBreakMode
     allowEarlyFinish =
       try c.decodeIfPresent(Bool.self, forKey: .allowEarlyFinish) ?? allowEarlyFinish
+    if !hasV2 {
+      forceBreakMode = true
+      allowEarlyFinish = false
+    }
     suppressDuringCameraUse =
       try c.decodeIfPresent(Bool.self, forKey: .suppressDuringCameraUse) ?? suppressDuringCameraUse
     suppressDuringFullScreen =
@@ -132,6 +209,13 @@ public struct SmartBreakSettings: Codable, Equatable, Sendable {
     applicationRules =
       try c.decodeIfPresent([SmartBreakApplicationRule].self, forKey: .applicationRules)
       ?? applicationRules
+    shortcutEnabled =
+      try c.decodeIfPresent(Bool.self, forKey: .shortcutEnabled) ?? shortcutEnabled
+    shortcut = try c.decodeIfPresent(SmartBreakShortcut.self, forKey: .shortcut) ?? shortcut
+    screensaverCoversAllDisplays =
+      try c.decodeIfPresent(Bool.self, forKey: .screensaverCoversAllDisplays)
+      ?? screensaverCoversAllDisplays
+    v2DefaultsApplied = true
     try validate()
   }
 }
@@ -173,25 +257,30 @@ public struct SmartBreakSnapshot: Equatable, Sendable {
   public var remainingWorkSeconds: TimeInterval
   public var elapsedWorkSeconds: TimeInterval
   public var remainingBreakSeconds: TimeInterval
+  public var elapsedBreakSeconds: TimeInterval
   public var graceRemainingSeconds: TimeInterval
   public var reasons: [SmartPauseReason]
   public var pause: SmartBreakPause?
   public var sessionID: UUID?
+  public var sessionKind: SmartBreakSessionKind?
 
   public init(
     phase: SmartBreakPhase = .disabled, remainingWorkSeconds: TimeInterval = 3600,
     elapsedWorkSeconds: TimeInterval = 0, remainingBreakSeconds: TimeInterval = 0,
     graceRemainingSeconds: TimeInterval = 0, reasons: [SmartPauseReason] = [],
-    pause: SmartBreakPause? = nil, sessionID: UUID? = nil
+    pause: SmartBreakPause? = nil, sessionID: UUID? = nil,
+    elapsedBreakSeconds: TimeInterval = 0, sessionKind: SmartBreakSessionKind? = nil
   ) {
     self.phase = phase
     self.remainingWorkSeconds = remainingWorkSeconds
     self.elapsedWorkSeconds = elapsedWorkSeconds
     self.remainingBreakSeconds = remainingBreakSeconds
+    self.elapsedBreakSeconds = elapsedBreakSeconds
     self.graceRemainingSeconds = graceRemainingSeconds
     self.reasons = reasons
     self.pause = pause
     self.sessionID = sessionID
+    self.sessionKind = sessionKind
   }
 
   public var statusText: String {
@@ -201,7 +290,7 @@ public struct SmartBreakSnapshot: Equatable, Sendable {
     case .warning: "即将休息"
     case .paused: pause?.meetingMode == true ? "会议模式" : "已暂停"
     case .suppressed: reasons.first?.title ?? "暂不打扰"
-    case .breakActive: "正在休息"
+    case .breakActive: sessionKind == .manualScreensaver ? "前台屏保中" : "正在休息"
     case .completed: "休息完成，保持良好的工作节奏"
     case .terminated: "智能休息已停止"
     }
