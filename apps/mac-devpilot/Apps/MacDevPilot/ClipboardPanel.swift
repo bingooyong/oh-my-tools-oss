@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Combine
 import DevPilotCore
+import ImageIO
 import SwiftUI
 
 @MainActor
@@ -10,12 +11,11 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
 
   private let model: ClipboardController
   private let selection = ClipboardPanelSelection()
-  private let imageCache = ClipboardImageCache(limit: 40)
+  private let imageCache = ClipboardImageCache(previewLimit: 16, thumbnailLimit: 120)
   private let appCache = ClipboardAppMetadataCache()
   private weak var searchField: NSTextField?
   private weak var previousWindow: NSWindow?
   private var previousApplication: NSRunningApplication?
-  private var copyFeedbackTask: Task<Void, Never>?
 
   init(model: ClipboardController) {
     self.model = model
@@ -26,7 +26,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
 
   func show() {
     if let window, window.isVisible {
-      if copyFeedbackTask == nil { orderFront(window) }
+      orderFront(window)
       return
     }
 
@@ -37,11 +37,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
     } else {
       previousApplication = foreground
     }
-    selection.query = ""
-    selection.pinnedOnly = false
-    selection.kindFilter = nil
-    selection.id = model.entries.first?.id
-    selection.didCopy = false
+    selection.reset(selecting: model.entries.first?.id)
 
     let panel = makePanel()
     window = panel
@@ -90,6 +86,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
     panel.title = "剪贴板历史"
     panel.identifier = NSUserInterfaceItemIdentifier("devpilot.clipboard.window")
     panel.isReleasedWhenClosed = false
+    panel.animationBehavior = .none
     panel.hidesOnDeactivate = true
     panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
     panel.contentMinSize = NSSize(width: 560, height: 360)
@@ -136,34 +133,37 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
   }
 
   private func dismiss(restoringFocus: Bool) {
-    copyFeedbackTask?.cancel()
-    copyFeedbackTask = nil
-    imageCache.clear()
-    guard let panel = window else { return }
+    guard let panel = window else {
+      imageCache.clearPreviews()
+      return
+    }
     let shouldRestore =
       restoringFocus && panel.isKeyWindow && NSApp.isActive
       && NSWorkspace.shared.frontmostApplication?.processIdentifier
         == NSRunningApplication.current.processIdentifier
-    panel.delegate = nil
-    panel.orderOut(nil)
-    panel.close()
-    window = nil
-    searchField = nil
-    if shouldRestore {
-      if let previousWindow, previousWindow.isVisible {
-        previousWindow.makeKey()
-      } else if let previousApplication, !previousApplication.isTerminated {
-        NSApp.yieldActivation(to: previousApplication)
-        _ = previousApplication.activate(from: .current, options: [])
-      }
-    }
+    let targetWindow = previousWindow
+    let targetApplication = previousApplication
     previousWindow = nil
     previousApplication = nil
-    selection.query = ""
-    selection.pinnedOnly = false
-    selection.kindFilter = nil
-    selection.id = nil
-    selection.didCopy = false
+
+    // Hide the panel and hand activation back immediately before tearing down views or caches.
+    panel.delegate = nil
+    panel.orderOut(nil)
+    if shouldRestore {
+      if let targetWindow, targetWindow.isVisible {
+        targetWindow.makeKey()
+      } else if let targetApplication, !targetApplication.isTerminated {
+        NSApp.yieldActivation(to: targetApplication)
+        _ = targetApplication.activate(from: .current, options: [])
+      }
+    }
+
+    window = nil
+    searchField = nil
+    panel.contentView = nil
+    panel.close()
+    selection.reset(selecting: nil)
+    imageCache.clearPreviews()
   }
 
   private func openSettings() {
@@ -188,7 +188,6 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
       dismiss(restoringFocus: true)
       return true
     }
-    if copyFeedbackTask != nil { return true }
 
     if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c" {
       copySelected()
@@ -251,17 +250,13 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
   }
 
   private func copySelected() {
-    guard copyFeedbackTask == nil, let id = selection.id,
+    guard let id = selection.id,
       results.contains(where: { $0.id == id }), model.copy(id: id)
     else { return }
-    selection.didCopy = true
+    dismiss(restoringFocus: true)
     NSAccessibility.post(
       element: NSApp as Any, notification: .announcementRequested,
       userInfo: [.announcement: "已复制", .priority: NSAccessibilityPriorityLevel.high.rawValue])
-    copyFeedbackTask = Task { [weak self] in
-      do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-      self?.dismiss(restoringFocus: true)
-    }
   }
 }
 
@@ -289,31 +284,61 @@ private final class ClipboardPanelSelection: ObservableObject {
   @Published var pinnedOnly = false
   @Published var kindFilter: ClipboardEntryKind?
   @Published var id: UUID?
-  @Published var didCopy = false
+
+  func reset(selecting entryID: UUID?) {
+    if !query.isEmpty { query = "" }
+    if pinnedOnly { pinnedOnly = false }
+    if kindFilter != nil { kindFilter = nil }
+    if id != entryID { id = entryID }
+  }
 }
 
 @MainActor
 private final class ClipboardImageCache {
-  private let cache = NSCache<NSUUID, NSImage>()
+  private let previews = NSCache<NSUUID, NSImage>()
+  private let thumbnails = NSCache<NSUUID, NSImage>()
 
-  init(limit: Int = 40) {
-    cache.countLimit = limit
+  init(previewLimit: Int = 16, thumbnailLimit: Int = 120) {
+    previews.countLimit = previewLimit
+    thumbnails.countLimit = thumbnailLimit
   }
 
   func image(for entry: ClipboardEntry) -> NSImage? {
     guard let clipboardImage = entry.image else { return nil }
     let key = entry.id as NSUUID
-    if let cached = cache.object(forKey: key) {
+    if let cached = previews.object(forKey: key) {
       return cached
     }
     guard let decoded = NSImage(data: clipboardImage.pngData) else { return nil }
     decoded.size = NSSize(width: clipboardImage.pixelWidth, height: clipboardImage.pixelHeight)
-    cache.setObject(decoded, forKey: key)
+    previews.setObject(decoded, forKey: key)
     return decoded
   }
 
-  func clear() {
-    cache.removeAllObjects()
+  func thumbnail(for entry: ClipboardEntry) -> NSImage? {
+    guard let clipboardImage = entry.image else { return nil }
+    let key = entry.id as NSUUID
+    if let cached = thumbnails.object(forKey: key) {
+      return cached
+    }
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: 64,
+    ]
+    if let source = CGImageSourceCreateWithData(clipboardImage.pngData as CFData, nil),
+      let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    {
+      let thumb = NSImage(
+        cgImage: cgThumb, size: NSSize(width: cgThumb.width, height: cgThumb.height))
+      thumbnails.setObject(thumb, forKey: key)
+      return thumb
+    }
+    return image(for: entry)
+  }
+
+  func clearPreviews() {
+    previews.removeAllObjects()
   }
 }
 
@@ -561,12 +586,10 @@ private struct ClipboardHistoryView: View {
     .buttonStyle(.plain)
     .simultaneousGesture(
       TapGesture(count: 2).onEnded {
-        guard !selection.didCopy else { return }
         selection.id = entry.id
         onCopy()
       }
     )
-    .disabled(selection.didCopy)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityHint("选中以预览，双击或按回车复制")
     .accessibilityIdentifier("devpilot.clipboard.entry.\(entry.id.uuidString)")
@@ -589,7 +612,7 @@ private struct ClipboardHistoryView: View {
 
   private func imageRowSummary(for entry: ClipboardEntry) -> some View {
     HStack(alignment: .center, spacing: 7) {
-      if let thumbnail = imageCache.image(for: entry) {
+      if let thumbnail = imageCache.thumbnail(for: entry) {
         Image(nsImage: thumbnail)
           .resizable()
           .interpolation(.medium)
@@ -753,10 +776,7 @@ private struct ClipboardHistoryView: View {
 
   private var actionRow: some View {
     HStack(spacing: 8) {
-      if selection.didCopy {
-        Label("已复制", systemImage: "checkmark.circle.fill")
-          .foregroundStyle(.green).accessibilityIdentifier("devpilot.clipboard.copied")
-      } else if let status = model.operationStatus, status.isError {
+      if let status = model.operationStatus, status.isError {
         Label(status.message, systemImage: "exclamationmark.circle")
           .foregroundStyle(.orange).lineLimit(2)
           .accessibilityIdentifier("devpilot.clipboard.operationStatus")
@@ -778,11 +798,11 @@ private struct ClipboardHistoryView: View {
           Image(systemName: "ellipsis.circle")
         }
         .fixedSize()
-        .disabled(selection.didCopy || model.isHistoryBusy)
+        .disabled(model.isHistoryBusy)
         .accessibilityLabel("管理所选历史")
         .accessibilityIdentifier("devpilot.clipboard.manage")
         Button("复制", action: onCopy)
-          .disabled(selection.didCopy || model.isHistoryBusy)
+          .disabled(model.isHistoryBusy)
           .accessibilityIdentifier("devpilot.clipboard.copy")
       }
     }
