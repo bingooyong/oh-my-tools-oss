@@ -29,6 +29,15 @@ def main():
         raise RuntimeError("LSUIElement must be enabled")
     if info.get("LSMinimumSystemVersion") != "14.0":
         raise RuntimeError("Expected macOS 14.0 deployment target")
+    if info.get("CFBundleIconFile") != "AppIcon":
+        raise RuntimeError("CFBundleIconFile must be AppIcon")
+    if info.get("CFBundleIconName") != "AppIcon":
+        raise RuntimeError("CFBundleIconName must be AppIcon")
+    app_icon = app / "Contents/Resources/AppIcon.icns"
+    if not app_icon.is_file() or app_icon.stat().st_size == 0:
+        raise RuntimeError("Compiled AppIcon.icns is missing or empty")
+    if not (app / "Contents/Resources/Assets.car").is_file():
+        raise RuntimeError("Compiled Assets.car is missing")
     helper = app / "Contents/Helpers/DevPilotRunner"
     if not os.access(helper, os.X_OK):
         raise RuntimeError("Bundled executable Runner is missing")
@@ -51,6 +60,7 @@ def main():
         json.dumps(
             {
                 "bundleChecked": True,
+                "appIcon": "AppIcon",
                 "helperVersion": version.stdout.strip(),
                 "LSUIElement": True,
                 "appLaunched": False,
