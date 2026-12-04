@@ -21,6 +21,32 @@ struct ClipboardHistoryTests {
     directory.appendingPathComponent(ClipboardDiskStorage.databaseName)
   }
 
+  private func resetStage(in directory: URL, marker: String? = nil) throws -> URL {
+    let staging = directory.appendingPathComponent(ClipboardDiskStorage.resetDirectoryName)
+    try FileManager.default.createDirectory(
+      at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    if let marker {
+      try FileManager.default.createDirectory(
+        at: staging.appendingPathComponent(marker), withIntermediateDirectories: false,
+        attributes: [.posixPermissions: 0o700])
+    }
+    return staging
+  }
+
+  private func writePrivate(_ data: Data, to url: URL) throws {
+    try data.write(to: url)
+    try #require(chmod(url.path, 0o600) == 0)
+  }
+
+  private func prepareReplacement(in staging: URL) throws {
+    let store = try ClipboardDiskStorage(directory: staging)
+    try #require(store.readEntries().isEmpty)
+    var status = stat()
+    try #require(lstat(database(in: staging).path, &status) == 0)
+    let identity = Data("\(status.st_dev):\(status.st_ino)\n".utf8)
+    try writePrivate(identity, to: staging.appendingPathComponent(".prepared"))
+  }
+
   private func entries(
     from repository: ClipboardHistoryRepository
   ) async throws -> [ClipboardEntry] {
@@ -309,7 +335,9 @@ struct ClipboardHistoryTests {
       case .movingOriginalDatabase:
         try #require(chflags(db.path, UInt32(UF_IMMUTABLE)) == 0)
       }
-      await #expect(throws: ClipboardHistoryError.storageUnavailable) {
+      let expected: ClipboardHistoryError =
+        failure == .preparation ? .unsafeStorage : .storageUnavailable
+      await #expect(throws: expected) {
         try await repository.resetDisk()
       }
       #expect(try Data(contentsOf: db) == original)
@@ -334,6 +362,133 @@ struct ClipboardHistoryTests {
     let reopened = ClipboardHistoryRepository(directory: directory)
     try await reopened.setMode(.disk)
     #expect(try await reopened.list().map(\.text) == ["after reset"])
+  }
+
+  @Test func pendingResetRestoresPartiallyMovedFilesBeforeOpeningOriginal() async throws {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    _ = try await saveFixture(directory: directory)
+    let db = database(in: directory)
+    // The failed store is rejected before SQLite opens or consumes its journal.
+    try executeSQL("PRAGMA user_version=9", database: db)
+    let databaseBytes = try Data(contentsOf: db)
+    let journalName = db.lastPathComponent + "-journal"
+    let journalBytes = Data("synthetic original journal".utf8)
+    let staging = try resetStage(in: directory, marker: ".pending")
+    try prepareReplacement(in: staging)
+    try writePrivate(
+      journalBytes, to: staging.appendingPathComponent("original-\(journalName)"))
+
+    let reopened = ClipboardHistoryRepository(directory: directory)
+    await #expect(throws: ClipboardHistoryError.unsupportedSchema) {
+      try await reopened.setMode(.disk)
+    }
+    #expect(try Data(contentsOf: db) == databaseBytes)
+    #expect(try Data(contentsOf: directory.appendingPathComponent(journalName)) == journalBytes)
+    #expect(!FileManager.default.fileExists(atPath: staging.path))
+  }
+
+  private enum InstalledReset: CaseIterable {
+    case pending, committed, committedAfterRemovingOriginals
+  }
+
+  @Test(arguments: InstalledReset.allCases)
+  private func resetWithInstalledReplacementChoosesStoreByCommitMarker(_ state: InstalledReset)
+    async throws
+  {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    let pinnedID = try await saveFixture(directory: directory)
+    let db = database(in: directory)
+    let originalBytes = try Data(contentsOf: db)
+    let committed = state != .pending
+    let staging = try resetStage(in: directory, marker: committed ? ".committed" : ".pending")
+    try prepareReplacement(in: staging)
+    let stagedOriginal = staging.appendingPathComponent("original-\(db.lastPathComponent)")
+    try FileManager.default.moveItem(at: db, to: stagedOriginal)
+    try FileManager.default.moveItem(at: database(in: staging), to: db)
+    let replacementBytes = try Data(contentsOf: db)
+    if state == .committedAfterRemovingOriginals {
+      try FileManager.default.removeItem(at: stagedOriginal)
+      try FileManager.default.removeItem(at: staging.appendingPathComponent(".prepared"))
+    }
+
+    let reopened = ClipboardHistoryRepository(directory: directory)
+    try await reopened.setMode(.disk)
+    #expect(try await reopened.list().map(\.id) == (committed ? [] : [pinnedID]))
+    #expect(try Data(contentsOf: db) == (committed ? replacementBytes : originalBytes))
+    #expect(!FileManager.default.fileExists(atPath: staging.path))
+    try await reopened.record(text: "synthetic history after recovery")
+    #expect(try await reopened.list(query: "after recovery").first?.isPersisted == true)
+  }
+
+  @Test(arguments: [false, true])
+  func resetInterruptedBeforePreparationKeepsLiveHistory(_ pending: Bool) async throws {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    let pinnedID = try await saveFixture(directory: directory)
+    let staging = try resetStage(in: directory, marker: pending ? ".pending" : nil)
+    if pending {
+      try writePrivate(Data(), to: database(in: staging))
+    }
+
+    let reopened = ClipboardHistoryRepository(directory: directory)
+    try await reopened.setMode(.disk)
+    #expect(try await reopened.list().map(\.id) == [pinnedID])
+    #expect(!FileManager.default.fileExists(atPath: staging.path))
+  }
+
+  private enum UnexpectedReset: CaseIterable {
+    case unmarkedOriginal, unknownFile, nonemptyMarker, invalidIdentity, unrelatedLiveDatabase
+  }
+
+  @Test(arguments: UnexpectedReset.allCases)
+  private func unexpectedResetPreservesLiveAndStagedBytes(_ unexpected: UnexpectedReset)
+    async throws
+  {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    _ = try await saveFixture(directory: directory)
+    let db = database(in: directory)
+    let liveBytes = try Data(contentsOf: db)
+    let marker: String?
+    let unexpectedName: String
+    switch unexpected {
+    case .unmarkedOriginal:
+      marker = nil
+      unexpectedName = "original-\(db.lastPathComponent)"
+    case .unknownFile:
+      marker = ".pending"
+      unexpectedName = "original-original-\(db.lastPathComponent)"
+    case .nonemptyMarker:
+      marker = ".pending"
+      unexpectedName = ".pending/unknown"
+    case .invalidIdentity:
+      marker = ".pending"
+      unexpectedName = ".prepared"
+    case .unrelatedLiveDatabase:
+      marker = ".committed"
+      unexpectedName = "original-\(db.lastPathComponent)"
+    }
+    let staging = try resetStage(in: directory, marker: marker)
+    let unexpectedFile = staging.appendingPathComponent(unexpectedName)
+    let unexpectedBytes =
+      unexpected == .invalidIdentity
+      ? Data("18446744073709551615:1\n".utf8) : Data("synthetic staged bytes".utf8)
+    try writePrivate(unexpectedBytes, to: unexpectedFile)
+    if unexpected == .unrelatedLiveDatabase {
+      try prepareReplacement(in: staging)
+      // Move the prepared database elsewhere, leaving the unrelated valid database live.
+      try FileManager.default.moveItem(
+        at: database(in: staging), to: root(of: directory).appendingPathComponent("replacement"))
+    }
+
+    let reopened = ClipboardHistoryRepository(directory: directory)
+    await #expect(throws: ClipboardHistoryError.unsafeStorage) {
+      try await reopened.setMode(.disk)
+    }
+    #expect(try Data(contentsOf: db) == liveBytes)
+    #expect(try Data(contentsOf: unexpectedFile) == unexpectedBytes)
   }
 
   @Test func unrecognizedSchemaObjectIsPreserved() async throws {

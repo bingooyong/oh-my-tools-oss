@@ -6,10 +6,10 @@ import SQLite3
 final class ClipboardDiskStorage {
   static let databaseName = "history.sqlite3"
   static let resetDirectoryName = ".reset"
-  private static let pendingResetName = ".pending"
-  private static let committedResetName = ".committed"
+  fileprivate static let pendingResetName = ".pending"
+  fileprivate static let committedResetName = ".committed"
   private static let preparedResetName = ".prepared"
-  private static let preparedTemporaryName = ".prepared.tmp"
+  fileprivate static let preparedTemporaryName = ".prepared.tmp"
   private static let originalPrefix = "original-"
   private static let storeFiles = [
     "\(databaseName)-journal", "\(databaseName)-wal", "\(databaseName)-shm", databaseName,
@@ -216,58 +216,44 @@ final class ClipboardDiskStorage {
     try recoverReset(in: directory)
     let originals = try existingFiles(in: directory)
     let staging = try directory.createResetDirectory()
-    var moved: [(name: String, status: stat)] = []
 
-    // Keep the live files intact while SQLite creates and verifies the replacement.
-    let preparedFile: stat
+    let replacement: ClipboardDiskStorage
     do {
-      let prepared = try ClipboardDiskStorage(directory: staging)
-      guard try prepared.readEntries().isEmpty else {
-        throw ClipboardHistoryError.storageUnavailable
+      // Keep the live files intact while SQLite creates and verifies the replacement.
+      let preparedFile: stat
+      do {
+        let prepared = try ClipboardDiskStorage(directory: staging)
+        guard try prepared.readEntries().isEmpty else {
+          throw ClipboardHistoryError.storageUnavailable
+        }
+        preparedFile = prepared.file
       }
-      preparedFile = prepared.file
-    }
-    try staging.writeAtomically(Self.identityData(preparedFile), named: preparedResetName)
-    try validateAuxiliaryFiles(in: staging, allowJournal: false)
-    try Task.checkCancellation()
+      try staging.writeAtomically(Self.identityData(preparedFile), named: preparedResetName)
+      try validateAuxiliaryFiles(in: staging, allowJournal: false)
+      try Task.checkCancellation()
 
-    var installed = false
-    do {
       for (name, status) in originals {
-        try directory.moveFile(name, expected: status, to: staging, as: "original-\(name)")
-        moved.append((name, status))
+        try directory.moveFile(name, expected: status, to: staging, as: "\(originalPrefix)\(name)")
       }
       try Task.checkCancellation()
       try staging.moveFile(databaseName, expected: preparedFile, to: directory, as: databaseName)
-      installed = true
       // Reopen at the live path so SQLite will place its rollback journal alongside the store.
-      let replacement = try ClipboardDiskStorage(directory: directory, expected: preparedFile)
-      guard try replacement.readEntries().isEmpty else {
+      let opened = try ClipboardDiskStorage(directory: directory, expected: preparedFile)
+      guard try opened.readEntries().isEmpty else {
         throw ClipboardHistoryError.storageUnavailable
       }
       try Task.checkCancellation()
       try staging.markResetCommitted()
-      // The replacement is durable once the committed marker is visible. Cleanup is
-      // deliberately best effort so an interrupted cleanup is completed on the next open.
-      try? Self.finalizeCommittedReset(in: directory)
-      return replacement
+      replacement = opened
     } catch {
-      if installed {
-        if let current = try? directory.file(databaseName), let current,
-          Self.sameFile(current, preparedFile)
-        {
-          try? directory.removeFile(databaseName, expected: current)
-        }
-      }
-      for (name, status) in moved.reversed() {
-        if try? directory.file(name) == nil {
-          try? staging.moveFile("original-\(name)", expected: status, to: directory, as: name)
-        }
-      }
-      // A failure restoring any file leaves the private staging directory available for
-      // recovery. The pending marker remains authoritative until all originals are restored.
+      // Keep the pending marker if rollback cannot complete so the next open can retry.
+      try? Self.rollbackPendingReset(in: directory, staging: staging)
       throw error
     }
+
+    // The marker rename commits the reset. A later open can finish interrupted cleanup.
+    try? Self.finalizeCommittedReset(in: directory, staging: staging)
+    return replacement
   }
 
   private enum ResetPhase: Equatable {
@@ -281,14 +267,12 @@ final class ClipboardDiskStorage {
     let phase = try resetPhase(in: staging)
     switch phase {
     case .committed:
-      try finalizeCommittedReset(in: directory)
+      try finalizeCommittedReset(in: directory, staging: staging)
     case .pending:
       try rollbackPendingReset(in: directory, staging: staging)
     case .unmarked:
-      // A process can be killed after creating the directory and before creating its
-      // atomic state marker. Only an otherwise empty or fully validated prepared store
-      // can be discarded without touching the live history.
-      try recoverUnmarkedReset(in: directory, staging: staging)
+      // Directory creation and removal can be interrupted with only the lock present.
+      try removeResetDirectory(in: directory, staging: staging)
     }
   }
 
@@ -298,138 +282,135 @@ final class ClipboardDiskStorage {
     let hasCommitted = names.contains(committedResetName)
     guard !(hasPending && hasCommitted) else { throw ClipboardHistoryError.unsafeStorage }
     if hasPending {
-      guard let marker = try staging.directoryEntry(pendingResetName),
-        ClipboardPrivateDirectory.isPrivate(marker, kind: S_IFDIR, mode: 0o700)
+      try staging.validateEmptyDirectory(pendingResetName)
+      guard
+        names.allSatisfy({
+          $0 == ".lock" || $0 == pendingResetName || $0 == preparedResetName
+            || $0 == preparedTemporaryName || $0 == databaseName
+            || $0 == "\(databaseName)-journal"
+            || isOriginalName($0)
+        })
       else { throw ClipboardHistoryError.unsafeStorage }
-      guard names.allSatisfy({
-        $0 == ".lock" || $0 == pendingResetName || $0 == preparedResetName
-          || $0 == preparedTemporaryName || $0 == databaseName
-          || $0 == "\(databaseName)-journal"
-          || isOriginalName($0)
-      }) else { throw ClipboardHistoryError.unsafeStorage }
       return .pending
     }
     if hasCommitted {
-      guard let marker = try staging.directoryEntry(committedResetName),
-        ClipboardPrivateDirectory.isPrivate(marker, kind: S_IFDIR, mode: 0o700)
+      try staging.validateEmptyDirectory(committedResetName)
+      guard
+        names.allSatisfy({
+          $0 == ".lock" || $0 == committedResetName || $0 == preparedResetName
+            || $0 == preparedTemporaryName || isOriginalName($0)
+        })
       else { throw ClipboardHistoryError.unsafeStorage }
-      guard names.allSatisfy({
-        $0 == ".lock" || $0 == committedResetName || $0 == preparedResetName
-          || $0 == preparedTemporaryName || isOriginalName($0)
-      }) else { throw ClipboardHistoryError.unsafeStorage }
       return .committed
     }
-    guard names.allSatisfy({
-      $0 == ".lock" || $0 == preparedResetName || $0 == preparedTemporaryName
-        || $0 == databaseName || $0 == "\(databaseName)-journal"
-        || isOriginalName($0)
-    }) else { throw ClipboardHistoryError.unsafeStorage }
+    guard names == [".lock"] else { throw ClipboardHistoryError.unsafeStorage }
     return .unmarked
   }
 
   private static func isOriginalName(_ name: String) -> Bool {
     guard name.hasPrefix(originalPrefix) else { return false }
-    return storeFiles.contains(name.replacingOccurrences(of: originalPrefix, with: ""))
+    return storeFiles.contains(String(name.dropFirst(originalPrefix.count)))
   }
 
   private static func rollbackPendingReset(
     in directory: ClipboardPrivateDirectory, staging: ClipboardPrivateDirectory
   ) throws {
+    guard try resetPhase(in: staging) == .pending else {
+      throw ClipboardHistoryError.unsafeStorage
+    }
     let stagedOriginals = try originalFiles(in: staging)
     let prepared = try preparedIdentity(in: staging)
-    if prepared == nil, !stagedOriginals.isEmpty {
-      // The current protocol records the replacement identity before moving any original.
-      // Without it, a live database could be an unrelated user file. Preserve everything.
-      throw ClipboardHistoryError.unsafeStorage
-    }
-    if stagedOriginals.isEmpty {
-      try validatePreparedStoreIfPresent(staging: staging)
-    }
+    let preparedTemporary = try staging.file(preparedTemporaryName)
+    let stagedDatabase = try staging.file(databaseName)
+    let journalName = "\(databaseName)-journal"
+    let stagedJournal = try staging.file(journalName)
+    try validateAuxiliaryFiles(in: staging, allowJournal: prepared == nil)
 
     if let prepared {
-      if let live = try directory.file(databaseName), Self.sameFile(live, prepared) {
-        try directory.removeFile(databaseName, expected: live)
-      } else if let live = try directory.file(databaseName), stagedOriginals.contains(where: {
-        $0.name == databaseName
-      }) {
-        // There is no original database to restore. Do not remove an unrelated live file.
+      if let stagedDatabase, !ClipboardPrivateDirectory.sameFile(stagedDatabase, prepared) {
         throw ClipboardHistoryError.unsafeStorage
       }
+    } else {
+      guard stagedOriginals.isEmpty else { throw ClipboardHistoryError.unsafeStorage }
+      if let stagedDatabase, stagedDatabase.st_size > 0 {
+        // A complete, empty replacement may exist before its identity marker is written.
+        // Preserve atypical files, including a nonempty database with a journal.
+        guard stagedJournal == nil else { throw ClipboardHistoryError.unsafeStorage }
+        let storage = try ClipboardDiskStorage(directory: staging, expected: stagedDatabase)
+        guard try storage.readEntries().isEmpty else { throw ClipboardHistoryError.unsafeStorage }
+      }
     }
 
-    for (name, status) in stagedOriginals.reversed() {
+    let live = try directory.file(databaseName)
+    let installed =
+      if let live, let prepared {
+        ClipboardPrivateDirectory.sameFile(live, prepared)
+      } else {
+        false
+      }
+    for (name, _) in stagedOriginals where name != databaseName || !installed {
       guard try directory.file(name) == nil else { throw ClipboardHistoryError.unsafeStorage }
+    }
+    if let live, installed {
+      try validateAuxiliaryFiles(in: directory, allowJournal: false)
+      try directory.removeFile(databaseName, expected: live)
+    }
+    for (name, status) in stagedOriginals.reversed() {
       try staging.moveFile("\(originalPrefix)\(name)", expected: status, to: directory, as: name)
     }
-    try removePendingReset(in: directory, staging: staging)
+    if let stagedJournal {
+      try staging.removeFile(journalName, expected: stagedJournal)
+    }
+    if let stagedDatabase {
+      try staging.removeFile(databaseName, expected: stagedDatabase)
+    }
+    if let preparedTemporary {
+      try staging.removeFile(preparedTemporaryName, expected: preparedTemporary)
+    }
+    if let status = try staging.file(preparedResetName) {
+      try staging.removeFile(preparedResetName, expected: status)
+    }
+    try staging.removeDirectory(pendingResetName)
+    try removeResetDirectory(in: directory, staging: staging)
   }
 
-  private static func recoverUnmarkedReset(
+  private static func finalizeCommittedReset(
     in directory: ClipboardPrivateDirectory, staging: ClipboardPrivateDirectory
   ) throws {
-    let names = Set(try staging.names())
-    guard names.subtracting([".lock"]).isEmpty else {
-      throw ClipboardHistoryError.unsafeStorage
-    }
-    let stagedOriginals = try originalFiles(in: staging)
-    if !stagedOriginals.isEmpty {
-      // Legacy interrupted resets did not have an identity marker. A valid empty live
-      // database is the only case where removing it is safe enough to restore originals.
-      guard stagedOriginals.contains(where: { $0.name == databaseName }),
-        let live = try directory.file(databaseName),
-        try isEmptyValidDatabase(in: directory, expected: live)
-      else { throw ClipboardHistoryError.unsafeStorage }
-      try directory.removeFile(databaseName, expected: live)
-      for (name, status) in stagedOriginals.reversed() {
-        guard try directory.file(name) == nil else { throw ClipboardHistoryError.unsafeStorage }
-        try staging.moveFile("\(originalPrefix)\(name)", expected: status, to: directory, as: name)
-      }
-    } else {
-      try validatePreparedStoreIfPresent(staging: staging)
-    }
-    try removePendingReset(in: directory, staging: staging)
-  }
-
-  private static func finalizeCommittedReset(in directory: ClipboardPrivateDirectory) throws {
-    guard let staging = try directory.resetDirectory() else { return }
     guard try resetPhase(in: staging) == .committed else {
       throw ClipboardHistoryError.unsafeStorage
     }
-    guard let live = try directory.file(databaseName), try isValidDatabase(in: directory, expected: live)
-    else { throw ClipboardHistoryError.storageUnavailable }
     let originals = try originalFiles(in: staging)
+    let preparedTemporary = try staging.file(preparedTemporaryName)
+    guard let live = try directory.file(databaseName) else {
+      throw ClipboardHistoryError.storageUnavailable
+    }
+    if let prepared = try preparedIdentity(in: staging) {
+      guard ClipboardPrivateDirectory.sameFile(live, prepared) else {
+        throw ClipboardHistoryError.unsafeStorage
+      }
+    } else if !originals.isEmpty {
+      throw ClipboardHistoryError.unsafeStorage
+    }
+    let storage = try ClipboardDiskStorage(directory: directory, expected: live)
+    _ = try storage.readEntries()
+
     for (name, status) in originals {
       try staging.removeFile("\(originalPrefix)\(name)", expected: status)
     }
+    if let preparedTemporary {
+      try staging.removeFile(preparedTemporaryName, expected: preparedTemporary)
+    }
     if let status = try staging.file(preparedResetName) {
       try staging.removeFile(preparedResetName, expected: status)
-    }
-    if let status = try staging.file(preparedTemporaryName) {
-      try staging.removeFile(preparedTemporaryName, expected: status)
     }
     try staging.removeDirectory(committedResetName)
-    if let status = try staging.file(".lock") {
-      try staging.removeFile(".lock", expected: status)
-    }
-    directory.removeResetDirectory(expected: staging.identity)
+    try removeResetDirectory(in: directory, staging: staging)
   }
 
-  private static func removePendingReset(
+  private static func removeResetDirectory(
     in directory: ClipboardPrivateDirectory, staging: ClipboardPrivateDirectory
   ) throws {
-    if let status = try staging.file(preparedResetName) {
-      try staging.removeFile(preparedResetName, expected: status)
-    }
-    if let status = try staging.file(preparedTemporaryName) {
-      try staging.removeFile(preparedTemporaryName, expected: status)
-    }
-    if let status = try staging.file(databaseName) {
-      try staging.removeFile(databaseName, expected: status)
-    }
-    if let status = try staging.file("\(databaseName)-journal") {
-      try staging.removeFile("\(databaseName)-journal", expected: status)
-    }
-    try staging.removeDirectory(pendingResetName)
     if let status = try staging.file(".lock") {
       try staging.removeFile(".lock", expected: status)
     }
@@ -457,37 +438,16 @@ final class ClipboardDiskStorage {
   private static func parseIdentity(_ value: String) -> stat? {
     let fields = value.split(separator: ":", omittingEmptySubsequences: false)
     guard fields.count == 2, fields[1].hasSuffix("\n"),
-      let device = UInt64(fields[0]), let inode = UInt64(fields[1].dropLast())
+      let device = dev_t(fields[0]), let inode = ino_t(fields[1].dropLast())
     else { return nil }
     var result = stat()
-    result.st_dev = dev_t(device)
-    result.st_ino = ino_t(inode)
+    result.st_dev = device
+    result.st_ino = inode
     return result
   }
 
   private static func identityData(_ value: stat) -> Data {
-    Data("\(UInt64(value.st_dev)):\(UInt64(value.st_ino))\n".utf8)
-  }
-
-  private static func validatePreparedStoreIfPresent(staging: ClipboardPrivateDirectory) throws {
-    guard let prepared = try staging.file(databaseName) else { return }
-    let storage = try ClipboardDiskStorage(directory: staging, expected: prepared)
-    guard try storage.readEntries().isEmpty else { throw ClipboardHistoryError.storageUnavailable }
-  }
-
-  private static func isValidDatabase(
-    in directory: ClipboardPrivateDirectory, expected: stat
-  ) throws -> Bool {
-    let storage = try ClipboardDiskStorage(directory: directory, expected: expected)
-    _ = try storage.readEntries()
-    return true
-  }
-
-  private static func isEmptyValidDatabase(
-    in directory: ClipboardPrivateDirectory, expected: stat
-  ) throws -> Bool {
-    let storage = try ClipboardDiskStorage(directory: directory, expected: expected)
-    return try storage.readEntries().isEmpty
+    Data("\(value.st_dev):\(value.st_ino)\n".utf8)
   }
 
   private static func existingFiles(in directory: ClipboardPrivateDirectory) throws
@@ -663,7 +623,8 @@ private final class ClipboardPrivateDirectory {
       throw ClipboardHistoryError.unsafeStorage
     }
     let staging = try ClipboardPrivateDirectory(
-      url: canonicalURL.appendingPathComponent(ClipboardDiskStorage.resetDirectoryName, isDirectory: true),
+      url: canonicalURL.appendingPathComponent(
+        ClipboardDiskStorage.resetDirectoryName, isDirectory: true),
       create: false)
     guard Self.sameFile(staging.identity, status) else {
       throw ClipboardHistoryError.unsafeStorage
@@ -705,18 +666,11 @@ private final class ClipboardPrivateDirectory {
     else { throw ClipboardHistoryError.storageUnavailable }
   }
 
-  func removeResetFiles(_ names: [String]) {
-    for name in names {
-      if let status = try? file(name) {
-        try? removeFile(name, expected: status)
-      }
-    }
-  }
-
   func names() throws -> [String] {
     try validateIdentity()
     return try FileManager.default.contentsOfDirectory(
-      at: canonicalURL, includingPropertiesForKeys: nil, options: [])
+      at: canonicalURL, includingPropertiesForKeys: nil, options: []
+    )
     .map(\.lastPathComponent)
   }
 
@@ -742,17 +696,28 @@ private final class ClipboardPrivateDirectory {
     }
   }
 
-  func markResetCommitted() throws {
-    guard let pending = try directoryEntry(ClipboardDiskStorage.pendingResetName),
-      try directoryEntry(ClipboardDiskStorage.committedResetName) == nil,
-      Self.isPrivate(pending, kind: S_IFDIR, mode: 0o700)
+  func validateEmptyDirectory(_ name: String) throws {
+    try validateIdentity()
+    guard let status = try directoryEntry(name),
+      Self.isPrivate(status, kind: S_IFDIR, mode: 0o700),
+      try FileManager.default.contentsOfDirectory(
+        atPath: canonicalURL.appendingPathComponent(name).path
+      ).isEmpty
     else { throw ClipboardHistoryError.unsafeStorage }
-    guard renameatx_np(
-      descriptor, ClipboardDiskStorage.pendingResetName,
-      descriptor, ClipboardDiskStorage.committedResetName,
-      UInt32(RENAME_EXCL)) == 0
+  }
+
+  func markResetCommitted() throws {
+    try validateEmptyDirectory(ClipboardDiskStorage.pendingResetName)
+    guard try directoryEntry(ClipboardDiskStorage.committedResetName) == nil
+    else { throw ClipboardHistoryError.unsafeStorage }
+    guard
+      renameatx_np(
+        descriptor, ClipboardDiskStorage.pendingResetName,
+        descriptor, ClipboardDiskStorage.committedResetName,
+        UInt32(RENAME_EXCL)) == 0
     else { throw ClipboardHistoryError.storageUnavailable }
-    guard fsync(descriptor) == 0 else { throw ClipboardHistoryError.storageUnavailable }
+    // The marker is already committed for process restart, even if flushing it fails.
+    _ = fsync(descriptor)
   }
 
   func writeAtomically(_ data: Data, named name: String) throws {
@@ -767,7 +732,8 @@ private final class ClipboardPrivateDirectory {
       try data.withUnsafeBytes { bytes in
         var written = 0
         while written < bytes.count {
-          let count = Darwin.write(fd, bytes.baseAddress!.advanced(by: written), bytes.count - written)
+          let count = Darwin.write(
+            fd, bytes.baseAddress!.advanced(by: written), bytes.count - written)
           guard count > 0 else { throw ClipboardHistoryError.storageUnavailable }
           written += count
         }
@@ -861,7 +827,7 @@ private final class ClipboardPrivateDirectory {
       && status.st_size >= 0
   }
 
-  private static func sameFile(_ first: stat, _ second: stat) -> Bool {
+  static func sameFile(_ first: stat, _ second: stat) -> Bool {
     first.st_dev == second.st_dev && first.st_ino == second.st_ino
   }
 }

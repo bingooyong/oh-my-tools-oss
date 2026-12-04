@@ -27,6 +27,7 @@ Applies to the native menu entry, search panel, clipboard settings, sampler, hot
 | Clipboard changes after metadata validation | Reject the read result. Bind payload reads to the item whose metadata was validated. |
 | Hotkey collision | Preserve any successfully registered old hotkey and keep the menu entry usable. |
 | Transaction or delete fails | Keep last-good history and report failure. |
+| Process exits during a confirmed disk reset | Recover under the private directory lock. A pending reset restores the original files. A committed reset keeps the verified replacement and completes cleanup. Preserve conflicting or unrecognized files and report storage unavailable. |
 | Break overlay, service/port stop or Ports settings recovery confirmation | Defer picker presentation and close a showing picker. |
 
 ## Good, base and bad cases
@@ -38,6 +39,7 @@ Applies to the native menu entry, search panel, clipboard settings, sampler, hot
 ## Required checks
 
 - Core tests cover filtering, exact bytes, pinned and retention bounds, SQLite mode transitions, deletion rollback and unsupported files.
+- Disk reset fixtures cover partial moves, replacement installation before and after the commit marker, and ambiguous staging that must preserve original bytes.
 - The isolated sampler drives permissions, source and ownership races, no-op sampling, disable and hotkey conflict. The native settings harness exercises the panel with a named board and window-local key events.
 - Real global shortcut, permission prompts, macOS 14 hardware and retained-panel CPU checks need separate evidence.
 
