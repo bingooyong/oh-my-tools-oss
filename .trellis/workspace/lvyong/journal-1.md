@@ -527,3 +527,40 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 ### Next Steps
 
 - 在独立 macOS GUI 会话完成通用剪贴板权限与撤销、真实全局热键、跨 App 焦点、中文输入法、VoiceOver、睡眠锁屏以及 macOS 14/Intel 实机验收。
+
+
+## Session 17: MacDevPilot 应用图标设计与本地安装
+<!-- trellis-session: v=2 fp=f12dc38f0f16b28c -->
+
+**Date**: 2026-12-04
+**Task**: MacDevPilot 应用图标设计与本地安装
+**Package**: mac-devpilot
+**Branch**: `main`
+
+### Summary
+
+设计并生成 MacDevPilot 原生 macOS AppIcon，配置 Xcode 与 smoke.py 包体校验，重新构建安装并沉淀 Trellis 规范。
+
+### Main Changes
+
+- 新增 generate-app-icon.py 与 AppIcon.appiconset 全套 10 尺寸 macOS 图标资源（保留 MenuBarIcon 与版本号不变）
+- 在 project.pbxproj Debug/Release 配置 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon，并在 smoke.py 增加图标元数据与产物校验
+- 构建 Universal Release 与 DMG，安全备份并原子替换 /Applications/MacDevPilot.app，刷新 LaunchServices 图标缓存
+- 更新 .trellis/spec/mac-devpilot/native/{contracts,index,release}.md 沉淀图标构建与安装契约
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `af0dcd3` | feat(mac-devpilot): add native macOS AppIcon and bundle icon verification |
+| `1ba317e` | docs(trellis): record macOS AppIcon build and install contracts |
+
+### Testing
+
+- [OK] verify.sh unit 通过（51 suites / 556 tests）
+- [OK] build-app.sh --configuration Release --local 与 package-release.py + SHA256SUMS 校验通过
+- [OK] 已安装 /Applications/MacDevPilot.app 通过 codesign、lipo、smoke.py、assetutil 与 NSWorkspace 图标视觉核验
+
+### Status
+
+[OK] **Completed**
