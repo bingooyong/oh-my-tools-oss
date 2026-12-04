@@ -3,10 +3,40 @@ import Foundation
 
 struct ClipboardSettings: Codable, Equatable {
   var captureEnabled = false
+  var captureImages = true
   var storageMode = ClipboardStorageMode.session
   var retention = ClipboardRetention.week
   var shortcut: ClipboardHotKey?
   var userExcludedBundleIDs: Set<String> = []
+
+  init(
+    captureEnabled: Bool = false,
+    captureImages: Bool = true,
+    storageMode: ClipboardStorageMode = .session,
+    retention: ClipboardRetention = .week,
+    shortcut: ClipboardHotKey? = nil,
+    userExcludedBundleIDs: Set<String> = []
+  ) {
+    self.captureEnabled = captureEnabled
+    self.captureImages = captureImages
+    self.storageMode = storageMode
+    self.retention = retention
+    self.shortcut = shortcut
+    self.userExcludedBundleIDs = userExcludedBundleIDs
+  }
+
+  init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    captureEnabled = try container.decodeIfPresent(Bool.self, forKey: .captureEnabled) ?? false
+    captureImages = try container.decodeIfPresent(Bool.self, forKey: .captureImages) ?? true
+    storageMode =
+      try container.decodeIfPresent(ClipboardStorageMode.self, forKey: .storageMode) ?? .session
+    retention =
+      try container.decodeIfPresent(ClipboardRetention.self, forKey: .retention) ?? .week
+    shortcut = try container.decodeIfPresent(ClipboardHotKey.self, forKey: .shortcut)
+    userExcludedBundleIDs =
+      try container.decodeIfPresent(Set<String>.self, forKey: .userExcludedBundleIDs) ?? []
+  }
 
   static func normalizedExclusions(_ values: Set<String>) -> Set<String> {
     Set(
