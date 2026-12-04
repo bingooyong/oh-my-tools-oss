@@ -795,5 +795,206 @@
       "signature": "ad hoc",
       "installed": false
     }
+  },
+  "mainFollowup": {
+    "baseCommit": "a96b6e87baa8e4ef3e3ba4b17078e9c86fd9dca5",
+    "platform": {
+      "version": "27.3",
+      "build": "26C5056a"
+    },
+    "architecture": "arm64",
+    "xcode": "Xcode 27.2\nBuild version 27B52",
+    "changedSourceSHA256": {
+      "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ClipboardDiskStorage.swift": "6bf9d093133ea8673907692a197b4879b2910eb1171e1b71a77b7d762daac7ff",
+      "apps/mac-devpilot/Packages/DevPilotCore/Tests/DevPilotCoreTests/ClipboardHistoryTests.swift": "2b442cb3053beea1d60522194a838be4c1b970baafa74620ad118aa738cc0414",
+      "apps/mac-devpilot/Tests/NativeSettingsHarness/NativeSettingsHarness.swift": "2d1f87516d2fd65e6a3411f7fb3d2601e2205d0074bef015d560d1e50c8d637f"
+    },
+    "clipboardCore": {
+      "tests": 24,
+      "suites": 1,
+      "result": "passed",
+      "exitCode": 0
+    },
+    "fullCoreRuns": {
+      "full": {
+        "tests": 556,
+        "suites": 51,
+        "result": "passed",
+        "exitCode": 0
+      }
+    },
+    "restartCoverage": [
+      "restores a partially moved original store",
+      "rolls back an installed replacement until committed",
+      "finishes committed cleanup on open",
+      "preserves live and staged bytes for unexpected temporary state"
+    ],
+    "samplerAssertions": 42,
+    "namedClipboardSelectionSurvivesNewCapture": true,
+    "records": {
+      "core": {
+        "command": [
+          "swift",
+          "test",
+          "--package-path",
+          "apps/mac-devpilot/Packages/DevPilotCore",
+          "-Xswiftc",
+          "-warnings-as-errors",
+          "--no-parallel",
+          "--filter",
+          "Clipboard"
+        ],
+        "startedAtUTC": "2026-12-04T04:23:46.514314+00:00",
+        "durationSeconds": 7.828,
+        "exitCode": 0,
+        "outputSHA256": "e6318e47ca4d9cd079e37a018f200c468b0beefd75550ccbb5bfa6d3fca3eb8b",
+        "path": "apps/mac-devpilot/build/evidence/clipboard-main-core.json"
+      },
+      "full": {
+        "command": [
+          "gtimeout",
+          "--kill-after=5s",
+          "110s",
+          "swift",
+          "test",
+          "--package-path",
+          "apps/mac-devpilot/Packages/DevPilotCore",
+          "-Xswiftc",
+          "-warnings-as-errors",
+          "--no-parallel"
+        ],
+        "startedAtUTC": "2026-12-04T04:23:54.404914+00:00",
+        "durationSeconds": 25.856,
+        "exitCode": 0,
+        "outputSHA256": "474f6efaab11d1affd5c09847a30f46755513129088aab2946b48bc0dfa994d0",
+        "path": "apps/mac-devpilot/build/evidence/clipboard-main-full.json"
+      },
+      "build": {
+        "command": [
+          "apps/mac-devpilot/scripts/verify.sh",
+          "build"
+        ],
+        "startedAtUTC": "2026-12-04T04:24:20.374100+00:00",
+        "durationSeconds": 138.578,
+        "exitCode": 0,
+        "outputSHA256": "68182aba2920afbc92ec4a6300130a1a52751f4c29aa5a0893f5d08f041d863c",
+        "path": "apps/mac-devpilot/build/evidence/clipboard-main-build.json"
+      },
+      "sampler": {
+        "command": [
+          "python3",
+          "apps/mac-devpilot/scripts/verify-clipboard-sampler.py"
+        ],
+        "startedAtUTC": "2026-12-04T04:26:39.086996+00:00",
+        "durationSeconds": 9.88,
+        "exitCode": 0,
+        "outputSHA256": "99f2406f7a8a8800f1411b2b580ae5f4129abe5743edddf13471452a15e709ce",
+        "path": "apps/mac-devpilot/build/evidence/clipboard-main-sampler.json"
+      },
+      "panel-first": {
+        "command": [
+          "python3",
+          "apps/mac-devpilot/scripts/verify-settings-window.py"
+        ],
+        "startedAtUTC": "2026-12-04T04:26:49.133287+00:00",
+        "durationSeconds": 33.288,
+        "exitCode": 1,
+        "outputSHA256": "cb6ac3d2dfaa98de6dab92f2bbfeace060f26b2f52b302b8778d5b11132f5bd9",
+        "path": "apps/mac-devpilot/build/evidence/clipboard-main-panel-first.json"
+      },
+      "panel-focus": {
+        "command": [
+          "python3",
+          "apps/mac-devpilot/scripts/verify-settings-window.py"
+        ],
+        "startedAtUTC": "2026-12-04T04:31:18.080538+00:00",
+        "durationSeconds": 81.705,
+        "exitCode": 1,
+        "outputSHA256": "8e9d39ce1804dae22ed8d1b6029cdb6a305dfbab658e29aad8457f060e0ee821",
+        "path": "apps/mac-devpilot/build/evidence/clipboard-main-panel-focus.json"
+      },
+      "panel": {
+        "command": [
+          "python3",
+          "apps/mac-devpilot/scripts/verify-settings-window.py"
+        ],
+        "startedAtUTC": "2026-12-04T04:39:36.898090+00:00",
+        "durationSeconds": 89.956,
+        "exitCode": 0,
+        "outputSHA256": "8ada0e1f65c464721d8f89699ab8805dc875941232118ab20bd94144afff9add",
+        "path": "apps/mac-devpilot/build/evidence/clipboard-main-panel.json"
+      },
+      "panel-repeat": {
+        "command": [
+          "python3",
+          "apps/mac-devpilot/scripts/verify-settings-window.py"
+        ],
+        "startedAtUTC": "2026-12-04T04:41:07.551273+00:00",
+        "durationSeconds": 110.66,
+        "exitCode": 0,
+        "outputSHA256": "bfd8801b856a853d2f3bb49f8458d1ef0d9fb64ab4e871bf8b24337966e3bea4",
+        "path": "apps/mac-devpilot/build/evidence/clipboard-main-panel-repeat.json"
+      },
+      "release": {
+        "command": [
+          "apps/mac-devpilot/scripts/build-app.sh",
+          "--configuration",
+          "Release",
+          "--local"
+        ],
+        "startedAtUTC": "2026-12-04T04:43:34.609501+00:00",
+        "durationSeconds": 550.918,
+        "exitCode": 0,
+        "outputSHA256": "72d114d9c8e613a024c0729e9503aad71b6fee53e691ec1172b893a2cb689ddf",
+        "path": "apps/mac-devpilot/build/evidence/clipboard-main-release.json"
+      },
+      "signature": {
+        "command": [
+          "codesign",
+          "--verify",
+          "--deep",
+          "--strict",
+          "apps/mac-devpilot/build/MacDevPilot.app"
+        ],
+        "startedAtUTC": "2026-12-04T04:52:45.803568+00:00",
+        "durationSeconds": 0.071,
+        "exitCode": 0,
+        "outputSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "path": "apps/mac-devpilot/build/evidence/clipboard-main-signature.json"
+      },
+      "smoke": {
+        "command": [
+          "python3",
+          "apps/mac-devpilot/scripts/smoke.py",
+          "--bundle-only",
+          "apps/mac-devpilot/build/MacDevPilot.app"
+        ],
+        "startedAtUTC": "2026-12-04T04:52:46.004489+00:00",
+        "durationSeconds": 1.257,
+        "exitCode": 0,
+        "outputSHA256": "f396935238d528eccfd086ee15d5d91df07b4802a5bc4aace9a56e3cb8cfb96a",
+        "path": "apps/mac-devpilot/build/evidence/clipboard-main-smoke.json"
+      }
+    },
+    "app": {
+      "path": "apps/mac-devpilot/build/MacDevPilot.app",
+      "files": {
+        "Contents/MacOS/MacDevPilot": {
+          "sha256": "e2390aebf76006d494ca551f0503cf67cf564a093192f5237aab6696751c9d32",
+          "architectures": [
+            "x86_64",
+            "arm64"
+          ]
+        },
+        "Contents/Helpers/DevPilotRunner": {
+          "sha256": "e7cb3e255e02507db729d256ba34d51e0f7312adb35c5788b2ca206ce4e7d491",
+          "architectures": [
+            "x86_64",
+            "arm64"
+          ]
+        }
+      },
+      "installed": false
+    }
   }
 }

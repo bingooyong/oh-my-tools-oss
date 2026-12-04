@@ -189,13 +189,14 @@ private enum HarnessFailure: Error { case assertion(String) }
     guard loginController.mutations == 0 else {
       throw HarnessFailure.assertion("Settings changed login registration")
     }
+    // Keep an owned foreground window open while the panel awaits a new capture.
+    try await verifyClipboard(temporary: temporary, defaults: defaults)
     original.close()
     try await verifyLifecycleNavigation(
       repository: repository, preferences: preferences, ports: portsPreferences,
       uiPreferences: uiPreferences, login: login)
     try await verifyStopConfirmation(catalog: catalog, runtime: runtime, openSettings: openSettings)
     try await verifyBrowserShortcuts(temporary: temporary, output: output)
-    try await verifyClipboard(temporary: temporary, defaults: defaults)
 
     let scenarios: [(String, ColorScheme, Bool, Int?)] = [
       ("menu-running-light", .light, true, nil),
@@ -278,6 +279,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       "browserConflictReadOnlyAndStaleGatesVerified": true,
       "realBrowserActions": false,
       "namedClipboardPanelCopyAndCloseVerified": true,
+      "namedClipboardSelectionSurvivesNewCapture": true,
       "previewCount": try FileManager.default.contentsOfDirectory(atPath: output.path)
         .filter { $0.hasSuffix(".png") }.count,
     ]
@@ -362,6 +364,9 @@ private enum HarnessFailure: Error { case assertion(String) }
     else { throw HarnessFailure.assertion("Clipboard panel identity changed") }
 
     func sendLocalKey(_ code: UInt16, _ characters: String) throws {
+      guard presenter.window === window, window.isKeyWindow, NSApp.isActive else {
+        throw HarnessFailure.assertion("Clipboard fixture lost focus before key \(code)")
+      }
       guard
         let event = NSEvent.keyEvent(
           with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -370,15 +375,30 @@ private enum HarnessFailure: Error { case assertion(String) }
       else { throw HarnessFailure.assertion("Could not construct local panel event") }
       window.sendEvent(event)
     }
-    let beforeCopy = board.changeCount
     try sendLocalKey(125, "\u{F701}")
-    try sendLocalKey(36, "\r")
-    try await waitUntil("copy closes panel") { presenter.window?.isVisible != true }
-    guard board.changeCount != beforeCopy,
-      board.data(forType: .string) == Data(syntheticText.utf8)
-    else { throw HarnessFailure.assertion("Named clipboard copy did not preserve text bytes") }
+    let newerText = "面板打开后复制的合成条目"
+    board.clearContents()
+    guard board.setString(newerText, forType: .string) else {
+      throw HarnessFailure.assertion("Named clipboard could not add a newer item")
+    }
     await clipboard.pollNow()
-    guard clipboard.entries.count == 2, clipboard.entries.first?.text == "新条目" else {
+    guard clipboard.entries.count == 3, clipboard.entries.first?.text == newerText else {
+      throw HarnessFailure.assertion("Expected a newer clipboard entry while the panel was open")
+    }
+    let beforeCopy = board.changeCount
+    try sendLocalKey(36, "\r")
+    guard clipboard.operationStatus == ClipboardOperationStatus("已复制。") else {
+      throw HarnessFailure.assertion("Return did not complete the clipboard restore")
+    }
+    guard board.changeCount != beforeCopy else {
+      throw HarnessFailure.assertion("Clipboard restore did not change the named board version")
+    }
+    guard board.data(forType: .string) == Data(syntheticText.utf8) else {
+      throw HarnessFailure.assertion("Clipboard restore changed the selected text")
+    }
+    try await waitUntil("copy closes panel") { presenter.window?.isVisible != true }
+    await clipboard.pollNow()
+    guard clipboard.entries.count == 3, clipboard.entries.first?.text == newerText else {
       throw HarnessFailure.assertion("Copying history recaptured itself")
     }
     presenter.show()
