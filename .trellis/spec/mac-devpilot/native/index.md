@@ -15,7 +15,7 @@ Root: `apps/mac-devpilot/`. Swift 6, macOS 14+, SwiftUI/AppKit, a local SPM Core
 
 - Swift 6 compiler and strict concurrency checks; no ignored concurrency diagnostics or hidden dependencies.
 - Focused tests first; Debug/Release builds for arm64/x86_64 at the scaffold and delivery gates.
-- Bundle must contain the expected helper; unsupported Runner requests fail closed.
+- Bundle must contain the expected helper, compiled AppIcon.icns/Assets.car (CFBundleIconFile/CFBundleIconName = AppIcon), and MenuBarIcon; unsupported Runner requests fail closed.
 - Never use production dsh/Colima/3080 for automated lifecycle tests.
 - Record actual command, UTC, platform/tool versions, exit code and evidence path. Build success does not imply native UI/Intel runtime verification.
 - Product gaps remain explicit. Do not report unfinished service controls or UI as complete.

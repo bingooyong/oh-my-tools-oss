@@ -51,3 +51,54 @@ Correct: compute an absolute patch path from validated workingDirectory and use 
 ## 8. Menu bar identity
 
 Use `Assets.xcassets/MenuBarIcon.imageset` as the18pt monochrome template (18px at1×,36px at2×). SwiftUI uses `Image("MenuBarIcon").renderingMode(.template)` and retains the DevPilot accessibility name/status-item identifier, without visible text. Approved design sources are in `docs/mac-devpilot/design/icon/`. Resource-only changes verify the compiled asset, native Bundle image size/template, universal package and settings-preserving install; do not rerun service lifecycle actions to verify an icon.
+
+## 9. Application bundle icon (AppIcon)
+
+### 9.1 Scope / Trigger
+
+Applies to `MacDevPilot.app` application icon assets (`Apps/MacDevPilot/Assets.xcassets/AppIcon.appiconset/`), Xcode target build settings, `scripts/generate-app-icon.py`, `scripts/smoke.py`, and local `/Applications/MacDevPilot.app` installation.
+
+### 9.2 Signatures
+
+- Generator: `python3 apps/mac-devpilot/scripts/generate-app-icon.py` (uses `/opt/homebrew/bin/rsvg-convert`, Pillow, NumPy; writes all 10 macOS slot PNGs + `Contents.json`).
+- Xcode target `MacDevPilot` (`MacDevPilot.xcodeproj/project.pbxproj`, Debug `A10000000000000000000111` & Release `A10000000000000000000112`): `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;`.
+- Smoke validator: `python3 apps/mac-devpilot/scripts/smoke.py [--bundle-only] <MacDevPilot.app>` (exits nonzero on missing icon metadata/files; emits `"appIcon": "AppIcon"` in JSON output).
+
+### 9.3 Contracts
+
+- `Assets.xcassets/AppIcon.appiconset/` contains only `Contents.json` (`idiom: "mac"`) and the 10 distinct macOS slot PNGs (`icon_16x16.png` through `icon_512x512@2x.png`); never place `.svg`, `.py`, or preview files inside `Assets.xcassets/` (avoids `actool` warnings).
+- Even with `GENERATE_INFOPLIST_FILE = NO`, `actool` automatically compiles `Contents/Resources/AppIcon.icns`, adds `AppIcon` `Icon Image` renditions to `Contents/Resources/Assets.car`, and merges `CFBundleIconFile = AppIcon` + `CFBundleIconName = AppIcon` into built `Contents/Info.plist`; do not hand-duplicate those keys in source `Apps/MacDevPilot/Info.plist`.
+- macOS icon geometry: `1024×1024` RGBA transparent canvas with Apple continuous-corner squircle (`824×824` centered at `(512, 512)`, matching `RoundedRectangle(cornerRadius: 185.4, style: .continuous)`), transparent corners, and outer shadow bounded inside `(60, 60)–(964, 964)`.
+- Small sizes (`16×16`, `32×32`) render directly at target pixel dimensions with heavier strokes and simplified glow; `AppIcon` evolves the `D` + `>_` brand identity without modifying `MenuBarIcon.imageset`.
+
+### 9.4 Validation & Error Matrix
+
+| Condition / Gotcha | Required handling |
+| --- | --- |
+| Missing `ASSETCATALOG_COMPILER_APPICON_NAME` | `actool` omits `AppIcon.icns` and `CFBundleIcon*` -> `smoke.py` fails closed |
+| `rsvg-convert` (Cairo) 8-bit dark gradient banding | Render background gradients in float32 with deterministic TPDF dithering in Python/NumPy before compositing vector foreground |
+| Stacked `<feDropShadow>` primitives inside one `<filter>` under `librsvg` | Earlier shadow silently dropped -> render multi-stage tile drop shadow via Pillow Gaussian blur |
+| Replacing `/Applications/MacDevPilot.app` in-place while running or without refreshing LaunchServices | Gracefully quit `MacDevPilot` (leaves managed `tmux` sessions running), back up old bundle under `build/rollback-*`, stage via `ditto` + verify `codesign` + atomic `mv` swap, then run `touch /Applications/MacDevPilot.app` and `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/MacDevPilot.app` |
+| Worktree build with `-skipPackageUpdates` when `build/SourcePackages` is absent | Seed `apps/mac-devpilot/build/SourcePackages` from existing checkout cache or resolve pinned `Package.resolved` first |
+
+### 9.5 Good / Base / Bad Cases
+
+- Good: Release universal build has zero `actool` warnings, `smoke.py` passes with `"appIcon": "AppIcon"`, `assetutil --info` lists both `AppIcon` (10 renditions) and `MenuBarIcon` (1×/2×), and `NSWorkspace.shared.icon(forFile: "/Applications/MacDevPilot.app")` resolves the custom icon.
+- Base: `generate-app-icon.py` asserts exact dimensions, RGBA mode, transparent corners, and 1024px alpha bounds inside `60..964`.
+- Bad: Full-bleed `1024×1024` square icon, loose `.svg`/`.py` inside `Assets.xcassets`, overwriting running `/Applications/MacDevPilot.app`, or skipping `lsregister -f` + `NSWorkspace` visual verification.
+
+### 9.6 Tests & Verification Required
+
+- `python3 apps/mac-devpilot/scripts/generate-app-icon.py`
+- `apps/mac-devpilot/scripts/verify.sh unit`
+- `apps/mac-devpilot/scripts/build-app.sh --configuration Release --local`
+- `python3 apps/mac-devpilot/scripts/smoke.py --bundle-only <app>`
+- `xcrun --sdk macosx assetutil --info <app>/Contents/Resources/Assets.car`
+- `python3 apps/mac-devpilot/scripts/package-release.py` + `shasum -a 256 -c SHA256SUMS.txt`
+- Post-install: render `NSWorkspace.shared.icon(forFile: "/Applications/MacDevPilot.app")` to PNG and visually inspect.
+
+### 9.7 Wrong vs Correct
+
+Wrong: Adding full-bleed PNGs, omitting `ASSETCATALOG_COMPILER_APPICON_NAME`, or overwriting running `/Applications/MacDevPilot.app` without `lsregister -f`.
+
+Correct: Generate Apple continuous-squircle padded PNGs via `generate-app-icon.py`, wire `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon` in Debug & Release configs, enforce icon presence in `smoke.py`, atomically replace after graceful quit + rollback backup, refresh with `touch` + `lsregister -f`, and verify visually via `NSWorkspace`.
