@@ -395,6 +395,9 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     let beforeCopy = board.changeCount
     try sendLocalKey(36, "\r", to: window)
+    guard presenter.window == nil || presenter.window?.isVisible != true else {
+      throw HarnessFailure.assertion("Return copy did not dismiss clipboard panel immediately")
+    }
     guard clipboard.operationStatus == ClipboardOperationStatus("已复制。") else {
       throw HarnessFailure.assertion("Return did not complete the clipboard restore")
     }
@@ -471,7 +474,15 @@ private enum HarnessFailure: Error { case assertion(String) }
     try panelPreviewPNG.write(to: output.appendingPathComponent("clipboard-panel-image.png"))
 
     let beforeImageReturn = board.changeCount
+    guard imageWindow.animationBehavior == .none else {
+      throw HarnessFailure.assertion(
+        "Clipboard panel should disable fade animation for instant dismiss")
+    }
     try sendLocalKey(36, "\r", to: imageWindow)
+    guard presenter.window == nil || presenter.window?.isVisible != true else {
+      throw HarnessFailure.assertion(
+        "Image Return copy did not dismiss clipboard panel immediately")
+    }
     guard clipboard.operationStatus == ClipboardOperationStatus("已复制。") else {
       throw HarnessFailure.assertion("Return did not complete the image clipboard restore")
     }
@@ -500,6 +511,9 @@ private enum HarnessFailure: Error { case assertion(String) }
     try sendLocalKey(125, "\u{F701}", to: quickCopyWindow)
     let beforeQuickCopy = board.changeCount
     try sendLocalKey(18, "1", modifiers: [.command], to: quickCopyWindow)
+    guard presenter.window == nil || presenter.window?.isVisible != true else {
+      throw HarnessFailure.assertion("Cmd-1 quick copy did not dismiss clipboard panel immediately")
+    }
     guard board.changeCount != beforeQuickCopy,
       board.data(forType: .png) == syntheticPNG,
       let secondRestoreMarker = board.data(forType: SystemClipboardPasteboard.restoreMarkerType),
