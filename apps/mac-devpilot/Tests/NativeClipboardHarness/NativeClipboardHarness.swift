@@ -7,6 +7,7 @@ import os
 @MainActor private final class FakePasteboard: ClipboardPasteboard {
   private var count = 0
   private var text: Data?
+  private var image: ClipboardImage?
   private var marker: Data?
   var permission = ClipboardPermission.allowed
   var metadataResult: ClipboardBoardMetadata?
@@ -17,6 +18,7 @@ import os
   private(set) var versionReads = 0
   private(set) var metadataReads = 0
   private(set) var textReads = 0
+  private(set) var imageReads = 0
 
   var changeCount: Int {
     versionReads += 1
@@ -26,9 +28,21 @@ import os
   func replace(with value: Data, metadata: ClipboardBoardMetadata? = nil, marker: Data? = nil) {
     count += 1
     text = value
+    image = nil
     self.marker = marker
     metadataResult =
       metadata ?? ClipboardBoardMetadata(itemTypes: [["public.utf8-plain-text"]], boardTypes: [])
+  }
+
+  func replace(
+    with value: ClipboardImage, metadata: ClipboardBoardMetadata? = nil, marker: Data? = nil
+  ) {
+    count += 1
+    text = nil
+    image = value
+    self.marker = marker
+    metadataResult =
+      metadata ?? ClipboardBoardMetadata(itemTypes: [["public.png"]], boardTypes: [])
   }
 
   func snapshot() -> ClipboardBoardSnapshot? {
@@ -36,6 +50,7 @@ import os
     onMetadata?()
     guard !metadataUnavailable, let metadata = metadataResult else { return nil }
     let capturedText = text
+    let capturedImage = image
     let capturedMarker = marker
     return ClipboardBoardSnapshot(
       metadata: metadata,
@@ -43,6 +58,11 @@ import os
         self.textReads += 1
         self.onRead?()
         return capturedText
+      },
+      readImage: {
+        self.imageReads += 1
+        self.onRead?()
+        return capturedImage
       },
       readRestoreMarker: { capturedMarker })
   }
@@ -54,6 +74,19 @@ import os
       metadata: ClipboardBoardMetadata(
         itemTypes: [
           ["public.utf8-plain-text", SystemClipboardPasteboard.restoreMarkerType.rawValue]
+        ],
+        boardTypes: []),
+      marker: marker)
+    return count
+  }
+
+  func restore(image: ClipboardImage, marker: Data) -> Int? {
+    guard writeSucceeds else { return nil }
+    replace(
+      with: image,
+      metadata: ClipboardBoardMetadata(
+        itemTypes: [
+          ["public.png", SystemClipboardPasteboard.restoreMarkerType.rawValue]
         ],
         boardTypes: []),
       marker: marker)
@@ -530,9 +563,196 @@ private struct AssertionFailure: Error {
         && replacementProvider.readCount == 0,
       "stale snapshot never reads a replacement item's concealed body or marker")
 
+    guard
+      let fixtureA = makeSyntheticImageData(width: 24, height: 16, red: 36, green: 120, blue: 224),
+      let fixtureB = makeSyntheticImageData(width: 18, height: 12, red: 220, green: 84, blue: 62)
+    else { throw AssertionFailure(label: "synthetic image fixtures encoded") }
+    let imageA = ClipboardImage(pngData: fixtureA.png, pixelWidth: 24, pixelHeight: 16)
+    let imageB = ClipboardImage(pngData: fixtureB.png, pixelWidth: 18, pixelHeight: 12)
+
+    let imageSuiteName = suiteName + ".image"
+    guard let imageDefaults = UserDefaults(suiteName: imageSuiteName) else {
+      throw AssertionFailure(label: "image fixture defaults")
+    }
+    defer { imageDefaults.removePersistentDomain(forName: imageSuiteName) }
+    let imageBoard = FakePasteboard()
+    let imageClock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_700_000_000))
+    let imageController = ClipboardController(
+      directory: fixtureRoot.appendingPathComponent("image-fake", isDirectory: true),
+      defaults: imageDefaults, pasteboard: imageBoard, hotKey: FakeHotKey(),
+      frontmost: { "org.example.preview" }, automaticMonitoring: false,
+      retentionClock: { imageClock.withLock { $0 } })
+    imageController.start()
+    defer { imageController.shutdown() }
+    imageController.setCaptureEnabled(true)
+
+    imageBoard.replace(with: imageA)
+    await imageController.pollNow()
+    guard let capturedImageEntry = imageController.entries.first,
+      let capturedImage = capturedImageEntry.image
+    else { throw AssertionFailure(label: "image capture stores public.png entry") }
+    let expectedTitle =
+      "Image: 24×16 (\(ClipboardEntry.formattedByteSize(fixtureA.png.count)))"
+    try check(
+      capturedImageEntry.kind == .image && capturedImage.pixelWidth == 24
+        && capturedImage.pixelHeight == 16 && capturedImage.pngData.count == fixtureA.png.count
+        && capturedImageEntry.displayTitle == expectedTitle
+        && capturedImageEntry.searchableText.localizedCaseInsensitiveContains("image")
+        && capturedImageEntry.searchableText.contains("图片")
+        && imageController.filteredEntries(query: "image", pinnedOnly: false).map(\.id)
+          == [capturedImageEntry.id]
+        && imageController.filteredEntries(query: "图片", pinnedOnly: false).map(\.id)
+          == [capturedImageEntry.id]
+        && imageController.filteredEntries(query: "", pinnedOnly: false, kind: .image).map(\.id)
+          == [capturedImageEntry.id],
+      "image capture records dimensions, byte size, displayTitle and bilingual searchable text")
+
+    let imageReadsBeforeBlocked = imageBoard.imageReads
+    imageBoard.replace(
+      with: imageB,
+      metadata: ClipboardBoardMetadata(
+        itemTypes: [["public.file-url", "public.tiff"]], boardTypes: []))
+    await imageController.pollNow()
+    imageBoard.replace(
+      with: imageB,
+      metadata: ClipboardBoardMetadata(
+        itemTypes: [["public.png"]], boardTypes: ["org.nspasteboard.ConcealedType"]))
+    await imageController.pollNow()
+    imageBoard.replace(
+      with: imageB,
+      metadata: ClipboardBoardMetadata(
+        itemTypes: [["public.png", "org.nspasteboard.ConcealedType"]], boardTypes: []))
+    await imageController.pollNow()
+    try check(
+      imageBoard.imageReads == imageReadsBeforeBlocked && imageController.entries.count == 1,
+      "Finder file-url images and concealed images are rejected before reading image bytes")
+
+    imageController.setCaptureImagesEnabled(false)
+    let imageReadsBeforeDisabled = imageBoard.imageReads
+    imageBoard.replace(with: imageB)
+    await imageController.pollNow()
+    try check(
+      imageBoard.imageReads == imageReadsBeforeDisabled && imageController.entries.count == 1,
+      "captureImages false rejects public.png before reading image bytes")
+
+    imageController.setCaptureImagesEnabled(true)
+    let originalImageCopiedAt = capturedImageEntry.copiedAt
+    imageClock.withLock { $0.addTimeInterval(15) }
+    imageBoard.replace(with: imageA)
+    await imageController.pollNow()
+    try check(
+      imageController.entries.count == 1
+        && imageController.entries.first?.id == capturedImageEntry.id
+        && imageController.entries.first?.copiedAt == originalImageCopiedAt.addingTimeInterval(15),
+      "duplicate image copy updates copiedAt without duplicating the entry")
+
+    let realImageBoard = NSPasteboard.withUniqueName()
+    defer { realImageBoard.releaseGlobally() }
+    guard realImageBoard.name != .general else {
+      throw AssertionFailure(label: "unique named image board")
+    }
+    let realImageSuiteName = suiteName + ".real-image"
+    guard let realImageDefaults = UserDefaults(suiteName: realImageSuiteName) else {
+      throw AssertionFailure(label: "real image fixture defaults")
+    }
+    defer { realImageDefaults.removePersistentDomain(forName: realImageSuiteName) }
+    let realImageClock = OSAllocatedUnfairLock(
+      initialState: Date(timeIntervalSince1970: 1_700_001_000))
+    let realImageController = ClipboardController(
+      directory: fixtureRoot.appendingPathComponent("image-real", isDirectory: true),
+      defaults: realImageDefaults,
+      pasteboard: SystemClipboardPasteboard(pasteboard: { realImageBoard }),
+      hotKey: FakeHotKey(), frontmost: { "org.example.preview" }, automaticMonitoring: false,
+      retentionClock: { realImageClock.withLock { $0 } })
+    realImageController.start()
+    defer { realImageController.shutdown() }
+    realImageController.setCaptureEnabled(true)
+
+    let pngItem = NSPasteboardItem()
+    realImageBoard.clearContents()
+    guard pngItem.setData(fixtureA.png, forType: .png), realImageBoard.writeObjects([pngItem])
+    else { throw AssertionFailure(label: "named board PNG write") }
+    await realImageController.pollNow()
+    guard let realPNGEntry = realImageController.entries.first,
+      realPNGEntry.kind == .image,
+      realPNGEntry.image?.pixelWidth == 24, realPNGEntry.image?.pixelHeight == 16,
+      realPNGEntry.image?.pngData == fixtureA.png
+    else { throw AssertionFailure(label: "named board PNG capture") }
+
+    realImageClock.withLock { $0.addTimeInterval(5) }
+    let tiffItem = NSPasteboardItem()
+    realImageBoard.clearContents()
+    guard tiffItem.setData(fixtureB.tiff, forType: .tiff), realImageBoard.writeObjects([tiffItem])
+    else { throw AssertionFailure(label: "named board TIFF write") }
+    await realImageController.pollNow()
+    guard realImageController.entries.count == 2,
+      let realTIFFEntry = realImageController.entries.first,
+      realTIFFEntry.kind == .image,
+      let normalizedTIFF = realTIFFEntry.image,
+      normalizedTIFF.pixelWidth == 18, normalizedTIFF.pixelHeight == 12,
+      ClipboardCapturePolicy.permitsImage(
+        pngData: normalizedTIFF.pngData, pixelWidth: 18, pixelHeight: 12),
+      normalizedTIFF.pngData != fixtureB.tiff
+    else { throw AssertionFailure(label: "named board TIFF normalization to canonical PNG") }
+    try check(
+      true, "real NSPasteboard captures PNG and normalizes TIFF to canonical PNG")
+
+    let pngRestoreCountBefore = realImageBoard.changeCount
+    try check(
+      realImageController.copy(id: realPNGEntry.id)
+        && realImageBoard.changeCount != pngRestoreCountBefore
+        && realImageBoard.data(forType: .png) == fixtureA.png
+        && realImageBoard.data(forType: SystemClipboardPasteboard.restoreMarkerType) != nil,
+      "restoring PNG entry writes PNG and self-marker to real NSPasteboard")
+    realImageClock.withLock { $0.addTimeInterval(5) }
+    await realImageController.pollNow()
+    try check(
+      realImageController.entries.count == 2
+        && realImageController.entries.first?.id == realTIFFEntry.id
+        && realImageController.entries.last?.copiedAt == realPNGEntry.copiedAt,
+      "pollNow after PNG restore does not recapture the restored image")
+
+    let tiffRestoreCountBefore = realImageBoard.changeCount
+    try check(
+      realImageController.copy(id: realTIFFEntry.id)
+        && realImageBoard.changeCount != tiffRestoreCountBefore
+        && realImageBoard.data(forType: .png) == normalizedTIFF.pngData
+        && realImageBoard.data(forType: SystemClipboardPasteboard.restoreMarkerType) != nil,
+      "restoring TIFF-normalized entry writes canonical PNG and self-marker")
+    realImageClock.withLock { $0.addTimeInterval(5) }
+    await realImageController.pollNow()
+    try check(
+      realImageController.entries.count == 2
+        && realImageController.entries.first?.id == realTIFFEntry.id
+        && realImageController.entries.first?.copiedAt == realTIFFEntry.copiedAt,
+      "pollNow after TIFF-normalized restore does not recapture the restored image")
+
     let report: [String: Any] = ["result": "PASS", "assertions": assertions]
     let output = try JSONSerialization.data(
       withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
     print(String(decoding: output, as: UTF8.self))
+  }
+
+  private static func makeSyntheticImageData(
+    width: Int, height: Int, red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8 = 255
+  ) -> (png: Data, tiff: Data)? {
+    guard
+      let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: width * 4, bitsPerPixel: 32),
+      let bytes = rep.bitmapData
+    else { return nil }
+    for pixel in 0..<(width * height) {
+      let offset = pixel * 4
+      bytes[offset] = red
+      bytes[offset + 1] = green
+      bytes[offset + 2] = blue
+      bytes[offset + 3] = alpha
+    }
+    guard let png = rep.representation(using: .png, properties: [:]),
+      let tiff = rep.representation(using: .tiff, properties: [:])
+    else { return nil }
+    return (png, tiff)
   }
 }

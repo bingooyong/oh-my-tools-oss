@@ -47,7 +47,7 @@ struct ClipboardSettingsView: View {
     GroupBox("历史采集") {
       VStack(alignment: .leading, spacing: 8) {
         Toggle(
-          "记录之后复制的文本",
+          "记录之后复制的文本与图片",
           isOn: Binding(
             get: { model.settings.captureEnabled },
             set: { enabled in
@@ -60,6 +60,15 @@ struct ClipboardSettingsView: View {
         )
         .toggleStyle(.switch)
         .accessibilityIdentifier("devpilot.clipboard.captureEnabled")
+        Toggle(
+          "记录复制的图片（PNG，单张上限 10 MB）",
+          isOn: Binding(
+            get: { model.settings.captureImages },
+            set: { model.setCaptureImagesEnabled($0) })
+        )
+        .toggleStyle(.switch)
+        .padding(.leading, 16)
+        .accessibilityIdentifier("devpilot.clipboard.captureImages")
         statusSection
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -68,7 +77,7 @@ struct ClipboardSettingsView: View {
 
   private var statusSection: some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text(model.captureStatus.message).font(.caption).foregroundStyle(.secondary)
+      Text(model.captureStatusMessage).font(.caption).foregroundStyle(.secondary)
         .accessibilityIdentifier("devpilot.clipboard.settings.captureStatus")
       switch model.captureStatus {
       case .monitoring:
@@ -256,9 +265,9 @@ struct ClipboardSettingsView: View {
     var message: String {
       switch self {
       case .enableCapture:
-        "DevPilot 会在后台读取开启后复制的纯文本。系统可能询问是否允许。来源识别和敏感内容排除有局限。历史按当前保存方式和保留期限处理，可随时暂停或关闭。"
+        "DevPilot 会在后台读取开启后复制的文本与图片。系统可能询问是否允许。来源识别和敏感内容排除有局限。历史按当前保存方式和保留期限处理，可随时暂停或关闭。"
       case .enableDisk:
-        "之后复制的文本会保存在当前账户可读的本机磁盘。现有会话条目需要在历史面板中手动保存。"
+        "之后复制的文本与图片会保存在当前账户可读的本机磁盘。现有会话条目需要在历史面板中手动保存。"
       case .returnToSession:
         "会清除磁盘上的历史和固定项。只存于本次会话的条目仍可使用，直到退出 DevPilot。"
       case .clearRegular:

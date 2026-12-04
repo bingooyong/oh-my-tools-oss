@@ -190,7 +190,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       throw HarnessFailure.assertion("Settings changed login registration")
     }
     // Keep an owned foreground window open while the panel awaits a new capture.
-    try await verifyClipboard(temporary: temporary, defaults: defaults)
+    try await verifyClipboard(temporary: temporary, defaults: defaults, output: output)
     original.close()
     try await verifyLifecycleNavigation(
       repository: repository, preferences: preferences, ports: portsPreferences,
@@ -280,6 +280,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       "realBrowserActions": false,
       "namedClipboardPanelCopyAndCloseVerified": true,
       "namedClipboardSelectionSurvivesNewCapture": true,
+      "namedClipboardImagePanelCopyAndCloseVerified": true,
       "previewCount": try FileManager.default.contentsOfDirectory(atPath: output.path)
         .filter { $0.hasSuffix(".png") }.count,
     ]
@@ -329,7 +330,7 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
   }
 
-  private func verifyClipboard(temporary: URL, defaults: UserDefaults) async throws {
+  private func verifyClipboard(temporary: URL, defaults: UserDefaults, output: URL) async throws {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
     let clipboard = ClipboardController(
@@ -363,19 +364,26 @@ private enum HarnessFailure: Error { case assertion(String) }
       window.firstResponder is NSTextView
     else { throw HarnessFailure.assertion("Clipboard panel identity changed") }
 
-    func sendLocalKey(_ code: UInt16, _ characters: String) throws {
-      guard presenter.window === window, window.isKeyWindow, NSApp.isActive else {
+    func sendLocalKey(
+      _ code: UInt16, _ characters: String, modifiers: NSEvent.ModifierFlags = [],
+      to target: NSWindow
+    ) throws {
+      guard presenter.window === target, target.isKeyWindow, NSApp.isActive else {
         throw HarnessFailure.assertion("Clipboard fixture lost focus before key \(code)")
       }
       guard
         let event = NSEvent.keyEvent(
-          with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-          windowNumber: window.windowNumber, context: nil, characters: characters,
+          with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+          windowNumber: target.windowNumber, context: nil, characters: characters,
           charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
       else { throw HarnessFailure.assertion("Could not construct local panel event") }
-      window.sendEvent(event)
+      if modifiers.contains(.command) {
+        if !target.performKeyEquivalent(with: event) { target.sendEvent(event) }
+      } else {
+        target.sendEvent(event)
+      }
     }
-    try sendLocalKey(125, "\u{F701}")
+    try sendLocalKey(125, "\u{F701}", to: window)
     let newerText = "面板打开后复制的合成条目"
     board.clearContents()
     guard board.setString(newerText, forType: .string) else {
@@ -386,7 +394,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       throw HarnessFailure.assertion("Expected a newer clipboard entry while the panel was open")
     }
     let beforeCopy = board.changeCount
-    try sendLocalKey(36, "\r")
+    try sendLocalKey(36, "\r", to: window)
     guard clipboard.operationStatus == ClipboardOperationStatus("已复制。") else {
       throw HarnessFailure.assertion("Return did not complete the clipboard restore")
     }
@@ -404,17 +412,134 @@ private enum HarnessFailure: Error { case assertion(String) }
     presenter.show()
     try await waitUntil("clip panel reopens") { presenter.window?.isKeyWindow == true }
     let beforeEscape = board.changeCount
-    guard let escapeWindow = presenter.window,
-      let escape = NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-        windowNumber: escapeWindow.windowNumber, context: nil, characters: "\u{1B}",
-        charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53)
-    else { throw HarnessFailure.assertion("Could not construct Escape event") }
-    escapeWindow.sendEvent(escape)
+    guard let escapeWindow = presenter.window else {
+      throw HarnessFailure.assertion("Clipboard panel disappeared before Escape")
+    }
+    try sendLocalKey(53, "\u{1B}", to: escapeWindow)
     try await waitUntil("Escape closes panel") { presenter.window?.isVisible != true }
     guard board.changeCount == beforeEscape else {
       throw HarnessFailure.assertion("Escape changed the named clipboard")
     }
+
+    guard let syntheticPNG = makeSyntheticPNG(width: 160, height: 100) else {
+      throw HarnessFailure.assertion("Could not encode synthetic PNG for clipboard fixture")
+    }
+    let imageItem = NSPasteboardItem()
+    board.clearContents()
+    guard imageItem.setData(syntheticPNG, forType: .png), board.writeObjects([imageItem]) else {
+      throw HarnessFailure.assertion("Named clipboard could not seed PNG image")
+    }
+    await clipboard.pollNow()
+    guard clipboard.entries.count == 4,
+      let imageEntry = clipboard.entries.first,
+      imageEntry.kind == .image,
+      imageEntry.image?.pixelWidth == 160,
+      imageEntry.image?.pixelHeight == 100,
+      imageEntry.image?.pngData == syntheticPNG,
+      clipboard.entries.contains(where: { $0.kind == .text })
+    else {
+      throw HarnessFailure.assertion("Named clipboard did not capture PNG alongside text history")
+    }
+    let imageCopiedAt = imageEntry.copiedAt
+
+    presenter.show()
+    try await waitUntil("split-pane clip panel opens with image") {
+      presenter.window?.isVisible == true && presenter.window?.isKeyWindow == true
+    }
+    guard let imageWindow = presenter.window,
+      imageWindow.identifier?.rawValue == "devpilot.clipboard.window",
+      imageWindow.frame.size.width >= 560,
+      let panelContent = imageWindow.contentView
+    else {
+      throw HarnessFailure.assertion("Split-pane clipboard panel did not open with expected layout")
+    }
+    panelContent.layoutSubtreeIfNeeded()
+    try await Task.sleep(for: .milliseconds(50))
+    panelContent.layoutSubtreeIfNeeded()
+    guard let panelBitmap = panelContent.bitmapImageRepForCachingDisplay(in: panelContent.bounds)
+    else {
+      throw HarnessFailure.assertion("Could not create clipboard panel image bitmap")
+    }
+    panelContent.cacheDisplay(in: panelContent.bounds, to: panelBitmap)
+    guard let panelPreviewPNG = panelBitmap.representation(using: .png, properties: [:]),
+      ClipboardCapturePolicy.permitsImage(
+        pngData: panelPreviewPNG, pixelWidth: panelBitmap.pixelsWide,
+        pixelHeight: panelBitmap.pixelsHigh)
+    else {
+      throw HarnessFailure.assertion("Could not encode clipboard panel image preview PNG")
+    }
+    try panelPreviewPNG.write(to: output.appendingPathComponent("clipboard-panel-image.png"))
+
+    let beforeImageReturn = board.changeCount
+    try sendLocalKey(36, "\r", to: imageWindow)
+    guard clipboard.operationStatus == ClipboardOperationStatus("已复制。") else {
+      throw HarnessFailure.assertion("Return did not complete the image clipboard restore")
+    }
+    guard board.changeCount != beforeImageReturn,
+      board.data(forType: .png) == syntheticPNG,
+      let firstRestoreMarker = board.data(forType: SystemClipboardPasteboard.restoreMarkerType)
+    else {
+      throw HarnessFailure.assertion("Return did not restore PNG bytes and marker to named board")
+    }
+    try await waitUntil("image Return closes panel") { presenter.window?.isVisible != true }
+    await clipboard.pollNow()
+    guard clipboard.entries.count == 4,
+      clipboard.entries.first?.id == imageEntry.id,
+      clipboard.entries.first?.copiedAt == imageCopiedAt
+    else {
+      throw HarnessFailure.assertion("Restoring image via Return recaptured itself")
+    }
+
+    presenter.show()
+    try await waitUntil("clip panel reopens for Cmd-1 image copy") {
+      presenter.window?.isVisible == true && presenter.window?.isKeyWindow == true
+    }
+    guard let quickCopyWindow = presenter.window else {
+      throw HarnessFailure.assertion("Clipboard panel disappeared before Cmd-1")
+    }
+    try sendLocalKey(125, "\u{F701}", to: quickCopyWindow)
+    let beforeQuickCopy = board.changeCount
+    try sendLocalKey(18, "1", modifiers: [.command], to: quickCopyWindow)
+    guard board.changeCount != beforeQuickCopy,
+      board.data(forType: .png) == syntheticPNG,
+      let secondRestoreMarker = board.data(forType: SystemClipboardPasteboard.restoreMarkerType),
+      secondRestoreMarker != firstRestoreMarker
+    else {
+      throw HarnessFailure.assertion("Cmd-1 did not restore PNG bytes and fresh marker")
+    }
+    try await waitUntil("Cmd-1 closes panel") { presenter.window?.isVisible != true }
+    await clipboard.pollNow()
+    guard clipboard.entries.count == 4,
+      clipboard.entries.first?.id == imageEntry.id,
+      clipboard.entries.first?.copiedAt == imageCopiedAt
+    else {
+      throw HarnessFailure.assertion("Restoring image via Cmd-1 recaptured itself")
+    }
+  }
+
+  private func makeSyntheticPNG(width: Int, height: Int) -> Data? {
+    guard
+      let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: width * 4, bitsPerPixel: 32),
+      let bytes = rep.bitmapData
+    else { return nil }
+    for y in 0..<height {
+      for x in 0..<width {
+        let offset = (y * width + x) * 4
+        let isTopHalf = y < height / 2
+        let isLeftHalf = x < width / 2
+        let red: UInt8 = isTopHalf ? (isLeftHalf ? 38 : 232) : (isLeftHalf ? 42 : 244)
+        let green: UInt8 = isTopHalf ? (isLeftHalf ? 114 : 92) : (isLeftHalf ? 168 : 196)
+        let blue: UInt8 = isTopHalf ? (isLeftHalf ? 228 : 74) : (isLeftHalf ? 118 : 66)
+        bytes[offset] = red
+        bytes[offset + 1] = green
+        bytes[offset + 2] = blue
+        bytes[offset + 3] = 255
+      }
+    }
+    return rep.representation(using: .png, properties: [:])
   }
 
   private func syntheticConfiguration() -> DevPilotConfiguration {

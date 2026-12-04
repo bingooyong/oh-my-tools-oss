@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public enum ClipboardStorageMode: String, Codable, Sendable {
@@ -21,6 +22,7 @@ public enum ClipboardRetention: String, CaseIterable, Codable, Sendable {
 
 public enum ClipboardHistoryError: String, Error, Equatable, Sendable {
   case invalidText
+  case invalidImage
   case capacityExceeded
   case entryNotFound
   case diskModeRequired
@@ -29,16 +31,136 @@ public enum ClipboardHistoryError: String, Error, Equatable, Sendable {
   case storageUnavailable
 }
 
+public enum ClipboardEntryKind: String, Codable, Sendable {
+  case text
+  case image
+}
+
+public struct ClipboardImage: Equatable, Sendable {
+  public let pngData: Data
+  public let pixelWidth: Int
+  public let pixelHeight: Int
+  public let sha256Hex: String
+
+  public init(pngData: Data, pixelWidth: Int, pixelHeight: Int, sha256Hex: String? = nil) {
+    self.pngData = pngData
+    self.pixelWidth = pixelWidth
+    self.pixelHeight = pixelHeight
+    self.sha256Hex = sha256Hex ?? Self.sha256Hex(of: pngData)
+  }
+
+  static func sha256Hex(of data: Data) -> String {
+    Self.hexString(SHA256.hash(data: data))
+  }
+
+  fileprivate static func hexString(_ digest: SHA256.Digest) -> String {
+    let hexDigits = Array("0123456789abcdef".utf8)
+    var bytes: [UInt8] = []
+    bytes.reserveCapacity(64)
+    for byte in digest {
+      bytes.append(hexDigits[Int(byte >> 4)])
+      bytes.append(hexDigits[Int(byte & 0x0F)])
+    }
+    return String(decoding: bytes, as: UTF8.self)
+  }
+}
+
 public struct ClipboardEntry: Identifiable, Equatable, Sendable {
   public let id: UUID
+  public let kind: ClipboardEntryKind
   public let text: String
+  public let image: ClipboardImage?
   public internal(set) var copiedAt: Date
   public internal(set) var sourceBundleID: String?
   public internal(set) var isPinned: Bool
   public internal(set) var isPersisted: Bool
+  private let cachedContentHashHex: String
+
+  public init(
+    id: UUID,
+    kind: ClipboardEntryKind = .text,
+    text: String = "",
+    image: ClipboardImage? = nil,
+    copiedAt: Date,
+    sourceBundleID: String? = nil,
+    isPinned: Bool = false,
+    isPersisted: Bool = false
+  ) {
+    self.id = id
+    self.kind = kind
+    self.text = text
+    self.image = image
+    self.copiedAt = copiedAt
+    self.sourceBundleID = sourceBundleID
+    self.isPinned = isPinned
+    self.isPersisted = isPersisted
+    switch kind {
+    case .text:
+      cachedContentHashHex = Self.contentHashHex(forText: text)
+    case .image:
+      cachedContentHashHex = Self.contentHashHex(forImageData: image?.pngData ?? Data())
+    }
+  }
+
+  public var displayTitle: String {
+    switch kind {
+    case .text:
+      text
+    case .image:
+      if let image {
+        "Image: \(image.pixelWidth)×\(image.pixelHeight) (\(Self.formattedByteSize(image.pngData.count)))"
+      } else {
+        "Image"
+      }
+    }
+  }
+
+  public var searchableText: String {
+    switch kind {
+    case .text:
+      text
+    case .image:
+      "\(displayTitle) 图片 image png \(sourceBundleID ?? "")"
+    }
+  }
+
+  public var contentHashHex: String {
+    cachedContentHashHex
+  }
+
+  public static func formattedByteSize(_ byteCount: Int) -> String {
+    let count = max(0, byteCount)
+    if count < 1024 {
+      return "\(count) B"
+    }
+    let locale = Locale(identifier: "en_US_POSIX")
+    if count < 1_048_576 {
+      if count.isMultiple(of: 1024) {
+        return "\(count / 1024) KB"
+      }
+      return String(format: "%.1f KB", locale: locale, Double(count) / 1024.0)
+    }
+    return String(format: "%.1f MB", locale: locale, Double(count) / 1_048_576.0)
+  }
+
+  static func contentHashHex(forText text: String) -> String {
+    domainSeparatedSHA256Hex(prefix: "text:", payload: Data(text.utf8))
+  }
+
+  static func contentHashHex(forImageData data: Data) -> String {
+    domainSeparatedSHA256Hex(prefix: "image:", payload: data)
+  }
+
+  private static func domainSeparatedSHA256Hex(prefix: String, payload: Data) -> String {
+    var hasher = SHA256()
+    hasher.update(data: Data(prefix.utf8))
+    hasher.update(data: payload)
+    return ClipboardImage.hexString(hasher.finalize())
+  }
 
   public static func == (left: Self, right: Self) -> Bool {
-    left.id == right.id && left.text.utf8.elementsEqual(right.text.utf8)
+    left.id == right.id && left.kind == right.kind
+      && left.text.utf8.elementsEqual(right.text.utf8) && left.image == right.image
       && left.copiedAt == right.copiedAt && left.sourceBundleID == right.sourceBundleID
       && left.isPinned == right.isPinned && left.isPersisted == right.isPersisted
   }
@@ -49,6 +171,8 @@ public actor ClipboardHistoryRepository {
   static let maximumRegularEntries = 500
   static let maximumPinnedEntries = 50
   static let maximumTextBytes = 8 * 1024 * 1024
+  static let maximumImageEntries = 100
+  static let maximumTotalImageBytes = 64 * 1024 * 1024
 
   private let directory: URL
   private let now: @Sendable () -> Date
@@ -98,15 +222,21 @@ public actor ClipboardHistoryRepository {
           let saved = try database.readEntries()
           let date = now()
           let activeSaved = trimmed(saved, date: date)
-          let persistedTexts = Set(activeSaved.map { Data($0.text.utf8) })
+          let persistedHashes = Set(activeSaved.map(\.contentHashHex))
           let memory = entries.filter {
-            !$0.isPersisted && !persistedTexts.contains(Data($0.text.utf8))
+            !$0.isPersisted && !persistedHashes.contains($0.contentHashHex)
           }
           let merged = activeSaved + memory
           guard Set(merged.map(\.id)).count == merged.count else {
             throw ClipboardHistoryError.storageUnavailable
           }
-          guard merged.lazy.filter(\.isPinned).count <= Self.maximumPinnedEntries else {
+          let pinnedEntries = merged.filter(\.isPinned)
+          let pinnedImageBytes = pinnedEntries.reduce(0) { total, entry in
+            total + (entry.image?.pngData.count ?? 0)
+          }
+          guard pinnedEntries.count <= Self.maximumPinnedEntries,
+            pinnedImageBytes <= Self.maximumTotalImageBytes
+          else {
             throw ClipboardHistoryError.storageUnavailable
           }
           let retained = trimmed(merged, date: date)
@@ -134,12 +264,16 @@ public actor ClipboardHistoryRepository {
     }
   }
 
-  public func list(query: String = "", pinnedOnly: Bool = false) throws -> [ClipboardEntry] {
+  public func list(
+    query: String = "", pinnedOnly: Bool = false, kind: ClipboardEntryKind? = nil
+  ) throws -> [ClipboardEntry] {
     if storageFault == nil {
       try commit(trimmed(entries, date: now()))
     }
     return entries.filter {
-      (!pinnedOnly || $0.isPinned) && ClipboardCapturePolicy.matchesSearch($0.text, query: query)
+      (!pinnedOnly || $0.isPinned)
+        && (kind == nil || $0.kind == kind)
+        && ClipboardCapturePolicy.matchesSearch($0.searchableText, query: query)
     }
   }
 
@@ -150,7 +284,9 @@ public actor ClipboardHistoryRepository {
 
     let date = now()
     var next = trimmed(entries, date: date)
-    let existing = next.firstIndex { $0.text.utf8.elementsEqual(text.utf8) }
+    let existing = next.firstIndex {
+      $0.kind == .text && $0.text.utf8.elementsEqual(text.utf8)
+    }
     let previous = existing.map { next.remove(at: $0) }
     let id = previous?.id ?? newID()
     guard !next.contains(where: { $0.id == id }), date.timeIntervalSinceReferenceDate.isFinite
@@ -158,7 +294,44 @@ public actor ClipboardHistoryRepository {
       throw ClipboardHistoryError.storageUnavailable
     }
     let entry = ClipboardEntry(
-      id: id, text: text, copiedAt: date,
+      id: id, kind: .text, text: text, image: nil, copiedAt: date,
+      sourceBundleID: Self.validBundleID(sourceBundleID),
+      isPinned: previous?.isPinned ?? false, isPersisted: mode == .disk)
+    next.append(entry)
+    next = trimmed(next, date: date)
+    guard next.contains(where: { $0.id == entry.id }) else {
+      throw ClipboardHistoryError.capacityExceeded
+    }
+    try commit(next)
+  }
+
+  public func record(image: ClipboardImage, sourceBundleID: String? = nil) throws {
+    try Task.checkCancellation()
+    try checkStorage()
+    guard
+      ClipboardCapturePolicy.permitsImage(
+        pngData: image.pngData, pixelWidth: image.pixelWidth, pixelHeight: image.pixelHeight)
+    else {
+      throw ClipboardHistoryError.invalidImage
+    }
+
+    let canonicalImage = ClipboardImage(
+      pngData: image.pngData, pixelWidth: image.pixelWidth, pixelHeight: image.pixelHeight)
+    let date = now()
+    var next = trimmed(entries, date: date)
+    let contentHash = ClipboardEntry.contentHashHex(forImageData: canonicalImage.pngData)
+    let existing = next.firstIndex {
+      $0.kind == .image && $0.contentHashHex == contentHash
+        && $0.image?.pngData == canonicalImage.pngData
+    }
+    let previous = existing.map { next.remove(at: $0) }
+    let id = previous?.id ?? newID()
+    guard !next.contains(where: { $0.id == id }), date.timeIntervalSinceReferenceDate.isFinite
+    else {
+      throw ClipboardHistoryError.storageUnavailable
+    }
+    let entry = ClipboardEntry(
+      id: id, kind: .image, text: "", image: canonicalImage, copiedAt: date,
       sourceBundleID: Self.validBundleID(sourceBundleID),
       isPinned: previous?.isPinned ?? false, isPersisted: mode == .disk)
     next.append(entry)
@@ -173,10 +346,18 @@ public actor ClipboardHistoryRepository {
     let date = now()
     var next = trimmed(entries, date: date)
     let index = try indexOf(id, in: next)
-    if pinned && !next[index].isPinned
-      && next.lazy.filter(\.isPinned).count >= Self.maximumPinnedEntries
-    {
-      throw ClipboardHistoryError.capacityExceeded
+    if pinned && !next[index].isPinned {
+      if next.lazy.filter(\.isPinned).count >= Self.maximumPinnedEntries {
+        throw ClipboardHistoryError.capacityExceeded
+      }
+      if let image = next[index].image {
+        let pinnedImageBytes = next.reduce(0) { total, entry in
+          entry.isPinned ? total + (entry.image?.pngData.count ?? 0) : total
+        }
+        if pinnedImageBytes + image.pngData.count > Self.maximumTotalImageBytes {
+          throw ClipboardHistoryError.capacityExceeded
+        }
+      }
     }
     next[index].isPinned = pinned
     try commit(trimmed(next, date: date))
@@ -238,23 +419,47 @@ public actor ClipboardHistoryRepository {
   private func trimmed(_ candidates: [ClipboardEntry], date: Date) -> [ClipboardEntry] {
     let boundary = date.addingTimeInterval(-retention.interval)
     var regularCount = 0
-    var remaining = Self.maximumTextBytes
+    var regularImageCount = 0
+    var remainingTextBytes = Self.maximumTextBytes
+    var remainingImageBytes = Self.maximumTotalImageBytes
     for entry in candidates where entry.isPinned {
-      remaining -= entry.text.utf8.count
+      switch entry.kind {
+      case .text:
+        remainingTextBytes -= entry.text.utf8.count
+      case .image:
+        remainingImageBytes -= entry.image?.pngData.count ?? 0
+      }
     }
     return candidates.sorted(by: Self.ordered).filter { entry in
       if entry.isPinned { return true }
       guard entry.copiedAt > boundary, regularCount < Self.maximumRegularEntries else {
         return false
       }
-      guard entry.text.utf8.count <= remaining else {
-        // Once this item must be evicted, all older regular items go with it.
-        remaining = 0
-        return false
+      switch entry.kind {
+      case .text:
+        guard entry.text.utf8.count <= remainingTextBytes else {
+          // Once this item must be evicted, all older regular text items go with it.
+          remainingTextBytes = 0
+          return false
+        }
+        regularCount += 1
+        remainingTextBytes -= entry.text.utf8.count
+        return true
+      case .image:
+        guard regularImageCount < Self.maximumImageEntries else {
+          return false
+        }
+        let imageBytes = entry.image?.pngData.count ?? 0
+        guard imageBytes <= remainingImageBytes else {
+          // Once this image must be evicted, all older regular images go with it.
+          remainingImageBytes = 0
+          return false
+        }
+        regularCount += 1
+        regularImageCount += 1
+        remainingImageBytes -= imageBytes
+        return true
       }
-      regularCount += 1
-      remaining -= entry.text.utf8.count
-      return true
     }
   }
 

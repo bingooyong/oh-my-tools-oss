@@ -10,7 +10,7 @@ enum ClipboardCaptureStatus: Equatable {
   var message: String {
     switch self {
     case .disabled: return "采集已关闭。"
-    case .monitoring: return "正在记录之后复制的文本。"
+    case .monitoring: return "正在记录之后复制的文本与图片。"
     case .paused: return "采集已暂停。"
     case .sessionUnavailable: return "当前会话不可用，采集已暂停。"
     case .permissionDenied: return "系统未允许读取剪贴板。"
@@ -162,6 +162,13 @@ struct ClipboardOperationStatus: Equatable {
     onOpenPanel = {}
   }
 
+  var captureStatusMessage: String {
+    if captureStatus == .monitoring {
+      return settings.captureImages ? "正在记录之后复制的文本与图片。" : "正在记录之后复制的文本。"
+    }
+    return captureStatus.message
+  }
+
   func setCaptureEnabled(_ enabled: Bool) {
     guard enabled != settings.captureEnabled else { return }
     var next = settings
@@ -171,6 +178,15 @@ struct ClipboardOperationStatus: Equatable {
     clearPause()
     captureFault = nil
     mayAttemptPrompt = enabled
+    reconcileCapture()
+  }
+
+  func setCaptureImagesEnabled(_ enabled: Bool) {
+    guard enabled != settings.captureImages else { return }
+    var next = settings
+    next.captureImages = enabled
+    guard updateSettings(next) else { return }
+    invalidateSampler()
     reconcileCapture()
   }
 
@@ -246,9 +262,13 @@ struct ClipboardOperationStatus: Equatable {
     if hotKeyStatus != result { hotKeyStatus = result }
   }
 
-  func filteredEntries(query: String, pinnedOnly: Bool) -> [ClipboardEntry] {
+  func filteredEntries(
+    query: String, pinnedOnly: Bool, kind: ClipboardEntryKind? = nil
+  ) -> [ClipboardEntry] {
     entries.filter {
-      (!pinnedOnly || $0.isPinned) && ClipboardCapturePolicy.matchesSearch($0.text, query: query)
+      (!pinnedOnly || $0.isPinned)
+        && (kind == nil || $0.kind == kind)
+        && ClipboardCapturePolicy.matchesSearch($0.searchableText, query: query)
     }
   }
 
@@ -262,7 +282,18 @@ struct ClipboardOperationStatus: Equatable {
       return false
     }
     let marker = Data(UUID().uuidString.utf8)
-    guard let count = pasteboard.restore(text: entry.text, marker: marker) else {
+    let restoredCount: Int?
+    switch entry.kind {
+    case .text:
+      restoredCount = pasteboard.restore(text: entry.text, marker: marker)
+    case .image:
+      guard let image = entry.image else {
+        setOperation(ClipboardOperationStatus("这条历史已不可用。", isError: true))
+        return false
+      }
+      restoredCount = pasteboard.restore(image: image, marker: marker)
+    }
+    guard let count = restoredCount else {
       setOperation(ClipboardOperationStatus("无法写入系统剪贴板，请重试。", isError: true))
       return false
     }
@@ -378,6 +409,7 @@ struct ClipboardOperationStatus: Equatable {
     case .entryNotFound: message = "这条历史已不可用。"
     case .diskModeRequired: message = "请先开启本机保留。"
     case .invalidText: message = "这条文本无法收录。"
+    case .invalidImage: message = "这张图片超过大小限制或格式不支持，未收录。"
     case .unsafeStorage, .unsupportedSchema, .storageUnavailable, nil:
       message = "无法访问本机历史。可重试、切换为会话模式，或确认后重置本机历史。"
       if !storageFault { storageFault = true }
@@ -530,9 +562,10 @@ struct ClipboardOperationStatus: Equatable {
     let metadataCandidates = previousCandidates.union(observedApps)
       .union([afterMetadata].compactMap { $0 })
     guard isCurrentSample(sampleGeneration, count: count), !sourceOverflow,
-      ClipboardCapturePolicy.permitsMetadata(
+      let captureKind = ClipboardCapturePolicy.captureKind(
         itemTypes: metadata.itemTypes, pasteboardTypes: metadata.boardTypes,
-        sourceCandidates: metadataCandidates, excludedBundleIDs: exclusions)
+        sourceCandidates: metadataCandidates, excludedBundleIDs: exclusions,
+        captureImages: settings.captureImages)
     else { return }
 
     guard permissionStillPermitsRead(startingFrom: permission, allowingPendingRequest: true) else {
@@ -550,40 +583,77 @@ struct ClipboardOperationStatus: Equatable {
     }
 
     if permission == .ask { mayAttemptPrompt = false }
-    guard let data = snapshot.readText() else {
-      if isCurrentSample(sampleGeneration, count: count) { stopAfterReadFailure() }
-      return
-    }
-    guard isCurrentSample(sampleGeneration, count: count) else { return }
-    guard permissionStillPermitsRead(startingFrom: permission) else {
-      stopAfterReadFailure()
-      return
-    }
-    let afterText = currentSource()
-    guard !sourceOverflow, observedApps.isDisjoint(with: exclusions),
-      afterText.map({ !exclusions.contains($0) }) ?? true,
-      data.count <= ClipboardCapturePolicy.maximumTextBytes
-    else { return }
-    let text = String(decoding: data, as: UTF8.self)
-    guard text.utf8.elementsEqual(data), ClipboardCapturePolicy.permitsText(text) else { return }
-    guard permissionStillPermitsRead(startingFrom: permission) else {
-      stopAfterReadFailure()
-      return
-    }
-    guard isCurrentSample(sampleGeneration, count: count) else { return }
-    let attributedSource =
-      !wasUnstable && !changedApp && source == afterMetadata && source == afterText
-      ? source : nil
+    switch captureKind {
+    case .text:
+      guard let data = snapshot.readText() else {
+        if isCurrentSample(sampleGeneration, count: count) { stopAfterReadFailure() }
+        return
+      }
+      guard isCurrentSample(sampleGeneration, count: count) else { return }
+      guard permissionStillPermitsRead(startingFrom: permission) else {
+        stopAfterReadFailure()
+        return
+      }
+      let afterBody = currentSource()
+      guard !sourceOverflow, observedApps.isDisjoint(with: exclusions),
+        afterBody.map({ !exclusions.contains($0) }) ?? true,
+        data.count <= ClipboardCapturePolicy.maximumTextBytes
+      else { return }
+      let text = String(decoding: data, as: UTF8.self)
+      guard text.utf8.elementsEqual(data), ClipboardCapturePolicy.permitsText(text) else { return }
+      guard permissionStillPermitsRead(startingFrom: permission) else {
+        stopAfterReadFailure()
+        return
+      }
+      guard isCurrentSample(sampleGeneration, count: count) else { return }
+      let attributedSource =
+        !wasUnstable && !changedApp && source == afterMetadata && source == afterBody
+        ? source : nil
 
-    isSampling = true
-    defer { isSampling = false }
-    do {
-      try await repository.record(text: text, sourceBundleID: attributedSource)
-      guard running, generation == sampleGeneration, !Task.isCancelled else { return }
-      try await refreshEntries(forSample: sampleGeneration)
-    } catch {
-      guard running, generation == sampleGeneration, !(error is CancellationError) else { return }
-      handleHistoryError(error)
+      isSampling = true
+      defer { isSampling = false }
+      do {
+        try await repository.record(text: text, sourceBundleID: attributedSource)
+        guard running, generation == sampleGeneration, !Task.isCancelled else { return }
+        try await refreshEntries(forSample: sampleGeneration)
+      } catch {
+        guard running, generation == sampleGeneration, !(error is CancellationError) else { return }
+        handleHistoryError(error)
+      }
+
+    case .image:
+      let image = snapshot.readImage()
+      guard isCurrentSample(sampleGeneration, count: count) else { return }
+      guard permissionStillPermitsRead(startingFrom: permission) else {
+        stopAfterReadFailure()
+        return
+      }
+      guard let image else { return }
+      let afterBody = currentSource()
+      guard !sourceOverflow, observedApps.isDisjoint(with: exclusions),
+        afterBody.map({ !exclusions.contains($0) }) ?? true,
+        ClipboardCapturePolicy.permitsImage(
+          pngData: image.pngData, pixelWidth: image.pixelWidth, pixelHeight: image.pixelHeight)
+      else { return }
+      guard permissionStillPermitsRead(startingFrom: permission) else {
+        stopAfterReadFailure()
+        return
+      }
+      guard isCurrentSample(sampleGeneration, count: count) else { return }
+      let attributedSource =
+        !wasUnstable && !changedApp && source == afterMetadata && source == afterBody
+        ? source : nil
+
+      isSampling = true
+      defer { isSampling = false }
+      do {
+        try await repository.record(image: image, sourceBundleID: attributedSource)
+        guard running, generation == sampleGeneration, !Task.isCancelled else { return }
+        try await refreshEntries(forSample: sampleGeneration)
+      } catch {
+        guard running, generation == sampleGeneration, !(error is CancellationError) else { return }
+        handleHistoryError(error)
+      }
     }
   }
 
