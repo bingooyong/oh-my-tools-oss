@@ -1,8 +1,22 @@
 import Foundation
 import UniformTypeIdentifiers
 
+public enum ClipboardCaptureKind: Equatable, Sendable {
+  case text
+  case image
+}
+
 public enum ClipboardCapturePolicy {
   public static let maximumTextBytes = 64 * 1024
+  public static let maximumImageBytes = 10 * 1024 * 1024
+  public static let maximumRawImageBytes = 32 * 1024 * 1024
+  public static let maximumImageDimension = 16_384
+  public static let maximumImagePixels: Int64 = 64_000_000
+
+  public static let preferredImageTypes: [String] = [
+    "public.png", "public.tiff", "public.jpeg", "public.heic",
+    "com.compuserve.gif", "org.webmproject.webp", "com.microsoft.bmp",
+  ]
 
   public static let defaultExcludedBundleIDs: Set<String> = [
     "com.apple.Passwords", "com.apple.keychainaccess", "com.1password.1password",
@@ -10,6 +24,9 @@ public enum ClipboardCapturePolicy {
     "com.keepassium.keepassium", "org.keepassxc.keepassxc", "net.antelle.keeweb",
     "com.lastpass.LastPass", "com.dashlane.dashlanephonefinal",
   ]
+
+  private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+  private static let preferredImageTypeSet = Set(preferredImageTypes)
 
   private static let excludedTypes: Set<String> = [
     "org.nspasteboard.concealedtype", "org.nspasteboard.transienttype",
@@ -31,24 +48,61 @@ public enum ClipboardCapturePolicy {
     #"\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{12,}"#,
   ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
 
-  public static func permitsMetadata(
+  public static func captureKind(
     itemTypes: [[String]], pasteboardTypes: [String] = [],
-    sourceCandidates: Set<String>, excludedBundleIDs: Set<String>
-  ) -> Bool {
-    guard itemTypes.count == 1, let types = itemTypes.first,
-      types.contains("public.utf8-plain-text")
-    else { return false }
+    sourceCandidates: Set<String>, excludedBundleIDs: Set<String>,
+    captureImages: Bool
+  ) -> ClipboardCaptureKind? {
+    guard itemTypes.count == 1, let types = itemTypes.first else { return nil }
 
     let excludedIDs = Set(excludedBundleIDs.map { $0.lowercased() })
     guard sourceCandidates.allSatisfy({ !excludedIDs.contains($0.lowercased()) }) else {
-      return false
+      return nil
     }
 
-    return (types + pasteboardTypes).allSatisfy { identifier in
-      !excludedTypes.contains(identifier.lowercased())
-        && UTType(identifier)?.conforms(to: .image) != true
-        && UTType(identifier)?.conforms(to: .fileURL) != true
+    let allTypes = types + pasteboardTypes
+    guard
+      allTypes.allSatisfy({ identifier in
+        !excludedTypes.contains(identifier.lowercased())
+          && UTType(identifier)?.conforms(to: .fileURL) != true
+      })
+    else {
+      return nil
     }
+
+    let hasImage = types.contains { isSupportedImageType($0) }
+    let boardHasImage = allTypes.contains { isSupportedImageType($0) }
+    if hasImage {
+      return captureImages ? .image : nil
+    }
+    if !captureImages && boardHasImage {
+      return nil
+    }
+    if types.contains("public.utf8-plain-text") {
+      return .text
+    }
+    return nil
+  }
+
+  public static func permitsMetadata(
+    itemTypes: [[String]], pasteboardTypes: [String] = [],
+    sourceCandidates: Set<String>, excludedBundleIDs: Set<String>,
+    captureImages: Bool = false
+  ) -> Bool {
+    captureKind(
+      itemTypes: itemTypes, pasteboardTypes: pasteboardTypes,
+      sourceCandidates: sourceCandidates, excludedBundleIDs: excludedBundleIDs,
+      captureImages: captureImages) != nil
+  }
+
+  public static func permitsImage(pngData: Data, pixelWidth: Int, pixelHeight: Int) -> Bool {
+    guard pngData.count >= 24, pngData.count <= maximumImageBytes,
+      pngData.prefix(pngSignature.count).elementsEqual(pngSignature),
+      (1...maximumImageDimension).contains(pixelWidth),
+      (1...maximumImageDimension).contains(pixelHeight),
+      Int64(pixelWidth) * Int64(pixelHeight) <= maximumImagePixels
+    else { return false }
+    return true
   }
 
   public static func permitsText(_ text: String) -> Bool {
@@ -62,5 +116,10 @@ public enum ClipboardCapturePolicy {
       || text.range(
         of: query, options: [.caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
         != nil
+  }
+
+  private static func isSupportedImageType(_ identifier: String) -> Bool {
+    preferredImageTypeSet.contains(identifier.lowercased())
+      || UTType(identifier)?.conforms(to: .image) == true
   }
 }
