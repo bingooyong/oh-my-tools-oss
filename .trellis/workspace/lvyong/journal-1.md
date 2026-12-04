@@ -488,3 +488,42 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 ### Next Steps
 
 - 需要用户后续明确要求才替换 /Applications/MacDevPilot.app；真实Chrome页面加载及物理菜单交互另行验证
+
+
+## Session 16: MacDevPilot 剪贴板增强实现与验证
+<!-- trellis-session: v=2 fp=5674aa8444f5d8b4 -->
+
+**Date**: 2026-12-04
+**Task**: MacDevPilot 剪贴板增强实现与验证
+**Package**: mac-devpilot
+**Branch**: `feat/devpilot-clipboard`
+
+### Summary
+
+完成原生剪贴板历史模块，接入菜单、设置、搜索面板、热键、采集过滤与可选 SQLite 保留。修复板级类型不可读时的先验停止，以及显式重置失败保护原库的恢复路径。
+
+### Main Changes
+
+- 新增默认关闭的剪贴板采集、权限状态、来源排除、原文搜索、固定、删除、保留期和磁盘模式。
+- 加入 AppKit 面板、设置入口、Carbon 全局热键和 Smart Break/服务确认优先级接入。
+- 使用暂存 SQLite 重置和事务校验保护损坏库、外部写入、容量与权限边界。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fad5a73` | feat(mac-devpilot): add clipboard history |
+
+### Testing
+
+- [OK] Core 全量 552 tests / 51 suites PASS，剪贴板定向 20 tests PASS。
+- [OK] 隔离剪贴板 sampler 42 assertions PASS，Settings、Ports、Smart Break harness PASS。
+- [OK] Debug/Release arm64+x86_64 构建、Release 通用候选、签名和 helper smoke PASS。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 在独立 macOS GUI 会话完成通用剪贴板权限与撤销、真实全局热键、跨 App 焦点、中文输入法、VoiceOver、睡眠锁屏以及 macOS 14/Intel 实机验收。
