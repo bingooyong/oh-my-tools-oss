@@ -195,6 +195,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       uiPreferences: uiPreferences, login: login)
     try await verifyStopConfirmation(catalog: catalog, runtime: runtime, openSettings: openSettings)
     try await verifyBrowserShortcuts(temporary: temporary, output: output)
+    try await verifyClipboard(temporary: temporary, defaults: defaults)
 
     let scenarios: [(String, ColorScheme, Bool, Int?)] = [
       ("menu-running-light", .light, true, nil),
@@ -276,6 +277,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       "browserFailureMessagesVerified": true,
       "browserConflictReadOnlyAndStaleGatesVerified": true,
       "realBrowserActions": false,
+      "namedClipboardPanelCopyAndCloseVerified": true,
       "previewCount": try FileManager.default.contentsOfDirectory(atPath: output.path)
         .filter { $0.hasSuffix(".png") }.count,
     ]
@@ -322,6 +324,76 @@ private enum HarnessFailure: Error { case assertion(String) }
       _ = FileManager.default.createFile(
         atPath: output.appendingPathComponent("interactive-ready").path, contents: Data())
       try await Task.sleep(for: .seconds(600))
+    }
+  }
+
+  private func verifyClipboard(temporary: URL, defaults: UserDefaults) async throws {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let clipboard = ClipboardController(
+      directory: temporary.appendingPathComponent("clipboard"),
+      defaults: defaults, pasteboard: SystemClipboardPasteboard(pasteboard: { board }),
+      frontmost: { "com.devpilot.synthetic-editor" }, automaticMonitoring: false)
+    let presenter = ClipboardPanelController(model: clipboard)
+    defer {
+      presenter.close()
+      clipboard.shutdown()
+    }
+
+    clipboard.start()
+    clipboard.setCaptureEnabled(true)
+    let syntheticText = "合成检查\r\n  swift --version "
+    for text in [syntheticText, "新条目"] {
+      board.clearContents()
+      guard board.setString(text, forType: .string) else {
+        throw HarnessFailure.assertion("Named clipboard could not seed text")
+      }
+      await clipboard.pollNow()
+    }
+    guard clipboard.entries.count == 2, clipboard.entries.first?.text == "新条目" else {
+      throw HarnessFailure.assertion("Named clipboard did not populate panel history")
+    }
+    presenter.show()
+    try await waitUntil("clip panel opens visible and key") {
+      presenter.window?.isVisible == true && presenter.window?.isKeyWindow == true
+    }
+    guard let window = presenter.window, window.identifier?.rawValue == "devpilot.clipboard.window",
+      window.firstResponder is NSTextView
+    else { throw HarnessFailure.assertion("Clipboard panel identity changed") }
+
+    func sendLocalKey(_ code: UInt16, _ characters: String) throws {
+      guard
+        let event = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, characters: characters,
+          charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+      else { throw HarnessFailure.assertion("Could not construct local panel event") }
+      window.sendEvent(event)
+    }
+    let beforeCopy = board.changeCount
+    try sendLocalKey(125, "\u{F701}")
+    try sendLocalKey(36, "\r")
+    try await waitUntil("copy closes panel") { presenter.window?.isVisible != true }
+    guard board.changeCount != beforeCopy,
+      board.data(forType: .string) == Data(syntheticText.utf8)
+    else { throw HarnessFailure.assertion("Named clipboard copy did not preserve text bytes") }
+    await clipboard.pollNow()
+    guard clipboard.entries.count == 2, clipboard.entries.first?.text == "新条目" else {
+      throw HarnessFailure.assertion("Copying history recaptured itself")
+    }
+    presenter.show()
+    try await waitUntil("clip panel reopens") { presenter.window?.isKeyWindow == true }
+    let beforeEscape = board.changeCount
+    guard let escapeWindow = presenter.window,
+      let escape = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: escapeWindow.windowNumber, context: nil, characters: "\u{1B}",
+        charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53)
+    else { throw HarnessFailure.assertion("Could not construct Escape event") }
+    escapeWindow.sendEvent(escape)
+    try await waitUntil("Escape closes panel") { presenter.window?.isVisible != true }
+    guard board.changeCount == beforeEscape else {
+      throw HarnessFailure.assertion("Escape changed the named clipboard")
     }
   }
 

@@ -49,6 +49,12 @@ def main():
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     sources = [
         root / "Apps/MacDevPilot/ServiceMenuView.swift",
+        root / "Apps/MacDevPilot/ClipboardController.swift",
+        root / "Apps/MacDevPilot/ClipboardPreferences.swift",
+        root / "Apps/MacDevPilot/ClipboardPasteboard.swift",
+        root / "Apps/MacDevPilot/ClipboardHotKey.swift",
+        root / "Apps/MacDevPilot/ClipboardPanel.swift",
+        root / "Apps/MacDevPilot/ClipboardSettingsView.swift",
         root / "Apps/MacDevPilot/ServiceBrowserController.swift",
         root / "Apps/MacDevPilot/SmartBreakController.swift",
         root / "Apps/MacDevPilot/SmartBreakDetectors.swift",

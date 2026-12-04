@@ -8,6 +8,7 @@ struct ServiceMenuView: View {
   @ObservedObject var model: ServiceCatalogModel
   let onOpenSettings: @MainActor () -> Void
   let onConfigureService: @MainActor (String) -> Void
+  let onOpenClipboard: (@MainActor () -> Void)?
   let ports: PortsViewModel?
   let smartBreak: SmartBreakController?
   @StateObject private var browser: ServiceBrowserController
@@ -20,13 +21,14 @@ struct ServiceMenuView: View {
     model: ServiceCatalogModel, onOpenSettings: @escaping @MainActor () -> Void,
     ports: PortsViewModel? = nil, smartBreak: SmartBreakController? = nil,
     onConfigureService: (@MainActor (String) -> Void)? = nil,
-    browser: ServiceBrowserController? = nil
+    browser: ServiceBrowserController? = nil, onOpenClipboard: (@MainActor () -> Void)? = nil
   ) {
     self.model = model
     self.onOpenSettings = onOpenSettings
     self.onConfigureService = onConfigureService ?? { _ in onOpenSettings() }
     self.ports = ports
     self.smartBreak = smartBreak
+    self.onOpenClipboard = onOpenClipboard
     _browser = StateObject(wrappedValue: browser ?? ServiceBrowserController())
   }
 
@@ -122,6 +124,16 @@ struct ServiceMenuView: View {
     HStack {
       Text("DevPilot").font(.system(size: 14, weight: .semibold))
       Spacer()
+      if let onOpenClipboard {
+        Button(action: onOpenClipboard) {
+          Image(systemName: "list.clipboard").font(.system(size: 13))
+            .frame(width: 26, height: 26)
+        }
+        .buttonStyle(.borderless).foregroundStyle(.secondary)
+        .help("剪贴板历史")
+        .accessibilityLabel("剪贴板历史")
+        .accessibilityIdentifier("devpilot.openClipboard")
+      }
       Button(action: onOpenSettings) {
         Image(systemName: "gearshape").font(.system(size: 13)).frame(width: 26, height: 26)
       }

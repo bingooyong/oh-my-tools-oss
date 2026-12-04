@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "MacDevPilot 的 Swift 6、macOS 14、编译矩阵和隔离资源约束。"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "原生生命周期、View/IO 分工、Runner 和菜单入口合同。"}
+{"file": ".trellis/spec/mac-devpilot/native/lifecycle-settings.md", "reason": "设置窗口激活、焦点、确认与现有服务回归。"}
+{"file": ".trellis/spec/mac-devpilot/native/service-catalog.md", "reason": "空闲周期零无效发布的既有约束。"}
+{"file": ".trellis/spec/mac-devpilot/native/smart-break.md", "reason": "休息遮罩、原生窗口与 App 清理共存。"}
+{"file": ".trellis/tasks/12-02-devpilot-clipboard/research/devpilot.md", "reason": "当前代码接入点、待查平台行为、验证命令与空闲基线。"}
+{"file": ".trellis/tasks/12-02-devpilot-clipboard/research/rea.md", "reason": "REA 静态观察的范围和可复核证据。"}
+{"file": ".trellis/tasks/12-02-devpilot-clipboard/research/alfred.md", "reason": "历史搜索和快捷面板设计依据。"}
+{"file": ".trellis/tasks/12-02-devpilot-clipboard/research/pastememo.md", "reason": "采集、权限、去重和快捷键实现参考。"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard.md", "reason": "Implemented clipboard contracts and acceptance boundaries."}
