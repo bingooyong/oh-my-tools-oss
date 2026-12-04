@@ -51,11 +51,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private let portsPreferences: PortsPreferencesStore
   private let catalog: ServiceCatalogModel?
   private let smartBreak: SmartBreakController?
+  private let clipboard: ClipboardController?
+  private let portsDraft: PortsSettingsDraft
+  var hasRecoveryConfirmation: Bool { portsDraft.recoveryConfirmation != nil }
+  var recoveryConfirmationPresented: AnyPublisher<Bool, Never> {
+    portsDraft.$recoveryConfirmation.map { $0 != nil }.eraseToAnyPublisher()
+  }
 
   init(
     preferences: MaintenancePreferencesStore, login: LoginItemModel,
     portsPreferences: PortsPreferencesStore = PortsPreferencesStore(),
-    catalog: ServiceCatalogModel? = nil, smartBreak: SmartBreakController? = nil
+    catalog: ServiceCatalogModel? = nil, smartBreak: SmartBreakController? = nil,
+    clipboard: ClipboardController? = nil
   ) {
     self.preferences = preferences
     self.login = login
@@ -63,6 +70,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     self.catalog = catalog
     self.servicesEditor = catalog.map(ServicesSettingsEditor.init)
     self.smartBreak = smartBreak
+    self.clipboard = clipboard
+    portsDraft = PortsSettingsDraft(store: portsPreferences)
     super.init(window: nil)
   }
 
@@ -72,6 +81,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     catalog?.cancelStop(owner: navigation.stopOwner)
     servicesEditor?.reveal(serviceID)
     navigation.pane = .services
+    showSettings()
+  }
+
+  func showClipboard() {
+    navigation.pane = .clipboard
     showSettings()
   }
 
@@ -95,7 +109,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         rootView: SettingsView(
           preferences: preferences, login: login, portsPreferences: portsPreferences,
           catalog: catalog, servicesEditor: servicesEditor, smartBreak: smartBreak,
-          navigation: navigation))
+          navigation: navigation, clipboard: clipboard, portsDraft: portsDraft))
       settingsWindow.center()
       window = settingsWindow
     }
@@ -112,6 +126,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
   case services = "服务"
   case ports = "端口"
   case smartBreak = "智能休息"
+  case clipboard = "剪贴板"
   var id: Self { self }
 }
 
@@ -130,6 +145,7 @@ struct SettingsView: View {
   let catalog: ServiceCatalogModel?
   let servicesEditor: ServicesSettingsEditor?
   let smartBreak: SmartBreakController?
+  let clipboard: ClipboardController?
   @StateObject private var portsDraft: PortsSettingsDraft
   @StateObject private var navigation: SettingsNavigation
   @State private var isWindowVisible = false
@@ -139,14 +155,17 @@ struct SettingsView: View {
     portsPreferences: PortsPreferencesStore = PortsPreferencesStore(),
     catalog: ServiceCatalogModel? = nil, initialPane: SettingsPane = .services,
     servicesEditor: ServicesSettingsEditor? = nil, smartBreak: SmartBreakController? = nil,
-    navigation: SettingsNavigation? = nil
+    navigation: SettingsNavigation? = nil, clipboard: ClipboardController? = nil,
+    portsDraft: PortsSettingsDraft? = nil
   ) {
     self.login = login
     self.portsPreferences = portsPreferences
     self.catalog = catalog
     self.servicesEditor = servicesEditor ?? catalog.map(ServicesSettingsEditor.init)
     self.smartBreak = smartBreak
-    _portsDraft = StateObject(wrappedValue: PortsSettingsDraft(store: portsPreferences))
+    self.clipboard = clipboard
+    _portsDraft = StateObject(
+      wrappedValue: portsDraft ?? PortsSettingsDraft(store: portsPreferences))
     _navigation = StateObject(wrappedValue: navigation ?? SettingsNavigation(pane: initialPane))
   }
 
@@ -156,7 +175,7 @@ struct SettingsView: View {
         ServiceIcon(symbol: "slider.horizontal.3", tint: .blue)
         VStack(alignment: .leading, spacing: 4) {
           Text("DevPilot 设置").font(.system(size: 18, weight: .semibold))
-          Text("管理本机服务、菜单显示与工作节奏。")
+          Text("管理本机服务、菜单与个人工具。")
             .font(.system(size: 12)).foregroundStyle(.secondary)
         }
         Spacer()
@@ -164,7 +183,7 @@ struct SettingsView: View {
           ForEach(SettingsPane.allCases) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
-        .frame(width: 310)
+        .frame(minWidth: 310, idealWidth: 365, maxWidth: 400)
         .accessibilityIdentifier("devpilot.settings.pane")
       }
       Group {
@@ -195,6 +214,12 @@ struct SettingsView: View {
                 } else {
                   Text("智能休息暂不可用，请重新打开 DevPilot。")
                     .font(.caption).foregroundStyle(.secondary)
+                }
+              case .clipboard:
+                if let clipboard {
+                  ClipboardSettingsView(model: clipboard)
+                } else {
+                  Text("剪贴板设置暂不可用。").font(.caption).foregroundStyle(.secondary)
                 }
               case .services: EmptyView()
               }
@@ -286,6 +311,7 @@ struct SettingsView: View {
     case .services: "服务配置需保存；显示偏好即时保存。自启在下次打开 App 时生效。"
     case .ports: "端口设置保存后立即影响下一次扫描和操作入口。"
     case .smartBreak: "设置即时保存，仅保存在本机。退出 DevPilot 后停止提醒。"
+    case .clipboard: "剪贴板历史保存在当前 Mac。"
     }
   }
 

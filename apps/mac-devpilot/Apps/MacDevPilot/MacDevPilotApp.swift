@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import DevPilotCore
 import SwiftUI
 
@@ -13,7 +14,8 @@ struct MacDevPilotApp: App {
         onOpenSettings: delegate.coordinator.showSettings,
         ports: delegate.coordinator.ports,
         smartBreak: delegate.coordinator.smartBreak,
-        onConfigureService: delegate.coordinator.settings.showService)
+        onConfigureService: delegate.coordinator.settings.showService,
+        onOpenClipboard: delegate.coordinator.showClipboard)
     } label: {
       DevPilotStatusItemLabel(smartBreak: delegate.coordinator.smartBreak)
     }
@@ -91,8 +93,11 @@ final class MaintenanceApplicationCoordinator {
   let login: LoginItemModel
   let settings: SettingsWindowController
   let smartBreak: SmartBreakController
+  let clipboard: ClipboardController
+  let clipboardPanel: ClipboardPanelController
   private var startupTask: Task<Void, Never>?
   private var watcherTask: Task<Void, Never>?
+  private var clipboardPresentationObservers = Set<AnyCancellable>()
 
   init() {
     let preferences = MaintenancePreferencesStore()
@@ -125,9 +130,13 @@ final class MaintenanceApplicationCoordinator {
     self.login = login
     let smartBreak = SmartBreakController(presenter: BreakOverlayCoordinator())
     self.smartBreak = smartBreak
+    let clipboard = ClipboardController(
+      directory: supportDirectory.appendingPathComponent("Clipboard", isDirectory: true))
+    self.clipboard = clipboard
+    clipboardPanel = ClipboardPanelController(model: clipboard)
     self.settings = SettingsWindowController(
       preferences: preferences, login: login, portsPreferences: portsPreferences, catalog: catalog,
-      smartBreak: smartBreak)
+      smartBreak: smartBreak, clipboard: clipboard)
     if let ports = services.ports {
       let configuration: @Sendable () async -> DshLaunchConfiguration? = { @MainActor in
         LocalServiceCatalogRuntime.legacyConfiguration(in: catalog.activeSnapshot)
@@ -165,19 +174,51 @@ final class MaintenanceApplicationCoordinator {
     } else {
       self.ports = nil
     }
+    clipboard.onOpenPanel = { [weak self] in self?.showClipboard() }
+    clipboardPanel.onOpenSettings = { [weak self] in self?.settings.showClipboard() }
+    observeClipboardPresentationPriority()
   }
 
   func showSettings() { settings.showSettings() }
 
+  func showClipboard() {
+    guard smartBreak.snapshot.phase != .breakActive, smartBreak.snapshot.phase != .warning,
+      catalog.pendingStop == nil, ports?.pendingConfirmation == nil,
+      !settings.hasRecoveryConfirmation
+    else { return }
+    clipboardPanel.show()
+  }
+
+  private func observeClipboardPresentationPriority() {
+    let breakIsShowing = smartBreak.$snapshot
+      .map { $0.phase == .warning || $0.phase == .breakActive }
+    let serviceIsConfirming = catalog.$pendingStop.map { $0 != nil }
+    let portIsConfirming =
+      ports?.$pendingConfirmation.map { $0 != nil }.eraseToAnyPublisher()
+      ?? Just(false).eraseToAnyPublisher()
+    Publishers.CombineLatest4(
+      breakIsShowing, serviceIsConfirming, portIsConfirming, settings.recoveryConfirmationPresented
+    )
+    .map { $0 || $1 || $2 || $3 }
+    .removeDuplicates()
+    .filter { $0 }
+    .sink { [weak self] _ in self?.clipboardPanel.close() }
+    .store(in: &clipboardPresentationObservers)
+  }
+
   func runStartupActions() {
     guard startupTask == nil else { return }
     smartBreak.start()
+    clipboard.start()
     startupTask = Task { await catalog.startup() }
     watcherTask = Task { await catalog.watchConfiguration() }
   }
 
   func shutdown() {
     // Termination must close windows synchronously, without another run-loop turn.
+    clipboardPanel.close()
+    clipboard.shutdown()
+    clipboardPresentationObservers.removeAll()
     smartBreak.shutdown()
     startupTask?.cancel()
     startupTask = nil

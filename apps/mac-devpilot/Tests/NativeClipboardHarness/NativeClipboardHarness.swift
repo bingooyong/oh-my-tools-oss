@@ -1,0 +1,538 @@
+import AppKit
+import Combine
+import DevPilotCore
+import Foundation
+import os
+
+@MainActor private final class FakePasteboard: ClipboardPasteboard {
+  private var count = 0
+  private var text: Data?
+  private var marker: Data?
+  var permission = ClipboardPermission.allowed
+  var metadataResult: ClipboardBoardMetadata?
+  var metadataUnavailable = false
+  var onRead: (() -> Void)?
+  var onMetadata: (() -> Void)?
+  var writeSucceeds = true
+  private(set) var versionReads = 0
+  private(set) var metadataReads = 0
+  private(set) var textReads = 0
+
+  var changeCount: Int {
+    versionReads += 1
+    return count
+  }
+
+  func replace(with value: Data, metadata: ClipboardBoardMetadata? = nil, marker: Data? = nil) {
+    count += 1
+    text = value
+    self.marker = marker
+    metadataResult =
+      metadata ?? ClipboardBoardMetadata(itemTypes: [["public.utf8-plain-text"]], boardTypes: [])
+  }
+
+  func snapshot() -> ClipboardBoardSnapshot? {
+    metadataReads += 1
+    onMetadata?()
+    guard !metadataUnavailable, let metadata = metadataResult else { return nil }
+    let capturedText = text
+    let capturedMarker = marker
+    return ClipboardBoardSnapshot(
+      metadata: metadata,
+      readText: {
+        self.textReads += 1
+        self.onRead?()
+        return capturedText
+      },
+      readRestoreMarker: { capturedMarker })
+  }
+
+  func restore(text: String, marker: Data) -> Int? {
+    guard writeSucceeds else { return nil }
+    replace(
+      with: Data(text.utf8),
+      metadata: ClipboardBoardMetadata(
+        itemTypes: [
+          ["public.utf8-plain-text", SystemClipboardPasteboard.restoreMarkerType.rawValue]
+        ],
+        boardTypes: []),
+      marker: marker)
+    return count
+  }
+}
+
+private final class FixtureBodyProvider: NSObject, NSPasteboardItemDataProvider {
+  private let lock = NSLock()
+  private var reads = 0
+  var readCount: Int { lock.withLock { reads } }
+
+  func pasteboard(
+    _ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+    provideDataForType type: NSPasteboard.PasteboardType
+  ) {
+    lock.withLock { reads += 1 }
+    _ = item.setData(Data("replacement fixture text".utf8), forType: type)
+  }
+}
+
+@MainActor private final class FakeHotKey: ClipboardHotKeyRegistering {
+  var nextFailure: ClipboardHotKeyStatus?
+  private(set) var shortcut: ClipboardHotKey?
+  private var handler: (@MainActor () -> Void)?
+
+  func replace(with shortcut: ClipboardHotKey?, onPress: @escaping @MainActor () -> Void)
+    -> ClipboardHotKeyStatus
+  {
+    guard let shortcut else {
+      stop()
+      return .disabled
+    }
+    if let nextFailure { return nextFailure }
+    self.shortcut = shortcut
+    handler = onPress
+    return .registered
+  }
+
+  func stop() {
+    shortcut = nil
+    handler = nil
+  }
+
+  func press() { handler?() }
+}
+
+@MainActor private final class FakeSource {
+  var bundleID: String? = "org.example.editor"
+}
+
+private struct AssertionFailure: Error {
+  let label: String
+}
+
+@main struct NativeClipboardHarness {
+  @MainActor static func main() async {
+    do {
+      try await run()
+    } catch let failure as AssertionFailure {
+      print("FAIL: \(failure.label)")
+      exit(EXIT_FAILURE)
+    } catch {
+      print("FAIL: clipboard fixture I/O")
+      exit(EXIT_FAILURE)
+    }
+  }
+
+  @MainActor private static func run() async throws {
+    let identity = UUID().uuidString
+    let fixtureRoot = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "DevPilot-Clipboard-\(identity)", isDirectory: true)
+    let suiteName = "com.bingooyong.devpilot.clipboard-fixture.\(identity)"
+    guard let defaults = UserDefaults(suiteName: suiteName) else {
+      throw AssertionFailure(label: "unique defaults suite")
+    }
+    try FileManager.default.createDirectory(at: fixtureRoot, withIntermediateDirectories: false)
+    defer {
+      defaults.removePersistentDomain(forName: suiteName)
+      try? FileManager.default.removeItem(at: fixtureRoot)
+    }
+
+    var assertions = [String]()
+    func check(_ condition: @autoclosure () -> Bool, _ label: String) throws {
+      guard condition() else { throw AssertionFailure(label: label) }
+      assertions.append(label)
+    }
+
+    let clipboardDirectory = fixtureRoot.appendingPathComponent("Clipboard", isDirectory: true)
+    let board = FakePasteboard()
+    let hotKey = FakeHotKey()
+    let source = FakeSource()
+    let controller = ClipboardController(
+      directory: clipboardDirectory, defaults: defaults, pasteboard: board, hotKey: hotKey,
+      frontmost: { source.bundleID }, automaticMonitoring: false)
+    defer { controller.shutdown() }
+
+    board.replace(with: Data("preexisting".utf8))
+    controller.start()
+    await controller.pollNow()
+    try check(
+      board.versionReads == 0 && board.metadataReads == 0 && board.textReads == 0,
+      "default disabled path makes no board calls")
+    try check(
+      !FileManager.default.fileExists(atPath: clipboardDirectory.path),
+      "default session mode creates no history directory")
+
+    controller.setCaptureEnabled(true)
+    var publications = 0
+    let observation = controller.objectWillChange.sink { publications += 1 }
+    defer { observation.cancel() }
+    for _ in 0..<4 { await controller.pollNow() }
+    try check(
+      board.metadataReads == 0 && board.textReads == 0 && controller.entries.isEmpty,
+      "enable uses only a version baseline")
+    try check(publications == 0, "unchanged baseline makes no UI publications")
+
+    let original = "\u{feff}   剪贴板 👨🏽‍💻 e\u{301}\r\n  "
+    board.replace(with: Data(original.utf8))
+    await controller.pollNow()
+    guard let originalID = controller.entries.first?.id else {
+      throw AssertionFailure(label: "capture stores eligible text")
+    }
+    try check(
+      controller.entries.first?.text.utf8.elementsEqual(original.utf8) == true,
+      "capture preserves original UTF-8 bytes")
+    try check(
+      controller.entries.first?.sourceBundleID == "org.example.editor",
+      "stable source candidate is shown")
+    try check(
+      controller.filteredEntries(query: "剪贴", pinnedOnly: false).count == 1,
+      "search finds Chinese substring")
+
+    let beforeProtected = board.textReads
+    board.replace(
+      with: Data("concealed synthetic".utf8),
+      metadata: ClipboardBoardMetadata(
+        itemTypes: [["public.utf8-plain-text"]], boardTypes: ["org.nspasteboard.ConcealedType"]))
+    await controller.pollNow()
+    board.replace(
+      with: Data("multiple items".utf8),
+      metadata: ClipboardBoardMetadata(
+        itemTypes: [["public.utf8-plain-text"], ["org.nspasteboard.ConcealedType"]], boardTypes: [])
+    )
+    await controller.pollNow()
+    board.replace(
+      with: Data("file with text representation".utf8),
+      metadata: ClipboardBoardMetadata(
+        itemTypes: [["public.utf8-plain-text", "public.file-url"]], boardTypes: []))
+    await controller.pollNow()
+    try check(
+      board.textReads == beforeProtected,
+      "protected and nontext representations are skipped before body")
+
+    source.bundleID = "com.apple.Passwords"
+    board.replace(with: Data("protected source synthetic".utf8))
+    await controller.pollNow()
+    try check(board.textReads == beforeProtected, "default excluded app is rejected before body")
+    source.bundleID = "org.example.editor"
+    await controller.pollNow()
+    controller.updateExclusions(["org.example.other"])
+    board.onMetadata = { source.bundleID = "org.example.other" }
+    board.replace(with: Data("source changed during metadata".utf8))
+    await controller.pollNow()
+    board.onMetadata = nil
+    try check(
+      board.textReads == beforeProtected, "late excluded source candidate is rejected before body")
+    source.bundleID = "org.example.editor"
+    await controller.pollNow()
+
+    board.replace(with: Data("-----BEGIN PRIVATE KEY-----\nSYNTHETIC\n".utf8))
+    await controller.pollNow()
+    board.replace(with: Data(repeating: 65, count: ClipboardCapturePolicy.maximumTextBytes + 1))
+    await controller.pollNow()
+    board.replace(with: Data([255, 254]))
+    await controller.pollNow()
+    try check(
+      controller.entries.count == 1, "credential, oversized and invalid UTF-8 values are discarded")
+
+    board.replace(with: Data("discard raced version".utf8))
+    board.onRead = {
+      board.onRead = nil
+      board.replace(with: Data("stable successor".utf8))
+    }
+    await controller.pollNow()
+    try check(
+      controller.entries.count == 1, "reading during a version change discards the old text")
+    await controller.pollNow()
+    try check(
+      controller.entries.contains(where: { $0.text == "stable successor" }),
+      "the stable successor remains eligible")
+
+    let beforeRestore = board.textReads
+    try check(controller.copy(id: originalID), "explicit history write reports success")
+    try await Task.sleep(for: .milliseconds(3100))
+    await controller.pollNow()
+    try check(
+      board.textReads == beforeRestore, "delayed sample still skips the exact self write")
+    try check(controller.copy(id: originalID), "second explicit history write succeeds")
+    board.replace(with: Data("external after restore".utf8))
+    await controller.pollNow()
+    try check(
+      controller.entries.contains(where: { $0.text == "external after restore" }),
+      "a later external copy is not swallowed")
+    board.writeSucceeds = false
+    try check(
+      !controller.copy(id: originalID) && controller.operationStatus?.isError == true,
+      "pasteboard failure is visible")
+    board.writeSucceeds = true
+
+    controller.pauseFor15Minutes()
+    let pausedReads = board.versionReads
+    board.replace(with: Data("during pause".utf8))
+    await controller.pollNow()
+    try check(
+      controller.captureStatus == .paused && board.versionReads == pausedReads,
+      "paused capture makes no board calls")
+    controller.retryCapture()
+    await controller.pollNow()
+    try check(
+      !controller.entries.contains(where: { $0.text == "during pause" }),
+      "manual resume refreshes the baseline")
+
+    board.permission = .denied
+    let priorMetadata = board.metadataReads
+    board.replace(with: Data("denied synthetic".utf8))
+    await controller.pollNow()
+    try check(
+      controller.captureStatus == .permissionDenied && board.metadataReads == priorMetadata,
+      "denial stops before metadata and body")
+
+    board.permission = .ask
+    controller.retryCapture()
+    let beforePermissionAttempt = board.textReads
+    board.replace(
+      with: Data("concealed synthetic before permission".utf8),
+      metadata: ClipboardBoardMetadata(
+        itemTypes: [["public.utf8-plain-text"]], boardTypes: ["org.nspasteboard.ConcealedType"]))
+    await controller.pollNow()
+    try check(
+      controller.captureStatus == .monitoring && board.textReads == beforePermissionAttempt,
+      "filtered metadata does not consume the explicit permission attempt")
+    board.onRead = { board.permission = .allowed }
+    board.replace(with: Data("eligible after filtered metadata".utf8))
+    await controller.pollNow()
+    board.onRead = nil
+    try check(
+      controller.captureStatus == .monitoring && board.textReads == beforePermissionAttempt + 1
+        && controller.entries.first?.text == "eligible after filtered metadata",
+      "the first eligible body can use the pending permission attempt")
+
+    board.permission = .ask
+    controller.retryCapture()
+    board.metadataUnavailable = true
+    board.replace(with: Data("ambiguous permission".utf8))
+    await controller.pollNow()
+    let failedMetadata = board.metadataReads
+    await controller.pollNow()
+    try check(
+      controller.captureStatus == .readUnavailable && board.metadataReads == failedMetadata,
+      "ambiguous access pauses repeated attempts")
+    board.metadataUnavailable = false
+    board.permission = .allowed
+    controller.retryCapture()
+    let priorReads = board.textReads
+    board.onMetadata = { board.permission = .ask }
+    board.replace(with: Data("permission changes after metadata".utf8))
+    await controller.pollNow()
+    board.onMetadata = nil
+    try check(
+      controller.captureStatus == .readUnavailable && board.textReads == priorReads,
+      "revocation to ask after metadata stops before body")
+
+    controller.retryCapture()
+    let beforeAmbiguousBody = board.textReads
+    board.replace(with: Data("ambiguous body synthetic".utf8))
+    await controller.pollNow()
+    board.replace(with: Data("later ambiguous change".utf8))
+    await controller.pollNow()
+    try check(
+      controller.captureStatus == .readUnavailable && board.textReads == beforeAmbiguousBody + 1
+        && !controller.entries.contains { $0.text == "ambiguous body synthetic" },
+      "a pending permission attempt cannot publish unresolved data or repeat automatically")
+
+    board.permission = .allowed
+    controller.retryCapture()
+    let beforeRevocation = board.metadataReads
+    board.permission = .ask
+    board.replace(with: Data("revoked between ticks".utf8))
+    await controller.pollNow()
+    try check(
+      controller.captureStatus == .readUnavailable && board.metadataReads == beforeRevocation,
+      "revocation after an allowed baseline requires a new user request")
+
+    board.permission = .allowed
+    controller.retryCapture()
+    board.onRead = {
+      board.onRead = nil
+      controller.pauseFor15Minutes()
+    }
+    board.replace(with: Data("pause during an in-flight read".utf8))
+    await controller.pollNow()
+    try check(
+      controller.captureStatus == .paused
+        && !controller.entries.contains { $0.text == "pause during an in-flight read" },
+      "pause invalidates a read before repository submission")
+
+    guard let priorKey = ClipboardHotKey(keyCode: 8, modifiers: [.control, .option]),
+      let conflictingKey = ClipboardHotKey(keyCode: 9, modifiers: [.control, .option])
+    else { throw AssertionFailure(label: "fixture hotkeys are valid") }
+    var opened = 0
+    controller.onOpenPanel = { opened += 1 }
+    controller.setHotKey(priorKey)
+    hotKey.press()
+    hotKey.nextFailure = .conflict
+    controller.setHotKey(conflictingKey)
+    hotKey.press()
+    try check(
+      opened == 2 && controller.hotKeyStatus == .conflict
+        && controller.activeShortcut == priorKey
+        && controller.settings.shortcut == priorKey
+        && hotKey.shortcut == priorKey,
+      "new registration conflict preserves the previous shortcut and callback")
+    try check(
+      ClipboardHotKey(keyCode: 8, modifiers: .command) == nil,
+      "the common Command-C combination is reserved")
+    controller.shutdown()
+    let stoppedReads = board.versionReads
+    await controller.pollNow()
+    try check(
+      opened == 2 && hotKey.shortcut == nil && board.versionReads == stoppedReads
+        && controller.captureStatus == .disabled && controller.hotKeyStatus == .disabled,
+      "shutdown removes callback and disables sampling")
+
+    let damaged = Data("unsupported preference payload".utf8)
+    defaults.set(damaged, forKey: ClipboardPreferences.key)
+    let rejected = ClipboardController(
+      directory: clipboardDirectory, defaults: defaults, pasteboard: board, hotKey: hotKey,
+      automaticMonitoring: false)
+    rejected.start()
+    defer { rejected.shutdown() }
+    try check(
+      rejected.preferencesNeedReset && rejected.captureStatus == .settingsUnavailable
+        && defaults.data(forKey: ClipboardPreferences.key) == damaged
+        && !rejected.settings.captureEnabled,
+      "a damaged payload remains intact and capture stays unavailable")
+    rejected.resetPreferences()
+    try check(
+      defaults.object(forKey: ClipboardPreferences.key) == nil,
+      "explicit reset removes only the clipboard preferences key")
+    try check(
+      !FileManager.default.fileExists(atPath: clipboardDirectory.path),
+      "operation fixture never persisted history")
+
+    let center = NotificationCenter()
+    let session = ClipboardController(
+      directory: clipboardDirectory, defaults: defaults, pasteboard: board, hotKey: FakeHotKey(),
+      frontmost: { source.bundleID }, workspaceCenter: center)
+    session.start()
+    session.setCaptureEnabled(true)
+    center.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+    center.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+    let beforeSuspension = board.versionReads
+    board.replace(with: Data("inactive session fixture".utf8))
+    center.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+    await session.pollNow()
+    try check(
+      session.captureStatus == .sessionUnavailable && board.versionReads == beforeSuspension,
+      "session activation while screens sleep does not resume sampling")
+    center.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+    await session.pollNow()
+    try check(
+      session.captureStatus == .monitoring && session.entries.isEmpty,
+      "session and screen recovery establish a fresh baseline")
+    let beforeSourceRace = board.textReads
+    board.onMetadata = {
+      for app in ["com.apple.Passwords", "org.example.editor"] {
+        source.bundleID = app
+        center.post(name: NSWorkspace.didActivateApplicationNotification, object: nil)
+      }
+    }
+    board.replace(with: Data("transient excluded source".utf8))
+    await session.pollNow()
+    board.onMetadata = nil
+    try check(
+      board.textReads == beforeSourceRace && session.entries.isEmpty,
+      "an excluded application activated during metadata rejects the body after switching back")
+    session.setCaptureEnabled(false)
+    session.shutdown()
+
+    let failedDiskDirectory = fixtureRoot.appendingPathComponent("failed-store")
+    try Data().write(to: failedDiskDirectory)
+    let failedDisk = ClipboardController(
+      directory: failedDiskDirectory, defaults: defaults, pasteboard: board, hotKey: hotKey,
+      automaticMonitoring: false)
+    failedDisk.start()
+    defer { failedDisk.shutdown() }
+    await failedDisk.setStorageMode(.disk)
+    try check(
+      failedDisk.storageFault && failedDisk.captureStatus == .disabled
+        && failedDisk.operationStatus?.isError == true,
+      "storage recovery remains visible while capture is disabled")
+
+    let maintenanceSuiteName = suiteName + ".retention"
+    guard let maintenanceDefaults = UserDefaults(suiteName: maintenanceSuiteName) else {
+      throw AssertionFailure(label: "retention fixture defaults")
+    }
+    defer { maintenanceDefaults.removePersistentDomain(forName: maintenanceSuiteName) }
+    let maintenanceBoard = FakePasteboard()
+    let maintenanceDirectory = fixtureRoot.appendingPathComponent("expiry")
+    let retentionDate = OSAllocatedUnfairLock(initialState: Date())
+    let maintained = ClipboardController(
+      directory: maintenanceDirectory, defaults: maintenanceDefaults, pasteboard: maintenanceBoard,
+      hotKey: FakeHotKey(), automaticMonitoring: false,
+      retentionClock: { retentionDate.withLock { $0 } }, maintenanceInterval: .milliseconds(50))
+    maintained.start()
+    defer { maintained.shutdown() }
+    await maintained.setStorageMode(.disk)
+    maintained.setCaptureEnabled(true)
+    maintenanceBoard.replace(with: Data("expiring fixture history".utf8))
+    await maintained.pollNow()
+    guard let expiring = maintained.entries.first, expiring.isPersisted else {
+      throw AssertionFailure(label: "retention fixture entry captured")
+    }
+    maintained.setCaptureEnabled(false)
+    let readsBeforeMaintenance = maintenanceBoard.versionReads
+    retentionDate.withLock { $0.addTimeInterval(ClipboardRetention.week.interval) }
+    try check(!maintained.copy(id: expiring.id), "copy rejects an expired item before maintenance")
+    let maintenanceDeadline = ContinuousClock.now.advanced(by: .seconds(2))
+    while !maintained.entries.isEmpty, ContinuousClock.now < maintenanceDeadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    try check(
+      maintained.entries.isEmpty && maintenanceBoard.versionReads == readsBeforeMaintenance,
+      "retention prunes history while capture is disabled without accessing the pasteboard")
+
+    var itemRequests = 0
+    let unreadableSnapshot = SystemClipboardPasteboard.snapshot(boardTypes: nil) {
+      itemRequests += 1
+      return [NSPasteboardItem()]
+    }
+    try check(
+      unreadableSnapshot == nil && itemRequests == 0,
+      "unavailable board-level types stop before inspecting an otherwise readable item")
+
+    let namedBoard = NSPasteboard.withUniqueName()
+    defer { namedBoard.releaseGlobally() }
+    let initial = NSPasteboardItem()
+    let adapter = SystemClipboardPasteboard(pasteboard: { namedBoard })
+    let initialText = Data("original fixture text".utf8)
+    let initialMarker = Data("original fixture marker".utf8)
+    guard namedBoard.name != .general,
+      initial.setData(initialText, forType: .string),
+      initial.setData(initialMarker, forType: SystemClipboardPasteboard.restoreMarkerType),
+      namedBoard.writeObjects([initial]),
+      let snapshot = adapter.snapshot()
+    else { throw AssertionFailure(label: "named clipboard original snapshot") }
+
+    let replacement = NSPasteboardItem()
+    let replacementProvider = FixtureBodyProvider()
+    namedBoard.clearContents()
+    guard
+      replacement.setDataProvider(
+        replacementProvider, forTypes: [.string, SystemClipboardPasteboard.restoreMarkerType]),
+      replacement.setString(
+        "fixture-only", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")),
+      namedBoard.writeObjects([replacement])
+    else { throw AssertionFailure(label: "named clipboard replacement fixture") }
+    let delayedText = snapshot.readText()
+    let delayedMarker = snapshot.readRestoreMarker()
+    try check(
+      (delayedText == nil || delayedText == initialText)
+        && (delayedMarker == nil || delayedMarker == initialMarker)
+        && replacementProvider.readCount == 0,
+      "stale snapshot never reads a replacement item's concealed body or marker")
+
+    let report: [String: Any] = ["result": "PASS", "assertions": assertions]
+    let output = try JSONSerialization.data(
+      withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+    print(String(decoding: output, as: UTF8.self))
+  }
+}

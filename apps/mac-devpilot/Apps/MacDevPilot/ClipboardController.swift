@@ -1,0 +1,690 @@
+import AppKit
+import Combine
+import DevPilotCore
+import Foundation
+
+enum ClipboardCaptureStatus: Equatable {
+  case disabled, monitoring, paused, sessionUnavailable, permissionDenied, readUnavailable
+  case storageUnavailable, settingsUnavailable
+
+  var message: String {
+    switch self {
+    case .disabled: return "采集已关闭。"
+    case .monitoring: return "正在记录之后复制的文本。"
+    case .paused: return "采集已暂停。"
+    case .sessionUnavailable: return "当前会话不可用，采集已暂停。"
+    case .permissionDenied: return "系统未允许读取剪贴板。"
+    case .readUnavailable: return "暂时无法确认剪贴板读取状态。可在系统设置中检查权限，然后重试。"
+    case .storageUnavailable: return "本地历史无法写入，采集已暂停。"
+    case .settingsUnavailable: return "无法读取剪贴板设置。"
+    }
+  }
+}
+
+struct ClipboardOperationStatus: Equatable {
+  let message: String
+  let isError: Bool
+
+  init(_ message: String, isError: Bool = false) {
+    self.message = message
+    self.isError = isError
+  }
+}
+
+@MainActor final class ClipboardController: ObservableObject {
+  @Published private(set) var settings: ClipboardSettings
+  @Published private(set) var entries: [ClipboardEntry] = []
+  @Published private(set) var captureStatus: ClipboardCaptureStatus = .disabled
+  @Published private(set) var hotKeyStatus: ClipboardHotKeyStatus = .disabled
+  @Published private(set) var operationStatus: ClipboardOperationStatus?
+  @Published private(set) var isHistoryBusy = false
+  @Published private(set) var preferencesNeedReset: Bool
+  @Published private(set) var storageFault = false
+  var onOpenPanel: @MainActor () -> Void = {}
+
+  private let repository: ClipboardHistoryRepository
+  private let preferences: ClipboardPreferences
+  private let pasteboard: any ClipboardPasteboard
+  private let hotKey: any ClipboardHotKeyRegistering
+  private let frontmost: @MainActor () -> String?
+  private let automaticMonitoring: Bool
+  private let workspaceCenter: NotificationCenter
+  private let retentionClock: @Sendable () -> Date
+  private let maintenanceInterval: Duration
+  private let clock = ContinuousClock()
+  private var pollTask: Task<Void, Never>?
+  private var maintenanceTask: Task<Void, Never>?
+  private var pauseTask: Task<Void, Never>?
+  private var pauseDeadline: ContinuousClock.Instant?
+  private var startupTask: Task<Void, Never>?
+  private var workspaceSubscriptions: [any NSObjectProtocol] = []
+  private var running = false
+  private var generation: UInt64 = 0
+  private var historyRevision: UInt64 = 0
+  private var workspaceGeneration: UInt64 = 0
+  private var isSampling = false
+  private var isSleeping = false
+  private var areScreensSleeping = false
+  private var isSessionActive = true
+  private var baseline: Int?
+  private var previousApp: String?
+  private var observedApps: Set<String> = []
+  private var changedApp = false
+  private var sourceOverflow = false
+  private var captureFault: ClipboardCaptureStatus?
+  private var mayAttemptPrompt = false
+  private var recentRestore: (count: Int, marker: Data)?
+  private(set) var activeShortcut: ClipboardHotKey?
+
+  init(
+    directory: URL, defaults: UserDefaults = .standard,
+    pasteboard: any ClipboardPasteboard = SystemClipboardPasteboard(),
+    hotKey: any ClipboardHotKeyRegistering = SystemClipboardHotKey(),
+    frontmost: @escaping @MainActor () -> String? = {
+      NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    },
+    automaticMonitoring: Bool = true,
+    workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+    retentionClock: @escaping @Sendable () -> Date = Date.init,
+    maintenanceInterval: Duration = .seconds(5 * 60)
+  ) {
+    repository = ClipboardHistoryRepository(directory: directory, now: retentionClock)
+    preferences = ClipboardPreferences(defaults: defaults)
+    self.pasteboard = pasteboard
+    self.hotKey = hotKey
+    self.frontmost = frontmost
+    self.automaticMonitoring = automaticMonitoring
+    self.workspaceCenter = workspaceCenter
+    self.retentionClock = retentionClock
+    self.maintenanceInterval = maintenanceInterval
+    let restored = preferences.load()
+    settings = restored.settings
+    preferencesNeedReset = restored.needsReset
+    if restored.needsReset { captureStatus = .settingsUnavailable }
+  }
+
+  func start() {
+    guard !running else { return }
+    running = true
+    if automaticMonitoring { installWorkspaceObservers() }
+    updateHotKey(settings.shortcut)
+    guard settings.storageMode != .session || settings.retention != .week else {
+      reconcileCapture()
+      return
+    }
+
+    isHistoryBusy = true
+    let lifetime = workspaceGeneration
+    startupTask = Task { [weak self] in
+      guard let self, self.running, self.workspaceGeneration == lifetime else { return }
+      defer {
+        if self.workspaceGeneration == lifetime {
+          self.startupTask = nil
+          self.isHistoryBusy = false
+          self.reconcileCapture()
+        }
+      }
+      do {
+        try await self.repository.setRetention(self.settings.retention)
+        try Task.checkCancellation()
+        try await self.repository.setMode(self.settings.storageMode)
+        try Task.checkCancellation()
+        try await self.refreshEntries()
+      } catch  where !Task.isCancelled {
+        self.handleHistoryError(error)
+      } catch {}
+    }
+  }
+
+  func shutdown() {
+    guard running else { return }
+    running = false
+    invalidateSampler()
+    workspaceGeneration &+= 1
+    for subscription in workspaceSubscriptions { workspaceCenter.removeObserver(subscription) }
+    workspaceSubscriptions.removeAll()
+    hotKey.stop()
+    activeShortcut = nil
+    pauseTask?.cancel()
+    pauseTask = nil
+    pauseDeadline = nil
+    maintenanceTask?.cancel()
+    maintenanceTask = nil
+    startupTask?.cancel()
+    startupTask = nil
+    historyRevision &+= 1
+    if isHistoryBusy { isHistoryBusy = false }
+    recentRestore = nil
+    mayAttemptPrompt = false
+    captureFault = nil
+    if captureStatus != .disabled { captureStatus = .disabled }
+    if hotKeyStatus != .disabled { hotKeyStatus = .disabled }
+    onOpenPanel = {}
+  }
+
+  func setCaptureEnabled(_ enabled: Bool) {
+    guard enabled != settings.captureEnabled else { return }
+    var next = settings
+    next.captureEnabled = enabled
+    guard updateSettings(next) else { return }
+    invalidateSampler()
+    clearPause()
+    captureFault = nil
+    mayAttemptPrompt = enabled
+    reconcileCapture()
+  }
+
+  func pauseFor15Minutes() {
+    guard running, settings.captureEnabled else { return }
+    invalidateSampler()
+    pauseTask?.cancel()
+    let deadline = clock.now.advanced(by: .seconds(15 * 60))
+    pauseDeadline = deadline
+    pauseTask = Task { [weak self] in
+      do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+      guard let self, self.running, self.pauseDeadline == deadline else { return }
+      self.clearPause()
+      self.reconcileCapture()
+    }
+    reconcileCapture()
+  }
+
+  func retryCapture() {
+    guard running, settings.captureEnabled else { return }
+    clearPause()
+    captureFault = nil
+    mayAttemptPrompt = true
+    invalidateSampler()
+    reconcileCapture()
+  }
+
+  func openPermissionSettings() {
+    if #available(macOS 15.4, *),
+      let url = URL(
+        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard"),
+      NSWorkspace.shared.open(url)
+    {
+      return
+    }
+    if let settingsApp = NSWorkspace.shared.urlForApplication(
+      withBundleIdentifier: "com.apple.systempreferences")
+    {
+      _ = NSWorkspace.shared.open(settingsApp)
+    }
+  }
+
+  func resetPreferences() {
+    guard preferencesNeedReset else { return }
+    preferences.reset()
+    preferencesNeedReset = false
+    reconcileCapture()
+  }
+
+  func updateExclusions(_ bundleIDs: Set<String>) {
+    var next = settings
+    next.userExcludedBundleIDs = ClipboardSettings.normalizedExclusions(bundleIDs)
+    guard next != settings, updateSettings(next) else { return }
+    invalidateSampler()
+    reconcileCapture()
+  }
+
+  func setHotKey(_ shortcut: ClipboardHotKey?) {
+    guard !preferencesNeedReset else { return }
+    updateHotKey(shortcut)
+    guard hotKeyStatus == .registered || hotKeyStatus == .disabled else { return }
+    var next = settings
+    next.shortcut = shortcut
+    _ = updateSettings(next)
+  }
+
+  private func updateHotKey(_ shortcut: ClipboardHotKey?) {
+    let result = hotKey.replace(with: shortcut) { [weak self] in
+      guard let self, self.running, self.sessionAvailable else { return }
+      self.onOpenPanel()
+    }
+    if result == .disabled || result == .registered { activeShortcut = shortcut }
+    if hotKeyStatus != result { hotKeyStatus = result }
+  }
+
+  func filteredEntries(query: String, pinnedOnly: Bool) -> [ClipboardEntry] {
+    entries.filter {
+      (!pinnedOnly || $0.isPinned) && ClipboardCapturePolicy.matchesSearch($0.text, query: query)
+    }
+  }
+
+  @discardableResult func copy(id: UUID) -> Bool {
+    guard running, sessionAvailable, !isHistoryBusy,
+      let entry = entries.first(where: { $0.id == id }),
+      entry.isPinned
+        || entry.copiedAt > retentionClock().addingTimeInterval(-settings.retention.interval)
+    else {
+      setOperation(ClipboardOperationStatus("这条历史已不可用。", isError: true))
+      return false
+    }
+    let marker = Data(UUID().uuidString.utf8)
+    guard let count = pasteboard.restore(text: entry.text, marker: marker) else {
+      setOperation(ClipboardOperationStatus("无法写入系统剪贴板，请重试。", isError: true))
+      return false
+    }
+    recentRestore = (count, marker)
+    setOperation(ClipboardOperationStatus("已复制。"))
+    return true
+  }
+
+  func setStorageMode(_ mode: ClipboardStorageMode) async {
+    guard !preferencesNeedReset, mode != settings.storageMode || storageFault else { return }
+    await mutateHistory(success: mode == .disk ? "已开启本机保留。" : "已清除磁盘历史。") {
+      // The repository selects disk even when opening fails, so a later confirmed
+      // switch back can remove the failed store through the same recovery path.
+      do {
+        try await self.repository.setMode(mode)
+      } catch {
+        if mode == .disk {
+          var next = self.settings
+          next.storageMode = mode
+          _ = self.updateSettings(next)
+        }
+        throw error
+      }
+      var next = self.settings
+      next.storageMode = mode
+      _ = self.updateSettings(next)
+      if self.storageFault { self.storageFault = false }
+    }
+  }
+
+  func setRetention(_ retention: ClipboardRetention) async {
+    guard !preferencesNeedReset, retention != settings.retention else { return }
+    await mutateHistory {
+      try await self.repository.setRetention(retention)
+      var next = self.settings
+      next.retention = retention
+      _ = self.updateSettings(next)
+    }
+  }
+
+  func reloadHistory() async {
+    guard running, !isHistoryBusy else { return }
+    do { try await refreshEntries() } catch { handleHistoryError(error) }
+  }
+
+  func setPinned(_ pinned: Bool, id: UUID) async {
+    await mutateHistory(success: pinned ? "已固定。" : "已取消固定。") {
+      try await self.repository.setPinned(pinned, id: id)
+    }
+  }
+
+  func delete(id: UUID) async {
+    await mutateHistory(success: "已删除。") {
+      try await self.repository.delete(id: id)
+    }
+  }
+
+  func clear(keepingPinned: Bool) async {
+    await mutateHistory(success: keepingPinned ? "已清空普通历史。" : "已清空全部历史。") {
+      try await self.repository.clear(keepingPinned: keepingPinned)
+    }
+  }
+
+  func saveToDisk(id: UUID) async {
+    await mutateHistory(success: "已保存到本机。") {
+      try await self.repository.saveToDisk(id: id)
+    }
+  }
+
+  func resetDisk() async {
+    guard !preferencesNeedReset, settings.storageMode == .disk else { return }
+    await mutateHistory(success: "已重置本机历史。") {
+      try await self.repository.resetDisk()
+      if self.storageFault { self.storageFault = false }
+    }
+  }
+
+  private func mutateHistory(success: String? = nil, work: () async throws -> Void) async {
+    guard running, !isHistoryBusy else { return }
+    isHistoryBusy = true
+    historyRevision &+= 1
+    invalidateSampler()
+    defer {
+      isHistoryBusy = false
+      reconcileCapture()
+    }
+    do {
+      try await work()
+      guard running else { return }
+      try await refreshEntries()
+      if let success { setOperation(ClipboardOperationStatus(success)) }
+    } catch {
+      guard running, !(error is CancellationError) else { return }
+      handleHistoryError(error)
+    }
+  }
+
+  private func refreshEntries(forSample sampleGeneration: UInt64? = nil) async throws {
+    historyRevision &+= 1
+    let revision = historyRevision
+    let latest = try await repository.list()
+    guard running, revision == historyRevision, !Task.isCancelled,
+      sampleGeneration == nil || generation == sampleGeneration
+    else { return }
+    if entries != latest { entries = latest }
+    reconcileRetentionMaintenance()
+  }
+
+  private func handleHistoryError(_ error: any Error) {
+    let message: String
+    switch error as? ClipboardHistoryError {
+    case .capacityExceeded: message = "剪贴板历史已达容量上限。请删除条目后再试。"
+    case .entryNotFound: message = "这条历史已不可用。"
+    case .diskModeRequired: message = "请先开启本机保留。"
+    case .invalidText: message = "这条文本无法收录。"
+    case .unsafeStorage, .unsupportedSchema, .storageUnavailable, nil:
+      message = "无法访问本机历史。可重试、切换为会话模式，或确认后重置本机历史。"
+      if !storageFault { storageFault = true }
+      reconcileRetentionMaintenance()
+      invalidateSampler()
+      reconcileCapture()
+    }
+    setOperation(ClipboardOperationStatus(message, isError: true))
+  }
+
+  private func updateSettings(_ next: ClipboardSettings) -> Bool {
+    guard !preferencesNeedReset else { return false }
+    if next == settings { return true }
+    guard preferences.save(next) else {
+      setOperation(ClipboardOperationStatus("无法保存剪贴板设置。", isError: true))
+      return false
+    }
+    settings = next
+    return true
+  }
+
+  private func setOperation(_ next: ClipboardOperationStatus) {
+    if operationStatus != next { operationStatus = next }
+  }
+
+  private func clearPause() {
+    pauseTask?.cancel()
+    pauseTask = nil
+    pauseDeadline = nil
+  }
+
+  private var sessionAvailable: Bool {
+    isSessionActive && !isSleeping && !areScreensSleeping
+  }
+
+  private func reconcileCapture() {
+    guard running else { return }
+    let status: ClipboardCaptureStatus
+    if preferencesNeedReset {
+      status = .settingsUnavailable
+    } else if !settings.captureEnabled {
+      status = .disabled
+    } else if storageFault {
+      status = .storageUnavailable
+    } else if pauseDeadline != nil {
+      status = .paused
+    } else if !sessionAvailable {
+      status = .sessionUnavailable
+    } else if let captureFault {
+      status = captureFault
+    } else if isHistoryBusy {
+      return
+    } else {
+      let permission = pasteboard.permission
+      if permission != .ask { mayAttemptPrompt = false }
+      switch permission {
+      case .denied: status = .permissionDenied
+      case .ask where !mayAttemptPrompt: status = .readUnavailable
+      case .legacy, .allowed, .ask: status = .monitoring
+      }
+    }
+
+    if captureStatus != status { captureStatus = status }
+    if status == .monitoring {
+      beginSamplerIfNeeded()
+    } else {
+      invalidateSampler()
+    }
+  }
+
+  private func beginSamplerIfNeeded() {
+    guard baseline == nil else { return }
+    baseline = pasteboard.changeCount
+    resetSourceWindow(to: currentSource())
+    guard automaticMonitoring else { return }
+    let sampleGeneration = generation
+    pollTask = Task { [weak self] in
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+        guard let self, self.generation == sampleGeneration else { return }
+        await self.pollNow()
+      }
+    }
+  }
+
+  private func reconcileRetentionMaintenance() {
+    guard running, !storageFault, entries.contains(where: { !$0.isPinned })
+    else {
+      maintenanceTask?.cancel()
+      maintenanceTask = nil
+      return
+    }
+    if maintenanceTask == nil {
+      maintenanceTask = Task { [weak self] in
+        guard let interval = self?.maintenanceInterval else { return }
+        while !Task.isCancelled {
+          do { try await Task.sleep(for: interval) } catch { return }
+          guard let self, !Task.isCancelled else { return }
+          if self.sessionAvailable { await self.reloadHistory() }
+        }
+      }
+    }
+  }
+
+  private func invalidateSampler() {
+    generation &+= 1
+    pollTask?.cancel()
+    pollTask = nil
+    baseline = nil
+    resetSourceWindow(to: nil)
+  }
+
+  // This method is also driven directly by the isolated fixture.
+  func pollNow() async {
+    guard running, !isSampling, captureStatus == .monitoring, let baseline else { return }
+    let sampleGeneration = generation
+    let permission = pasteboard.permission
+    if permission != .ask { mayAttemptPrompt = false }
+    if permission == .denied || (permission == .ask && !mayAttemptPrompt) {
+      stopAfterReadFailure()
+      return
+    }
+    let count = pasteboard.changeCount
+    let source = currentSource()
+    recordSourceChange(to: source)
+    guard generation == sampleGeneration, running else { return }
+    guard count != baseline else {
+      // Keep activations since the last observation, not applications from an earlier copy.
+      resetSourceWindow(to: source)
+      return
+    }
+
+    self.baseline = count
+    let previousCandidates = observedApps
+    let wasUnstable = changedApp || sourceOverflow
+    let overflowed = sourceOverflow
+    resetSourceWindow(to: source)
+    if overflowed { return }
+
+    let exclusions = settings.userExcludedBundleIDs.union(
+      ClipboardCapturePolicy.defaultExcludedBundleIDs.map { $0.lowercased() })
+    guard previousCandidates.isDisjoint(with: exclusions) else { return }
+
+    guard let snapshot = pasteboard.snapshot() else {
+      if isCurrentSample(sampleGeneration, count: count) { stopAfterReadFailure() }
+      return
+    }
+    let metadata = snapshot.metadata
+    let afterMetadata = currentSource()
+    let metadataCandidates = previousCandidates.union(observedApps)
+      .union([afterMetadata].compactMap { $0 })
+    guard isCurrentSample(sampleGeneration, count: count), !sourceOverflow,
+      ClipboardCapturePolicy.permitsMetadata(
+        itemTypes: metadata.itemTypes, pasteboardTypes: metadata.boardTypes,
+        sourceCandidates: metadataCandidates, excludedBundleIDs: exclusions)
+    else { return }
+
+    guard permissionStillPermitsRead(startingFrom: permission, allowingPendingRequest: true) else {
+      stopAfterReadFailure()
+      return
+    }
+    if isRecentRestore(count, snapshot: snapshot) { return }
+    guard isCurrentSample(sampleGeneration, count: count),
+      !sourceOverflow, observedApps.isDisjoint(with: exclusions),
+      currentSource().map({ !exclusions.contains($0) }) ?? true
+    else { return }
+    guard permissionStillPermitsRead(startingFrom: permission, allowingPendingRequest: true) else {
+      stopAfterReadFailure()
+      return
+    }
+
+    if permission == .ask { mayAttemptPrompt = false }
+    guard let data = snapshot.readText() else {
+      if isCurrentSample(sampleGeneration, count: count) { stopAfterReadFailure() }
+      return
+    }
+    guard isCurrentSample(sampleGeneration, count: count) else { return }
+    guard permissionStillPermitsRead(startingFrom: permission) else {
+      stopAfterReadFailure()
+      return
+    }
+    let afterText = currentSource()
+    guard !sourceOverflow, observedApps.isDisjoint(with: exclusions),
+      afterText.map({ !exclusions.contains($0) }) ?? true,
+      data.count <= ClipboardCapturePolicy.maximumTextBytes
+    else { return }
+    let text = String(decoding: data, as: UTF8.self)
+    guard text.utf8.elementsEqual(data), ClipboardCapturePolicy.permitsText(text) else { return }
+    guard permissionStillPermitsRead(startingFrom: permission) else {
+      stopAfterReadFailure()
+      return
+    }
+    guard isCurrentSample(sampleGeneration, count: count) else { return }
+    let attributedSource =
+      !wasUnstable && !changedApp && source == afterMetadata && source == afterText
+      ? source : nil
+
+    isSampling = true
+    defer { isSampling = false }
+    do {
+      try await repository.record(text: text, sourceBundleID: attributedSource)
+      guard running, generation == sampleGeneration, !Task.isCancelled else { return }
+      try await refreshEntries(forSample: sampleGeneration)
+    } catch {
+      guard running, generation == sampleGeneration, !(error is CancellationError) else { return }
+      handleHistoryError(error)
+    }
+  }
+
+  private func permissionStillPermitsRead(
+    startingFrom initial: ClipboardPermission, allowingPendingRequest: Bool = false
+  ) -> Bool {
+    let current = pasteboard.permission
+    guard current != .denied else { return false }
+    guard current != .ask else { return initial == .ask && allowingPendingRequest }
+    return true
+  }
+
+  private func isCurrentSample(_ sampleGeneration: UInt64, count: Int) -> Bool {
+    guard running, generation == sampleGeneration, !Task.isCancelled,
+      pasteboard.changeCount == count
+    else { return false }
+    return running && generation == sampleGeneration
+  }
+
+  private func stopAfterReadFailure() {
+    captureFault = pasteboard.permission == .denied ? .permissionDenied : .readUnavailable
+    reconcileCapture()
+  }
+
+  private func isRecentRestore(_ count: Int, snapshot: ClipboardBoardSnapshot) -> Bool {
+    guard let recentRestore else { return false }
+    self.recentRestore = nil
+    guard recentRestore.count == count,
+      snapshot.metadata.itemTypes.first?.contains(
+        SystemClipboardPasteboard.restoreMarkerType.rawValue)
+        == true
+    else { return false }
+    return snapshot.readRestoreMarker() == recentRestore.marker && pasteboard.changeCount == count
+  }
+
+  private func currentSource() -> String? { frontmost()?.lowercased() }
+
+  private func resetSourceWindow(to bundleID: String?) {
+    previousApp = bundleID
+    observedApps = bundleID.map { [$0] } ?? []
+    changedApp = false
+    sourceOverflow = false
+  }
+
+  private func recordSourceChange(to bundleID: String?) {
+    guard bundleID != previousApp else { return }
+    changedApp = true
+    previousApp = bundleID
+    guard let bundleID else { return }
+    if observedApps.count >= 20, !observedApps.contains(bundleID) {
+      sourceOverflow = true
+    } else {
+      observedApps.insert(bundleID)
+    }
+  }
+
+  private enum WorkspaceEvent: Sendable {
+    case activation
+    case systemSleep(Bool)
+    case screenSleep(Bool)
+    case activeSession(Bool)
+  }
+
+  private func installWorkspaceObservers() {
+    let subscriptions: [(Notification.Name, WorkspaceEvent)] = [
+      (NSWorkspace.didActivateApplicationNotification, .activation),
+      (NSWorkspace.willSleepNotification, .systemSleep(true)),
+      (NSWorkspace.didWakeNotification, .systemSleep(false)),
+      (NSWorkspace.screensDidSleepNotification, .screenSleep(true)),
+      (NSWorkspace.screensDidWakeNotification, .screenSleep(false)),
+      (NSWorkspace.sessionDidResignActiveNotification, .activeSession(false)),
+      (NSWorkspace.sessionDidBecomeActiveNotification, .activeSession(true)),
+    ]
+    let observationGeneration = workspaceGeneration
+    for (name, event) in subscriptions {
+      let token = workspaceCenter.addObserver(forName: name, object: nil, queue: .main) {
+        [weak self] notification in
+        let activatedApp =
+          (notification.userInfo?[NSWorkspace.applicationUserInfoKey]
+          as? NSRunningApplication)?.bundleIdentifier?.lowercased()
+        MainActor.assumeIsolated {
+          guard let self, self.running, self.workspaceGeneration == observationGeneration else {
+            return
+          }
+          self.handleWorkspaceEvent(event, activatedApp: activatedApp)
+        }
+      }
+      workspaceSubscriptions.append(token)
+    }
+  }
+
+  private func handleWorkspaceEvent(_ event: WorkspaceEvent, activatedApp: String?) {
+    switch event {
+    case .activation:
+      if baseline != nil { recordSourceChange(to: activatedApp ?? currentSource()) }
+      return
+    case .systemSleep(let sleeping): isSleeping = sleeping
+    case .screenSleep(let sleeping): areScreensSleeping = sleeping
+    case .activeSession(let active): isSessionActive = active
+    }
+    invalidateSampler()
+    reconcileCapture()
+  }
+}

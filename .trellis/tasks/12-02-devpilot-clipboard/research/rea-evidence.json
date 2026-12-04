@@ -1,0 +1,154 @@
+{
+  "date": "2026-12-02",
+  "rea": "7.0.0",
+  "sourceCommit": "8e5031b2e51fc5ab15051691aeb8174cbb974921",
+  "node": "26.12.1",
+  "functionStarts": [
+    {
+      "target": "alfred-arm64",
+      "exitCode": 0,
+      "evidenceID": "ev_63d592fbc9a1f8e923450b5575224e9fef74051ad0fe5aac53cff46623de5ee8",
+      "provider": {
+        "id": "rea-macho-function-starts",
+        "name": "REA Mach-O function-start parser",
+        "version": "1"
+      },
+      "sha256": "0a6070329fb5b80a2ae35179475778c9cf80b3d055be3ee0fd1d18be96d02418",
+      "bytes": 431984,
+      "architecture": "arm64",
+      "coverage": "complete",
+      "totalStarts": 263
+    },
+    {
+      "target": "alfred-x86_64",
+      "exitCode": 0,
+      "evidenceID": "ev_3e372c4e6122191d0d1bc9b9e86f9cc680e1c41bd794d56820f7d9f93f009d91",
+      "provider": {
+        "id": "rea-macho-function-starts",
+        "name": "REA Mach-O function-start parser",
+        "version": "1"
+      },
+      "sha256": "0a6070329fb5b80a2ae35179475778c9cf80b3d055be3ee0fd1d18be96d02418",
+      "bytes": 431984,
+      "architecture": "x86_64",
+      "coverage": "complete",
+      "totalStarts": 263
+    },
+    {
+      "target": "alfred-framework-arm64",
+      "exitCode": 0,
+      "evidenceID": "ev_438b81f0e785322afc10968ec797509ddf3f534fec3de6828a578c01f41ce34d",
+      "provider": {
+        "id": "rea-macho-function-starts",
+        "name": "REA Mach-O function-start parser",
+        "version": "1"
+      },
+      "sha256": "f20d2975286171b393223b0a8249b9076359a098ba4a1fea2cef429156977273",
+      "bytes": 11208144,
+      "architecture": "arm64",
+      "coverage": "complete",
+      "totalStarts": 12903
+    },
+    {
+      "target": "pastememo-arm64",
+      "exitCode": 0,
+      "evidenceID": "ev_7f13e355a7f718a0b273fc76f25fb7728e7565c8f787cf8e5ee4ede65a77e48a",
+      "provider": {
+        "id": "rea-macho-function-starts",
+        "name": "REA Mach-O function-start parser",
+        "version": "1"
+      },
+      "sha256": "18bac3a738d4ba08ee151670940c082f69f61bb8017c4fd426e17f467be062aa",
+      "bytes": 13826512,
+      "architecture": "arm64",
+      "coverage": "complete",
+      "totalStarts": 16948
+    }
+  ],
+  "binaryImports": [
+    {
+      "target": "alfred-framework",
+      "exitCode": 0,
+      "evidenceID": "ev_9bd7b17489cb8d5e19261675a83bed9517562eb72117c1b2d0b946d0238b006a",
+      "architecture": "arm64",
+      "sha256": "f20d2975286171b393223b0a8249b9076359a098ba4a1fea2cef429156977273",
+      "selectedImports": [
+        {
+          "name": "_AXIsProcessTrusted",
+          "source": "ApplicationServices"
+        },
+        {
+          "name": "_AXIsProcessTrustedWithOptions",
+          "source": "ApplicationServices"
+        },
+        {
+          "name": "_CGEventPost",
+          "source": "CoreGraphics"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSPasteboard",
+          "source": "AppKit"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSPasteboardItem",
+          "source": "AppKit"
+        },
+        {
+          "name": "_RegisterEventHotKey",
+          "source": "Carbon"
+        },
+        {
+          "name": "_UnregisterEventHotKey",
+          "source": "Carbon"
+        }
+      ],
+      "importInventoryExhaustive": false,
+      "limitations": [
+        "Imports and exports combine dyld_info and nm; stripped or toolchain-hidden symbols may be absent.",
+        "vtool output is retained as provenance; build metadata is normalized from binary load commands."
+      ]
+    },
+    {
+      "target": "pastememo",
+      "exitCode": 0,
+      "evidenceID": "ev_9a8b9d2ba3542dd2fe340ce4c770fa4d450dff5cae6d624d5ab01ba944888217",
+      "architecture": "arm64",
+      "sha256": "18bac3a738d4ba08ee151670940c082f69f61bb8017c4fd426e17f467be062aa",
+      "selectedImports": [
+        {
+          "name": "_AXIsProcessTrusted",
+          "source": "ApplicationServices"
+        },
+        {
+          "name": "_AXIsProcessTrustedWithOptions",
+          "source": "ApplicationServices"
+        },
+        {
+          "name": "_CGEventPost",
+          "source": "CoreGraphics"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSPasteboard",
+          "source": "AppKit"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSPasteboardItem",
+          "source": "AppKit"
+        },
+        {
+          "name": "_RegisterEventHotKey",
+          "source": "Carbon"
+        },
+        {
+          "name": "_UnregisterEventHotKey",
+          "source": "Carbon"
+        }
+      ],
+      "importInventoryExhaustive": false,
+      "limitations": [
+        "Imports and exports combine dyld_info and nm; stripped or toolchain-hidden symbols may be absent.",
+        "vtool output is retained as provenance; build metadata is normalized from binary load commands."
+      ]
+    }
+  ]
+}
