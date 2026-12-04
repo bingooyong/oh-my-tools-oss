@@ -12,7 +12,7 @@ Public assets are an explicit allowlist: universal DMG, INSTALL.md, SERVICE-CATA
 
 ## Validation and publication
 
-Verify both App/Runner contain arm64+x86_64, strict signatures, bundle/helper refusal, read-only DMG mounted payload hashes and checksums. Never launch the service-capable user App for packaging. Reject existing nonempty output. Detach owned mounts before cleanup; failed detach preserves stage.
+Verify both App/Runner contain arm64+x86_64, strict signatures, AppIcon/CFBundleIcon* bundle metadata, bundle/helper refusal, read-only DMG mounted payload hashes and checksums. Never launch the service-capable user App for packaging. Reject existing nonempty output. Detach owned mounts before cleanup; failed detach preserves stage.
 
 Workflow uses read-only build permission, independent publication with contents:write, verifies remote tag commit and drafts/uploads/verifies before publishing. `latest=false` keeps ToolDock Latest unchanged. Never interpolate untrusted dispatch input directly into shell source; use env plus strict tag validation.
 
