@@ -75,7 +75,11 @@ final class BreakOverlayCoordinator: SmartBreakPresenting {
   func render(
     snapshot: SmartBreakSnapshot, settings: SmartBreakSettings, actions: SmartBreakActions
   ) -> Bool {
-    guard settings.enabled, snapshot.phase == .warning || snapshot.phase == .breakActive else {
+    let isManualScreensaver =
+      snapshot.phase == .breakActive && snapshot.sessionKind == .manualScreensaver
+    let isScheduledPresentation =
+      settings.enabled && (snapshot.phase == .warning || snapshot.phase == .breakActive)
+    guard isManualScreensaver || isScheduledPresentation else {
       dismiss()
       return true
     }
@@ -85,8 +89,12 @@ final class BreakOverlayCoordinator: SmartBreakPresenting {
       return false
     }
     let isWarning = snapshot.phase == .warning
+    let coversAllDisplays =
+      isManualScreensaver
+      ? settings.screensaverCoversAllDisplays
+      : (settings.displayStrategy == .all)
     let selected: [BreakOverlayScreen]
-    if isWarning || settings.displayStrategy == .primary {
+    if isWarning || !coversAllDisplays {
       guard let primary = layout.screens.first(where: { $0.id == layout.primaryDisplayID }) else {
         dismiss()
         return false
@@ -96,7 +104,8 @@ final class BreakOverlayCoordinator: SmartBreakPresenting {
       selected = layout.screens
     }
     let nextIdentity = PresentationIdentity(
-      session: snapshot.sessionID, warning: isWarning, screens: selected)
+      session: snapshot.sessionID, sessionKind: snapshot.sessionKind, warning: isWarning,
+      screens: selected)
     if identity != nextIdentity {
       dismiss()
       let viewState = BreakOverlayState(snapshot: snapshot, settings: settings, actions: actions)
@@ -109,6 +118,8 @@ final class BreakOverlayCoordinator: SmartBreakPresenting {
           styleMask: isWarning ? [.borderless, .nonactivatingPanel] : [.borderless],
           backing: .buffered, defer: false)
         window.isWarning = isWarning
+        window.ignoresMouseEvents = isWarning
+        window.state = viewState
         window.actions = actions
         window.level = .floating
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -137,6 +148,7 @@ final class BreakOverlayCoordinator: SmartBreakPresenting {
       state?.snapshot = snapshot
       state?.settings = settings
       state?.actions = actions
+      state?.expireEscapePromptIfNeeded(now: ProcessInfo.processInfo.systemUptime)
       for window in windows { window.actions = actions }
     }
     return !windows.isEmpty && windows.allSatisfy(\.isVisible)
@@ -145,6 +157,7 @@ final class BreakOverlayCoordinator: SmartBreakPresenting {
   func dismiss() {
     for window in windows {
       window.actions = nil
+      window.state = nil
       window.orderOut(nil)
       window.contentView = nil
       window.close()
@@ -156,7 +169,7 @@ final class BreakOverlayCoordinator: SmartBreakPresenting {
 
   private func warningFrame(in screen: NSRect) -> NSRect {
     let width = min(370, screen.width - 32)
-    let height = min(164, screen.height - 32)
+    let height = min(118, screen.height - 32)
     return NSRect(
       x: screen.maxX - width - 16, y: screen.maxY - height - 48,
       width: width, height: height)
@@ -164,6 +177,7 @@ final class BreakOverlayCoordinator: SmartBreakPresenting {
 
   private struct PresentationIdentity: Equatable {
     let session: UUID?
+    let sessionKind: SmartBreakSessionKind?
     let warning: Bool
     let screens: [BreakOverlayScreen]
   }
@@ -172,29 +186,87 @@ final class BreakOverlayCoordinator: SmartBreakPresenting {
 /// Keys are handled only when this module's own window has focus.
 @MainActor
 private final class SmartBreakWindow: NSPanel {
+  weak var state: BreakOverlayState?
   var actions: SmartBreakActions?
   var isWarning = false
-  override var canBecomeKey: Bool { true }
+  override var canBecomeKey: Bool { !isWarning }
   override var canBecomeMain: Bool { false }
 
   override func cancelOperation(_ sender: Any?) {
-    if isWarning { actions?.snooze() } else { actions?.emergencyExit() }
+    guard !isWarning else { return }
+    handleEscape(isRepeat: false)
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "q" {
+    let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    if modifiers == [.command],
+      event.keyCode == 12 || event.charactersIgnoringModifiers?.lowercased() == "q"
+    {
       actions?.quit()
       return true
     }
+    if !isWarning, actions?.windowHandlesToggleShortcut == true, let state,
+      state.settings.shortcutEnabled, matchesShortcut(event, shortcut: state.settings.shortcut)
+    {
+      if !event.isARepeat { actions?.toggleShortcut() }
+      return true
+    }
     if event.keyCode == 53 {
-      cancelOperation(nil)
+      guard !isWarning else { return false }
+      handleEscape(isRepeat: event.isARepeat)
       return true
     }
     return super.performKeyEquivalent(with: event)
   }
 
   override func keyDown(with event: NSEvent) {
-    if event.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: event) }
+    if event.keyCode == 53 {
+      guard !isWarning else { return }
+      handleEscape(isRepeat: event.isARepeat)
+      return
+    }
+    if !isWarning, actions?.windowHandlesToggleShortcut == true, let state,
+      state.settings.shortcutEnabled, matchesShortcut(event, shortcut: state.settings.shortcut)
+    {
+      if !event.isARepeat { actions?.toggleShortcut() }
+      return
+    }
+    super.keyDown(with: event)
+  }
+
+  private func matchesShortcut(_ event: NSEvent, shortcut: SmartBreakShortcut) -> Bool {
+    var expected: NSEvent.ModifierFlags = []
+    if shortcut.command { expected.insert(.command) }
+    if shortcut.shift { expected.insert(.shift) }
+    if shortcut.option { expected.insert(.option) }
+    if shortcut.control { expected.insert(.control) }
+    let actual = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    return event.keyCode == shortcut.keyCode && actual == expected
+  }
+
+  private func handleEscape(isRepeat: Bool) {
+    guard !isWarning, !isRepeat, let state else { return }
+    let now = ProcessInfo.processInfo.systemUptime
+    if state.snapshot.sessionKind == .manualScreensaver && state.settings.shortcutEnabled {
+      state.lastEscapeUptime = nil
+      state.escapePrompt = "手动唤起的屏保仅支持按 \(state.settings.shortcut.displayTitle) 手动退出"
+      state.escapePromptExpiresUptime = now + 4.0
+      return
+    }
+    if let last = state.lastEscapeUptime, now >= last, now - last <= 1.5 {
+      state.lastEscapeUptime = nil
+      state.escapePrompt = nil
+      state.escapePromptExpiresUptime = nil
+      if state.snapshot.sessionKind == .manualScreensaver {
+        actions?.toggleShortcut()
+      } else {
+        actions?.emergencyExit()
+      }
+    } else {
+      state.lastEscapeUptime = now
+      state.escapePrompt = "再按一次 Esc 紧急退出"
+      state.escapePromptExpiresUptime = now + 3.0
+    }
   }
 }
 
@@ -202,74 +274,61 @@ private final class SmartBreakWindow: NSPanel {
 private final class BreakOverlayState: ObservableObject {
   @Published var snapshot: SmartBreakSnapshot
   @Published var settings: SmartBreakSettings
+  @Published var escapePrompt: String?
   var actions: SmartBreakActions
+  var lastEscapeUptime: TimeInterval?
+  var escapePromptExpiresUptime: TimeInterval?
 
   init(snapshot: SmartBreakSnapshot, settings: SmartBreakSettings, actions: SmartBreakActions) {
     self.snapshot = snapshot
     self.settings = settings
     self.actions = actions
   }
+
+  func expireEscapePromptIfNeeded(now: TimeInterval) {
+    if let expires = escapePromptExpiresUptime, now >= expires {
+      escapePrompt = nil
+      escapePromptExpiresUptime = nil
+    }
+  }
 }
 
 private struct BreakOverlayView: View {
   @ObservedObject var state: BreakOverlayState
+
+  private static let clockFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "HH:mm"
+    return formatter
+  }()
 
   var body: some View {
     GeometryReader { geometry in
       ZStack {
         LinearGradient(
           colors: [
-            Color(red: 0.045, green: 0.085, blue: 0.12), Color(red: 0.07, green: 0.18, blue: 0.2),
+            Color(red: 0.03, green: 0.05, blue: 0.075),
+            Color(red: 0.045, green: 0.10, blue: 0.125),
           ],
           startPoint: .topLeading, endPoint: .bottomTrailing
         )
-        .contentShape(Rectangle())
-        .onTapGesture {
-          if !state.settings.forceBreakMode { state.actions.emergencyExit() }
-        }
+        .ignoresSafeArea()
         VStack(spacing: 0) {
-          HStack(spacing: 8) {
-            Image(systemName: "leaf").font(.system(size: 15))
-            Text("SMART BREAK").font(.system(size: 12, weight: .medium)).tracking(3)
-          }
-          .foregroundStyle(.white.opacity(0.52))
-          .padding(.top, max(32, geometry.size.height * 0.08))
+          header
+            .padding(.top, max(32, geometry.size.height * 0.08))
           Spacer(minLength: 28)
-          VStack(spacing: 24) {
-            Image(systemName: "leaf.circle")
-              .font(.system(size: 44, weight: .ultraLight)).foregroundStyle(
-                Color(red: 0.63, green: 0.88, blue: 0.77))
-            VStack(spacing: 12) {
-              Text("该休息一下了")
-                .font(.system(size: 30, weight: .light)).tracking(2)
-              Text(suggestion).font(.system(size: 15, weight: .regular))
-                .foregroundStyle(.white.opacity(0.66))
-            }
-            if state.settings.showCountdown {
-              Text(SmartBreakTime.clock(state.snapshot.remainingBreakSeconds))
-                .font(
-                  .system(
-                    size: min(110, geometry.size.width / 7), weight: .ultraLight, design: .rounded)
-                )
-                .monospacedDigit().tracking(2)
-                .accessibilityLabel(
-                  "休息剩余 \(SmartBreakTime.clock(state.snapshot.remainingBreakSeconds))"
-                )
-                .accessibilityIdentifier("devpilot.smartBreak.overlay.countdown")
-            } else {
-              Text("给自己一段安静的时间")
-                .font(.system(size: 24, weight: .light)).foregroundStyle(.white.opacity(0.8))
-                .padding(.vertical, 28)
-            }
-            Text("放松眼睛  ·  调整坐姿  ·  适当活动")
-              .font(.system(size: 12)).tracking(1).foregroundStyle(.white.opacity(0.46))
+          if isManualScreensaver {
+            manualScreensaverBody(width: geometry.size.width)
+          } else {
+            scheduledBreakBody(width: geometry.size.width)
           }
-          .frame(maxWidth: 620)
           Spacer(minLength: 28)
-          controls
+          footer
             .padding(.horizontal, 24)
             .padding(.bottom, max(28, geometry.size.height * 0.06))
         }
+        .offset(x: antiBurnInDrift, y: antiBurnInDrift / 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
       }
@@ -279,28 +338,127 @@ private struct BreakOverlayView: View {
     .accessibilityIdentifier("devpilot.smartBreak.overlay")
   }
 
-  private var controls: some View {
-    VStack(spacing: 16) {
-      HStack(spacing: 14) {
-        if state.settings.allowEarlyFinish {
-          Button("提前结束", action: state.actions.finish)
-            .accessibilityIdentifier("devpilot.smartBreak.overlay.finish")
-        }
-        Button("延后 5 分钟", action: state.actions.snooze)
-          .accessibilityIdentifier("devpilot.smartBreak.overlay.snooze")
-        Button("紧急退出 · Esc", action: state.actions.emergencyExit)
-          .accessibilityIdentifier("devpilot.smartBreak.overlay.emergency")
-      }
-      .buttonStyle(.bordered).controlSize(.large)
-      HStack(spacing: 20) {
-        Button("关闭智能休息", action: state.actions.disable)
-          .accessibilityIdentifier("devpilot.smartBreak.overlay.disable")
-        Button("退出 DevPilot", action: state.actions.quit)
-          .keyboardShortcut("q", modifiers: .command)
-          .accessibilityIdentifier("devpilot.smartBreak.overlay.quit")
-      }
-      .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.white.opacity(0.58))
+  private var isManualScreensaver: Bool {
+    state.snapshot.sessionKind == .manualScreensaver
+  }
+
+  private var antiBurnInDrift: CGFloat {
+    CGFloat((Int(state.snapshot.elapsedBreakSeconds) / 60) % 3 - 1) * 6
+  }
+
+  private var header: some View {
+    HStack(spacing: 8) {
+      Image(systemName: isManualScreensaver ? "sparkles.tv" : "leaf")
+        .font(.system(size: 14))
+      Text(isManualScreensaver ? "SCREEN REST · 前台屏保" : "SMART BREAK · 定时休息")
+        .font(.system(size: 12, weight: .medium))
+        .tracking(3)
     }
+    .foregroundStyle(.white.opacity(0.52))
+  }
+
+  private func manualScreensaverBody(width: CGFloat) -> some View {
+    let _ = Int(state.snapshot.elapsedBreakSeconds)
+    let wallClock = Self.clockFormatter.string(from: Date())
+    return VStack(spacing: 22) {
+      Text(wallClock)
+        .font(.system(size: min(124, width / 6.2), weight: .ultraLight, design: .rounded))
+        .monospacedDigit()
+        .tracking(2)
+        .accessibilityLabel("当前时间 \(wallClock)")
+        .accessibilityIdentifier("devpilot.smartBreak.overlay.wallClock")
+      Text("已开启 \(SmartBreakTime.clock(state.snapshot.elapsedBreakSeconds))")
+        .font(.system(size: 14, weight: .medium))
+        .monospacedDigit()
+        .foregroundStyle(Color(red: 0.63, green: 0.88, blue: 0.77))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 7)
+        .background(.white.opacity(0.08), in: Capsule())
+        .accessibilityIdentifier("devpilot.smartBreak.overlay.elapsed")
+      Text("屏幕已静默 · 后台任务继续运行")
+        .font(.system(size: 15, weight: .regular))
+        .foregroundStyle(.white.opacity(0.68))
+    }
+    .frame(maxWidth: 640)
+  }
+
+  private func scheduledBreakBody(width: CGFloat) -> some View {
+    VStack(spacing: 24) {
+      Image(systemName: "leaf.circle")
+        .font(.system(size: 44, weight: .ultraLight))
+        .foregroundStyle(Color(red: 0.63, green: 0.88, blue: 0.77))
+      VStack(spacing: 12) {
+        Text("该休息一下了")
+          .font(.system(size: 30, weight: .light))
+          .tracking(2)
+        Text(suggestion)
+          .font(.system(size: 15, weight: .regular))
+          .foregroundStyle(.white.opacity(0.66))
+      }
+      if state.settings.showCountdown {
+        Text(SmartBreakTime.clock(state.snapshot.remainingBreakSeconds))
+          .font(.system(size: min(110, width / 7), weight: .ultraLight, design: .rounded))
+          .monospacedDigit()
+          .tracking(2)
+          .accessibilityLabel("休息剩余 \(SmartBreakTime.clock(state.snapshot.remainingBreakSeconds))")
+          .accessibilityIdentifier("devpilot.smartBreak.overlay.countdown")
+      } else {
+        Text("给自己一段安静的时间")
+          .font(.system(size: 24, weight: .light))
+          .foregroundStyle(.white.opacity(0.8))
+          .padding(.vertical, 24)
+      }
+      VStack(spacing: 12) {
+        GeometryReader { bar in
+          ZStack(alignment: .leading) {
+            Capsule().fill(.white.opacity(0.12))
+            Capsule()
+              .fill(Color(red: 0.63, green: 0.88, blue: 0.77).opacity(0.75))
+              .frame(width: bar.size.width * scheduledProgress)
+          }
+        }
+        .frame(width: 240, height: 3)
+        Text("放松眼睛  ·  调整坐姿  ·  适当活动")
+          .font(.system(size: 12))
+          .tracking(1)
+          .foregroundStyle(.white.opacity(0.46))
+      }
+    }
+    .frame(maxWidth: 620)
+  }
+
+  private var footer: some View {
+    VStack(spacing: 10) {
+      if let prompt = state.escapePrompt {
+        Text(prompt)
+          .font(.system(size: 12, weight: .medium))
+          .foregroundStyle(.white.opacity(0.86))
+          .padding(.horizontal, 14)
+          .padding(.vertical, 6)
+          .background(.white.opacity(0.10), in: Capsule())
+          .accessibilityIdentifier("devpilot.smartBreak.overlay.escapePrompt")
+      }
+      if isManualScreensaver {
+        Text(
+          state.settings.shortcutEnabled
+            ? "手动唤起仅限手动退出 · 按 \(state.settings.shortcut.displayTitle) 恢复桌面"
+            : "请在菜单栏退出前台屏保，或连按两次 Esc 退出"
+        )
+        .font(.system(size: 12))
+        .foregroundStyle(.white.opacity(0.46))
+        .accessibilityIdentifier("devpilot.smartBreak.overlay.footer")
+      } else if state.escapePrompt == nil {
+        Text("让眼睛离开屏幕 · 静待休息完成")
+          .font(.system(size: 12))
+          .foregroundStyle(.white.opacity(0.46))
+          .accessibilityIdentifier("devpilot.smartBreak.overlay.footer")
+      }
+    }
+  }
+
+  private var scheduledProgress: CGFloat {
+    let total = max(1, state.snapshot.elapsedBreakSeconds + state.snapshot.remainingBreakSeconds)
+    return CGFloat(min(1, max(0, state.snapshot.elapsedBreakSeconds / total)))
   }
 
   private var suggestion: String {
@@ -314,30 +472,18 @@ private struct BreakWarningView: View {
   @ObservedObject var state: BreakOverlayState
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack(spacing: 10) {
-        Image(systemName: "leaf.fill").font(.system(size: 22)).foregroundStyle(.teal)
-        VStack(alignment: .leading, spacing: 3) {
-          Text("准备休息一下").font(.system(size: 14, weight: .semibold))
-          Text(
-            "\(Int(max(0, state.snapshot.remainingWorkSeconds).rounded(.up))) 秒后开始 · 休息 \(state.settings.breakDurationMinutes) 分钟"
-          )
+    HStack(spacing: 12) {
+      Image(systemName: "leaf.fill").font(.system(size: 22)).foregroundStyle(.teal)
+      VStack(alignment: .leading, spacing: 4) {
+        Text("即将进入休息").font(.system(size: 14, weight: .semibold))
+        Text(
+          "\(Int(max(0, state.snapshot.remainingWorkSeconds).rounded(.up))) 秒后开始 · 休息 \(state.settings.breakDurationMinutes) 分钟"
+        )
+        .font(.caption).foregroundStyle(.secondary)
+        Text("请收尾当前输入，准备放松眼睛。")
           .font(.caption).foregroundStyle(.secondary)
-        }
-        Spacer(minLength: 0)
       }
-      HStack {
-        Text("可以先完成手头的事。")
-          .font(.caption).foregroundStyle(.secondary)
-        Spacer(minLength: 0)
-      }
-      HStack {
-        Button("暂停 15 分钟", action: state.actions.pause)
-          .accessibilityIdentifier("devpilot.smartBreak.warning.pause")
-        Spacer()
-        Button("延后 5 分钟", action: state.actions.snooze)
-          .accessibilityIdentifier("devpilot.smartBreak.warning.snooze")
-      }.controlSize(.small)
+      Spacer(minLength: 0)
     }
     .padding(18)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

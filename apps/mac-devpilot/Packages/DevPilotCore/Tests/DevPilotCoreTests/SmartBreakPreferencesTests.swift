@@ -20,10 +20,16 @@ struct SmartBreakPreferencesTests {
       let store = SmartBreakPreferencesStore(preferences: defaults)
       #expect(!store.values.enabled)
       #expect(store.values.workIntervalMinutes == 60)
-      #expect(store.values.breakDurationMinutes == 1)
+      #expect(store.values.breakDurationMinutes == 3)
       #expect(store.values.displayStrategy == .primary)
       #expect(store.values.forceBreakMode)
+      #expect(!store.values.allowEarlyFinish)
       #expect(!store.values.playCompletionSound)
+      #expect(store.values.shortcutEnabled)
+      #expect(store.values.shortcut == .defaultToggle)
+      #expect(store.values.shortcut.displayTitle == "⇧⌘P")
+      #expect(store.values.screensaverCoversAllDisplays)
+      #expect(store.values.v2DefaultsApplied)
       #expect(store.history.isEmpty && store.manualPause == nil)
       #expect(!store.requiresRecovery)
       #expect(NSDictionary(dictionary: defaults.dictionaryRepresentation()).isEqual(to: before))
@@ -62,7 +68,13 @@ struct SmartBreakPreferencesTests {
       #expect(!store.requiresRecovery)
       #expect(!store.values.enabled)
       #expect(store.values.workIntervalMinutes == 30)
-      #expect(store.values.breakDurationMinutes == 1)
+      #expect(store.values.breakDurationMinutes == 3)
+      #expect(store.values.forceBreakMode)
+      #expect(!store.values.allowEarlyFinish)
+      #expect(store.values.shortcutEnabled)
+      #expect(store.values.shortcut == .defaultToggle)
+      #expect(store.values.screensaverCoversAllDisplays)
+      #expect(store.values.v2DefaultsApplied)
       #expect(store.values.suppressDuringCameraUse)
       #expect(store.values.resumeGraceSeconds == 120)
     }
@@ -201,11 +213,160 @@ struct SmartBreakPreferencesTests {
       { $0.applicationRules = [.init(bundleIdentifier: "*", name: "Wildcard")] },
       { $0.applicationRules = [.init(bundleIdentifier: "com.example app", name: "Space")] },
       { $0.applicationRules = [.init(bundleIdentifier: "com.example", name: "\n")] },
+      {
+        $0.shortcut = SmartBreakShortcut(
+          keyCode: 35, command: false, shift: true, option: false, control: false)
+      },
+      {
+        $0.shortcut = SmartBreakShortcut(
+          keyCode: 53, command: true, shift: true, option: false, control: false)
+      },
+      {
+        $0.shortcut = SmartBreakShortcut(
+          keyCode: 12, command: true, shift: false, option: false, control: false)
+      },
     ]
     for mutate in mutations {
       var value = SmartBreakSettings()
       mutate(&value)
       #expect(throws: SmartBreakSettingsError.invalidSettings) { try value.validate() }
+    }
+  }
+
+  @Test func shortcutFormattingSupportedKeysAndValidation() throws {
+    let defaultShortcut = SmartBreakShortcut.defaultToggle
+    #expect(defaultShortcut == SmartBreakShortcut(keyCode: 35, command: true, shift: true))
+    #expect(defaultShortcut.keyLabel == "P")
+    #expect(defaultShortcut.displayTitle == "⇧⌘P")
+    try defaultShortcut.validate()
+
+    #expect(SmartBreakShortcut.supportedKeyNames.count == 60)
+    #expect(SmartBreakShortcut.supportedKeyNames[49] == "Space")
+    #expect(SmartBreakShortcut.supportedKeyNames[122] == "F1")
+    #expect(SmartBreakShortcut.supportedKeyNames[111] == "F12")
+
+    let allModifiers = SmartBreakShortcut(
+      keyCode: 49, command: true, shift: true, option: true, control: true)
+    #expect(allModifiers.displayTitle == "⌃⌥⇧⌘Space")
+    try allModifiers.validate()
+
+    let controlOnly = SmartBreakShortcut(
+      keyCode: 122, command: false, shift: false, option: false, control: true)
+    #expect(controlOnly.displayTitle == "⌃F1")
+    try controlOnly.validate()
+
+    let optionOnly = SmartBreakShortcut(
+      keyCode: 40, command: false, shift: false, option: true, control: false)
+    #expect(optionOnly.displayTitle == "⌥K")
+    try optionOnly.validate()
+
+    // Reserved keyCodes become valid when combined with extra modifiers.
+    for code in [UInt16(12), 13, 4, 46, 43, 49] {
+      try SmartBreakShortcut(
+        keyCode: code, command: true, shift: true, option: false, control: false
+      ).validate()
+      try SmartBreakShortcut(
+        keyCode: code, command: true, shift: false, option: true, control: false
+      ).validate()
+      try SmartBreakShortcut(
+        keyCode: code, command: true, shift: false, option: false, control: true
+      ).validate()
+    }
+
+    // Missing primary modifier (command/control/option) is rejected.
+    for invalid in [
+      SmartBreakShortcut(keyCode: 35, command: false, shift: false, option: false, control: false),
+      SmartBreakShortcut(keyCode: 35, command: false, shift: true, option: false, control: false),
+    ] {
+      #expect(throws: SmartBreakSettingsError.invalidSettings) { try invalid.validate() }
+    }
+
+    // Unsupported keyCodes are rejected and show fallback keyLabel.
+    for unsupportedCode in [UInt16(53), 36, 48, 999] {
+      let shortcut = SmartBreakShortcut(
+        keyCode: unsupportedCode, command: true, shift: true, option: false, control: false)
+      #expect(shortcut.keyLabel == "Key \(unsupportedCode)")
+      #expect(throws: SmartBreakSettingsError.invalidSettings) { try shortcut.validate() }
+    }
+
+    // Single-command reserved keyCodes are rejected.
+    for reservedCode in [UInt16(12), 13, 4, 46, 43, 48, 49] {
+      let shortcut = SmartBreakShortcut(
+        keyCode: reservedCode, command: true, shift: false, option: false, control: false)
+      #expect(throws: SmartBreakSettingsError.invalidSettings) { try shortcut.validate() }
+    }
+  }
+
+  @Test func v1ToV2MigrationUpgradesLegacyDefaultsWithoutTouchAndPreservesExplicitV2() throws {
+    // Legacy v1 1-minute default migrates to 3-minute, forceBreakMode=true, allowEarlyFinish=false
+    // without mutating UserDefaults during store initialization.
+    try withDefaults { defaults in
+      let legacy = Data(
+        #"{"schemaVersion":1,"settings":{"enabled":true,"workIntervalMinutes":45,"breakDurationMinutes":1,"forceBreakMode":false,"allowEarlyFinish":true}}"#
+          .utf8)
+      defaults.set(legacy, forKey: SmartBreakPreferencesStore.storageKey)
+      let store = SmartBreakPreferencesStore(preferences: defaults)
+      #expect(!store.requiresRecovery)
+      #expect(store.values.enabled)
+      #expect(store.values.workIntervalMinutes == 45)
+      #expect(store.values.breakDurationMinutes == 3)
+      #expect(store.values.forceBreakMode)
+      #expect(!store.values.allowEarlyFinish)
+      #expect(store.values.shortcutEnabled)
+      #expect(store.values.shortcut == .defaultToggle)
+      #expect(store.values.screensaverCoversAllDisplays)
+      #expect(store.values.v2DefaultsApplied)
+      #expect(defaults.data(forKey: SmartBreakPreferencesStore.storageKey) == legacy)
+    }
+
+    // Legacy v1 custom break duration (e.g. 5 minutes) is preserved while policy defaults upgrade.
+    try withDefaults { defaults in
+      let legacyCustom = Data(
+        #"{"schemaVersion":1,"settings":{"breakDurationMinutes":5,"forceBreakMode":false,"allowEarlyFinish":true}}"#
+          .utf8)
+      defaults.set(legacyCustom, forKey: SmartBreakPreferencesStore.storageKey)
+      let store = SmartBreakPreferencesStore(preferences: defaults)
+      #expect(!store.requiresRecovery)
+      #expect(store.values.breakDurationMinutes == 5)
+      #expect(store.values.forceBreakMode)
+      #expect(!store.values.allowEarlyFinish)
+      #expect(store.values.v2DefaultsApplied)
+    }
+
+    // Explicit v2 settings keep 1-minute breakDuration and allowEarlyFinish=true across decode & save.
+    try withDefaults { defaults in
+      let explicitV2 = Data(
+        #"{"schemaVersion":1,"settings":{"enabled":true,"breakDurationMinutes":1,"forceBreakMode":false,"allowEarlyFinish":true,"shortcutEnabled":false,"shortcut":{"keyCode":40,"command":false,"shift":false,"option":true,"control":true},"screensaverCoversAllDisplays":false,"v2DefaultsApplied":true}}"#
+          .utf8)
+      defaults.set(explicitV2, forKey: SmartBreakPreferencesStore.storageKey)
+      let store = SmartBreakPreferencesStore(preferences: defaults)
+      #expect(!store.requiresRecovery)
+      #expect(store.values.breakDurationMinutes == 1)
+      #expect(!store.values.forceBreakMode)
+      #expect(store.values.allowEarlyFinish)
+      #expect(!store.values.shortcutEnabled)
+      #expect(
+        store.values.shortcut
+          == SmartBreakShortcut(
+            keyCode: 40, command: false, shift: false, option: true, control: true))
+      #expect(!store.values.screensaverCoversAllDisplays)
+      #expect(store.values.v2DefaultsApplied)
+
+      try store.save(store.values)
+      let reloaded = SmartBreakPreferencesStore(preferences: defaults)
+      #expect(reloaded.values == store.values)
+    }
+
+    // Stored invalid shortcut triggers recovery fail-closed without overwriting stored data.
+    try withDefaults { defaults in
+      let badShortcut = Data(
+        #"{"schemaVersion":1,"settings":{"enabled":true,"shortcut":{"keyCode":12,"command":true,"shift":false,"option":false,"control":false},"v2DefaultsApplied":true}}"#
+          .utf8)
+      defaults.set(badShortcut, forKey: SmartBreakPreferencesStore.storageKey)
+      let store = SmartBreakPreferencesStore(preferences: defaults)
+      #expect(store.requiresRecovery)
+      #expect(!store.values.enabled)
+      #expect(defaults.data(forKey: SmartBreakPreferencesStore.storageKey) == badShortcut)
     }
   }
 }

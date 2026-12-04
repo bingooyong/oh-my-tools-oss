@@ -55,11 +55,16 @@ struct SmartBreakSchedulerTests {
     #expect(scheduler.snapshot.remainingWorkSeconds == 10)
     advance(&scheduler, from: 891, through: 900)
     #expect(scheduler.snapshot.phase == .breakActive)
-    #expect(scheduler.snapshot.remainingBreakSeconds == 60)
+    #expect(scheduler.snapshot.sessionKind == .scheduled)
+    #expect(scheduler.snapshot.statusText == "正在休息")
+    #expect(scheduler.snapshot.remainingBreakSeconds == 180)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 0)
     let id = scheduler.snapshot.sessionID
     scheduler.requestBreak(now: 900, wallDate: date, signals: clear(900))
     tick(&scheduler, at: 901)
     #expect(scheduler.snapshot.sessionID == id)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 1)
+    #expect(scheduler.snapshot.remainingBreakSeconds == 179)
   }
 
   @Test(arguments: [1, 3, 5, 10])
@@ -298,6 +303,257 @@ struct SmartBreakSchedulerTests {
     settings.breakDurationMinutes = -1
     scheduler.configure(settings, now: 11)
     #expect(scheduler.snapshot.phase == .disabled)
+  }
+
+  @Test func manualScreensaverWhileDisabledTracksElapsedAndRestoresDisabledPhase() {
+    var scheduler = BreakScheduler()
+    #expect(scheduler.snapshot.phase == .disabled)
+
+    scheduler.startManualScreensaver(now: 10, wallDate: date.addingTimeInterval(10))
+    #expect(scheduler.snapshot.phase == .breakActive)
+    #expect(scheduler.snapshot.sessionKind == .manualScreensaver)
+    #expect(scheduler.snapshot.statusText == "前台屏保中")
+    #expect(scheduler.snapshot.remainingBreakSeconds == 0)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 0)
+    let firstID = scheduler.snapshot.sessionID
+    #expect(firstID != nil)
+
+    tick(&scheduler, at: 11)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 1)
+
+    // Re-entering while already in manual screensaver is a no-op.
+    scheduler.startManualScreensaver(now: 11, wallDate: date.addingTimeInterval(11))
+    #expect(scheduler.snapshot.sessionID == firstID)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 1)
+
+    advance(&scheduler, from: 12, through: 60)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 50)
+
+    // Exit before minimum break duration (180s): returns to disabled without history.
+    scheduler.exitManualScreensaver(now: 60.5, wallDate: date.addingTimeInterval(60.5))
+    #expect(scheduler.snapshot.phase == .disabled)
+    #expect(scheduler.snapshot.sessionID == nil)
+    #expect(scheduler.snapshot.sessionKind == nil)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 0)
+    #expect(scheduler.drainHistory().isEmpty)
+
+    // Start again while disabled and stay >= breakDurationMinutes * 60 (180s).
+    scheduler.startManualScreensaver(now: 100, wallDate: date.addingTimeInterval(100))
+    advance(&scheduler, from: 101, through: 280)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 180)
+    scheduler.exitManualScreensaver(now: 280, wallDate: date.addingTimeInterval(280))
+    #expect(scheduler.snapshot.phase == .disabled)
+    #expect(scheduler.snapshot.sessionID == nil)
+    #expect(scheduler.snapshot.sessionKind == nil)
+    let history = scheduler.drainHistory()
+    #expect(history.count == 1)
+    #expect(history.first?.outcome == .completed)
+    #expect(history.first?.durationSeconds == 180)
+  }
+
+  @Test func manualScreensaverIsImmuneToAutoCompleteSuppressionActionsAndConfigure() {
+    var settings = enabledSettings()
+    settings.allowEarlyFinish = true
+    var scheduler = BreakScheduler(settings: settings)
+    advance(&scheduler, from: 0, through: 50)
+    #expect(scheduler.snapshot.remainingWorkSeconds == 850)
+
+    scheduler.startManualScreensaver(now: 50, wallDate: date.addingTimeInterval(50))
+    let sessionID = scheduler.snapshot.sessionID
+    #expect(sessionID != nil)
+
+    // Tick far past 180s with all suppression signals active: never auto-completes or suppresses.
+    for second in 51...500 {
+      var signals = clear(0)  // intentionally stale observedAt
+      signals.cameraInUse = true
+      signals.displayMirroring = true
+      signals.externalDisplayConnected = true
+      signals.fullScreen = true
+      signals.frontmostBundleIdentifier = "us.zoom.xos"
+      signals.idleSeconds = 600
+      signals.systemSleeping = true
+      signals.sessionActive = false
+      signals.presentationBlocked = true
+      scheduler.tick(
+        now: Double(second), wallDate: date.addingTimeInterval(Double(second)), signals: signals)
+    }
+    #expect(scheduler.snapshot.phase == .breakActive)
+    #expect(scheduler.snapshot.sessionKind == .manualScreensaver)
+    #expect(scheduler.snapshot.sessionID == sessionID)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 450)
+    #expect(scheduler.snapshot.remainingBreakSeconds == 0)
+    #expect(scheduler.snapshot.reasons.isEmpty)
+    #expect(scheduler.drainHistory().isEmpty)
+
+    // Invalid monotonic tick leaves manual screensaver intact and clears lastNow until next valid tick.
+    scheduler.tick(now: .nan, wallDate: date.addingTimeInterval(501), signals: clear(501))
+    #expect(scheduler.snapshot.phase == .breakActive)
+    #expect(scheduler.snapshot.sessionKind == .manualScreensaver)
+    tick(&scheduler, at: 505)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 450)
+    tick(&scheduler, at: 506)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 451)
+
+    // finishEarly (normal & emergency), snooze, requestBreak, pause, resume do not interrupt screensaver.
+    scheduler.finishEarly(now: 506, wallDate: date.addingTimeInterval(506), emergency: false)
+    scheduler.finishEarly(now: 506, wallDate: date.addingTimeInterval(506), emergency: true)
+    scheduler.snooze(now: 506)
+    scheduler.requestBreak(now: 506, wallDate: date.addingTimeInterval(506), signals: clear(506))
+    scheduler.pause(.init(until: nil), now: 506)
+    scheduler.resume(now: 506)
+    #expect(scheduler.snapshot.phase == .breakActive)
+    #expect(scheduler.snapshot.sessionKind == .manualScreensaver)
+    #expect(scheduler.snapshot.sessionID == sessionID)
+
+    // configure() updates settings without interrupting active manual screensaver.
+    var disabledSettings = settings
+    disabledSettings.enabled = false
+    scheduler.configure(disabledSettings, now: 506)
+    #expect(scheduler.snapshot.phase == .breakActive)
+    #expect(scheduler.snapshot.sessionKind == .manualScreensaver)
+    #expect(scheduler.snapshot.sessionID == sessionID)
+
+    scheduler.exitManualScreensaver(now: 506, wallDate: date.addingTimeInterval(506))
+    #expect(scheduler.snapshot.phase == .disabled)
+    #expect(scheduler.drainHistory().first?.outcome == .completed)
+  }
+
+  @Test func manualScreensaverShortExitRestoresFrozenWorkWarningGraceAndPauseState() {
+    // 1. Monitoring restoration preserves remaining and elapsed work.
+    var scheduler = BreakScheduler(settings: enabledSettings())
+    advance(&scheduler, from: 0, through: 200)
+    #expect(scheduler.snapshot.remainingWorkSeconds == 700)
+    #expect(scheduler.snapshot.elapsedWorkSeconds == 200)
+
+    scheduler.startManualScreensaver(now: 200, wallDate: date.addingTimeInterval(200))
+    advance(&scheduler, from: 201, through: 260)
+    scheduler.exitManualScreensaver(now: 260, wallDate: date.addingTimeInterval(260))
+    #expect(scheduler.snapshot.phase == .monitoring)
+    #expect(scheduler.snapshot.remainingWorkSeconds == 700)
+    #expect(scheduler.snapshot.elapsedWorkSeconds == 200)
+    #expect(scheduler.snapshot.graceRemainingSeconds == 0)
+    #expect(scheduler.drainHistory().isEmpty)
+
+    // 2. Warning threshold gets capped 60s grace upon short exit.
+    var warnScheduler = BreakScheduler(settings: enabledSettings())
+    advance(&warnScheduler, from: 0, through: 895)
+    #expect(warnScheduler.snapshot.phase == .warning)
+    #expect(warnScheduler.snapshot.remainingWorkSeconds == 5)
+    warnScheduler.startManualScreensaver(now: 895, wallDate: date.addingTimeInterval(895))
+    advance(&warnScheduler, from: 896, through: 925)
+    warnScheduler.exitManualScreensaver(now: 925, wallDate: date.addingTimeInterval(925))
+    #expect(warnScheduler.snapshot.phase == .monitoring)
+    #expect(warnScheduler.snapshot.remainingWorkSeconds == 5)
+    #expect(warnScheduler.snapshot.elapsedWorkSeconds == 895)
+    #expect(warnScheduler.snapshot.graceRemainingSeconds == 60)
+    #expect(warnScheduler.drainHistory().isEmpty)
+
+    // 3. Timed pause restores .paused while unexpired, and .monitoring after expiration.
+    var pausedScheduler = BreakScheduler(settings: enabledSettings())
+    advance(&pausedScheduler, from: 0, through: 100)
+    pausedScheduler.pause(.init(until: date.addingTimeInterval(300), meetingMode: true), now: 100)
+    pausedScheduler.startManualScreensaver(now: 100, wallDate: date.addingTimeInterval(100))
+    advance(&pausedScheduler, from: 101, through: 130)
+    pausedScheduler.exitManualScreensaver(now: 130, wallDate: date.addingTimeInterval(130))
+    #expect(pausedScheduler.snapshot.phase == .paused)
+    #expect(pausedScheduler.snapshot.pause?.meetingMode == true)
+    #expect(pausedScheduler.snapshot.remainingWorkSeconds == 800)
+
+    pausedScheduler.startManualScreensaver(now: 130, wallDate: date.addingTimeInterval(130))
+    advance(&pausedScheduler, from: 131, through: 305)
+    pausedScheduler.exitManualScreensaver(now: 305, wallDate: date.addingTimeInterval(305))
+    #expect(pausedScheduler.snapshot.phase == .monitoring)
+    #expect(pausedScheduler.snapshot.pause == nil)
+    #expect(pausedScheduler.snapshot.remainingWorkSeconds == 800)
+
+    // 4. Indefinite pause always restores .paused after short exit.
+    pausedScheduler.pause(.init(until: nil), now: 305)
+    pausedScheduler.startManualScreensaver(now: 305, wallDate: date.addingTimeInterval(305))
+    advance(&pausedScheduler, from: 306, through: 320)
+    pausedScheduler.exitManualScreensaver(now: 320, wallDate: date.addingTimeInterval(320))
+    #expect(pausedScheduler.snapshot.phase == .paused)
+    #expect(pausedScheduler.snapshot.pause == SmartBreakPause(until: nil))
+  }
+
+  @Test func manualScreensaverLongExitRecordsCompletedClamps600sAndIgnoresSleepGaps() {
+    // Sub-tick exit reaching exact 180s minimumRest records completed and resets work + grace.
+    var exactScheduler = BreakScheduler(settings: enabledSettings())
+    advance(&exactScheduler, from: 0, through: 895)
+    exactScheduler.startManualScreensaver(now: 895, wallDate: date.addingTimeInterval(895))
+    advance(&exactScheduler, from: 896, through: 1074)
+    #expect(exactScheduler.snapshot.elapsedBreakSeconds == 179)
+    exactScheduler.exitManualScreensaver(now: 1075, wallDate: date.addingTimeInterval(1075))
+    #expect(exactScheduler.snapshot.phase == .monitoring)
+    #expect(exactScheduler.snapshot.remainingWorkSeconds == 900)
+    #expect(exactScheduler.snapshot.elapsedWorkSeconds == 0)
+    #expect(exactScheduler.snapshot.graceRemainingSeconds == 0)
+    let exactHistory = exactScheduler.drainHistory()
+    #expect(exactHistory.count == 1)
+    #expect(exactHistory.first?.outcome == .completed)
+    #expect(exactHistory.first?.durationSeconds == 180)
+
+    // Sleep discontinuities (>15s) are excluded and durations >600s are clamped to 600s.
+    var longScheduler = BreakScheduler(settings: enabledSettings())
+    advance(&longScheduler, from: 0, through: 200)
+    longScheduler.startManualScreensaver(now: 200, wallDate: date.addingTimeInterval(200))
+    advance(&longScheduler, from: 201, through: 400)
+    #expect(longScheduler.snapshot.elapsedBreakSeconds == 200)
+    tick(&longScheduler, at: 1000)  // 600s sleep gap > 15s -> 0 delta
+    #expect(longScheduler.snapshot.elapsedBreakSeconds == 200)
+    advance(&longScheduler, from: 1001, through: 1450)
+    #expect(longScheduler.snapshot.elapsedBreakSeconds == 650)
+
+    longScheduler.exitManualScreensaver(now: 1450.5, wallDate: date.addingTimeInterval(1450.5))
+    #expect(longScheduler.snapshot.phase == .monitoring)
+    #expect(longScheduler.snapshot.remainingWorkSeconds == 900)
+    #expect(longScheduler.snapshot.elapsedWorkSeconds == 0)
+    let longHistory = longScheduler.drainHistory()
+    #expect(longHistory.count == 1)
+    #expect(longHistory.first?.outcome == .completed)
+    #expect(longHistory.first?.durationSeconds == 600)
+  }
+
+  @Test func manualScreensaverInterruptsScheduledBreakAndShutdownTerminatesCleanly() {
+    var scheduler = BreakScheduler(settings: enabledSettings())
+    scheduler.requestBreak(now: 0, wallDate: date, signals: clear(0))
+    advance(&scheduler, from: 1, through: 15)
+    #expect(scheduler.snapshot.phase == .breakActive)
+    #expect(scheduler.snapshot.sessionKind == .scheduled)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 15)
+    let scheduledID = scheduler.snapshot.sessionID
+
+    // Starting manual screensaver during scheduled break interrupts it cleanly.
+    scheduler.startManualScreensaver(now: 15, wallDate: date.addingTimeInterval(15))
+    #expect(scheduler.snapshot.phase == .breakActive)
+    #expect(scheduler.snapshot.sessionKind == .manualScreensaver)
+    #expect(scheduler.snapshot.sessionID != nil)
+    #expect(scheduler.snapshot.sessionID != scheduledID)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 0)
+    #expect(scheduler.snapshot.remainingBreakSeconds == 0)
+
+    advance(&scheduler, from: 16, through: 35)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 20)
+
+    scheduler.shutdown(now: 35)
+    #expect(scheduler.snapshot.phase == .terminated)
+    #expect(scheduler.snapshot.sessionID == nil)
+    #expect(scheduler.snapshot.sessionKind == nil)
+    #expect(scheduler.snapshot.elapsedBreakSeconds == 0)
+
+    let history = scheduler.drainHistory()
+    #expect(history.count == 2)
+    #expect(history[0].outcome == .interrupted)
+    #expect(history[0].durationSeconds == 15)
+    #expect(history[1].outcome == .interrupted)
+    #expect(history[1].durationSeconds == 20)
+
+    // Terminated scheduler absorbs subsequent manual screensaver calls.
+    scheduler.startManualScreensaver(now: 36, wallDate: date.addingTimeInterval(36))
+    scheduler.exitManualScreensaver(now: 37, wallDate: date.addingTimeInterval(37))
+    tick(&scheduler, at: 38)
+    #expect(scheduler.snapshot.phase == .terminated)
+    #expect(scheduler.snapshot.sessionID == nil)
+    #expect(scheduler.drainHistory().isEmpty)
   }
 }
 

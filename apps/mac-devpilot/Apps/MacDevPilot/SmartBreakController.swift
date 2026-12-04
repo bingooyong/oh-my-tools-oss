@@ -14,12 +14,22 @@ protocol SmartBreakPresenting: AnyObject {
 
 @MainActor
 struct SmartBreakActions {
-  let finish: () -> Void
+  let toggleShortcut: () -> Void
   let emergencyExit: () -> Void
-  let snooze: () -> Void
-  let pause: () -> Void
-  let disable: () -> Void
   let quit: () -> Void
+  let windowHandlesToggleShortcut: Bool
+
+  init(
+    toggleShortcut: @escaping () -> Void,
+    emergencyExit: @escaping () -> Void,
+    quit: @escaping () -> Void,
+    windowHandlesToggleShortcut: Bool = false
+  ) {
+    self.toggleShortcut = toggleShortcut
+    self.emergencyExit = emergencyExit
+    self.quit = quit
+    self.windowHandlesToggleShortcut = windowHandlesToggleShortcut
+  }
 }
 
 /// One process-owned scheduler. Menu/window visibility never controls its lifetime.
@@ -29,15 +39,19 @@ final class SmartBreakController: ObservableObject {
   @Published private(set) var snapshot: SmartBreakSnapshot
   @Published private(set) var capabilityNotes: [String] = []
   @Published private(set) var errorMessage: String?
+  @Published private(set) var hotKeyErrorMessage: String?
+  @Published private(set) var isRecordingShortcut = false
 
   var settings: SmartBreakSettings { store.values }
   var isRunning: Bool { monitoring && !terminated }
+  var isHotKeyRegistered: Bool { hotKey.isRegistered }
   var activeObserverCount: Int {
     (monitor as? SystemSmartBreakMonitor)?.activeObserverCount ?? 0
   }
 
   private let presenter: any SmartBreakPresenting
   private let monitor: any SmartBreakMonitoring
+  private let hotKey: any SmartBreakHotKeyControlling
   private let monotonicNow: () -> TimeInterval
   private let wallNow: () -> Date
   private let automaticallyTicks: Bool
@@ -48,10 +62,12 @@ final class SmartBreakController: ObservableObject {
   private var storeSubscription: AnyCancellable?
   private var signals = SmartPauseSnapshot()
   private var lastSampleAt: TimeInterval?
+  private var registeredShortcut: SmartBreakShortcut?
   private var monitoring = false
   private var started = false
   private var terminated = false
   private var generation = 0
+  private var tickGeneration = 0
   private var processing = false
   private var presenting = false
   private var pendingRefresh = false
@@ -59,6 +75,7 @@ final class SmartBreakController: ObservableObject {
   init(
     store: SmartBreakPreferencesStore = .init(), presenter: any SmartBreakPresenting,
     monitor: (any SmartBreakMonitoring)? = nil,
+    hotKey: any SmartBreakHotKeyControlling = CarbonSmartBreakHotKeyController(),
     monotonicNow: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
     wallNow: @escaping () -> Date = Date.init,
     automaticallyTicks: Bool = true,
@@ -67,6 +84,7 @@ final class SmartBreakController: ObservableObject {
     self.store = store
     self.presenter = presenter
     self.monitor = monitor ?? SystemSmartBreakMonitor()
+    self.hotKey = hotKey
     self.monotonicNow = monotonicNow
     self.wallNow = wallNow
     self.automaticallyTicks = automaticallyTicks
@@ -83,7 +101,12 @@ final class SmartBreakController: ObservableObject {
     guard !started, !terminated else { return }
     started = true
     scheduler.configure(settings, now: monotonicNow())
-    if settings.enabled && !store.requiresRecovery {
+    if store.requiresRecovery {
+      _ = enforceStorageSafety()
+      return
+    }
+    syncHotKey()
+    if settings.enabled {
       restorePause()
       guard enforceStorageSafety() else { return }
       startMonitoring()
@@ -98,6 +121,8 @@ final class SmartBreakController: ObservableObject {
   func shutdown() {
     guard !terminated else { return }
     terminated = true
+    isRecordingShortcut = false
+    unregisterHotKey()
     stopMonitoring()
     scheduler.shutdown(now: monotonicNow())
     snapshot = scheduler.snapshot
@@ -106,14 +131,64 @@ final class SmartBreakController: ObservableObject {
     storeSubscription = nil
   }
 
+  func setShortcutRecording(_ recording: Bool) {
+    guard !terminated, isRecordingShortcut != recording else { return }
+    isRecordingShortcut = recording
+    syncHotKey()
+  }
+
+  func toggleScreensaver() {
+    guard started, !terminated, !store.requiresRecovery else { return }
+    if snapshot.phase == .breakActive {
+      if snapshot.sessionKind == .manualScreensaver {
+        exitManualScreensaver()
+      } else {
+        endBreak(emergency: true)
+      }
+    } else {
+      startManualScreensaver()
+    }
+  }
+
+  func startManualScreensaver() {
+    guard started, !terminated else { return }
+    guard !store.requiresRecovery else {
+      _ = enforceStorageSafety()
+      return
+    }
+    let now = monotonicNow()
+    scheduler.startManualScreensaver(now: now, wallDate: wallNow())
+    ensureTicking()
+    publishAndPresent(now: now)
+  }
+
+  func exitManualScreensaver() {
+    guard started, !terminated else { return }
+    guard !store.requiresRecovery else {
+      _ = enforceStorageSafety()
+      return
+    }
+    guard scheduler.snapshot.phase == .breakActive,
+      scheduler.snapshot.sessionKind == .manualScreensaver
+    else { return }
+    let now = monotonicNow()
+    scheduler.exitManualScreensaver(now: now, wallDate: wallNow())
+    if !monitoring { stopTicking() }
+    publishAndPresent(now: now)
+  }
+
   func setEnabled(_ enabled: Bool) {
     guard !terminated else { return }
     var updated = settings
     updated.enabled = enabled
     if !enabled {
       // Safety is immediate even if persistence subsequently fails.
-      stopMonitoring()
+      stopSensorMonitoring()
       scheduler.configure(updated, now: monotonicNow())
+      if !isManualScreensaverActive {
+        stopTicking()
+        presenter.dismiss()
+      }
       snapshot = scheduler.snapshot
     }
     save(updated)
@@ -127,11 +202,16 @@ final class SmartBreakController: ObservableObject {
       errorMessage = nil
     } catch {
       errorMessage = store.errorMessage ?? "智能休息设置无法保存，原配置已保留。"
-      if store.requiresRecovery || !settings.enabled { enforceStorageSafety() }
+      if store.requiresRecovery || !settings.enabled {
+        _ = enforceStorageSafety()
+      } else {
+        syncHotKey()
+      }
       objectWillChange.send()
       return
     }
-    scheduler.configure(settings, now: monotonicNow())
+    let now = monotonicNow()
+    scheduler.configure(settings, now: now)
     if previous.enabled != settings.enabled {
       store.savePause(nil)
     } else if previous.workIntervalMinutes != settings.workIntervalMinutes
@@ -140,11 +220,32 @@ final class SmartBreakController: ObservableObject {
       // Changing durations resets work timing, but must not silently end an explicit meeting pause.
       restorePause()
     }
-    if !settings.enabled || store.requiresRecovery {
-      enforceStorageSafety()
+    if store.requiresRecovery {
+      _ = enforceStorageSafety()
       flushHistory()
+      return
+    }
+    syncHotKey()
+    if !settings.enabled {
+      stopSensorMonitoring()
+      if started && isManualScreensaverActive {
+        ensureTicking()
+        publishAndPresent(now: now)
+      } else {
+        stopTicking()
+        presenter.dismiss()
+        snapshot = scheduler.snapshot
+        flushHistory()
+      }
     } else if started {
-      if !monitoring { startMonitoring() } else { processTick(forceSample: true) }
+      if !monitoring {
+        startMonitoring()
+      } else if isManualScreensaverActive {
+        ensureTicking()
+        publishAndPresent(now: now)
+      } else {
+        processTick(forceSample: true)
+      }
     } else {
       snapshot = scheduler.snapshot
     }
@@ -153,6 +254,10 @@ final class SmartBreakController: ObservableObject {
   /// UI must explicitly confirm recovery before calling this operation.
   func resetSettings() {
     guard !terminated else { return }
+    isRecordingShortcut = false
+    if isManualScreensaverActive {
+      scheduler.exitManualScreensaver(now: monotonicNow(), wallDate: wallNow())
+    }
     stopMonitoring()
     do {
       try store.resetPreservingBackup()
@@ -166,6 +271,7 @@ final class SmartBreakController: ObservableObject {
       snapshot = scheduler.snapshot
       errorMessage = store.errorMessage ?? "无法保存恢复备份，未覆盖原始智能休息配置。"
     }
+    syncHotKey()
   }
 
   func pause(minutes: Int?, meeting: Bool = false) {
@@ -215,11 +321,46 @@ final class SmartBreakController: ObservableObject {
   /// Also lets the isolated harness drive the real controller using an injected clock.
   func refresh() { processTick(forceSample: true) }
 
+  private var isManualScreensaverActive: Bool {
+    scheduler.snapshot.phase == .breakActive
+      && scheduler.snapshot.sessionKind == .manualScreensaver
+  }
+
+  private var shouldTick: Bool {
+    started && !terminated && !store.requiresRecovery && (monitoring || isManualScreensaverActive)
+  }
+
+  private func syncHotKey() {
+    guard started, !terminated, !store.requiresRecovery else {
+      unregisterHotKey()
+      return
+    }
+    if settings.shortcutEnabled && !isRecordingShortcut {
+      if hotKey.isRegistered && registeredShortcut == settings.shortcut {
+        hotKeyErrorMessage = hotKey.registrationError
+        return
+      }
+      let registered = hotKey.register(shortcut: settings.shortcut) { [weak self] in
+        self?.toggleScreensaver()
+      }
+      registeredShortcut = registered ? settings.shortcut : nil
+      hotKeyErrorMessage = hotKey.registrationError
+    } else {
+      unregisterHotKey()
+    }
+  }
+
+  private func unregisterHotKey() {
+    registeredShortcut = nil
+    hotKey.unregister()
+    hotKeyErrorMessage = nil
+  }
+
   private func applyPause(_ pause: SmartBreakPause) {
     store.savePause(pause)
     guard enforceStorageSafety() else { return }
     scheduler.pause(pause, now: monotonicNow())
-    presenter.dismiss()
+    if !isManualScreensaverActive { presenter.dismiss() }
     processTick(forceSample: true)
   }
 
@@ -247,28 +388,43 @@ final class SmartBreakController: ObservableObject {
       self.handleMonitorEvent(event, generation: currentGeneration)
     }
     processTick(forceSample: true)
-    guard automaticallyTicks else { return }
+    ensureTicking()
+  }
+
+  private func ensureTicking() {
+    guard automaticallyTicks, shouldTick, tickTask == nil else { return }
+    tickGeneration += 1
+    let currentTickGeneration = tickGeneration
     tickTask = Task { @MainActor [weak self] in
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(1)) } catch { return }
-        guard let self, self.monitoring, !self.terminated,
-          self.generation == currentGeneration, !Task.isCancelled
+        guard let self, self.shouldTick, self.tickGeneration == currentTickGeneration,
+          !Task.isCancelled
         else { return }
         self.processTick(forceSample: false)
       }
     }
   }
 
-  private func stopMonitoring() {
-    generation += 1
-    monitoring = false
+  private func stopTicking() {
+    tickGeneration += 1
     tickTask?.cancel()
     tickTask = nil
+  }
+
+  private func stopSensorMonitoring() {
+    generation += 1
+    monitoring = false
     refreshTask?.cancel()
     refreshTask = nil
     monitor.stop()
     lastSampleAt = nil
     pendingRefresh = false
+  }
+
+  private func stopMonitoring() {
+    stopSensorMonitoring()
+    stopTicking()
     presenter.dismiss()
   }
 
@@ -300,11 +456,26 @@ final class SmartBreakController: ObservableObject {
   }
 
   private func processTick(forceSample: Bool) {
-    guard monitoring, !terminated, !processing, !presenting else { return }
-    guard enforceStorageSafety() else { return }
+    guard !terminated, !processing, !presenting else { return }
+    guard !store.requiresRecovery else {
+      _ = enforceStorageSafety()
+      return
+    }
     processing = true
     defer { processing = false }
     let now = monotonicNow()
+    if isManualScreensaverActive {
+      scheduler.tick(now: now, wallDate: wallNow(), signals: signals)
+      if settings.enabled, let pause = store.manualPause, let until = pause.until,
+        until <= wallNow()
+      {
+        store.savePause(nil)
+        guard enforceStorageSafety() else { return }
+      }
+      publishAndPresent(now: now)
+      return
+    }
+    guard monitoring, settings.enabled, enforceStorageSafety() else { return }
     // Timer delivery can be delayed by more than the normal one-second cadence.
     // Sample age is at least the unaccounted work delta, so include it when deciding
     // whether this tick could enter Warning/BreakActive. Revalidate before the
@@ -342,22 +513,27 @@ final class SmartBreakController: ObservableObject {
     defer { presenting = false }
     snapshot = scheduler.snapshot
     let actions = SmartBreakActions(
-      finish: { [weak self] in self?.endBreak() },
+      toggleShortcut: { [weak self] in self?.toggleScreensaver() },
       emergencyExit: { [weak self] in self?.endBreak(emergency: true) },
-      snooze: { [weak self] in self?.snooze() },
-      pause: { [weak self] in self?.pause(minutes: 15) },
-      disable: { [weak self] in self?.setEnabled(false) },
       quit: { [weak self] in
         guard let self else { return }
         self.shutdown()
         self.quitApplication()
-      })
+      },
+      windowHandlesToggleShortcut: settings.shortcutEnabled && !isHotKeyRegistered)
     if !presenter.render(snapshot: snapshot, settings: settings, actions: actions) {
       presenter.dismiss()
-      signals.presentationBlocked = true
-      scheduler.tick(now: now, wallDate: wallNow(), signals: signals)
-      snapshot = scheduler.snapshot
-      errorMessage = "显示条件已变化，已停止休息界面，等待下一次安全检测。"
+      if snapshot.phase == .breakActive && snapshot.sessionKind == .manualScreensaver {
+        scheduler.exitManualScreensaver(now: now, wallDate: wallNow())
+        if !monitoring { stopTicking() }
+        snapshot = scheduler.snapshot
+        errorMessage = "当前显示器正在镜像或无可用屏幕，无法开启前台屏保。"
+      } else {
+        signals.presentationBlocked = true
+        scheduler.tick(now: now, wallDate: wallNow(), signals: signals)
+        snapshot = scheduler.snapshot
+        errorMessage = "显示条件已变化，已停止休息界面，等待下一次安全检测。"
+      }
     } else if errorMessage != nil && store.errorMessage == nil {
       errorMessage = nil
     }
@@ -368,7 +544,10 @@ final class SmartBreakController: ObservableObject {
     let entries = scheduler.drainHistory()
     guard !entries.isEmpty else { return }
     store.appendHistory(entries, now: wallNow())
-    if !terminated && !enforceStorageSafety() { return }
+    if !terminated && store.requiresRecovery {
+      _ = enforceStorageSafety()
+      return
+    }
     if !terminated && settings.playCompletionSound
       && entries.contains(where: { $0.outcome == .completed })
     {
@@ -380,13 +559,33 @@ final class SmartBreakController: ObservableObject {
   /// Do not leave observers or windows alive until the next timer callback notices it.
   @discardableResult
   private func enforceStorageSafety() -> Bool {
-    guard !store.requiresRecovery, settings.enabled else {
+    if store.requiresRecovery {
+      isRecordingShortcut = false
+      unregisterHotKey()
+      if isManualScreensaverActive {
+        scheduler.exitManualScreensaver(now: monotonicNow(), wallDate: wallNow())
+      }
       stopMonitoring()
       var disabled = settings
       disabled.enabled = false
       scheduler.configure(disabled, now: monotonicNow())
       snapshot = scheduler.snapshot
       errorMessage = store.errorMessage
+      return false
+    }
+    guard settings.enabled else {
+      stopSensorMonitoring()
+      if !isManualScreensaverActive {
+        stopTicking()
+        presenter.dismiss()
+        var disabled = settings
+        disabled.enabled = false
+        scheduler.configure(disabled, now: monotonicNow())
+        snapshot = scheduler.snapshot
+      }
+      if let storeError = store.errorMessage {
+        errorMessage = storeError
+      }
       return false
     }
     return true
