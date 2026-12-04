@@ -20,7 +20,7 @@ Root: `apps/mac-devpilot/`. Swift 6, macOS 14+, SwiftUI/AppKit, a local SPM Core
 - Record actual command, UTC, platform/tool versions, exit code and evidence path. Build success does not imply native UI/Intel runtime verification.
 - Product gaps remain explicit. Do not report unfinished service controls or UI as complete.
 
-For Clipboard work, read the [native clipboard history contract](clipboard.md). Use named boards or fakes for automated runtime verification.
+For Clipboard work, read the [native clipboard history contract](clipboard.md). Use named boards or fakes for automated runtime verification. When replacing `/Applications/MacDevPilot.app` or investigating a feature that looks broken on the installed build, also read the local install provenance contract in [native contracts](contracts.md) section 10.
 
 For GitHub tags, packaging and publication, read [release contracts](release.md).
 
