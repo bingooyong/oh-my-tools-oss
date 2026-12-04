@@ -102,3 +102,51 @@ Applies to `MacDevPilot.app` application icon assets (`Apps/MacDevPilot/Assets.x
 Wrong: Adding full-bleed PNGs, omitting `ASSETCATALOG_COMPILER_APPICON_NAME`, or overwriting running `/Applications/MacDevPilot.app` without `lsregister -f`.
 
 Correct: Generate Apple continuous-squircle padded PNGs via `generate-app-icon.py`, wire `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon` in Debug & Release configs, enforce icon presence in `smoke.py`, atomically replace after graceful quit + rollback backup, refresh with `touch` + `lsregister -f`, and verify visually via `NSWorkspace`.
+
+## 10. Local install provenance and runtime verification
+
+### 10.1 Scope / Trigger
+
+Applies whenever a locally built `MacDevPilot.app` replaces `/Applications/MacDevPilot.app`, and whenever a user reports that a shipped feature "does not work" on the installed build.
+
+### 10.2 Signatures
+
+- `python3 apps/mac-devpilot/scripts/package-release.py --app <app> --output-dir <dir>` writes `release-provenance.json` (`sourceCommit`, `executables["Contents/MacOS/MacDevPilot"].sha256`) next to `SHA256SUMS.txt`.
+- Install guard: `git rev-parse HEAD` must equal `release-provenance.json:.sourceCommit`; `shasum -a 256 <installed>/Contents/MacOS/MacDevPilot` must equal `release-provenance.json:.executables["Contents/MacOS/MacDevPilot"].sha256`.
+- Runtime check: `NSRunningApplication.runningApplications(withBundleIdentifier: "com.bingooyong.mac-devpilot")`, filtered on `bundleURL`/`executableURL` equal to the installed path.
+
+### 10.3 Contracts
+
+- Never debug a feature against the installed bundle before proving the installed bundle is the current candidate. A stale `/Applications/MacDevPilot.app` presents the previous release's behavior and makes correct code look broken.
+- Install order is fixed: verify provenance and digests, back up the live bundle, request a normal quit of the exact installed instance, swap atomically with `renamex_np`, re-verify digests and signature on the installed path, launch, assert one running instance from that path, and keep the rollback bundle.
+- A failed launch after the swap restores the previous bundle and relaunches it. Both bundles are retained when rollback cannot complete.
+- User data and preferences survive installation; the install flow never writes the clipboard preference key, the private Clipboard directory or the history database.
+
+### 10.4 Validation & Error Matrix
+
+| Condition | Required handling |
+| --- | --- |
+| Installed digest differs from the candidate digest | Treat the installed bundle as stale; rebuild and reinstall before investigating feature behavior. |
+| Another bundle with the same identifier is running | Refuse the swap and report the conflicting path instead of terminating it. |
+| Provenance `sourceCommit` differs from `git rev-parse HEAD` | Abort before touching `/Applications`. |
+| Launch assertion fails after the swap | Roll back to the backup bundle, relaunch it, and report the failure with both bundle paths. |
+| Managed `tmux` sessions exist | The app quit must not stop the managed `tmux` server; verify the session list afterwards. |
+
+### 10.5 Good / Base / Bad Cases
+
+- Good: installed digest equals the provenance digest, one instance runs from `/Applications/MacDevPilot.app`, and a synthetic clipboard probe is visible in the private history database within the sampler interval.
+- Base: the feature is unavailable only because the build predates it; the digest comparison identifies that immediately.
+- Bad: copying an image and concluding capture is broken while the installed bundle still contains a text-only build.
+
+### 10.6 Tests & Verification Required
+
+- `apps/mac-devpilot/scripts/build-app.sh --configuration Release --local` and `package-release.py`, then `shasum -a 256 -c SHA256SUMS.txt`.
+- Post-install digest comparison against `release-provenance.json`, `codesign --verify --deep --strict`, and `lipo -info` for both architectures.
+- Runtime probe against the private history database: write a unique synthetic text token, then a synthetic PNG, and confirm both rows appear without reading back unrelated stored content.
+- Real global hotkeys and permission prompts require a human session with Accessibility and clipboard authorization; automated synthetic key events do not satisfy this gate.
+
+### 10.7 Wrong vs Correct
+
+Wrong: Accept "the feature is broken" as a code defect and start changing the capture logic while `/Applications/MacDevPilot.app` still holds an older binary.
+
+Correct: Compare the installed executable digest with the candidate digest first, reinstall the current build, then reproduce against the production install with synthetic probes.
