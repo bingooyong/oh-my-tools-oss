@@ -26,8 +26,13 @@ Applies to the native menu entry, Alfred-style split-pane search panel (`Clipboa
 - Regular capture retention is `24h`/`7d`/`30d`, default `7d`. Budgets are enforced separately by kind: 500 regular entries total and 8 MiB total text, plus up to 100 regular images and 64 MiB total images (evicting oldest regular entries in age order within their budget without evicting the other kind); 50 pinned entries max. Pinned entries do not expire, and pinned image bytes count toward the 64 MiB total image cap. Deduplication matches exact UTF-8 bytes for `.text` and domain-separated SHA-256 `contentHashHex` plus canonical PNG bytes for `.image`, refreshing timestamp/source while preserving `id` and pin state. Initial persistence consent applies to subsequent captures and explicit saves.
 - SQLite uses transactions, rollback journaling (`DELETE`), `PRAGMA trusted_schema = OFF`, `PRAGMA synchronous = FULL`, `PRAGMA secure_delete = ON`, header/schema/identity validation, in-transaction `v1 -> v2` migration, and last-good read-only behavior on faults. The primary database and journal ceilings are `databaseLimit = 128 MiB` and `journalLimit = 160 MiB`. Logical deletion applies to live history and does not erase separately retained OS snapshots.
 - `ClipboardHistoryPanel` uses an Alfred-style split-pane layout with search, kind filter (`全部` / `文本` / `图片`) and `只看固定` toggle:
-  - Left pane shows rows with source app icon, image thumbnail or text/`displayTitle`, pin/persistence indicators, and `⌘1`–`⌘9` quick copy (in addition to `↑`/`↓`, `↩`/`⌘C`, `Esc`).
+  - Left pane shows rows with source app icon, `64px` `ImageIO` thumbnail (`CGImageSourceCreateThumbnailAtIndex`) or text/`displayTitle`, pin/persistence indicators, and `⌘1`–`⌘9` quick copy (in addition to `↑`/`↓`, `↩`/`⌘C`, `Esc`).
   - Right pane shows a live aspect-fit image preview or full text preview with a metadata footer (image dimensions/byte size/format or text metrics, capture time, source app, pin/persistence state).
+- **Instant-dismiss & focus-handback contract (`ClipboardPanelController`)**:
+  - `ClipboardHistoryPanel` sets `animationBehavior = .none` so show/hide does not pay AppKit's ~150 ms default window fade transition.
+  - `copySelected()` writes the pasteboard item via `model.copy(id:)` and, on success, invokes `dismiss(restoringFocus: true)` **synchronously on the same key-event turn** (never sleep for a visual "已复制" toast, and never toggle a pre-close `@Published` `didCopy`/disabled state that forces a full SwiftUI list re-render before closing).
+  - `dismiss(restoringFocus:)` executes in strict latency order: snapshot `shouldRestore`/target window/target application -> detach `panel.delegate = nil` -> `panel.orderOut(nil)` -> restore focus (`targetWindow.makeKey()` or `NSApp.yieldActivation(to:)` + `activate`) -> **after** the panel is invisible and focus is handed back, tear down `panel.contentView = nil`, `panel.close()`, reset selection state only for changed fields, and clear full-resolution `previews` (`ClipboardImageCache.clearPreviews()`, retaining the bounded 64 px `thumbnails` cache up to 120 entries).
+  - `ClipboardImageCache` keeps separate `NSCache` tiers (`thumbnails`: 64 px max pixel size via `CGImageSourceCreateThumbnailAtIndex`, `countLimit = 120`, retained across panel hides; `previews`: full-resolution `NSImage` for the active right preview pane only, `countLimit = 16`, cleared on dismiss). List rows must call `thumbnail(for:)`, never full-res `image(for:)`.
 
 ## Validation and error matrix
 
@@ -41,23 +46,53 @@ Applies to the native menu entry, Alfred-style split-pane search panel (`Clipboa
 | Transaction or delete fails | Keep last-good history and report failure. |
 | Process exits during a confirmed disk reset | Recover under the private directory lock. A pending reset restores the original files. A committed reset keeps the verified replacement and completes cleanup. Preserve conflicting or unrecognized files and report storage unavailable. |
 | Break overlay, service/port stop or Ports settings recovery confirmation | Defer picker presentation and close a showing picker. |
+| Copy via `↩` / `⌘C` / `⌘1`–`⌘9` / double-click succeeds | Dismiss synchronously on the same event turn (`animationBehavior = .none`), order out and yield activation back to the previous app before tearing down `contentView`/caches, and post VoiceOver announcement `"已复制"`. |
+| Copy fails (expired item, busy store, or pasteboard write failure) | Keep panel open and surface `model.operationStatus` error in `actionRow` without dismissing. |
 
 ## Good, base and bad cases
 
-- Good. After opt-in and a later text or image copy (PNG/TIFF/JPEG), the user can filter (`全部`/`文本`/`图片`), search, inspect the split-pane preview, and restore via `↩`/`⌘C` or `⌘1`–`⌘9`. The app drops its own marked write and continues tracking later external copies.
+- Good. After opt-in and a later text or image copy (PNG/TIFF/JPEG), the user can filter (`全部`/`文本`/`图片`), search, inspect the split-pane preview, and restore via `↩`/`⌘C` or `⌘1`–`⌘9` with immediate zero-fade panel dismissal and focus handback so `⌘V` lands without lag. The app drops its own marked write and continues tracking later external copies.
 - Base. The feature starts disabled (`captureImages` defaults `true` once capture is opted in) and offers menu access and settings.
-- Bad. Reading clipboard payload on every timer tick, capturing Finder `public.file-url` + `public.tiff` file icons as images, migrating an unknown SQLite schema in place, or using the occupied production session as a test fixture.
+- Bad. Reading clipboard payload on every timer tick, capturing Finder `public.file-url` + `public.tiff` file icons as images, migrating an unknown SQLite schema in place, sleeping (e.g. 350 ms) or forcing a full disabled-row SwiftUI re-render before dismissing the picker on `↩`, decoding full-resolution Retina PNGs for 28×22 list thumbnails, or using the occupied production session as a test fixture.
 
 ## Required checks
 
 - Core tests cover `captureKind` text/image classification and filtering (including Finder `public.file-url` + `public.tiff`, RTFD, PDF, concealed/transient and password-manager exclusions), exact text bytes, image validation (`permitsImage`), image dedup/pin/`displayTitle`/`searchableText`/kind filter, separate text (500 regular / 8 MiB) and image (100 regular / 64 MiB) plus 50-pinned retention/capacity bounds, SQLite `v1 -> v2` in-transaction migration preserving v1 text rows, fail-closed rejection of unknown schema versions (e.g. `9`) and extra schema objects, mode transitions, deletion rollback and unsupported files.
 - Disk reset fixtures cover partial moves, replacement installation before and after the commit marker, and ambiguous staging that must preserve original bytes.
 - The isolated sampler drives image capture/normalization (`public.png`/`public.tiff`/`public.jpeg` within the 32 MiB raw read limit), image dedup, `public.png` + `restoreMarkerType` (`currentHostOnly`) restore, Finder `public.file-url` + `public.tiff` exclusion, permissions, source and ownership races, no-op sampling, disable and hotkey conflict.
-- The native settings/panel harness exercises the split-pane `ClipboardHistoryPanel` with a named board, `全部`/`文本`/`图片` filter, live aspect-fit image / full text preview and metadata footer, and window-local key events including `⌘1`–`⌘9` quick copy.
+- The native settings/panel harness (`NativeSettingsHarness.swift`) exercises the split-pane `ClipboardHistoryPanel` with a named board, `全部`/`文本`/`图片` filter, live aspect-fit image / full text preview and metadata footer, asserts `panel.animationBehavior == .none`, and asserts **synchronous immediate dismissal** (`presenter.window == nil || presenter.window?.isVisible != true` immediately after `window.sendEvent` returns, with zero wait loop required) for text `↩`, image `↩`, and `⌘1` quick copy.
 - Real global shortcut, permission prompts, macOS 14 hardware and retained-panel CPU checks need separate evidence.
 
 ## Wrong and correct
 
+### Pasteboard snapshot binding
+
 Wrong. After inspecting one eligible item, fetch the board's first item again to read its text or image data, or treat any `public.tiff` item as an image without checking `public.file-url`.
 
 Correct. Retain the eligible item snapshot, validate `captureKind(..., captureImages:)` (rejecting `public.file-url`, RTFD, PDF and concealed/transient markers), bound raw image reads at 32 MiB before PNG normalization, validate the surrounding change count, and drop the payload if the board changes.
+
+### Panel copy-dismiss latency & thumbnail decoding
+
+Wrong. Show a pre-close `@Published` `didCopy = true` banner (disabling every row and triggering a full SwiftUI re-render), sleep 350 ms in a `Task` before closing, leave `animationBehavior` at `.default`, clear caches and call `panel.close()` before yielding focus back to the previous app, and call full-resolution `NSImage(data:)` for list thumbnails:
+
+```swift
+// Wrong: ~500ms+ perceived stall before user can Cmd+V
+selection.didCopy = true
+copyFeedbackTask = Task { [weak self] in
+  try? await Task.sleep(for: .milliseconds(350))
+  self?.dismiss(restoringFocus: true) // clears cache & closes window before yielding focus
+}
+```
+
+Correct. Set `panel.animationBehavior = .none`, dismiss synchronously inside `copySelected()`, call `panel.orderOut(nil)` and restore focus to the previous window/application **before** tearing down `contentView`/closing/clearing `previews`, and decode list thumbnails via `CGImageSourceCreateThumbnailAtIndex` (64 px):
+
+```swift
+// Correct: zero artificial delay, instant orderOut + focus handback, teardown afterwards
+private func copySelected() {
+  guard let id = selection.id,
+    results.contains(where: { $0.id == id }), model.copy(id: id)
+  else { return }
+  dismiss(restoringFocus: true) // orderOut(nil) -> yieldActivation/activate -> close & clearPreviews()
+  NSAccessibility.post(...)
+}
+```
