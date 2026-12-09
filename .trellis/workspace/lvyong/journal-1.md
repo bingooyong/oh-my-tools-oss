@@ -621,3 +621,46 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 ### Status
 
 [OK] **Completed**
+
+## Session 19: MacDevPilot 剪贴板主线程解码治理与重装
+
+**Date**: 2026-12-09
+**Task**: Active task: .trellis/tasks/12-02-devpilot-clipboard（已归档，续作）
+**Package**: mac-devpilot
+**Branch**: main
+
+### Summary
+
+清理了上一轮遗留的 Orca 编排记录（两个 stopped dispatch 的任务置为 completed，六个任务全部收敛），随后定位并治理了剪贴板链路上的主线程图片解码卡顿：采集阶段把 ImageIO 解码与 PNG 重编码搬离主线程，面板阶段把行缩略图与右侧大图预览也搬离主线程，重新打包安装到 `/Applications` 并在生产安装上完成实测。
+
+### Implementation
+
+- `ClipboardImagePayload` 把「原始字节」与「已规范化的 PNG」区分开，采集链路只在主线程读取原始字节，`ClipboardImageNormalizer.normalize` 在 detached task 上解码与重编码，回主线程前重新校验采样代次、change count 与读权限。
+- `ClipboardImageDecoder.decode` / `decodeThumbnail` 返回 `CGImage`（不可变且 `Sendable`），跨线程只传 `CGImage`，`NSImage` 包装留在主线程；`ClipboardImageCache` 通过 `revision` 计数器触发重绘，行位保留占位避免列表回流，`clearPreviews()` 用代次计数器丢弃面板关闭后才落地的解码。
+- 契约同步写入 `.trellis/spec/mac-devpilot/native/clipboard.md`：新增「Off-main image normalization contract」「Off-main panel decoding contract」以及对应的 Wrong/Correct 对照。
+
+### Testing
+
+- [OK] Core 剪贴板定向 29 tests PASS（`swift test --filter Clipboard`，`-warnings-as-errors`）。
+- [OK] 剪贴板 sampler 夹具 PASS，新增两条断言：原始 1600x1200 TIFF 入库为规范 PNG 且保留源尺寸；主线程心跳在采集期间继续被调度。把规范化改回主线程同步调用后该断言失败（`image capture normalizes off the main actor so the UI keeps scheduling`），证明回归可被捕获。
+- [OK] 原生设置／面板夹具 PASS（`namedClipboardImagePanelCopyAndCloseVerified`、`kindFilterVerified`），截图确认分栏面板行缩略图与右侧大图预览仍正常渲染。
+- [OK] Debug arm64 构建 `** BUILD SUCCEEDED **`，四个改动文件 `swift-format lint --strict` 通过，`git diff --check` 干净。
+- [OK] 实测 5120x2880 TIFF：主线程同步解码 158.1 ms，改为 detached 后主线程最差调度间隔 2.2 ms；3200x1800 PNG 的 `NSImage(data:)` 32.2 ms、绘制再 75.7 ms，同样搬离主线程。
+- [OK] 生产安装实测：`sample` 抓取 8–10 秒窗口内主线程 ImageIO 帧数为 0，解码与 PNG 编码全部落在 `com.apple.root.user-initiated-qos.cooperative` 队列；合成文本与 PNG／TIFF 均在 3 秒内入库，TIFF 归一化为 3200x1800 的规范 PNG。
+- [OK] 安装流程按「校验来源 → 正常退出旧实例 → 原子换包 → 校验摘要与签名 → 启动 → 保留回滚包」执行，回滚包移出 `/Applications` 存放到 `~/Library/Application Support/MacDevPilot/Rollback/`，避免 LaunchServices 索引歧义；10 个 tmux 会话未受影响。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 真实全局热键 ⌘1、通用剪贴板权限提示与撤销、跨 App 焦点、中文输入法候选、VoiceOver、睡眠与锁屏，以及 macOS 14／Intel 实机仍需带辅助功能授权的人工会话验证；本次合成按键无法触发 Carbon 全局热键，但设置界面确认「全局快捷键已启用」且采集状态为「正在记录之后复制的文本与图片」。
+- 超过 32 MiB 的原始图像（未压缩 5120x2880 TIFF 约 59 MB）按既有上限被拒绝，属于设计内行为。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `34011c7` | fix(mac-devpilot): normalize clipboard images off the main thread |
+| `87825dd` | fix(mac-devpilot): decode panel previews off the main thread |
