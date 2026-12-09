@@ -7,7 +7,7 @@ import os
 @MainActor private final class FakePasteboard: ClipboardPasteboard {
   private var count = 0
   private var text: Data?
-  private var image: ClipboardImage?
+  private var imagePayload: ClipboardImagePayload?
   private var marker: Data?
   var permission = ClipboardPermission.allowed
   var metadataResult: ClipboardBoardMetadata?
@@ -28,7 +28,7 @@ import os
   func replace(with value: Data, metadata: ClipboardBoardMetadata? = nil, marker: Data? = nil) {
     count += 1
     text = value
-    image = nil
+    imagePayload = nil
     self.marker = marker
     metadataResult =
       metadata ?? ClipboardBoardMetadata(itemTypes: [["public.utf8-plain-text"]], boardTypes: [])
@@ -39,10 +39,22 @@ import os
   ) {
     count += 1
     text = nil
-    image = value
+    imagePayload = .canonical(value)
     self.marker = marker
     metadataResult =
       metadata ?? ClipboardBoardMetadata(itemTypes: [["public.png"]], boardTypes: [])
+  }
+
+  /// Publishes raw, undecoded image bytes so the capture path has to normalize them itself.
+  func replace(
+    withRawImageData value: Data, metadata: ClipboardBoardMetadata? = nil, marker: Data? = nil
+  ) {
+    count += 1
+    text = nil
+    imagePayload = .raw(value)
+    self.marker = marker
+    metadataResult =
+      metadata ?? ClipboardBoardMetadata(itemTypes: [["public.tiff"]], boardTypes: [])
   }
 
   func snapshot() -> ClipboardBoardSnapshot? {
@@ -50,7 +62,7 @@ import os
     onMetadata?()
     guard !metadataUnavailable, let metadata = metadataResult else { return nil }
     let capturedText = text
-    let capturedImage = image
+    let capturedImagePayload = imagePayload
     let capturedMarker = marker
     return ClipboardBoardSnapshot(
       metadata: metadata,
@@ -59,10 +71,10 @@ import os
         self.onRead?()
         return capturedText
       },
-      readImage: {
+      readImagePayload: {
         self.imageReads += 1
         self.onRead?()
-        return capturedImage
+        return capturedImagePayload
       },
       readRestoreMarker: { capturedMarker })
   }
@@ -136,6 +148,26 @@ private final class FixtureBodyProvider: NSObject, NSPasteboardItemDataProvider 
 
 @MainActor private final class FakeSource {
   var bundleID: String? = "org.example.editor"
+}
+
+/// Counts how often the main actor gets scheduled, so a blocking capture is observable.
+@MainActor private final class MainActorHeartbeat {
+  private(set) var ticks = 0
+  private var task: Task<Void, Never>?
+
+  func start() {
+    task = Task { @MainActor [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(1))
+        self?.ticks += 1
+      }
+    }
+  }
+
+  func stop() {
+    task?.cancel()
+    task = nil
+  }
 }
 
 private struct AssertionFailure: Error {
@@ -645,6 +677,34 @@ private struct AssertionFailure: Error {
         && imageController.entries.first?.id == capturedImageEntry.id
         && imageController.entries.first?.copiedAt == originalImageCopiedAt.addingTimeInterval(15),
       "duplicate image copy updates copiedAt without duplicating the entry")
+
+    guard
+      let rawFixture = makeSyntheticImageData(
+        width: 1600, height: 1200, red: 12, green: 200, blue: 96)
+    else { throw AssertionFailure(label: "large raw image fixture encoded") }
+    let heartbeat = MainActorHeartbeat()
+    heartbeat.start()
+    defer { heartbeat.stop() }
+    let ticksBeforeRawCapture = heartbeat.ticks
+    imageBoard.replace(
+      withRawImageData: rawFixture.tiff,
+      metadata: ClipboardBoardMetadata(itemTypes: [["public.tiff"]], boardTypes: []))
+    await imageController.pollNow()
+    let ticksDuringRawCapture = heartbeat.ticks - ticksBeforeRawCapture
+    guard
+      let rawCapturedEntry = imageController.entries.first(where: {
+        $0.image?.pixelWidth == 1600
+      }),
+      let rawCapturedImage = rawCapturedEntry.image
+    else { throw AssertionFailure(label: "raw TIFF capture stores a normalized image entry") }
+    try check(
+      rawCapturedEntry.kind == .image && rawCapturedImage.pixelHeight == 1200
+        && rawCapturedImage.pngData.prefix(8).elementsEqual(
+          [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
+      "raw TIFF capture normalizes to canonical PNG with the source dimensions")
+    try check(
+      ticksDuringRawCapture >= 3,
+      "image capture normalizes off the main actor so the UI keeps scheduling")
 
     let realImageBoard = NSPasteboard.withUniqueName()
     defer { realImageBoard.releaseGlobally() }

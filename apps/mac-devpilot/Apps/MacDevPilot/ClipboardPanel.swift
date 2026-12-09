@@ -293,10 +293,34 @@ private final class ClipboardPanelSelection: ObservableObject {
   }
 }
 
+/// Renders a small row thumbnail from canonical PNG bytes.
+///
+/// Decoding a 5K screenshot blocks the caller for 65-140 ms, so the decode runs on a background
+/// executor and only Sendable bytes cross back to the main thread.
+private enum ClipboardThumbnailDecoder {
+  static func thumbnailPNGData(from pngData: Data) -> Data? {
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: 64,
+    ]
+    guard let source = CGImageSourceCreateWithData(pngData as CFData, nil),
+      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    else { return nil }
+    let bitmap = NSBitmapImageRep(cgImage: thumbnail)
+    return bitmap.representation(using: .png, properties: [:])
+  }
+}
+
 @MainActor
-private final class ClipboardImageCache {
+private final class ClipboardImageCache: ObservableObject {
   private let previews = NSCache<NSUUID, NSImage>()
   private let thumbnails = NSCache<NSUUID, NSImage>()
+  private var pendingThumbnails: [NSUUID: Task<Data?, Never>] = [:]
+  private var undecodableThumbnails: Set<NSUUID> = []
+
+  /// Bumped when a thumbnail lands so the rows redraw with the finished image.
+  @Published private var revision = 0
 
   init(previewLimit: Int = 16, thumbnailLimit: Int = 120) {
     previews.countLimit = previewLimit
@@ -315,26 +339,42 @@ private final class ClipboardImageCache {
     return decoded
   }
 
+  /// Returns the row thumbnail and starts an off-main decode when the bytes are not cached.
   func thumbnail(for entry: ClipboardEntry) -> NSImage? {
     guard let clipboardImage = entry.image else { return nil }
     let key = entry.id as NSUUID
     if let cached = thumbnails.object(forKey: key) {
       return cached
     }
-    let options: [CFString: Any] = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: 64,
-    ]
-    if let source = CGImageSourceCreateWithData(clipboardImage.pngData as CFData, nil),
-      let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    {
-      let thumb = NSImage(
-        cgImage: cgThumb, size: NSSize(width: cgThumb.width, height: cgThumb.height))
-      thumbnails.setObject(thumb, forKey: key)
-      return thumb
+    guard !undecodableThumbnails.contains(key) else { return image(for: entry) }
+    decodeThumbnail(for: entry, key: key, pngData: clipboardImage.pngData)
+    return nil
+  }
+
+  /// Decodes on a background executor and publishes the finished thumbnail on the main thread.
+  private func decodeThumbnail(for entry: ClipboardEntry, key: NSUUID, pngData: Data) {
+    guard pendingThumbnails[key] == nil else { return }
+    let task = Task.detached(priority: .userInitiated) {
+      ClipboardThumbnailDecoder.thumbnailPNGData(from: pngData)
     }
-    return image(for: entry)
+    pendingThumbnails[key] = task
+    Task { @MainActor [weak self] in
+      let data = await task.value
+      guard let self else { return }
+      self.pendingThumbnails[key] = nil
+      if let data, let thumbnail = NSImage(data: data) {
+        self.thumbnails.setObject(thumbnail, forKey: key)
+        self.revision &+= 1
+        return
+      }
+      // Fall back to the full image, matching the previous synchronous behaviour.
+      if let fallback = self.image(for: entry) {
+        self.thumbnails.setObject(fallback, forKey: key)
+        self.revision &+= 1
+      } else {
+        self.undecodableThumbnails.insert(key)
+      }
+    }
   }
 
   func clearPreviews() {
@@ -412,7 +452,7 @@ private enum ClipboardKindFilter: Hashable, CaseIterable {
 private struct ClipboardHistoryView: View {
   @ObservedObject var model: ClipboardController
   @ObservedObject var selection: ClipboardPanelSelection
-  let imageCache: ClipboardImageCache
+  @ObservedObject var imageCache: ClipboardImageCache
   let appCache: ClipboardAppMetadataCache
   let onCopy: () -> Void
   let onFilterChanged: () -> Void
@@ -612,17 +652,7 @@ private struct ClipboardHistoryView: View {
 
   private func imageRowSummary(for entry: ClipboardEntry) -> some View {
     HStack(alignment: .center, spacing: 7) {
-      if let thumbnail = imageCache.thumbnail(for: entry) {
-        Image(nsImage: thumbnail)
-          .resizable()
-          .interpolation(.medium)
-          .aspectRatio(contentMode: .fill)
-          .frame(width: 28, height: 22)
-          .clipShape(RoundedRectangle(cornerRadius: 4))
-          .overlay(
-            RoundedRectangle(cornerRadius: 4)
-              .stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
-      }
+      rowThumbnail(for: entry)
       VStack(alignment: .leading, spacing: 2) {
         Text(verbatim: entry.displayTitle)
           .font(.system(size: 12, weight: .medium))
@@ -630,6 +660,24 @@ private struct ClipboardHistoryView: View {
           .foregroundStyle(.primary)
         rowMetadataSubtitle(for: entry)
       }
+    }
+  }
+
+  /// Keeps the thumbnail slot reserved so the row does not reflow when the decode lands.
+  @ViewBuilder
+  private func rowThumbnail(for entry: ClipboardEntry) -> some View {
+    if let thumbnail = imageCache.thumbnail(for: entry) {
+      Image(nsImage: thumbnail)
+        .resizable()
+        .interpolation(.medium)
+        .aspectRatio(contentMode: .fill)
+        .frame(width: 28, height: 22)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .overlay(
+          RoundedRectangle(cornerRadius: 4)
+            .stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
+    } else {
+      Color.clear.frame(width: 28, height: 22)
     }
   }
 

@@ -13,21 +13,29 @@ struct ClipboardBoardMetadata: Equatable {
   var boardTypes: [String]
 }
 
+/// Raw clipboard image bytes, kept undecoded so the expensive decode can run off the main thread.
+enum ClipboardImagePayload: Sendable {
+  /// Bytes already normalized to canonical PNG.
+  case canonical(ClipboardImage)
+  /// Bytes in an arbitrary image format copied from the pasteboard.
+  case raw(Data)
+}
+
 @MainActor struct ClipboardBoardSnapshot {
   let metadata: ClipboardBoardMetadata
   let readText: () -> Data?
-  let readImage: () -> ClipboardImage?
+  let readImagePayload: () -> ClipboardImagePayload?
   let readRestoreMarker: () -> Data?
 
   init(
     metadata: ClipboardBoardMetadata,
     readText: @escaping () -> Data?,
-    readImage: @escaping () -> ClipboardImage? = { nil },
+    readImagePayload: @escaping () -> ClipboardImagePayload? = { nil },
     readRestoreMarker: @escaping () -> Data?
   ) {
     self.metadata = metadata
     self.readText = readText
-    self.readImage = readImage
+    self.readImagePayload = readImagePayload
     self.readRestoreMarker = readRestoreMarker
   }
 }
@@ -83,7 +91,7 @@ extension ClipboardPasteboard {
     return ClipboardBoardSnapshot(
       metadata: metadata,
       readText: { item?.data(forType: .string) },
-      readImage: { item.flatMap(Self.extractImage(from:)) },
+      readImagePayload: { item.flatMap(Self.imagePayload(from:)) },
       readRestoreMarker: { item?.data(forType: Self.restoreMarkerType) })
   }
 
@@ -120,13 +128,29 @@ extension ClipboardPasteboard {
     return types.first { UTType($0.rawValue)?.conforms(to: .image) == true }
   }
 
-  private static func extractImage(from item: NSPasteboardItem) -> ClipboardImage? {
+  private static func imagePayload(from item: NSPasteboardItem) -> ClipboardImagePayload? {
     guard let type = selectImageType(from: item.types),
       let rawData = item.data(forType: type),
       !rawData.isEmpty,
       rawData.count <= ClipboardCapturePolicy.maximumRawImageBytes
     else { return nil }
+    return .raw(rawData)
+  }
+}
 
+/// Turns raw clipboard image bytes into canonical PNG.
+///
+/// Decoding and PNG re-encoding cost 30-130 ms for a 5K screenshot, so the work runs on a
+/// background executor and only the finished bytes cross back to the main thread.
+enum ClipboardImageNormalizer {
+  static func normalize(_ payload: ClipboardImagePayload) -> ClipboardImage? {
+    switch payload {
+    case .canonical(let image): return image
+    case .raw(let rawData): return decode(rawData)
+    }
+  }
+
+  private static func decode(_ rawData: Data) -> ClipboardImage? {
     let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
     guard
       let source = CGImageSourceCreateWithData(rawData as CFData, sourceOptions as CFDictionary),

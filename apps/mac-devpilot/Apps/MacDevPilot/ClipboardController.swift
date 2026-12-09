@@ -622,7 +622,15 @@ struct ClipboardOperationStatus: Equatable {
       }
 
     case .image:
-      let image = snapshot.readImage()
+      let payload = snapshot.readImagePayload()
+      guard isCurrentSample(sampleGeneration, count: count) else { return }
+      guard permissionStillPermitsRead(startingFrom: permission) else {
+        stopAfterReadFailure()
+        return
+      }
+      guard let payload else { return }
+      // Decoding a large screenshot on the main thread would stall the UI for 30-130 ms.
+      let image = await Self.normalizeImage(payload)
       guard isCurrentSample(sampleGeneration, count: count) else { return }
       guard permissionStillPermitsRead(startingFrom: permission) else {
         stopAfterReadFailure()
@@ -654,6 +662,20 @@ struct ClipboardOperationStatus: Equatable {
         guard running, generation == sampleGeneration, !(error is CancellationError) else { return }
         handleHistoryError(error)
       }
+    }
+  }
+
+  /// Normalizes clipboard image bytes on a background executor so the main actor stays responsive.
+  nonisolated private static func normalizeImage(
+    _ payload: ClipboardImagePayload
+  ) async -> ClipboardImage? {
+    let task = Task.detached(priority: .userInitiated) {
+      ClipboardImageNormalizer.normalize(payload)
+    }
+    return await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
     }
   }
 
