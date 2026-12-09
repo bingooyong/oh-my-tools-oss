@@ -293,22 +293,33 @@ private final class ClipboardPanelSelection: ObservableObject {
   }
 }
 
-/// Renders a small row thumbnail from canonical PNG bytes.
+/// Decodes clipboard image bytes away from the main thread.
 ///
-/// Decoding a 5K screenshot blocks the caller for 65-140 ms, so the decode runs on a background
-/// executor and only Sendable bytes cross back to the main thread.
-private enum ClipboardThumbnailDecoder {
-  static func thumbnailPNGData(from pngData: Data) -> Data? {
+/// Decoding a 5K screenshot blocks the caller for 65-140 ms, so both decodes run on a background
+/// executor. `CGImage` is immutable and `Sendable`, so the decoded image can cross the thread
+/// boundary and only the `NSImage` wrapper is built on the main actor.
+private enum ClipboardImageDecoder {
+  /// Decodes the full-size image for the right-hand preview pane.
+  static func decode(pngData: Data) -> CGImage? {
+    let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+    guard let source = CGImageSourceCreateWithData(pngData as CFData, nil),
+      CGImageSourceGetCount(source) > 0,
+      let image = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+    else { return nil }
+    return image
+  }
+
+  /// Decodes a scaled-down row thumbnail without decoding the full-size image.
+  static func decodeThumbnail(pngData: Data, maxPixelSize: Int) -> CGImage? {
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: 64,
+      kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
     ]
     guard let source = CGImageSourceCreateWithData(pngData as CFData, nil),
       let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     else { return nil }
-    let bitmap = NSBitmapImageRep(cgImage: thumbnail)
-    return bitmap.representation(using: .png, properties: [:])
+    return thumbnail
   }
 }
 
@@ -316,27 +327,30 @@ private enum ClipboardThumbnailDecoder {
 private final class ClipboardImageCache: ObservableObject {
   private let previews = NSCache<NSUUID, NSImage>()
   private let thumbnails = NSCache<NSUUID, NSImage>()
-  private var pendingThumbnails: [NSUUID: Task<Data?, Never>] = [:]
+  private var pendingThumbnails: [NSUUID: Task<CGImage?, Never>] = [:]
+  private var pendingPreviews: [NSUUID: Task<CGImage?, Never>] = [:]
   private var undecodableThumbnails: Set<NSUUID> = []
 
-  /// Bumped when a thumbnail lands so the rows redraw with the finished image.
+  /// Bumped when a decoded image lands so the rows and the preview pane redraw.
   @Published private var revision = 0
+
+  /// Invalidates in-flight preview decodes so a dismissed panel does not repopulate the cache.
+  private var previewGeneration = 0
 
   init(previewLimit: Int = 16, thumbnailLimit: Int = 120) {
     previews.countLimit = previewLimit
     thumbnails.countLimit = thumbnailLimit
   }
 
+  /// Returns the full-size preview, decoding it on a background executor on a cache miss.
   func image(for entry: ClipboardEntry) -> NSImage? {
     guard let clipboardImage = entry.image else { return nil }
     let key = entry.id as NSUUID
     if let cached = previews.object(forKey: key) {
       return cached
     }
-    guard let decoded = NSImage(data: clipboardImage.pngData) else { return nil }
-    decoded.size = NSSize(width: clipboardImage.pixelWidth, height: clipboardImage.pixelHeight)
-    previews.setObject(decoded, forKey: key)
-    return decoded
+    decodePreview(for: entry, key: key, pngData: clipboardImage.pngData)
+    return nil
   }
 
   /// Returns the row thumbnail and starts an off-main decode when the bytes are not cached.
@@ -346,38 +360,62 @@ private final class ClipboardImageCache: ObservableObject {
     if let cached = thumbnails.object(forKey: key) {
       return cached
     }
-    guard !undecodableThumbnails.contains(key) else { return image(for: entry) }
+    guard !undecodableThumbnails.contains(key) else { return nil }
     decodeThumbnail(for: entry, key: key, pngData: clipboardImage.pngData)
     return nil
+  }
+
+  /// Decodes the full-size image on a background executor and publishes it on the main thread.
+  private func decodePreview(for entry: ClipboardEntry, key: NSUUID, pngData: Data) {
+    guard pendingPreviews[key] == nil else { return }
+    let generation = previewGeneration
+    let task = Task.detached(priority: .userInitiated) {
+      ClipboardImageDecoder.decode(pngData: pngData)
+    }
+    pendingPreviews[key] = task
+    Task { @MainActor [weak self] in
+      let decoded = await task.value
+      guard let self else { return }
+      self.pendingPreviews[key] = nil
+      guard generation == self.previewGeneration, let decoded else { return }
+      let preview = NSImage(
+        cgImage: decoded, size: NSSize(width: decoded.width, height: decoded.height))
+      self.previews.setObject(preview, forKey: key)
+      // A row whose thumbnail could not be decoded falls back to the full image.
+      if self.undecodableThumbnails.contains(key), self.thumbnails.object(forKey: key) == nil {
+        self.thumbnails.setObject(preview, forKey: key)
+      }
+      self.revision &+= 1
+    }
   }
 
   /// Decodes on a background executor and publishes the finished thumbnail on the main thread.
   private func decodeThumbnail(for entry: ClipboardEntry, key: NSUUID, pngData: Data) {
     guard pendingThumbnails[key] == nil else { return }
     let task = Task.detached(priority: .userInitiated) {
-      ClipboardThumbnailDecoder.thumbnailPNGData(from: pngData)
+      ClipboardImageDecoder.decodeThumbnail(pngData: pngData, maxPixelSize: 64)
     }
     pendingThumbnails[key] = task
     Task { @MainActor [weak self] in
-      let data = await task.value
+      let decoded = await task.value
       guard let self else { return }
       self.pendingThumbnails[key] = nil
-      if let data, let thumbnail = NSImage(data: data) {
-        self.thumbnails.setObject(thumbnail, forKey: key)
+      guard let decoded else {
+        // Fall back to the full image, matching the previous synchronous behaviour.
+        self.undecodableThumbnails.insert(key)
+        self.decodePreview(for: entry, key: key, pngData: pngData)
         self.revision &+= 1
         return
       }
-      // Fall back to the full image, matching the previous synchronous behaviour.
-      if let fallback = self.image(for: entry) {
-        self.thumbnails.setObject(fallback, forKey: key)
-        self.revision &+= 1
-      } else {
-        self.undecodableThumbnails.insert(key)
-      }
+      let thumbnail = NSImage(
+        cgImage: decoded, size: NSSize(width: decoded.width, height: decoded.height))
+      self.thumbnails.setObject(thumbnail, forKey: key)
+      self.revision &+= 1
     }
   }
 
   func clearPreviews() {
+    previewGeneration &+= 1
     previews.removeAllObjects()
   }
 }
