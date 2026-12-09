@@ -14,6 +14,7 @@ Applies to the native menu entry, Alfred-style split-pane search panel (`Clipboa
 - `ClipboardHistoryRepository` serializes mutations (`record(text:sourceBundleID:)`, `record(image:sourceBundleID:)`, `list(query:pinnedOnly:kind:)`) and persistence.
 - `ClipboardEntry` carries stable `id`, `kind: ClipboardEntryKind` (`.text` | `.image`), `text`, optional `image: ClipboardImage?`, `copiedAt`, optional `sourceBundleID`, `isPinned`, `isPersisted`, domain-separated SHA-256 `contentHashHex` (`"text:"` / `"image:"` prefix), Alfred-style `displayTitle` (text body for `.text`; `Image: W×H (size)` for `.image`), and `searchableText` (text body for `.text`; `"\(displayTitle) 图片 image png \(sourceBundleID ?? "")"` for `.image`).
 - `ClipboardImage` holds canonical `pngData` (up to 10 MiB), `pixelWidth`, `pixelHeight` (1–16384, <= 64M pixels) and 64-character hex `sha256Hex`.
+- `ClipboardImageDecoder` (app layer) exposes `decode(pngData:) -> CGImage?` for the right-hand preview and `decodeThumbnail(pngData:maxPixelSize:) -> CGImage?` for the 64 px row thumbnail. `CGImage` is immutable and `Sendable`, so the decoded image crosses the thread boundary and only the `NSImage` wrapper is built on the main actor. `ClipboardImageCache` publishes a `revision` counter so the SwiftUI rows and preview pane redraw when a decode lands; a cache hit never decodes.
 - `ClipboardImagePayload` is the `Sendable` hand-off between the main-actor pasteboard read and the off-thread normalizer: `.canonical(ClipboardImage)` for already-normalized bytes, `.raw(Data)` for undecoded pasteboard bytes. `ClipboardImageNormalizer.normalize(_:)` turns either form into a `ClipboardImage` and touches no actor state, so it may run on any executor. `ClipboardBoardSnapshot` exposes `readImagePayload()` (not `readImage()`); only the payload crosses the thread boundary, never an `NSImage`.
 - Preferences use `devpilot.clipboard.preferences.v1` (payload version 1) and add `captureImages` (default `true`, backward-compatible decode when absent in existing v1 payloads).
 - The private `Clipboard` directory stores optional SQLite `history.sqlite3`, `application_id = 0x44504342`, `user_version = 2` (upgraded in-transaction from `user_version = 1` while preserving existing v1 text entries, `id`, `copied_at`, `source`, `pinned` and computed `content_hash`). Schema v2 `clipboard_entry` (`STRICT`) stores `(id, kind, content_hash, body, pixel_width, pixel_height, copied_at, source, pinned)` with `length(content_hash) = 64`, `length(body) BETWEEN 1 AND 10485760`, and `pixel_width`/`pixel_height` in `0...16384` (`0` for text). Unknown `user_version` (such as `9`), mismatched `application_id`, or unrecognized/extra schema objects fail closed with `.unsupportedSchema` without modifying the file. Directory and files require current ownership and restricted permissions (`0700` and `0600`).
@@ -22,6 +23,7 @@ Applies to the native menu entry, Alfred-style split-pane search panel (`Clipboa
 
 - Capture, disk persistence and the global shortcut each default off; `captureImages` defaults on (`true`). On enabling or resuming, establish a new change-count baseline. Unchanged versions never read text/image payload, write history, or publish an unchanged UI snapshot. During shutdown cancel sampler and hotkey work and synchronously close the panel.
 - Read a single eligible item. Evaluate protected, transient, external file (`public.file-url` and promised files), RTFD, PDF, `captureKind(..., captureImages:)` and known excluded application candidates before requesting payload. When `captureImages` is off, any image representation on the item or pasteboard is rejected. Foreground candidates provide best-effort attribution. Heuristics are incomplete. Keep source content, search text, image bytes and content hashes out of logs. AppKit may return more than the 64 KiB text adoption limit; raw pasteboard image data is bounded by the 32 MiB `maximumRawImageBytes` read limit before decode and normalized to canonical PNG from `public.png`, `public.tiff`, `public.jpeg` (or other supported `.image` UTTypes).
+- **Off-main panel decoding contract**: the right-hand preview and the 64 px row thumbnail must not be decoded on the main actor. `NSImage(data:)` costs ~32 ms plus ~76 ms at draw time for a 3200x1800 PNG. Both decodes run on a detached task and publish through `ClipboardImageCache.revision`; the view keeps the row slot reserved so the list does not reflow when the bytes land. `clearPreviews()` bumps a generation counter so a decode that finishes after the panel is dismissed does not repopulate the preview cache.
 - **Off-main image normalization contract**: decoding a pasteboard image and re-encoding it as canonical PNG costs ~158 ms for a 5120x2880 TIFF, so it must not run on the main actor. `ClipboardController.pollNow()` reads only the raw bytes on the main actor, then awaits `ClipboardImageNormalizer.normalize(...)` on a detached task (`Task.detached(priority: .userInitiated)`) that is cancelled together with the sampler. After the await, re-validate the sample generation, change count and read permission before storing; a board change during normalization drops the payload instead of storing a stale image. Only `ClipboardImage` (a `Sendable` value) crosses back to the main actor.
 - Classification precedence is fixed and asserted by Core tests: an item that carries an image representation is stored as one image entry even when it also carries `public.utf8-plain-text`; a copy therefore yields exactly one entry, and the text flavour of a mixed text-plus-image copy is not recorded separately. Changing this precedence requires updating `metadataAndTextPrivacyRules` in the Core suite and this contract together.
 - Restore text (`public.utf8-plain-text` / `.string`) or image (`public.png`) with a single `NSPasteboardItem` and self-write `restoreMarkerType` (`com.macdevpilot.clipboard.restore`) via `currentHostOnly`. Verify the write and identify it by exact change count and matching token. A subsequent external change is eligible for sampling. The user pastes with the normal system command.
@@ -95,6 +97,30 @@ case .image:
   guard isCurrentSample(sampleGeneration, count: count) else { return }
   guard permissionStillPermitsRead(startingFrom: permission) else { stopAfterReadFailure(); return }
   guard let image else { return }
+```
+
+### Off-main panel decoding
+
+Wrong. Build the row thumbnail or the full-size preview on the main actor because the cache lookup happens there anyway:
+
+```swift
+// Wrong: ~32 ms to build NSImage plus ~76 ms at draw time, on the main actor
+func image(for entry: ClipboardEntry) -> NSImage? {
+  guard let decoded = NSImage(data: entry.image?.pngData) else { return nil }
+  previews.setObject(decoded, forKey: key)
+  return decoded
+}
+```
+
+Correct. Look the cache up on the main actor, decode on a detached task, and publish through an observed revision counter:
+
+```swift
+// Correct: the main actor only wraps an already-decoded CGImage
+func image(for entry: ClipboardEntry) -> NSImage? {
+  if let cached = previews.object(forKey: key) { return cached }
+  decodePreview(for: entry, key: key, pngData: entry.image!.pngData)
+  return nil
+}
 ```
 
 ### Panel copy-dismiss latency & thumbnail decoding
