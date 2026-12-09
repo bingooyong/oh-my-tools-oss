@@ -14,6 +14,7 @@ Applies to the native menu entry, Alfred-style split-pane search panel (`Clipboa
 - `ClipboardHistoryRepository` serializes mutations (`record(text:sourceBundleID:)`, `record(image:sourceBundleID:)`, `list(query:pinnedOnly:kind:)`) and persistence.
 - `ClipboardEntry` carries stable `id`, `kind: ClipboardEntryKind` (`.text` | `.image`), `text`, optional `image: ClipboardImage?`, `copiedAt`, optional `sourceBundleID`, `isPinned`, `isPersisted`, domain-separated SHA-256 `contentHashHex` (`"text:"` / `"image:"` prefix), Alfred-style `displayTitle` (text body for `.text`; `Image: W×H (size)` for `.image`), and `searchableText` (text body for `.text`; `"\(displayTitle) 图片 image png \(sourceBundleID ?? "")"` for `.image`).
 - `ClipboardImage` holds canonical `pngData` (up to 10 MiB), `pixelWidth`, `pixelHeight` (1–16384, <= 64M pixels) and 64-character hex `sha256Hex`.
+- `ClipboardImagePayload` is the `Sendable` hand-off between the main-actor pasteboard read and the off-thread normalizer: `.canonical(ClipboardImage)` for already-normalized bytes, `.raw(Data)` for undecoded pasteboard bytes. `ClipboardImageNormalizer.normalize(_:)` turns either form into a `ClipboardImage` and touches no actor state, so it may run on any executor. `ClipboardBoardSnapshot` exposes `readImagePayload()` (not `readImage()`); only the payload crosses the thread boundary, never an `NSImage`.
 - Preferences use `devpilot.clipboard.preferences.v1` (payload version 1) and add `captureImages` (default `true`, backward-compatible decode when absent in existing v1 payloads).
 - The private `Clipboard` directory stores optional SQLite `history.sqlite3`, `application_id = 0x44504342`, `user_version = 2` (upgraded in-transaction from `user_version = 1` while preserving existing v1 text entries, `id`, `copied_at`, `source`, `pinned` and computed `content_hash`). Schema v2 `clipboard_entry` (`STRICT`) stores `(id, kind, content_hash, body, pixel_width, pixel_height, copied_at, source, pinned)` with `length(content_hash) = 64`, `length(body) BETWEEN 1 AND 10485760`, and `pixel_width`/`pixel_height` in `0...16384` (`0` for text). Unknown `user_version` (such as `9`), mismatched `application_id`, or unrecognized/extra schema objects fail closed with `.unsupportedSchema` without modifying the file. Directory and files require current ownership and restricted permissions (`0700` and `0600`).
 
@@ -21,6 +22,7 @@ Applies to the native menu entry, Alfred-style split-pane search panel (`Clipboa
 
 - Capture, disk persistence and the global shortcut each default off; `captureImages` defaults on (`true`). On enabling or resuming, establish a new change-count baseline. Unchanged versions never read text/image payload, write history, or publish an unchanged UI snapshot. During shutdown cancel sampler and hotkey work and synchronously close the panel.
 - Read a single eligible item. Evaluate protected, transient, external file (`public.file-url` and promised files), RTFD, PDF, `captureKind(..., captureImages:)` and known excluded application candidates before requesting payload. When `captureImages` is off, any image representation on the item or pasteboard is rejected. Foreground candidates provide best-effort attribution. Heuristics are incomplete. Keep source content, search text, image bytes and content hashes out of logs. AppKit may return more than the 64 KiB text adoption limit; raw pasteboard image data is bounded by the 32 MiB `maximumRawImageBytes` read limit before decode and normalized to canonical PNG from `public.png`, `public.tiff`, `public.jpeg` (or other supported `.image` UTTypes).
+- **Off-main image normalization contract**: decoding a pasteboard image and re-encoding it as canonical PNG costs ~158 ms for a 5120x2880 TIFF, so it must not run on the main actor. `ClipboardController.pollNow()` reads only the raw bytes on the main actor, then awaits `ClipboardImageNormalizer.normalize(...)` on a detached task (`Task.detached(priority: .userInitiated)`) that is cancelled together with the sampler. After the await, re-validate the sample generation, change count and read permission before storing; a board change during normalization drops the payload instead of storing a stale image. Only `ClipboardImage` (a `Sendable` value) crosses back to the main actor.
 - Classification precedence is fixed and asserted by Core tests: an item that carries an image representation is stored as one image entry even when it also carries `public.utf8-plain-text`; a copy therefore yields exactly one entry, and the text flavour of a mixed text-plus-image copy is not recorded separately. Changing this precedence requires updating `metadataAndTextPrivacyRules` in the Core suite and this contract together.
 - Restore text (`public.utf8-plain-text` / `.string`) or image (`public.png`) with a single `NSPasteboardItem` and self-write `restoreMarkerType` (`com.macdevpilot.clipboard.restore`) via `currentHostOnly`. Verify the write and identify it by exact change count and matching token. A subsequent external change is eligible for sampling. The user pastes with the normal system command.
 - Regular capture retention is `24h`/`7d`/`30d`, default `7d`. Budgets are enforced separately by kind: 500 regular entries total and 8 MiB total text, plus up to 100 regular images and 64 MiB total images (evicting oldest regular entries in age order within their budget without evicting the other kind); 50 pinned entries max. Pinned entries do not expire, and pinned image bytes count toward the 64 MiB total image cap. Deduplication matches exact UTF-8 bytes for `.text` and domain-separated SHA-256 `contentHashHex` plus canonical PNG bytes for `.image`, refreshing timestamp/source while preserving `id` and pin state. Initial persistence consent applies to subsequent captures and explicit saves.
@@ -60,6 +62,7 @@ Applies to the native menu entry, Alfred-style split-pane search panel (`Clipboa
 - Core tests cover `captureKind` text/image classification and filtering (including Finder `public.file-url` + `public.tiff`, RTFD, PDF, concealed/transient and password-manager exclusions), exact text bytes, image validation (`permitsImage`), image dedup/pin/`displayTitle`/`searchableText`/kind filter, separate text (500 regular / 8 MiB) and image (100 regular / 64 MiB) plus 50-pinned retention/capacity bounds, SQLite `v1 -> v2` in-transaction migration preserving v1 text rows, fail-closed rejection of unknown schema versions (e.g. `9`) and extra schema objects, mode transitions, deletion rollback and unsupported files.
 - Disk reset fixtures cover partial moves, replacement installation before and after the commit marker, and ambiguous staging that must preserve original bytes.
 - The isolated sampler drives image capture/normalization (`public.png`/`public.tiff`/`public.jpeg` within the 32 MiB raw read limit), image dedup, `public.png` + `restoreMarkerType` (`currentHostOnly`) restore, Finder `public.file-url` + `public.tiff` exclusion, permissions, source and ownership races, no-op sampling, disable and hotkey conflict.
+- The isolated sampler also asserts the off-main contract: a main-actor heartbeat counter must keep ticking while a raw 1600x1200 TIFF is captured and normalized, and the stored entry must be canonical PNG with the source dimensions. Reverting the normalizer to a synchronous main-actor call must fail this check (`image capture normalizes off the main actor so the UI keeps scheduling`).
 - The native settings/panel harness (`NativeSettingsHarness.swift`) exercises the split-pane `ClipboardHistoryPanel` with a named board, `全部`/`文本`/`图片` filter, live aspect-fit image / full text preview and metadata footer, asserts `panel.animationBehavior == .none`, and asserts **synchronous immediate dismissal** (`presenter.window == nil || presenter.window?.isVisible != true` immediately after `window.sendEvent` returns, with zero wait loop required) for text `↩`, image `↩`, and `⌘1` quick copy.
 - Real global shortcut, permission prompts, macOS 14 hardware and retained-panel CPU checks need separate evidence.
 
@@ -70,6 +73,29 @@ Applies to the native menu entry, Alfred-style split-pane search panel (`Clipboa
 Wrong. After inspecting one eligible item, fetch the board's first item again to read its text or image data, or treat any `public.tiff` item as an image without checking `public.file-url`.
 
 Correct. Retain the eligible item snapshot, validate `captureKind(..., captureImages:)` (rejecting `public.file-url`, RTFD, PDF and concealed/transient markers), bound raw image reads at 32 MiB before PNG normalization, validate the surrounding change count, and drop the payload if the board changes.
+
+### Off-main image normalization
+
+Wrong. Normalize clipboard images inline on the main actor, because the pasteboard read already happens there:
+
+```swift
+// Wrong: ~158 ms of main-thread block for a 5120x2880 TIFF; the UI freezes on every copy
+case .image:
+  let image = snapshot.readImage()          // ImageIO decode + PNG re-encode on the main actor
+  try await repository.record(image: image, sourceBundleID: attributedSource)
+```
+
+Correct. Read the raw bytes on the main actor, normalize them on a detached task, and re-validate the sample before storing:
+
+```swift
+// Correct: only bytes cross the thread boundary; the main actor stays responsive
+case .image:
+  let payload = snapshot.readImagePayload()
+  let image = await Self.normalizeImage(payload)   // Task.detached + cancellation handler
+  guard isCurrentSample(sampleGeneration, count: count) else { return }
+  guard permissionStillPermitsRead(startingFrom: permission) else { stopAfterReadFailure(); return }
+  guard let image else { return }
+```
 
 ### Panel copy-dismiss latency & thumbnail decoding
 
