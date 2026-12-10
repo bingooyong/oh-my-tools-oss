@@ -62,3 +62,8 @@ Q-016 按[资源验收方案](../../../docs/oh-my-tools-v2/RESOURCE-ACCEPTANCE.m
 - [ ] 更新本阶段报告、限制与回滚信息；前一门禁未通过时不接受本阶段。
 
 WP13/WP14 不需在本阶段启动，它们仅承担最终 V2.4 汇总。公开发布/安装另需具体授权。
+
+
+## 2026-12-10 rescoping (desktop assistant plan v2.0, owner sign-off Q-04/Q-12)
+
+**Reduced.** Log Center becomes only a bounded, redacted read-only input source for the Phase 1b @bot (DESKTOP-ASSISTANT-LOCAL-BOT-PLAN.md §2.2). No standalone Log Center window. Depends on the linear DiagnosticRedactor from 12-10-desktop-assistant-phase0.

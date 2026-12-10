@@ -287,9 +287,11 @@ flowchart LR
 
 ---
 
-## §6 仍需用户拍板签署清单（`U-1 .. U-5` 与 `Q-01 .. Q-12`）
+## §6 用户拍板签署清单（`U-1 .. U-5` 与 `Q-01 .. Q-12`）
 
-在正式写第一行实现代码（Phase 1a）之前，请项目所有者对下述 12 项业务与合规决策完成确认（完整多方立场推演详见 [adversarial-audit-ledger.md §7 & §9](./desktop-assistant-audit/adversarial-audit-ledger.md#L180-L226)）：
+> **签署记录（2026-12-10）**：项目所有者确认 `Q-01 .. Q-12` **全部采纳下列各项的推荐方案**：Track A 主线；`A′` 单热键 + 4 个微工具（含显式 `/tool jwt`）；`OD-2` 按数据类别分层出云（敏感上下文仅 `onDevice`）；`OD-3` 采用 `B+′`；磁盘模式默认关闭图片落盘；`OD-4 A−`；`OD-5 B−`；免责外部 Agent 自管日志，并以 `EXP-03` 实测结果冻结 L1/L2 阈值；`0o700/0o600` 明文 `history.sqlite3`；Dev/Test 自签 Profile；Track A 零修改外部宿主配置；关闭 WP12 入站 MCP 与 Presence 导出。Phase 0 实施任务见 `.trellis/tasks/12-10-desktop-assistant-phase0/`。
+
+以下为已签署的 12 项业务与合规决策原文（推荐项即签署结论）（完整多方立场推演详见 [adversarial-audit-ledger.md §7 & §9](./desktop-assistant-audit/adversarial-audit-ledger.md#L180-L226)）：
 
 1. **`Q-01` (`OD-1` / `U-4`)**：确认采用 **`A′` 单热键融合**（精确命令空格 + `⌃Tab`/`⌘K`/Chip + 纯检索逃生开关），还是改为**双独立热键**彻底拆开剪贴板与命令。
 2. **`Q-02` (`OD-2` / `REQ-013`)**：确认**按数据类别显式分层出云**（剪贴板/日志/截图默认只走声明 **`onDevice`** 端点，Strict 绝不静默云回退；普通自由问答可用已授权网关）及允许的外部云白名单范围。
