@@ -145,7 +145,7 @@ extension ClipboardPasteboard {
 enum ClipboardImageNormalizer {
   static func normalize(_ payload: ClipboardImagePayload) -> ClipboardImage? {
     switch payload {
-    case .canonical(let image): return image
+    case .canonical(let image): return decode(image.pngData)
     case .raw(let rawData): return decode(rawData)
     }
   }
@@ -163,13 +163,10 @@ enum ClipboardImageNormalizer {
       Int64(width) * Int64(height) <= ClipboardCapturePolicy.maximumImagePixels
     else { return nil }
 
-    if ClipboardCapturePolicy.permitsImage(
-      pngData: rawData, pixelWidth: width, pixelHeight: height)
-    {
-      return ClipboardImage(pngData: rawData, pixelWidth: width, pixelHeight: height)
-    }
-
-    guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, sourceOptions as CFDictionary)
+    // A QR code can carry a TOTP seed, so every accepted image is decoded and scanned before it
+    // is stored. The decode costs a few milliseconds and already runs off the main actor.
+    guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, sourceOptions as CFDictionary),
+      !ClipboardImageSanitizer.containsOneTimePasswordQRCode(in: cgImage)
     else { return nil }
     let pixelWidth = cgImage.width
     let pixelHeight = cgImage.height
@@ -178,12 +175,22 @@ enum ClipboardImageNormalizer {
       Int64(pixelWidth) * Int64(pixelHeight) <= ClipboardCapturePolicy.maximumImagePixels
     else { return nil }
 
+    // PNG fast path: keep the source bytes, minus the chunks that can carry arbitrary text.
+    if ClipboardCapturePolicy.permitsImage(
+      pngData: rawData, pixelWidth: pixelWidth, pixelHeight: pixelHeight),
+      let stripped = ClipboardImageSanitizer.strippingTextChunks(rawData)
+    {
+      return ClipboardImage(pngData: stripped, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
+    }
+
+    // Re-encode path: canonical PNG, stripped the same way.
     let bitmap = NSBitmapImageRep(cgImage: cgImage)
     guard let pngData = bitmap.representation(using: .png, properties: [:]),
+      let stripped = ClipboardImageSanitizer.strippingTextChunks(pngData),
       ClipboardCapturePolicy.permitsImage(
-        pngData: pngData, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
+        pngData: stripped, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
     else { return nil }
 
-    return ClipboardImage(pngData: pngData, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
+    return ClipboardImage(pngData: stripped, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
   }
 }
