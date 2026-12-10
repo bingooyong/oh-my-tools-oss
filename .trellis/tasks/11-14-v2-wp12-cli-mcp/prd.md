@@ -60,3 +60,8 @@ Q-016 按[资源验收方案](../../../docs/oh-my-tools-v2/RESOURCE-ACCEPTANCE.m
 ## Readiness and next review
 
 本文件是分阶段 backlog。开始前刷新仓库与官方版本行为证据，完成本阶段未决技术 ADR、精确预算及测试资源方案，收敛本阶段 PRD/设计/步骤，再向用户展示最终计划。只有后续批准该阶段最新计划后才能 `task.py start`。未来阶段不得因父规划获批自动启动。
+
+
+## 2026-12-10 rescoping (desktop assistant plan v2.0, owner sign-off Q-04/Q-12)
+
+**Deferred to Track B S2.** No inbound MCP server or Presence export in Track A (Q-12). Revisit only with a concrete local consumer, as a separate helper process (DESKTOP-ASSISTANT-LOCAL-BOT-PLAN.md §2.3).
