@@ -18,6 +18,14 @@ import tempfile
 APP_ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = APP_ROOT.parents[1]
 EXECUTABLES = ("Contents/MacOS/MacDevPilot", "Contents/Helpers/DevPilotRunner")
+SIGNING_PROFILES = ("adhoc", "self-signed", "developer-id")
+DEVELOPER_ID_AUTHORITY = "Developer ID Application:"
+# The label of the default profile stays "ad-hoc" for existing provenance readers.
+SIGNING_LABELS = {
+    "adhoc": "ad-hoc",
+    "self-signed": "self-signed",
+    "developer-id": "Developer ID",
+}
 DOCUMENTS = (
     APP_ROOT / "docs/INSTALL.md",
     APP_ROOT / "docs/SERVICE-CATALOG.md",
@@ -60,7 +68,61 @@ def manifest(directory):
     return result
 
 
-def verify_bundle(app):
+def signature_fields(display):
+    """Map each ``key=value`` line of ``codesign --display`` text to its values."""
+    fields = {}
+    for line in display.splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            fields.setdefault(key, []).append(value)
+    return fields
+
+
+def signature_problems(display, profile):
+    """List why ``codesign --display --verbose=4`` text fails a signing profile.
+
+    This only classifies text: it never runs codesign and never evaluates certificate
+    trust, so an empty result is not proof of a trusted signature. Certificate names are
+    never copied into the result.
+    """
+    if profile not in SIGNING_PROFILES:
+        raise ValueError(f"Unknown signing profile: {profile!r}")
+    fields = signature_fields(display)
+    authorities = fields.get("Authority", [])
+    team_identifiers = fields.get("TeamIdentifier", [])
+    adhoc = "adhoc" in fields.get("Signature", [])
+    developer_id = any(
+        authority.startswith(DEVELOPER_ID_AUTHORITY) for authority in authorities
+    )
+    if profile == "adhoc":
+        return [] if adhoc else ["Signature=adhoc line is absent"]
+    problems = ["Signature=adhoc line is present"] if adhoc else []
+    if profile == "developer-id":
+        if not developer_id:
+            problems.append(f"Authority={DEVELOPER_ID_AUTHORITY} line is absent")
+        if not team_identifiers:
+            problems.append("TeamIdentifier line is absent")
+        elif any(team in ("", "not set") for team in team_identifiers):
+            problems.append("TeamIdentifier is not set")
+    else:
+        # self-signed: certificate-signed, and not a Developer ID Application certificate.
+        if not any(authorities):
+            problems.append("Authority line is absent")
+        if not team_identifiers:
+            problems.append("TeamIdentifier line is absent")
+        if developer_id:
+            problems.append(
+                f"Authority names {DEVELOPER_ID_AUTHORITY}; use the developer-id profile"
+            )
+    return problems
+
+
+def signature_record(profile):
+    """Provenance fields naming a verified signing profile."""
+    return {"signing": SIGNING_LABELS[profile], "signingProfile": profile}
+
+
+def verify_bundle(app, profile):
     run(["codesign", "--verify", "--deep", "--strict", str(app)])
     executables = {}
     for relative in EXECUTABLES:
@@ -72,9 +134,11 @@ def verify_bundle(app):
             capture_output=True,
             text=True,
         )
-        if "Signature=adhoc" not in signature.stderr.splitlines():
+        problems = signature_problems(signature.stderr, profile)
+        if problems:
             raise ValueError(
-                "This release path requires the documented ad-hoc signature"
+                f"{relative} does not match the {profile} signing profile: "
+                + "; ".join(problems)
             )
         architectures = sorted(output(["lipo", "-archs", str(file)]).split())
         if architectures != ["arm64", "x86_64"]:
@@ -83,7 +147,7 @@ def verify_bundle(app):
     return executables
 
 
-def verify_image(dmg, payload, mount):
+def verify_image(dmg, payload, mount, profile):
     expected = {path.name for path in payload.iterdir()}
     app_manifest = manifest(payload / "MacDevPilot.app")
     run(["hdiutil", "verify", str(dmg)])
@@ -115,7 +179,7 @@ def verify_image(dmg, payload, mount):
             raise ValueError("Applications shortcut is missing or incorrect")
         if manifest(mount / "MacDevPilot.app") != app_manifest:
             raise ValueError("Mounted App does not match the staged App")
-        verify_bundle(mount / "MacDevPilot.app")
+        verify_bundle(mount / "MacDevPilot.app", profile)
         for name in expected - {"MacDevPilot.app", "Applications"}:
             if sha256(mount / name) != sha256(payload / name):
                 raise ValueError("Mounted document differs from its staged source")
@@ -125,13 +189,27 @@ def verify_image(dmg, payload, mount):
             run(["hdiutil", "detach", str(mount)])
 
 
-def main():
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, default=APP_ROOT / "build/MacDevPilot.app")
     parser.add_argument("--output-dir", type=Path, default=APP_ROOT / "build/release")
     parser.add_argument(
         "--tag", help="Expected release tag: mac-devpilot-v<bundle version>"
     )
+    parser.add_argument(
+        "--signing-profile",
+        choices=SIGNING_PROFILES,
+        default="adhoc",
+        help=(
+            "Signature required of App and Runner: "
+            "adhoc (default), self-signed or developer-id"
+        ),
+    )
+    return parser
+
+
+def main():
+    parser = build_parser()
     args = parser.parse_args()
     app = args.app.resolve(strict=True)
     destination = args.output_dir.absolute()
@@ -169,7 +247,7 @@ def main():
             parser.error(
                 "Tagged releases require a clean checkout at the exact tag commit"
             )
-    executables = verify_bundle(app)
+    executables = verify_bundle(app, args.signing_profile)
     run([sys.executable, str(APP_ROOT / "scripts/smoke.py"), "--bundle-only", str(app)])
     destination.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix="devpilot-release-", dir=destination.parent))
@@ -205,7 +283,7 @@ def main():
                 str(dmg),
             ]
         )
-        verify_image(dmg, payload, mount)
+        verify_image(dmg, payload, mount, args.signing_profile)
         provenance = {
             "schemaVersion": 1,
             "product": "Mac DevPilot",
@@ -216,7 +294,7 @@ def main():
             "sourceDirty": dirty,
             "createdAtUTC": datetime.now(timezone.utc).isoformat(),
             "minimumMacOS": bundle_info["LSMinimumSystemVersion"],
-            "signing": "ad-hoc",
+            **signature_record(args.signing_profile),
             "notarized": False,
             "executables": executables,
             "payload": sorted(path.name for path in payload.iterdir()),
