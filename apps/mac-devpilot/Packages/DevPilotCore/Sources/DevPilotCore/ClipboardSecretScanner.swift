@@ -179,15 +179,15 @@ public struct ClipboardSecretScanner: Sendable {
       compiled(
         .dsnCredentials,
         #"(?i)\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|amqps)://"#
-          + #"[^\s"'`<>/]{1,128}@"#,
+          + #"(?:[^\s"'`<>/?#@:]{0,64}:[^\s"'`<>/?#@]{1,256}@"#
+          + #"|(?=[A-Za-z0-9._~%+-]{16,77}@)[A-Za-z0-9._~%+-]{16,77}@)"#,
         literal: "://"),
       compiled(
         .urlUserinfoPassword,
+        // Every colon-form userinfo is a credential, even when the password reads like the word
+        // "password" or "secret": a literal value there is exactly what a placeholder URL leaks.
         #"://([^\s/?#@:]{0,64}):([^\s/?#@]{1,256})@"#,
-        literal: "://", nameGroup: 1, valueGroup: 2,
-        validate: { user, password in
-          !isPlaceholderUserinfo(user: user, password: password)
-        }),
+        literal: "://"),
       compiled(
         .urlUserinfoToken,
         #"://([A-Za-z0-9._~%+-]{16,77})@"#,
@@ -429,6 +429,23 @@ public struct ClipboardSecretScanner: Sendable {
     "correlation", "idempotency",
   ]
 
+  /// Trailing name segments that describe a credential rather than hold it: `token_expiry`,
+  /// `secret_backend`, `password_min_length` and `api_key_env_var` are configuration metadata.
+  /// These words are never credential words themselves, so `secret_key` and `private_key` stay
+  /// credentials while `secret_name` and `token_budget` do not.
+  private static let nonSecretNameSuffixes: Set<String> = [
+    "name", "names", "type", "types", "kind", "mode", "modes", "url", "uri", "path", "paths",
+    "endpoint", "host", "port", "header", "headers", "field", "fields", "label", "labels",
+    "hint", "help", "description", "desc", "docs", "doc", "policy", "policies", "format",
+    "pattern", "prefix", "suffix", "id", "ids", "index", "count", "counts", "limit", "length",
+    "size", "width", "height", "age", "days", "seconds", "minutes", "hours", "ms", "ttl",
+    "timeout", "interval", "expiry", "expires", "expiration", "enabled", "required", "version",
+    "algorithm", "backend", "provider", "store", "storage", "source", "env", "var", "variable",
+    "file", "files", "dir", "folder", "mapping", "budget", "quota", "capacity", "rate", "usage",
+    "hash", "digest", "salt", "template", "placeholder", "prompt", "message", "text",
+    "score", "strength", "entropy", "complexity", "quality", "rating",
+  ]
+
   /// Names such as `password`, `DB_PASSWORD`, `aws_secret_access_key`, `OPENAI_API_KEY`,
   /// `client_secret`, `apiKey` and `密码` are credentials; `tokenizer`, `max_tokens`,
   /// `sort_key`, `apiKeyField` and `passwordHash` are not.
@@ -439,7 +456,12 @@ public struct ClipboardSecretScanner: Sendable {
     let lowered = rawName.lowercased()
     let segments = lowered.split(whereSeparator: { $0 == "_" || $0 == "-" || $0 == "." })
       .map(String.init)
-    guard !segments.isEmpty else { return false }
+    guard let lastSegment = segments.last else { return false }
+    // Metadata-shaped names are configuration, not the credential itself.
+    if nonSecretNameSuffixes.contains(lastSegment) { return false }
+    if segments.count == 1, nonSecretNameSuffixes.contains(where: { lowered.hasSuffix($0) }) {
+      return false
+    }
     for index in segments.indices {
       let segment = segments[index]
       guard credentialNameWords.contains(segment) else { continue }
@@ -467,30 +489,31 @@ public struct ClipboardSecretScanner: Sendable {
     "your_secret", "your-token", "your_token", "insert-password", "enter-password",
   ]
 
-  private static let placeholderUserinfoPasswords: Set<String> = [
-    "password", "passwd", "pass", "pwd", "secret", "token", "example", "changeme",
-    "your_password", "yourpassword", "xxxx", "xxx", "***", "****", "********",
-  ]
-
-  private static let weakSymbols = "+/=~!@#$%^&*"
-
   private static let propertyChainPattern = try? NSRegularExpression(
     pattern: #"^[A-Za-z_$][A-Za-z0-9_$]{0,63}(?:\.[A-Za-z_$][A-Za-z0-9_$]{0,63}){1,8}$"#)
 
-  /// Value shape test shared by `key = value`, `.netrc` and CLI rules.
+  /// Value shape test for `key = value` and `.netrc` rules.
+  ///
+  /// Any value that is not an explicit placeholder, expression, path or URL is treated as
+  /// sensitive once it meets the length bound. That deliberately includes all-lowercase
+  /// passphrases such as `correcthorsebatterystaple`: shape heuristics (digit, symbol, mixed
+  /// case) let those through, and a passphrase has no required shape.
   static func isCredentialValue(_ rawValue: String) -> Bool {
     let value = rawValue.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
     guard value.utf8.count >= 8, value.utf8.count <= 256 else { return false }
     let lowered = value.lowercased()
     if placeholderValues.contains(lowered) { return false }
+    // Documentation markers such as `example-AbCdEf` (often the tail of an ARN or a sample URL)
+    // are placeholders, not live values.
+    if lowered.hasPrefix("example-") || lowered.hasPrefix("example_") { return false }
     guard let firstCharacter = value.first else { return false }
     if "<$%{([/-\\`".contains(firstCharacter) { return false }
     if value.contains("://") { return false }
-    if value.allSatisfy({ $0.isNumber }) { return false }
     if value.allSatisfy({ character in
       character == "x" || character == "X" || character == "*" || character == "."
-        || character == "0"
+        || character == "0" || character == "-" || character == "_"
     }) {
+      // Mask and filler runs (`********`, `xxxxxxxx`, `00000000`) are not secrets.
       return false
     }
     if propertyChainPattern?.firstMatch(
@@ -499,15 +522,7 @@ public struct ClipboardSecretScanner: Sendable {
       // `process.env.API_KEY_2`, `self.config.token` and similar property chains are code.
       return false
     }
-    let hasDigit = value.contains(where: { $0.isNumber })
-    let hasStrongSymbol = value.contains(where: { weakSymbols.contains($0) })
-    let hasUpper = value.contains(where: { $0.isUppercase })
-    let hasLower = value.contains(where: { $0.isLowercase })
-    return hasDigit || hasStrongSymbol || (value.count >= 20 && hasUpper && hasLower)
-  }
-
-  static func isPlaceholderUserinfo(user: String, password: String) -> Bool {
-    placeholderUserinfoPasswords.contains(password.lowercased())
+    return true
   }
 
   // MARK: - Entropy hint

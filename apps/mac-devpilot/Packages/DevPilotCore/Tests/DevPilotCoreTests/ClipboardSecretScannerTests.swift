@@ -125,6 +125,38 @@ struct ClipboardSecretScannerTests {
     }
   }
 
+  @Test func crossFamilyCriticRoundOneFormsAreRejected() {
+    // Exact strings from phase0-review/01-gpt-critic-l2-l4.md (CR-L2-001 and CR-L2-003).
+    let rejected = [
+      "password=correcthorsebatterystaple",
+      "secret=longalllowercasevalue",
+      "token=aaaaaaaaaaaaaaaaaaaaaaaa",
+      "https://git:password@github.com/example/repo.git",
+      "https://git:secret@github.com/example/repo.git",
+      "https://git:EXAMPLEpass9@github.com/example/repo.git",
+      "https://user:changeme@example.invalid/path",
+      "postgres://alice:EXAMPLEpass9@db.example.invalid/app",
+      "redis://:EXAMPLEredispass9@cache.example.invalid:6379/0",
+    ]
+    for text in rejected {
+      #expect(!ClipboardCapturePolicy.permitsText(text), "not rejected: \(text)")
+    }
+    // Exact strings for CR-L2-002 and the intentional username-only allowance.
+    let accepted = [
+      "postgres://alice@db.example.invalid/app",
+      "postgresql://alice@db.example.invalid:5432/app?sslmode=require",
+      "mysql://root@mysql.example.invalid/app",
+      "mongodb://mongo.example.invalid:27017/app",
+      "redis://cache.example.invalid:6379/0",
+      "amqp://rabbit.example.invalid:5672/",
+      "https://git@github.com/example/repo.git",
+      "https://user@example.invalid/profile",
+    ]
+    for text in accepted {
+      #expect(ClipboardCapturePolicy.permitsText(text), "unexpectedly rejected: \(text)")
+    }
+  }
+
   @Test func auditRegressionFormsAreRejected() {
     // The 18 of 21 synthetic forms the round-1 audit measured as missed, plus the three
     // that already worked, expressed as expressions of the required rule families.
