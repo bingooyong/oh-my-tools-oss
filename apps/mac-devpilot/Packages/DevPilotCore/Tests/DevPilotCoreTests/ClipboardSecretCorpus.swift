@@ -626,6 +626,20 @@ enum ClipboardSecretCorpus {
     add(
       .credentialAssignment, "assign-quoted-lowercase-passphrase",
       "db_password: 'correcthorsebatterystaple'")
+    // CR-L2-004: a metadata-shaped name does not exempt a passphrase-shaped value.
+    add(
+      .credentialAssignment, "assign-metadata-passphrase",
+      "password_min_length=hunter2hunter2")
+    add(
+      .credentialAssignment, "assign-metadata-lowercase-passphrase",
+      "password_strength_score=correcthorsebatterystaple")
+    add(
+      .credentialAssignment, "assign-metadata-symbol-passphrase",
+      "secret_backend=Zx9!longsecretvalue")
+    // CR-L2-005: the `example-` prefix is not a placeholder marker for `name=value`.
+    add(
+      .credentialAssignment, "assign-example-prefixed-value",
+      "password=example-Hunter2Hunter2")
 
     // Command-line credentials.
     add(
@@ -1143,6 +1157,9 @@ enum ClipboardSecretCorpus {
     add(
       "config", "neg-config-password-field-name",
       "password_field_name = account_password")
+    // CR-L2-004 keepers: metadata names with clearly configuration-shaped values.
+    add("config", "neg-config-token-expiry-seconds", "token_expiry=3600")
+    add("config", "neg-config-secret-backend-vault", "secret_backend=vault")
 
     return samples
   }

@@ -84,8 +84,9 @@ public struct ClipboardSecretScanner: Sendable {
     let valueGroup: Int?
     /// Capture group holding a credential *name* (assignment and URL-userinfo rules only).
     let nameGroup: Int?
-    /// `(name, value)` shape check. `name` is empty when the rule has no name group.
-    let validate: (@Sendable (String, String) -> Bool)?
+    /// `(name, value, precedingCharacter)` shape check. `name` is empty when the rule has no
+    /// name group; the preceding character distinguishes an assignment from a path segment.
+    let validate: (@Sendable (String, String, Character?) -> Bool)?
   }
 
   /// One prepared scan: the bounded text, its UTF-16 range and its UTF-8 bytes.
@@ -192,7 +193,7 @@ public struct ClipboardSecretScanner: Sendable {
         .urlUserinfoToken,
         #"://([A-Za-z0-9._~%+-]{16,77})@"#,
         literal: "://", valueGroup: 1,
-        validate: { _, value in containsDigit(value) }),
+        validate: { _, value, _ in containsDigit(value) }),
 
       // Authorization header values. `Bearer authentication` and `Basic authentication` are
       // English, not credentials: the token must be 16+ token characters and carry a digit or
@@ -204,7 +205,8 @@ public struct ClipboardSecretScanner: Sendable {
         valueGroup: 1,
         // A digit, or a long hyphen-free token run, is the token signal; a hyphenated English
         // phrase after "Bearer " must stay prose.
-        validate: { _, value in containsDigit(value) || (value.count >= 40 && !value.contains("-"))
+        validate: { _, value, _ in
+          containsDigit(value) || (value.count >= 40 && !value.contains("-"))
         }),
       compiled(
         .basicAuthToken,
@@ -212,11 +214,13 @@ public struct ClipboardSecretScanner: Sendable {
         options: [.caseInsensitive], anyOf: ["asic", "ASIC"],
         valueGroup: 1,
         // Base64 of `user:1234` contains no digits, so padding also counts as a token signal.
-        validate: { _, value in containsDigit(value) || value.contains("=") }),
+        validate: { _, value, _ in containsDigit(value) || value.contains("=") }),
 
       // Provider tokens. Each prefix is distinctive on its own, so these rules need no
       // digit heuristic (which also keeps `sk-notification-service-consumer-v2` out: the
-      // dash-free 32+ body cannot match).
+      // dash-free 32+ body cannot match). There is no `EXAMPLE`-marker exemption and no
+      // AWS-docs-style allowlist: synthetic values such as `sk-proj-EXAMPLEabc…` match exactly
+      // like live keys, which is why the corpus can use EXAMPLE markers safely.
       // `github_pat_` does not contain the substring "gh", so the fine-grained form needs its
       // own expression and prefilter. Both report the same rule identifier.
       compiled(.githubToken, #"\bgh[pousr]_[A-Za-z0-9]{20,255}+"#, literal: "gh"),
@@ -227,12 +231,12 @@ public struct ClipboardSecretScanner: Sendable {
         .openAIKey,
         #"(?<![A-Za-z0-9_-])sk-(?:[A-Za-z0-9]{32,200}+|(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,300}+)"#,
         literal: "sk-", valueGroup: 0,
-        validate: { _, value in containsDigit(value) }),
+        validate: { _, value, _ in containsDigit(value) }),
       compiled(
         .anthropicKey,
         #"(?<![A-Za-z0-9_-])sk-ant-(?:api[0-9]{2}-|admin[0-9]{2}-)?[A-Za-z0-9_-]{20,300}+"#,
         literal: "sk-ant-", valueGroup: 0,
-        validate: { _, value in containsDigit(value) }),
+        validate: { _, value, _ in containsDigit(value) }),
       compiled(
         .stripeKey,
         #"(?<![A-Za-z0-9_])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,200}+"#,
@@ -295,8 +299,8 @@ public struct ClipboardSecretScanner: Sendable {
         #"(?<![A-Za-z0-9_.])([A-Za-z_\u4e00-\u9fa5][A-Za-z0-9_.\-\u4e00-\u9fa5]{0,63})"#
           + #"["']?[ \t]{0,4}[:=：][ \t]{0,4}["']?([^\s"',;()\[\]{}<>`\\&?#|:=]{8,256})(?:=+)?"#,
         gate: .assignmentDelimiter, nameGroup: 1, valueGroup: 2,
-        validate: { name, value in
-          isCredentialName(name) && isCredentialValue(value)
+        validate: { name, value, preceding in
+          isAssignmentCredential(name: name, value: value, preceding: preceding)
         }),
 
       // Command-line credentials: `mysql -p…`, `curl -u user:…`, and `.netrc` password lines.
@@ -304,17 +308,17 @@ public struct ClipboardSecretScanner: Sendable {
         .mysqlPasswordFlag,
         #"(?i)\b(?:mysql|mysqldump|mariadb)\b[^\n]{0,120}?\s-p([^\s"']{4,256}+)"#,
         literal: "-p", valueGroup: 1,
-        validate: { _, value in containsDigit(value) && containsLetter(value) }),
+        validate: { _, value, _ in containsDigit(value) && containsLetter(value) }),
       compiled(
         .curlUserPassword,
         #"(?i)\bcurl\b[^\n]{0,120}?\s-u[ \t]+[A-Za-z0-9._-]{1,64}:([^\s"']{6,256}+)"#,
         literal: "curl", valueGroup: 1,
-        validate: { _, value in containsDigit(value) }),
+        validate: { _, value, _ in containsDigit(value) }),
       compiled(
         .netrcPassword,
         #"(?i)(?<![A-Za-z])password[ \t]+([^\s"']{8,256}+)"#,
         literal: "password", valueGroup: 1,
-        validate: { _, value in containsDigit(value) && containsLetter(value) }),
+        validate: { _, value, _ in containsDigit(value) && containsLetter(value) }),
     ]
     return rules.compactMap { $0 }
   }
@@ -323,7 +327,7 @@ public struct ClipboardSecretScanner: Sendable {
     _ rule: Rule, _ pattern: String, options: NSRegularExpression.Options = [],
     literal: String? = nil, anyOf literals: [String] = [], gate: Gate = .none,
     nameGroup: Int? = nil, valueGroup: Int? = nil,
-    validate: (@Sendable (String, String) -> Bool)? = nil
+    validate: (@Sendable (String, String, Character?) -> Bool)? = nil
   ) -> CompiledRule? {
     guard let expression = try? NSRegularExpression(pattern: pattern, options: options) else {
       return nil
@@ -362,7 +366,8 @@ public struct ClipboardSecretScanner: Sendable {
         return
       }
       let name = compiled.nameGroup.flatMap { Self.substring(scan.text, match, group: $0) } ?? ""
-      guard validate(name, value) else { return }
+      let preceding = Self.precedingCharacter(scan.text, matchRange: match.range(at: 0))
+      guard validate(name, value, preceding) else { return }
       matched = true
       stop.pointee = true
     }
@@ -376,6 +381,13 @@ public struct ClipboardSecretScanner: Sendable {
       text: bounded,
       range: NSRange(bounded.startIndex..<bounded.endIndex, in: bounded),
       bytes: Data(bounded.utf8))
+  }
+
+  private static func precedingCharacter(_ text: String, matchRange: NSRange) -> Character? {
+    guard let range = Range(matchRange, in: text), range.lowerBound > text.startIndex else {
+      return nil
+    }
+    return text[text.index(before: range.lowerBound)]
   }
 
   private static func substring(
@@ -446,6 +458,19 @@ public struct ClipboardSecretScanner: Sendable {
     "score", "strength", "entropy", "complexity", "quality", "rating",
   ]
 
+  /// True when the match is a credential assignment rather than a path segment of an ARN or a
+  /// URL (`arn:aws:…:secret:example-AbCdEf`). The `.npmrc` form `:_authToken=` keeps working
+  /// because its name starts with an underscore.
+  static func isAssignmentCredential(name: String, value: String, preceding: Character?) -> Bool {
+    if preceding == ":", !name.hasPrefix("_") { return false }
+    guard isCredentialName(name), isCredentialValue(value) else { return false }
+    // A metadata-shaped name (`token_expiry`, `secret_backend`, `password_min_length`) is
+    // configuration when the value is obviously configuration; a passphrase under such a name is
+    // still a credential.
+    if isMetadataName(name) { return !isConfigurationValue(value) }
+    return true
+  }
+
   /// Names such as `password`, `DB_PASSWORD`, `aws_secret_access_key`, `OPENAI_API_KEY`,
   /// `client_secret`, `apiKey` and `密码` are credentials; `tokenizer`, `max_tokens`,
   /// `sort_key`, `apiKeyField` and `passwordHash` are not.
@@ -456,12 +481,7 @@ public struct ClipboardSecretScanner: Sendable {
     let lowered = rawName.lowercased()
     let segments = lowered.split(whereSeparator: { $0 == "_" || $0 == "-" || $0 == "." })
       .map(String.init)
-    guard let lastSegment = segments.last else { return false }
-    // Metadata-shaped names are configuration, not the credential itself.
-    if nonSecretNameSuffixes.contains(lastSegment) { return false }
-    if segments.count == 1, nonSecretNameSuffixes.contains(where: { lowered.hasSuffix($0) }) {
-      return false
-    }
+    guard !segments.isEmpty else { return false }
     for index in segments.indices {
       let segment = segments[index]
       guard credentialNameWords.contains(segment) else { continue }
@@ -478,6 +498,64 @@ public struct ClipboardSecretScanner: Sendable {
     // CamelCase names collapse into one segment, so fall back to a strong suffix match.
     guard segments.count == 1 else { return false }
     return credentialNameSuffixes.contains { lowered.hasSuffix($0) }
+  }
+
+  /// True when the name's trailing segment describes a credential instead of holding it.
+  static func isMetadataName(_ rawName: String) -> Bool {
+    let lowered = rawName.lowercased()
+    let segments = lowered.split(whereSeparator: { $0 == "_" || $0 == "-" || $0 == "." })
+      .map(String.init)
+    guard let lastSegment = segments.last else { return false }
+    if nonSecretNameSuffixes.contains(lastSegment) { return true }
+    return segments.count == 1 && nonSecretNameSuffixes.contains { lowered.hasSuffix($0) }
+  }
+
+  /// A metadata-shaped credential name is only exempt when its value is obviously configuration:
+  /// a number, a duration, a boolean, or a short enum-like identifier. Passphrases such as
+  /// `hunter2hunter2`, `correcthorsebatterystaple` and `Zx9!longsecretvalue` stay sensitive.
+  static func isConfigurationValue(_ rawValue: String) -> Bool {
+    let value = rawValue.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+    guard (1...32).contains(value.count) else { return false }
+    let lowered = value.lowercased()
+    if ["true", "false", "yes", "no", "on", "off", "null", "nil", "none", "enabled", "disabled"]
+      .contains(lowered)
+    {
+      return true
+    }
+    if value.allSatisfy({ $0.isNumber || $0 == "." }), value.contains(where: { $0.isNumber }) {
+      return true
+    }
+    if isDurationValue(lowered) { return true }
+    var hasSeparator = false
+    var hasLetter = false
+    var hasDigit = false
+    for character in value {
+      if character == "-" || character == "_" {
+        hasSeparator = true
+      } else if character.isLetter {
+        hasLetter = true
+      } else if character.isNumber {
+        hasDigit = true
+      } else {
+        return false
+      }
+    }
+    if hasDigit && hasLetter && !hasSeparator { return false }
+    if !hasSeparator && value.count > 16 { return false }
+    return hasLetter || hasDigit
+  }
+
+  private static func isDurationValue(_ value: String) -> Bool {
+    for unit in ["ms", "s", "m", "h", "d", "w"] where value.hasSuffix(unit) {
+      let number = String(value.dropLast(unit.count))
+      if !number.isEmpty,
+        number.allSatisfy({ $0.isNumber || $0 == "." }),
+        number.contains(where: { $0.isNumber })
+      {
+        return true
+      }
+    }
+    return false
   }
 
   private static let placeholderValues: Set<String> = [
@@ -503,9 +581,6 @@ public struct ClipboardSecretScanner: Sendable {
     guard value.utf8.count >= 8, value.utf8.count <= 256 else { return false }
     let lowered = value.lowercased()
     if placeholderValues.contains(lowered) { return false }
-    // Documentation markers such as `example-AbCdEf` (often the tail of an ARN or a sample URL)
-    // are placeholders, not live values.
-    if lowered.hasPrefix("example-") || lowered.hasPrefix("example_") { return false }
     guard let firstCharacter = value.first else { return false }
     if "<$%{([/-\\`".contains(firstCharacter) { return false }
     if value.contains("://") { return false }
