@@ -741,7 +741,15 @@ struct ClipboardHistoryTests {
     let identifier = String(repeating: "a", count: ClipboardCapturePolicy.maximumTextBytes)
     #expect(ClipboardCapturePolicy.permitsText(identifier))
     #expect(ClipboardCapturePolicy.permitsText("git+ssh://example.invalid/path@revision"))
-    #expect(!ClipboardCapturePolicy.permitsText("(2.git+ssh://fixture@example.invalid/path)"))
+    // Username-only URL userinfo is no longer a blanket rejection: `git+ssh://fixture@…` and
+    // `https://git@github.com/…` are ordinary clone URLs, not credentials. Password userinfo
+    // (`user:pass@`), DSNs and long token-shaped userinfo stay rejected, as covered by
+    // ClipboardSecretScannerTests (`url-userinfo-password`, `dsn-credentials`,
+    // `url-userinfo-token`) and the EXP-03 corpus.
+    #expect(ClipboardCapturePolicy.permitsText("(2.git+ssh://fixture@example.invalid/path)"))
+    #expect(
+      !ClipboardCapturePolicy.permitsText(
+        "(2.git+ssh://fixture:EXAMPLEpass9@example.invalid/path)"))
   }
 
   @Test func imageRecordingDedupPinDisplayTitleSearchAndKindFilter() async throws {
