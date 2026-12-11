@@ -95,3 +95,14 @@ Found a new "didn't think of that" moment? Add it to the relevant guide.
 ---
 
 **Core Principle**: 30 minutes of thinking saves 3 hours of debugging.
+
+## Untrusted-text scanning checklist (added 2026-12-11)
+
+Applies to any redactor, secret scanner, log parser or validator that runs on clipboard, process output, logs or network data:
+
+- Bound the input first (byte cap), then scan. Precompile patterns once; never compile per call.
+- Prove linear time with an adversarial test at the input cap (repeated prefixes with no terminator, long runs without separators, many `://`, huge single line). Gate: < 100 ms at 64 KiB.
+- Pair every detection rule with look-alike negatives (SHAs, UUIDs, digests, base64, prose) and keep a labelled corpus with measured recall / false-positive thresholds. Never weaken the corpus to pass.
+- Never return, log or display matched secret bytes; return a rule identifier.
+- Binary carriers can smuggle text: strip metadata chunks from images and check embedded payloads (QR) before storage.
+- When rewriting a scanner, keep the existing exact-output tests unchanged; only add cases.
