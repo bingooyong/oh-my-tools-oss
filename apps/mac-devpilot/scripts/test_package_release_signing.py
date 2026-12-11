@@ -203,10 +203,25 @@ class AdhocProfileTests(unittest.TestCase):
 
 class SelfSignedProfileTests(unittest.TestCase):
     def test_accepts_a_team_identifier_or_not_set(self):
-        for team in ("not set", "SYNTH00001"):
+        for team in (
+            "not set",
+            "not set ",
+            "  not set",
+            "SYNTH00001",
+            "  SYNTH00001  ",
+        ):
             with self.subTest(team=team):
                 text = replacing(SELF_SIGNED, "TeamIdentifier", team)
                 self.assertEqual(signature_problems(text, "self-signed"), [])
+
+    def test_rejects_a_blank_team_identifier(self):
+        for team in ("", " ", "   ", "\t"):
+            with self.subTest(team=team):
+                text = replacing(SELF_SIGNED, "TeamIdentifier", team)
+                self.assertEqual(
+                    signature_problems(text, "self-signed"),
+                    ["TeamIdentifier is blank"],
+                )
 
     def test_requires_an_authority_line(self):
         # An ad-hoc signature also reports TeamIdentifier=not set.
@@ -257,13 +272,24 @@ class DeveloperIDProfileTests(unittest.TestCase):
         self.assertEqual(signature_problems(intermediate, "developer-id"), absent)
 
     def test_requires_a_set_team_identifier(self):
-        for team in ("not set", ""):
+        unset = ["TeamIdentifier is not set"]
+        for team in ("not set", "not set ", "  not set", "NOT SET", "Not Set"):
+            with self.subTest(team=team):
+                text = replacing(DEVELOPER_ID, "TeamIdentifier", team)
+                self.assertEqual(signature_problems(text, "developer-id"), unset)
+
+    def test_rejects_a_blank_team_identifier(self):
+        for team in ("", " ", "   ", "\t", " \t "):
             with self.subTest(team=team):
                 text = replacing(DEVELOPER_ID, "TeamIdentifier", team)
                 self.assertEqual(
                     signature_problems(text, "developer-id"),
-                    ["TeamIdentifier is not set"],
+                    ["TeamIdentifier is blank"],
                 )
+
+    def test_accepts_a_padded_real_team_identifier(self):
+        text = replacing(DEVELOPER_ID, "TeamIdentifier", "  SYNTHETIC01  ")
+        self.assertEqual(signature_problems(text, "developer-id"), [])
 
     def test_requires_a_team_identifier_line(self):
         self.assertEqual(
@@ -317,6 +343,13 @@ class SignatureTextTests(unittest.TestCase):
             package_release.signature_fields("Info.plist entries=23\n"),
             {"Info.plist entries": ["23"]},
         )
+
+    def test_trims_field_values(self):
+        fields = package_release.signature_fields(
+            "TeamIdentifier=  SYNTHETIC01  \nAuthority=\tDevPilot Dev Test SYNTHETIC\t\n"
+        )
+        self.assertEqual(fields["TeamIdentifier"], ["SYNTHETIC01"])
+        self.assertEqual(fields["Authority"], ["DevPilot Dev Test SYNTHETIC"])
 
 
 class SignatureRecordTests(unittest.TestCase):
