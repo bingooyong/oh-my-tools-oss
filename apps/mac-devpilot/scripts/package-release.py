@@ -69,13 +69,31 @@ def manifest(directory):
 
 
 def signature_fields(display):
-    """Map each ``key=value`` line of ``codesign --display`` text to its values."""
+    """Map each ``key=value`` line of ``codesign --display`` text to its trimmed values."""
     fields = {}
     for line in display.splitlines():
         key, separator, value = line.partition("=")
         if separator:
-            fields.setdefault(key, []).append(value)
+            fields.setdefault(key, []).append(value.strip())
     return fields
+
+
+def team_identifier_problems(values, profile):
+    """List why trimmed ``TeamIdentifier`` values fail ``profile``.
+
+    codesign writes ``TeamIdentifier=not set`` for signatures without a team, and a
+    blank value is always malformed. Only developer-id requires a real team; a
+    self-signed certificate legitimately reports ``not set``.
+    """
+    if not values:
+        return ["TeamIdentifier line is absent"]
+    if not any(values):
+        return ["TeamIdentifier is blank"]
+    if profile == "developer-id" and any(
+        value.casefold() == "not set" for value in values
+    ):
+        return ["TeamIdentifier is not set"]
+    return []
 
 
 def signature_problems(display, profile):
@@ -100,16 +118,12 @@ def signature_problems(display, profile):
     if profile == "developer-id":
         if not developer_id:
             problems.append(f"Authority={DEVELOPER_ID_AUTHORITY} line is absent")
-        if not team_identifiers:
-            problems.append("TeamIdentifier line is absent")
-        elif any(team in ("", "not set") for team in team_identifiers):
-            problems.append("TeamIdentifier is not set")
+        problems.extend(team_identifier_problems(team_identifiers, profile))
     else:
         # self-signed: certificate-signed, and not a Developer ID Application certificate.
         if not any(authorities):
             problems.append("Authority line is absent")
-        if not team_identifiers:
-            problems.append("TeamIdentifier line is absent")
+        problems.extend(team_identifier_problems(team_identifiers, profile))
         if developer_id:
             problems.append(
                 f"Authority names {DEVELOPER_ID_AUTHORITY}; use the developer-id profile"
