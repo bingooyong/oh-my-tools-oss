@@ -37,16 +37,9 @@ public enum ClipboardCapturePolicy {
     "com.apple.pasteboard.promised-file-name", "nsfilenamespboardtype", "nsfilecontentspboardtype",
   ]
 
-  // Recognizable credential forms. Every pattern is bounded by the maximum accepted input size.
-  private static let credentialPatterns: [NSRegularExpression] = [
-    #"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"#,
-    // Start once per run of scheme characters, even in long identifiers without a URL.
-    #"(?<![a-z0-9+.-])[0-9+.-]*+[a-z][a-z0-9+.-]*+://[^/\s?#@]++@"#,
-    #"\bBearer[ \t]+[A-Za-z0-9_.~+/=-]{12,}"#,
-    #"\b(?:gh[pousr]_|github_pat_|sk-(?:proj-|ant-)?|xox[baprs]-)[A-Za-z0-9_-]{20,}"#,
-    #"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"#,
-    #"\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{12,}"#,
-  ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+  // Credential detection lives in `ClipboardSecretScanner` so the clipboard path and the tests
+  // share one precompiled, linear-time rule set.
+  private static let secretScanner = ClipboardSecretScanner()
 
   public static func captureKind(
     itemTypes: [[String]], pasteboardTypes: [String] = [],
@@ -107,8 +100,7 @@ public enum ClipboardCapturePolicy {
 
   public static func permitsText(_ text: String) -> Bool {
     guard !text.isEmpty, text.utf8.count <= maximumTextBytes else { return false }
-    let range = NSRange(text.startIndex..<text.endIndex, in: text)
-    return credentialPatterns.allSatisfy { $0.firstMatch(in: text, range: range) == nil }
+    return secretScanner.firstMatch(in: text) == nil
   }
 
   public static func matchesSearch(_ text: String, query: String) -> Bool {
