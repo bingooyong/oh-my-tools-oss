@@ -18,6 +18,10 @@ public struct DiagnosticRedactor: Sendable {
   private static let maximumKnownSecretCount = 128
   private static let maximumKnownSecretBytesPerValue = 8_192
   private static let maximumKnownSecretBytes = 65_536
+  private static let headerPatterns: [NSRegularExpression] = [
+    #"(?i)(authorization\s*:\s*(?:bearer\s++|basic\s++)?)[^\s\r\n]++"#,
+    #"(?i)((?:set-cookie|cookie)\s*:\s*)[^\r\n]++"#,
+  ].compactMap { try? NSRegularExpression(pattern: $0) }
   private let knownSecrets: [String]
   private let omitOutputForRedactionCapacity: Bool
 
@@ -53,16 +57,62 @@ public struct DiagnosticRedactor: Sendable {
     for secret in knownSecrets.sorted(by: { $0.utf8.count > $1.utf8.count }) {
       result = result.replacingOccurrences(of: secret, with: "<redacted>")
     }
-    for pattern in [
-      #"(?i)(authorization\s*:\s*(?:bearer\s+|basic\s+)?)[^\s\r\n]+"#,
-      #"(?i)((?:set-cookie|cookie)\s*:\s*)[^\r\n]+"#,
-      #"(?im)((?:\\?[\"']?(?:(?:[a-z][a-z0-9_-]*)(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|session|key)|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|session|key)\\?[\"']?)\s*(?:=|:)\s*)[^\r\n]*"#,
-      #"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s]+@"#,
-      #"([a-zA-Z][a-zA-Z0-9+.-]*://[^\s?#]+)\?[^\s#]+"#,
-    ] {
-      result = replace(pattern: pattern, in: result)
+    for expression in Self.headerPatterns {
+      result = replace(expression: expression, in: result)
     }
+    result = redactKeyValues(in: result)
+    result = redactURLs(in: result)
     return result
+  }
+
+  private static func redactKeyValues(in text: String) -> String {
+    text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+      let bytes = Array(line.utf8)
+      var i = 0
+      while i < bytes.count {
+        while i < bytes.count, !isKeyByte(bytes[i]) { i += 1 }
+        let start = i
+        while i < bytes.count, isKeyByte(bytes[i]) { i += 1 }
+        guard i > start else { continue }
+        var separator = i
+        while separator < bytes.count, bytes[separator] == 32 || bytes[separator] == 9 || bytes[separator] == 34 || bytes[separator] == 39 || bytes[separator] == 92 { separator += 1 }
+        guard separator < bytes.count, bytes[separator] == 58 || bytes[separator] == 61 else { continue }
+        let key = String(decoding: bytes[start..<i], as: UTF8.self).lowercased().replacingOccurrences(of: "-", with: "_")
+        let normalized = key.split(separator: "_").joined(separator: "_")
+        guard ["api_key", "apikey", "access_token", "accesstoken", "refresh_token", "refreshtoken", "token", "secret", "password", "session", "key"].contains(normalized) || normalized.hasSuffix("_api_key") else { continue }
+        var prefixEnd = separator + 1
+        while prefixEnd < bytes.count, bytes[prefixEnd] == 32 || bytes[prefixEnd] == 9 { prefixEnd += 1 }
+        return String(decoding: bytes[..<prefixEnd], as: UTF8.self) + "<redacted>"
+      }
+      return String(line)
+    }.joined(separator: "\n")
+  }
+
+  private static func isKeyByte(_ byte: UInt8) -> Bool {
+    (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) || byte == 95 || byte == 45
+  }
+
+  private static func redactURLs(in text: String) -> String {
+    var output = String(); output.reserveCapacity(text.utf8.count)
+    let bytes = Array(text.utf8); var i = 0
+    while i < bytes.count {
+      guard isKeyByte(bytes[i]), (i == 0 || !isKeyByte(bytes[i - 1])) else { output.append(Character(UnicodeScalar(bytes[i]))); i += 1; continue }
+      let start = i; while i < bytes.count, isSchemeByte(bytes[i]) { i += 1 }
+      guard i + 2 < bytes.count, bytes[i] == 58, bytes[i + 1] == 47, bytes[i + 2] == 47 else { output.append(Character(UnicodeScalar(bytes[start]))); i = start + 1; continue }
+      let authorityStart = i + 3; var end = authorityStart
+      while end < bytes.count, bytes[end] > 32, bytes[end] != 47, bytes[end] != 63, bytes[end] != 35 { end += 1 }
+      let authority = Array(bytes[authorityStart..<end])
+      output.append(contentsOf: String(decoding: Array(bytes[start..<authorityStart]), as: UTF8.self))
+      if let at = authority.lastIndex(of: 64) { output.append(contentsOf: String(decoding: authority[(at + 1)...], as: UTF8.self)) } else { output.append(contentsOf: String(decoding: authority, as: UTF8.self)) }
+      i = end
+      while i < bytes.count, bytes[i] != 32, bytes[i] != 10, bytes[i] != 13, bytes[i] != 9, bytes[i] != 63 { output.append(Character(UnicodeScalar(bytes[i]))); i += 1 }
+      if i < bytes.count, bytes[i] == 63 { while i < bytes.count, bytes[i] != 35, bytes[i] > 32 { i += 1 }; output.append("?<redacted>") }
+    }
+    return output
+  }
+
+  private static func isSchemeByte(_ byte: UInt8) -> Bool {
+    isKeyByte(byte) || byte == 43 || byte == 46
   }
 
   private static func completeLines(in text: String, dropFinalLine: Bool) -> (
@@ -73,8 +123,7 @@ public struct DiagnosticRedactor: Sendable {
     return (String(text[...boundary]), true)
   }
 
-  private static func replace(pattern: String, in text: String) -> String {
-    guard let expression = try? NSRegularExpression(pattern: pattern) else { return text }
+  private static func replace(expression: NSRegularExpression, in text: String) -> String {
     let range = NSRange(text.startIndex..., in: text)
     let matches = expression.matches(in: text, range: range)
     var result = text
