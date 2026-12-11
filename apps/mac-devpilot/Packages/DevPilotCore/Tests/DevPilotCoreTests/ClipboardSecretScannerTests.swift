@@ -157,6 +157,34 @@ struct ClipboardSecretScannerTests {
     }
   }
 
+  @Test func crossFamilyCriticRoundTwoFormsAreHandled() {
+    // Exact strings from the round-2 probe (CR-L2-004 and CR-L2-005).
+    let rejected = [
+      "password_min_length=hunter2hunter2",
+      "password_strength_score=correcthorsebatterystaple",
+      "secret_backend=Zx9!longsecretvalue",
+      "password=example-Hunter2Hunter2",
+    ]
+    for text in rejected {
+      #expect(!ClipboardCapturePolicy.permitsText(text), "not rejected: \(text)")
+    }
+    let accepted = [
+      "token_expiry=3600",
+      "password_min_length=12",
+      "secret_backend=vault",
+      "secret_backend=keychain",
+      "token_expiry=1765000000",
+      "secret_provider=aws_secrets_manager",
+    ]
+    for text in accepted {
+      #expect(ClipboardCapturePolicy.permitsText(text), "unexpectedly rejected: \(text)")
+    }
+    // The ARN tail that motivated the original example- exemption stays accepted.
+    #expect(
+      ClipboardCapturePolicy.permitsText(
+        "secret_arn: arn:aws:secretsmanager:us-east-1:000000000000:secret:example-AbCdEf"))
+  }
+
   @Test func auditRegressionFormsAreRejected() {
     // The 18 of 21 synthetic forms the round-1 audit measured as missed, plus the three
     // that already worked, expressed as expressions of the required rule families.
