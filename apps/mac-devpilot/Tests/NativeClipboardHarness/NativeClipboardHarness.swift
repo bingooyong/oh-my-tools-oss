@@ -600,6 +600,11 @@ private struct AssertionFailure: Error {
       let fixtureB = makeSyntheticImageData(width: 18, height: 12, red: 220, green: 84, blue: 62)
     else { throw AssertionFailure(label: "synthetic image fixtures encoded") }
     let imageA = ClipboardImage(pngData: fixtureA.png, pixelWidth: 24, pixelHeight: 16)
+    // Stored PNGs are stripped of text-bearing ancillary chunks (eXIf, tEXt, ...), so compare
+    // against the sanitized bytes, never the raw fixture.
+    guard let storedPNGA = ClipboardImageSanitizer.strippingTextChunks(fixtureA.png) else {
+      throw AssertionFailure(label: "synthetic PNG fixture sanitizes")
+    }
     let imageB = ClipboardImage(pngData: fixtureB.png, pixelWidth: 18, pixelHeight: 12)
 
     let imageSuiteName = suiteName + ".image"
@@ -624,10 +629,10 @@ private struct AssertionFailure: Error {
       let capturedImage = capturedImageEntry.image
     else { throw AssertionFailure(label: "image capture stores public.png entry") }
     let expectedTitle =
-      "Image: 24×16 (\(ClipboardEntry.formattedByteSize(fixtureA.png.count)))"
+      "Image: 24×16 (\(ClipboardEntry.formattedByteSize(storedPNGA.count)))"
     try check(
       capturedImageEntry.kind == .image && capturedImage.pixelWidth == 24
-        && capturedImage.pixelHeight == 16 && capturedImage.pngData.count == fixtureA.png.count
+        && capturedImage.pixelHeight == 16 && capturedImage.pngData == storedPNGA
         && capturedImageEntry.displayTitle == expectedTitle
         && capturedImageEntry.searchableText.localizedCaseInsensitiveContains("image")
         && capturedImageEntry.searchableText.contains("图片")
@@ -736,7 +741,7 @@ private struct AssertionFailure: Error {
     guard let realPNGEntry = realImageController.entries.first,
       realPNGEntry.kind == .image,
       realPNGEntry.image?.pixelWidth == 24, realPNGEntry.image?.pixelHeight == 16,
-      realPNGEntry.image?.pngData == fixtureA.png
+      realPNGEntry.image?.pngData == storedPNGA
     else { throw AssertionFailure(label: "named board PNG capture") }
 
     realImageClock.withLock { $0.addTimeInterval(5) }
@@ -761,7 +766,7 @@ private struct AssertionFailure: Error {
     try check(
       realImageController.copy(id: realPNGEntry.id)
         && realImageBoard.changeCount != pngRestoreCountBefore
-        && realImageBoard.data(forType: .png) == fixtureA.png
+        && realImageBoard.data(forType: .png) == storedPNGA
         && realImageBoard.data(forType: SystemClipboardPasteboard.restoreMarkerType) != nil,
       "restoring PNG entry writes PNG and self-marker to real NSPasteboard")
     realImageClock.withLock { $0.addTimeInterval(5) }
