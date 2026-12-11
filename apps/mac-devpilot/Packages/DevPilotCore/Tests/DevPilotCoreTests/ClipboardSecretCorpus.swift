@@ -166,6 +166,22 @@ enum ClipboardSecretCorpus {
     add(
       .urlUserinfoPassword, "url-chat",
       "这个测试地址带密码：https://bob:EXAMPLEbob9@staging.example.invalid/health 别外传")
+    // CR-L2-003: every colon-form userinfo is a credential, including literal word passwords.
+    add(
+      .urlUserinfoPassword, "url-colon-git-password",
+      "$ git clone https://git:password@github.com/example/repo.git")
+    add(
+      .urlUserinfoPassword, "url-colon-git-secret",
+      "https://git:secret@github.com/example/repo.git")
+    add(
+      .urlUserinfoPassword, "url-colon-user-example",
+      "https://user:example@example.invalid/path")
+    add(
+      .urlUserinfoPassword, "url-colon-placeholder-word",
+      "2026-12-10T09:31:02Z WARN fetch https://alice:changeme@example.invalid/v1 failed")
+    add(
+      .urlUserinfoPassword, "url-colon-token-word",
+      #"{"remote":"https://git:token@git.example.invalid/team/repo.git"}"#)
     add(
       .urlUserinfoToken, "url-token-registry",
       "https://EXAMPLE0000000000000000000000abcd@registry.example.invalid/v2/")
@@ -588,6 +604,28 @@ enum ClipboardSecretCorpus {
     add(
       .credentialAssignment, "assign-json-escaped",
       #"{"token":"EXAMPLEpass123","note":"escaped \"quotes\" ok"}"#)
+    // CR-L2-001: a passphrase has no required shape, so all-lowercase values are credentials.
+    add(
+      .credentialAssignment, "assign-lowercase-passphrase",
+      "password=correcthorsebatterystaple")
+    add(
+      .credentialAssignment, "assign-lowercase-secret",
+      "secret=longalllowercasevalue")
+    add(
+      .credentialAssignment, "assign-lowercase-token",
+      "token=aaaaaaaaaaaaaaaaaaaaaaaa")
+    add(
+      .credentialAssignment, "assign-json-lowercase-passphrase",
+      #"{"username":"alice","password":"correcthorsebatterystaple","remember":false}"#)
+    add(
+      .credentialAssignment, "assign-logfmt-lowercase-password",
+      "2026-12-10T09:31:02Z WARN auth failed user=alice password=letmeinplease attempt=3")
+    add(
+      .credentialAssignment, "assign-chinese-lowercase-password",
+      "数据库密码：zhegehouchangmima")
+    add(
+      .credentialAssignment, "assign-quoted-lowercase-passphrase",
+      "db_password: 'correcthorsebatterystaple'")
 
     // Command-line credentials.
     add(
@@ -1075,6 +1113,36 @@ enum ClipboardSecretCorpus {
     add(
       "config", "neg-config-extra-2",
       "clipboard_retention_days = 7\nclipboard_max_entries = 500")
+
+    // CR-L2-002: passwordless DSNs are ordinary connection strings, not credentials.
+    add("config", "neg-dsn-passwordless-postgres", "postgres://alice@db.example.invalid/app")
+    add(
+      "config", "neg-dsn-passwordless-postgresql",
+      "DATABASE_URL=postgresql://alice@db.example.invalid:5432/app?sslmode=require")
+    add("config", "neg-dsn-passwordless-mysql", "mysql://root@mysql.example.invalid/app")
+    add(
+      "config", "neg-dsn-passwordless-mongodb",
+      "mongodb://mongo.example.invalid:27017/app")
+    add("config", "neg-dsn-passwordless-redis", "redis://cache.example.invalid:6379/0")
+    add("config", "neg-dsn-passwordless-amqp", "amqp://rabbit.example.invalid:5672/")
+    add(
+      "config", "neg-dsn-passwordless-mongodb-srv",
+      "mongodb+srv://cluster.example.invalid/app?retryWrites=true")
+
+    // CR-L2-001 look-alikes: credential-shaped names whose trailing segment is metadata.
+    add("config", "neg-config-secret-backend", "secret_backend = \"keychain\"")
+    add("config", "neg-config-token-expiry", "token_expiry = 1765000000")
+    add("config", "neg-config-password-min-length", "password_min_length = 12")
+    add(
+      "config", "neg-config-secret-provider",
+      "secret_provider: aws_secrets_manager")
+    add("config", "neg-config-token-budget", "token_budget = 128000")
+    add(
+      "config", "neg-config-api-key-env-name",
+      "api_key_env_name = EXAMPLE_API_KEY")
+    add(
+      "config", "neg-config-password-field-name",
+      "password_field_name = account_password")
 
     return samples
   }
