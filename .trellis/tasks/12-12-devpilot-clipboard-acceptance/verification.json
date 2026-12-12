@@ -1,0 +1,492 @@
+{
+  "schemaVersion": 1,
+  "task": "12-12-devpilot-clipboard-acceptance",
+  "recordedAtUTC": "2026-12-12T13:55:57.244196+00:00",
+  "overall": "PARTIAL_REAL_GUI_ACCEPTANCE",
+  "taskStatus": "in_progress",
+  "sourceCommit": "83f68afebfe40b4280bb8b9ecebf345a4a059163",
+  "sourceCommits": [
+    "ec9e533",
+    "4119ffb",
+    "83f68af"
+  ],
+  "environment": {
+    "observedAtUTC": "2026-12-12T12:55:47.780390+00:00",
+    "source": {
+      "command": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "exitCode": 0,
+      "output": "3f03e4b3c317a8ad06a39cdf9bcc3837613e81cf",
+      "stderr": ""
+    },
+    "macOS": {
+      "command": [
+        "sw_vers"
+      ],
+      "exitCode": 0,
+      "output": "ProductName:\t\tmacOS\nProductVersion:\t\t27.3\nBuildVersion:\t\t26C5056a",
+      "stderr": ""
+    },
+    "arch": "arm64",
+    "installedExecutableSHA256": "7a26a8ef7ccd81d42a63fc4d2bc7c132ca62134a34be5770a837974f78f9644f",
+    "signature": {
+      "command": [
+        "codesign",
+        "--verify",
+        "--deep",
+        "--strict",
+        "/Applications/MacDevPilot.app"
+      ],
+      "exitCode": 0,
+      "output": "",
+      "stderr": ""
+    },
+    "architectures": {
+      "command": [
+        "lipo",
+        "-info",
+        "/Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot"
+      ],
+      "exitCode": 0,
+      "output": "Architectures in the fat file: /Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot are: x86_64 arm64",
+      "stderr": ""
+    },
+    "running": {
+      "command": [
+        "pgrep",
+        "-fl",
+        "^/Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot$"
+      ],
+      "exitCode": 0,
+      "output": "879 /Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot",
+      "stderr": ""
+    },
+    "capabilities": {
+      "id": "bf66bb9a-d95b-4a90-9a03-7b39bbadd903",
+      "ok": true,
+      "result": {
+        "platform": "darwin",
+        "protocolVersion": 1,
+        "provider": "orca-computer-use-macos",
+        "supports": {
+          "surfaces": {
+            "dock": false,
+            "menus": false,
+            "dialogs": false,
+            "menubar": false
+          },
+          "actions": {
+            "click": true,
+            "typeText": true,
+            "drag": true,
+            "hotkey": true,
+            "setValue": true,
+            "performAction": true,
+            "pressKey": true,
+            "pasteText": true,
+            "scroll": true,
+            "typeTextElement": true
+          },
+          "windows": {
+            "moveResize": false,
+            "targetById": true,
+            "focus": false,
+            "list": true,
+            "targetByIndex": true
+          },
+          "apps": {
+            "list": true,
+            "pids": true,
+            "bundleIds": true,
+            "launch": true
+          },
+          "observation": {
+            "elementFrames": true,
+            "annotatedScreenshot": false,
+            "ocr": false,
+            "disabledState": true,
+            "screenshot": true,
+            "treeDiff": true
+          },
+          "input": {
+            "background": true
+          }
+        },
+        "providerVersion": "1.0.0"
+      },
+      "_meta": {
+        "runtimeId": "4e775502-9104-410c-9005-c96ad00ce07a"
+      }
+    },
+    "permissions": {
+      "id": "4bab5501-ff4e-4040-b87a-9d6e16545f13",
+      "ok": true,
+      "result": {
+        "platform": "darwin",
+        "helperAppPath": "/Applications/Orca.app/Contents/Resources/Orca Computer Use.app",
+        "openedSettings": false,
+        "launchedHelper": false,
+        "permissions": [
+          {
+            "id": "accessibility",
+            "status": "granted"
+          },
+          {
+            "id": "screenshots",
+            "status": "granted"
+          }
+        ],
+        "nextStep": null
+      },
+      "_meta": {
+        "runtimeId": "4e775502-9104-410c-9005-c96ad00ce07a"
+      }
+    },
+    "sourceSHA256": {
+      "Apps/MacDevPilot/ClipboardController.swift": "77daea2768084304e4aeafba89b66b51e67f53ef953ad63c58fd5c8c2df3e610",
+      "Apps/MacDevPilot/ClipboardPanel.swift": "b971c4b4863461fdeff6267d1a3e933ad1e49109d9ddc1f46ab6dfc2c92285b6",
+      "Apps/MacDevPilot/ClipboardPasteboard.swift": "9a197ea1632961d345c3b83857487a9e909e78b326a2b2d963fedc05a13fa095",
+      "Apps/MacDevPilot/ClipboardHotKey.swift": "350036116ec69caedd8924dc8e36f3373e6be7354d8ddb2078e53354c11ce41a"
+    }
+  },
+  "tests": {
+    "clipboardTests": 52,
+    "clipboardSuites": 3,
+    "fullCoreTests": 595,
+    "fullCoreSuites": 54,
+    "samplerAssertions": 53,
+    "carbonAssertions": 29,
+    "previewAssertions": 23,
+    "independentUpgradeTestCases": 9
+  },
+  "commands": {
+    "core.json": {
+      "exitCode": 0,
+      "result": "PASS",
+      "startedAtUTC": "2026-12-12T12:53:17.549338+00:00",
+      "durationSeconds": 34.732,
+      "artifact": "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/core.json",
+      "sha256": "e7e56cb35e31c136481f7eef673dc25063754279b41cbc7a2702b1b2567a935c"
+    },
+    "history-policy-before.json": {
+      "exitCode": 1,
+      "result": "FAIL",
+      "startedAtUTC": "2026-12-12T13:43:56.138901+00:00",
+      "durationSeconds": 10.952,
+      "artifact": "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/history-policy-before.json",
+      "sha256": "7bd1ad13e19f1f44862faa2882e5e274c259d6920fb34238379474db9d05b1e4"
+    },
+    "history-policy-after.json": {
+      "exitCode": 0,
+      "result": "PASS",
+      "startedAtUTC": "2026-12-12T13:45:03.660281+00:00",
+      "durationSeconds": 9.462,
+      "artifact": "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/history-policy-after.json",
+      "sha256": "8d8f998d293372c316856a7e1df597433c71fb31d170bdc7ce2c52dec3497fdb"
+    },
+    "history-policy-independent.json": {
+      "exitCode": 0,
+      "result": "PASS",
+      "startedAtUTC": "2026-12-12T13:47:13.336365+00:00",
+      "durationSeconds": 3.311,
+      "artifact": "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/history-policy-independent.json",
+      "sha256": "07e7fca1337d881e2b154a62b09f4779ce35285d6b362b01fb114ae94c3379ec"
+    },
+    "core-full-storage-fixed.json": {
+      "exitCode": 0,
+      "result": "PASS",
+      "startedAtUTC": "2026-12-12T13:51:58.383380+00:00",
+      "durationSeconds": 43.017,
+      "artifact": "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/core-full-storage-fixed.json",
+      "sha256": "17393028fad11e582704ffcde2fb42e137048d61bbd537bc51694dd51c3b4a1a"
+    },
+    "sampler-storage-fixed.json": {
+      "exitCode": 0,
+      "result": "PASS",
+      "startedAtUTC": "2026-12-12T13:46:50.594461+00:00",
+      "durationSeconds": 8.678,
+      "artifact": "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/sampler-storage-fixed.json",
+      "sha256": "93ed4427cdbf085e262cb991b32de7a2744c44ffb3063e4f40a80c16a4089a2e"
+    },
+    "settings-storage-fixed.json": {
+      "exitCode": 0,
+      "result": "PASS",
+      "startedAtUTC": "2026-12-12T13:47:49.290709+00:00",
+      "durationSeconds": 26.815,
+      "artifact": "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/settings-storage-fixed.json",
+      "sha256": "047b6e234c096f179a28eed817b4d43cafd0fdc033293755f57791bcfeca6ee3"
+    },
+    "release-build-storage-fixed.json": {
+      "exitCode": 0,
+      "result": "PASS",
+      "startedAtUTC": "2026-12-12T13:46:50.594453+00:00",
+      "durationSeconds": 33.9,
+      "artifact": "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/release-build-storage-fixed.json",
+      "sha256": "32e33f0d8c758f2d3540a594c1b8887f09cccd47cd5ec5fc88100bb233afe74e"
+    },
+    "package-storage-fixed.json": {
+      "exitCode": 0,
+      "result": "PASS",
+      "startedAtUTC": "2026-12-12T13:48:34.740376+00:00",
+      "durationSeconds": 12.405,
+      "artifact": "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/package-storage-fixed.json",
+      "sha256": "b985f90f98a3739768ef5a9f1d8c085407fd62522620edda6dc0095bd66e807b"
+    },
+    "install-command.json": {
+      "exitCode": 0,
+      "result": "PASS",
+      "startedAtUTC": "2026-12-12T13:49:30.890145+00:00",
+      "durationSeconds": 6.7,
+      "artifact": "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/install-command.json",
+      "sha256": "1cb385aef6b96231cf33951934218594b8e329a58484450a35ffc76fc9b652d2"
+    }
+  },
+  "installation": {
+    "startedAtUTC": "2026-12-12T13:49:30.952121+00:00",
+    "sourceCommit": "83f68afebfe40b4280bb8b9ecebf345a4a059163",
+    "candidateSourceDirty": true,
+    "priorInstances": [
+      {
+        "matchesInstalledPath": true,
+        "path": "/Applications/MacDevPilot.app",
+        "pid": 65057
+      }
+    ],
+    "oldExecutableSHA256": "7a26a8ef7ccd81d42a63fc4d2bc7c132ca62134a34be5770a837974f78f9644f",
+    "clipboardPreferencesBeforeSHA256": "00c94bc19a2f268a945a9fab24e98df1195fde1b1aa67d9293e3a5466e46845f",
+    "tmuxListBeforeExitCode": 1,
+    "tmuxListBeforeError": "error connecting to /private/tmp/tmux-501/default (No such file or directory)",
+    "tmuxSessionsBeforeSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "tmuxSessionCount": 0,
+    "termination": "normalTerminationConfirmed",
+    "atomicRenameSwap": true,
+    "architectures": "Architectures in the fat file: /Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot are: x86_64 arm64",
+    "launchDelivery": "background",
+    "runningInstances": [
+      {
+        "matchesInstalledPath": true,
+        "path": "/Applications/MacDevPilot.app",
+        "pid": 75915
+      }
+    ],
+    "rollbackBundle": "/Users/example/Library/Application Support/MacDevPilot/Rollback/MacDevPilot.pre-clipboard-acceptance-20261212-214932.app",
+    "installedExecutableSHA256": "709283f123f8797fec1b81e344e90f625979af08e46fdb2de6f723626505b6c1",
+    "clipboardPreferencesAfterSHA256": "00c94bc19a2f268a945a9fab24e98df1195fde1b1aa67d9293e3a5466e46845f",
+    "tmuxListAfterExitCode": 1,
+    "tmuxListAfterError": "error connecting to /private/tmp/tmux-501/default (No such file or directory)",
+    "tmuxSessionsAfterSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "clipboardPreferencesPreserved": true,
+    "tmuxSessionsPreserved": null,
+    "result": "PASS",
+    "tmuxObservationLimit": "Default tmux socket was absent both before and after (exit 1). No active-session preservation claim is made."
+  },
+  "installedGUI": {
+    "atUTC": "2026-12-12T13:51:58.315132+00:00",
+    "sourceCommit": "83f68afebfe40b4280bb8b9ecebf345a4a059163",
+    "observedActualGUI": true,
+    "captureStatus": "正在记录之后复制的文本与图片。",
+    "captureEnabled": true,
+    "captureImages": true,
+    "storageMode": "disk",
+    "storageFaultShown": false,
+    "shortcut": "⌘1",
+    "shortcutStatus": "全局快捷键已启用。",
+    "historyResetPerformed": false,
+    "privateBodyRead": false,
+    "settingsCategoryRestored": "服务"
+  },
+  "storageMetadata": {
+    "atUTC": "2026-12-12T13:55:06.799429+00:00",
+    "userVersion": 2,
+    "quickCheck": "ok",
+    "counts": {
+      "image": 65,
+      "text": 435
+    },
+    "bodyRead": false,
+    "installedExecutableSHA256": "709283f123f8797fec1b81e344e90f625979af08e46fdb2de6f723626505b6c1",
+    "running": "75915 /Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot"
+  },
+  "interactiveGUI": {
+    "atUTC": "2026-12-12T13:19:12.776979+00:00",
+    "application": "isolated SettingsHarness",
+    "evidenceClass": "actual GUI operations on synthetic named-pasteboard fixture",
+    "syntheticOnly": true,
+    "steps": [
+      {
+        "action": "send CtrlOptShiftCmdF17 via CUA",
+        "outcome": "No accessibility tree change; settings window remained",
+        "status": "NOT_VERIFIED"
+      },
+      {
+        "action": "close fixture settings window",
+        "outcome": "Synthetic ServiceMenuView window became focused",
+        "status": "PASS"
+      },
+      {
+        "action": "click devpilot.openClipboard",
+        "outcome": "Clipboard panel visible; devpilot.clipboard.search focused; 3 synthetic entries visible",
+        "status": "PASS"
+      },
+      {
+        "action": "CUA typeText Chinese search",
+        "outcome": "No query value change observed",
+        "status": "NOT_VERIFIED"
+      },
+      {
+        "action": "setValue on search to 焦点",
+        "outcome": "1 matched selected row DP-GUI-01; other rows removed; preview matched",
+        "status": "PASS"
+      },
+      {
+        "action": "Return",
+        "outcome": "Panel closed; synthetic menu focused",
+        "status": "PASS"
+      },
+      {
+        "action": "reopen then Escape",
+        "outcome": "Panel closed; synthetic menu focused",
+        "status": "PASS"
+      }
+    ],
+    "limitations": [
+      "Menu projection hosted in an owned NSWindow; production menu-bar hit-test remains unverified",
+      "Direct Chinese setValue is not an IME candidate sequence",
+      "GUI input did not prove actual global key dispatch",
+      "VoiceOver spoken output and cross-App focus remain unverified"
+    ],
+    "cleanup": "Await natural 600-second interactive lifetime so Swift defer executes"
+  },
+  "interactiveCleanup": {
+    "atUTC": "2026-12-12T13:23:55.562960+00:00",
+    "processExited": true,
+    "terminationRequestedByAgent": false,
+    "namedBoardSyntheticPayloadRemoved": true,
+    "boardAfterExit": {
+      "changeCount": 5,
+      "expectedSyntheticTextMatches": false,
+      "namedBoard": "CFPasteboardUnique-6d8e12b63c",
+      "restoreMarkerPresent": false
+    },
+    "defaultsCleanup": "Swift defer reached by natural fixture completion; domain removal code reviewed, no exact suite persisted in report"
+  },
+  "gates": [
+    {
+      "id": "G1-PERMISSION",
+      "status": "PARTIAL",
+      "evidenceClass": "installed UI and isolated permission adapter",
+      "observations": [
+        "Final installed app shows monitoring with disk mode active",
+        "Fake allowed/ask/denied/retry coverage passed in 53-assertion sampler"
+      ],
+      "remaining": [
+        "First prompt, real denial and revocation require a fresh controlled GUI identity; no TCC permissions changed"
+      ]
+    },
+    {
+      "id": "G2-HOTKEY",
+      "status": "PARTIAL",
+      "evidenceClass": "actual Carbon registration and synthetic callback",
+      "observations": [
+        "29 assertions passed with actual exclusive registrations and OSStatus -9878 conflicts",
+        "Replacement, stop, and removal release the owned shortcuts",
+        "Direct Carbon callbacks cover stale IDs and queued cancellation"
+      ],
+      "remaining": [
+        "CUA CtrlOptShiftCmdF17 produced no panel and no state change; physical global key dispatch is unverified"
+      ]
+    },
+    {
+      "id": "G3-PANEL-FOCUS",
+      "status": "PARTIAL",
+      "evidenceClass": "actual CUA operations on owned synthetic menu and named board",
+      "observations": [
+        "Menu clipboard button opened panel and focused search",
+        "Chinese setValue filtered 3 entries to 1",
+        "Return closed panel, restored owned menu focus, and wrote expected named-board text plus marker",
+        "Escape closed panel; unchanged clipboard count is separately covered by harness",
+        "Same-App Return/Escape focus assertions passed"
+      ],
+      "remaining": [
+        "Production status-item hit test, physical shortcut opening, and cross-App focus remain unverified"
+      ]
+    },
+    {
+      "id": "G4-IME-VOICEOVER",
+      "status": "PARTIAL",
+      "evidenceClass": "AppKit marked text and GUI accessibility tree",
+      "observations": [
+        "Marked-text arrow, Command-1 and Return events did not copy or dismiss",
+        "Search labels and entry actions exposed to accessibility tree"
+      ],
+      "remaining": [
+        "Real Chinese IME candidate sequence was not exercised",
+        "VoiceOver was not running; spoken feedback and navigation not verified"
+      ]
+    },
+    {
+      "id": "G5-SLEEP-SESSION",
+      "status": "NOT_RUN",
+      "evidenceClass": "no new physical boundary observation",
+      "observations": [
+        "Existing sampler retains injected session/screen recovery assertions"
+      ],
+      "remaining": [
+        "Physical lock, sleep/wake, and account switching require a controlled physical session"
+      ]
+    },
+    {
+      "id": "G6-HARDWARE",
+      "status": "PARTIAL",
+      "evidenceClass": "current Apple Silicon runtime and universal compilation",
+      "observations": [
+        "macOS 27.3 build 26C5056a arm64 runtime",
+        "Final Release app and Runner contain arm64 and x86_64"
+      ],
+      "remaining": [
+        "macOS 14 and Intel runtime hardware not available"
+      ]
+    },
+    {
+      "id": "G7-PERFORMANCE",
+      "status": "PARTIAL",
+      "evidenceClass": "offscreen first draw, owned panel sampling, earlier installed idle sample",
+      "observations": [
+        "23 preview assertions passed, including 16-bit RGB/gray, indexed, P3 and alpha",
+        "Owner first-draw median 55.47 ms lazy versus 8.94 ms materialized",
+        "Independent median 52.46 ms versus 9.07 ms",
+        "Two reverted-source mutations fail the intended first-draw and immediate-reopen regressions",
+        "Actual owned SwiftUI panel had zero main-thread PNG decode samples both before and after; after fix original PNG decoding runs on product detached executor"
+      ],
+      "remaining": [
+        "Cold panel creation and repeated open/close still show layout and image-preparation waits",
+        "After owned panel sample had cold max main-actor gap 1449.60 ms and later opens 232.90-358.97 ms; this is not a zero-stall acceptance",
+        "Installed idle measurements precede final installation and cover idle only"
+      ]
+    },
+    {
+      "id": "UPGRADE-COMPATIBILITY",
+      "status": "PASS",
+      "evidenceClass": "actual install failure, synthetic regression and final installed GUI",
+      "observations": [
+        "First Phase0 candidate paused capture with storage unavailable on existing schema-v2 history",
+        "Rollback restored monitoring without resetting history",
+        "Synthetic schema-v1/v2 regression failed before fix, passed after stable persisted-text validation",
+        "Final installed UI shows monitoring and disk mode, quick_check ok and 435 text plus 65 image rows"
+      ],
+      "remaining": []
+    }
+  ],
+  "artifactRoot": "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212",
+  "limitations": [
+    "Full actual acceptance stays open for physical/global input and other hardware",
+    "No claim that all panel open/close stutter is eliminated",
+    "Built from committed product sources with unrelated working-tree documentation still dirty; package sourceDirty=true",
+    "Prior installed bundle lacked Phase0 changes; final candidate includes current main Phase0 changes",
+    "Default tmux socket absent before and after installation; no active-session preservation claim"
+  ],
+  "review": "research/quality-review.md"
+}

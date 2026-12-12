@@ -1,0 +1,37 @@
+{
+  "id": "devpilot-clipboard-acceptance",
+  "name": "devpilot-clipboard-acceptance",
+  "title": "MacDevPilot 剪贴板真实验收与剩余性能核对",
+  "description": "对剪贴板增强已实现功能执行独立的真实人工验收与剩余性能核对，覆盖权限提示、全局快捷键、跨 App 焦点、中文输入法、VoiceOver、睡眠锁屏及可用硬件边界，记录无法在当前环境执行的门禁。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": "mac-devpilot",
+  "package": "mac-devpilot",
+  "priority": "P2",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-12-12",
+  "completedAt": null,
+  "branch": "main",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "83f68afebfe40b4280bb8b9ecebf345a4a059163",
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "apps/mac-devpilot/Apps/MacDevPilot/ClipboardPanel.swift",
+    "apps/mac-devpilot/Tests/NativeClipboardHotKeyHarness/NativeClipboardHotKeyHarness.swift",
+    "apps/mac-devpilot/Tests/NativeSettingsHarness/NativeSettingsHarness.swift",
+    "apps/mac-devpilot/scripts/verify-clipboard-hotkey.py",
+    "apps/mac-devpilot/scripts/verify-settings-window.py"
+  ],
+  "notes": "2026-12-12 可执行验收和两项产品修复已完成并本地安装。Core595/54、Clipboard52/3、sampler53、Carbon29、preview23通过。最终GUI监控恢复。真实物理按键/跨App/IME/VoiceOver/睡眠锁屏/macOS14与Intel仍未验收，整体PARTIAL，保留in_progress。",
+  "meta": {
+    "acceptanceOverall": "PARTIAL_REAL_GUI_ACCEPTANCE",
+    "implementationStatus": "verified_and_installed",
+    "sourceCommit": "83f68afebfe40b4280bb8b9ecebf345a4a059163",
+    "installedExecutableSHA256": "709283f123f8797fec1b81e344e90f625979af08e46fdb2de6f723626505b6c1"
+  }
+}
