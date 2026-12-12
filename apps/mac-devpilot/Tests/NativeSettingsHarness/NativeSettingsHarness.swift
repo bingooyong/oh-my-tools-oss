@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import DevPilotCore
 import SwiftUI
 
@@ -190,7 +191,8 @@ private enum HarnessFailure: Error { case assertion(String) }
       throw HarnessFailure.assertion("Settings changed login registration")
     }
     // Keep an owned foreground window open while the panel awaits a new capture.
-    try await verifyClipboard(temporary: temporary, defaults: defaults, output: output)
+    try await verifyClipboard(
+      temporary: temporary, defaults: defaults, output: output, returnFocusWindow: original)
     original.close()
     try await verifyLifecycleNavigation(
       repository: repository, preferences: preferences, ports: portsPreferences,
@@ -281,6 +283,8 @@ private enum HarnessFailure: Error { case assertion(String) }
       "namedClipboardPanelCopyAndCloseVerified": true,
       "namedClipboardSelectionSurvivesNewCapture": true,
       "namedClipboardImagePanelCopyAndCloseVerified": true,
+      "namedClipboardMarkedTextKeysVerified": true,
+      "namedClipboardSameAppFocusReturnVerified": true,
       "previewCount": try FileManager.default.contentsOfDirectory(atPath: output.path)
         .filter { $0.hasSuffix(".png") }.count,
     ]
@@ -309,6 +313,62 @@ private enum HarnessFailure: Error { case assertion(String) }
       try await waitUntil("interactive synthetic menu observations") {
         catalog.observations.count == 2
       }
+
+      let clipboardBoard = NSPasteboard.withUniqueName()
+      defer { clipboardBoard.releaseGlobally() }
+      let clipboardSuite = "com.devpilot.settings-harness.clipboard." + UUID().uuidString
+      guard let clipboardDefaults = UserDefaults(suiteName: clipboardSuite) else {
+        throw HarnessFailure.assertion("Interactive clipboard defaults unavailable")
+      }
+      defer { clipboardDefaults.removePersistentDomain(forName: clipboardSuite) }
+      let interactiveClipboard = ClipboardController(
+        directory: temporary.appendingPathComponent("interactive-clipboard"),
+        defaults: clipboardDefaults,
+        pasteboard: SystemClipboardPasteboard(pasteboard: { clipboardBoard }),
+        hotKey: SystemClipboardHotKey(), frontmost: { "com.devpilot.synthetic-editor" },
+        automaticMonitoring: false)
+      let clipboardPanel = ClipboardPanelController(model: interactiveClipboard)
+      defer {
+        clipboardPanel.close()
+        interactiveClipboard.shutdown()
+      }
+      let interactiveSettings = SettingsWindowController(
+        preferences: preferences, login: login, portsPreferences: portsPreferences,
+        catalog: catalog, clipboard: interactiveClipboard)
+      clipboardPanel.onOpenSettings = { interactiveSettings.showClipboard() }
+      interactiveClipboard.onOpenPanel = { [weak clipboardPanel] in clipboardPanel?.show() }
+      interactiveClipboard.start()
+      interactiveClipboard.setCaptureEnabled(true)
+      for text in ["DP-GUI-01 焦点 中文合成样本", "DP-GUI-02 synthetic English", "DP-GUI-03 测试检索"] {
+        clipboardBoard.clearContents()
+        guard clipboardBoard.setString(text, forType: .string) else {
+          throw HarnessFailure.assertion("Could not seed interactive named clipboard")
+        }
+        await interactiveClipboard.pollNow()
+      }
+      guard interactiveClipboard.entries.count == 3 else {
+        throw HarnessFailure.assertion(
+          "Interactive clipboard history did not contain three samples")
+      }
+
+      var selectedShortcut: ClipboardHotKey?
+      for code in [kVK_F17, kVK_F18, kVK_F19, kVK_F20] {
+        guard
+          let candidate = ClipboardHotKey(
+            keyCode: UInt16(code), modifiers: [.control, .option, .shift, .command])
+        else { continue }
+        interactiveClipboard.setHotKey(candidate)
+        if interactiveClipboard.hotKeyStatus == .registered,
+          interactiveClipboard.activeShortcut == candidate
+        {
+          selectedShortcut = candidate
+          break
+        }
+      }
+      guard let selectedShortcut else {
+        throw HarnessFailure.assertion("No interactive clipboard F17-F20 shortcut was available")
+      }
+
       let menuWindow = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 370, height: 560),
         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
@@ -316,21 +376,42 @@ private enum HarnessFailure: Error { case assertion(String) }
       menuWindow.identifier = NSUserInterfaceItemIdentifier("devpilot.syntheticMenuWindow")
       menuWindow.isReleasedWhenClosed = false
       menuWindow.contentView = NSHostingView(
-        rootView: ServiceMenuView(model: catalog, onOpenSettings: openSettings))
+        rootView: ServiceMenuView(
+          model: catalog, onOpenSettings: { interactiveSettings.showSettings() },
+          onOpenClipboard: { clipboardPanel.show() }))
       menuWindow.center()
       menuWindow.makeKeyAndOrderFront(nil)
       interactiveMenuWindow = menuWindow
-      presenter.showSettings()
+      interactiveSettings.showSettings()
       try await waitUntil("interactive settings window") {
-        presenter.window?.isVisible == true && presenter.window?.isKeyWindow == true
+        interactiveSettings.window?.isVisible == true
+          && interactiveSettings.window?.isKeyWindow == true
       }
-      _ = FileManager.default.createFile(
-        atPath: output.appendingPathComponent("interactive-ready").path, contents: Data())
+      let clipboardSession: [String: Any] = [
+        "pasteboardName": clipboardBoard.name.rawValue,
+        "entryCount": interactiveClipboard.entries.count,
+        "hotKey": [
+          "displayName": selectedShortcut.displayName,
+          "keyCode": selectedShortcut.keyCode,
+          "modifierMask": selectedShortcut.modifiers.rawValue,
+          "status": "registered",
+        ],
+      ]
+      finalReport["interactiveClipboard"] = clipboardSession
+      let interactiveData = try JSONSerialization.data(
+        withJSONObject: finalReport, options: [.sortedKeys, .prettyPrinted])
+      try interactiveData.write(to: output.appendingPathComponent("settings-window-result.json"))
+      let readyData = try JSONSerialization.data(
+        withJSONObject: clipboardSession, options: [.sortedKeys, .prettyPrinted])
+      try readyData.write(to: output.appendingPathComponent("interactive-ready"))
       try await Task.sleep(for: .seconds(600))
+      withExtendedLifetime((interactiveClipboard, clipboardPanel, interactiveSettings)) {}
     }
   }
 
-  private func verifyClipboard(temporary: URL, defaults: UserDefaults, output: URL) async throws {
+  private func verifyClipboard(
+    temporary: URL, defaults: UserDefaults, output: URL, returnFocusWindow: NSWindow
+  ) async throws {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
     let clipboard = ClipboardController(
@@ -355,6 +436,10 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     guard clipboard.entries.count == 2, clipboard.entries.first?.text == "新条目" else {
       throw HarnessFailure.assertion("Named clipboard did not populate panel history")
+    }
+    returnFocusWindow.makeKeyAndOrderFront(nil)
+    try await waitUntil("owned settings window is key before opening clipboard") {
+      returnFocusWindow.isKeyWindow
     }
     presenter.show()
     try await waitUntil("clip panel opens visible and key") {
@@ -383,6 +468,38 @@ private enum HarnessFailure: Error { case assertion(String) }
         target.sendEvent(event)
       }
     }
+
+    guard let editor = window.firstResponder as? NSTextView else {
+      throw HarnessFailure.assertion("Clipboard search field editor unavailable for marked text")
+    }
+    let markedKeys: [(UInt16, String, NSEvent.ModifierFlags, String)] = [
+      (125, "\u{F701}", [], "Down"),
+      (126, "\u{F700}", [], "Up"),
+      (18, "1", [.command], "Command-1"),
+      (36, "\r", [], "Return"),
+    ]
+    let beforeMarkedKeys = board.changeCount
+    for (code, characters, modifiers, label) in markedKeys {
+      // The marked query matches a real history row, so an accidental copy would be observable.
+      editor.setMarkedText(
+        "新", selectedRange: NSRange(location: 1, length: 0),
+        replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+      guard editor.hasMarkedText() else {
+        throw HarnessFailure.assertion("Clipboard field editor did not hold marked text")
+      }
+      try sendLocalKey(code, characters, modifiers: modifiers, to: window)
+      guard presenter.window === window, window.isVisible,
+        board.changeCount == beforeMarkedKeys
+      else {
+        throw HarnessFailure.assertion("Marked-text \(label) copied history or closed the panel")
+      }
+      editor.unmarkText()
+    }
+    editor.insertText(
+      "", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+    guard !editor.hasMarkedText(), editor.string.isEmpty else {
+      throw HarnessFailure.assertion("Clipboard composition did not finish with an empty query")
+    }
     try sendLocalKey(125, "\u{F701}", to: window)
     let newerText = "面板打开后复制的合成条目"
     board.clearContents()
@@ -407,6 +524,9 @@ private enum HarnessFailure: Error { case assertion(String) }
     guard board.data(forType: .string) == Data(syntheticText.utf8) else {
       throw HarnessFailure.assertion("Clipboard restore changed the selected text")
     }
+    try await waitUntil("Return restores the owned settings window focus") {
+      returnFocusWindow.isKeyWindow && NSApp.keyWindow === returnFocusWindow
+    }
     try await waitUntil("copy closes panel") { presenter.window?.isVisible != true }
     await clipboard.pollNow()
     guard clipboard.entries.count == 3, clipboard.entries.first?.text == newerText else {
@@ -423,8 +543,13 @@ private enum HarnessFailure: Error { case assertion(String) }
     guard board.changeCount == beforeEscape else {
       throw HarnessFailure.assertion("Escape changed the named clipboard")
     }
+    try await waitUntil("Escape restores the owned settings window focus") {
+      returnFocusWindow.isKeyWindow && NSApp.keyWindow === returnFocusWindow
+    }
 
-    guard let syntheticPNG = makeSyntheticPNG(width: 160, height: 100) else {
+    guard let syntheticPNG = makeSyntheticPNG(width: 160, height: 100),
+      let sanitizedPNG = ClipboardImageSanitizer.strippingTextChunks(syntheticPNG)
+    else {
       throw HarnessFailure.assertion("Could not encode synthetic PNG for clipboard fixture")
     }
     let imageItem = NSPasteboardItem()
@@ -438,7 +563,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       imageEntry.kind == .image,
       imageEntry.image?.pixelWidth == 160,
       imageEntry.image?.pixelHeight == 100,
-      imageEntry.image?.pngData == syntheticPNG,
+      imageEntry.image?.pngData == sanitizedPNG,
       clipboard.entries.contains(where: { $0.kind == .text })
     else {
       throw HarnessFailure.assertion("Named clipboard did not capture PNG alongside text history")
@@ -487,7 +612,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       throw HarnessFailure.assertion("Return did not complete the image clipboard restore")
     }
     guard board.changeCount != beforeImageReturn,
-      board.data(forType: .png) == syntheticPNG,
+      board.data(forType: .png) == sanitizedPNG,
       let firstRestoreMarker = board.data(forType: SystemClipboardPasteboard.restoreMarkerType)
     else {
       throw HarnessFailure.assertion("Return did not restore PNG bytes and marker to named board")
@@ -515,7 +640,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       throw HarnessFailure.assertion("Cmd-1 quick copy did not dismiss clipboard panel immediately")
     }
     guard board.changeCount != beforeQuickCopy,
-      board.data(forType: .png) == syntheticPNG,
+      board.data(forType: .png) == sanitizedPNG,
       let secondRestoreMarker = board.data(forType: SystemClipboardPasteboard.restoreMarkerType),
       secondRestoreMarker != firstRestoreMarker
     else {
