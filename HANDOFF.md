@@ -1,5 +1,20 @@
 # ToolDock Handoff
 
+## 2026-12-12 - Desktop Assistant Phase 0 merged to main
+
+- Completed Track A Phase 0 for MacDevPilot desktop assistant (`DESKTOP-ASSISTANT-LOCAL-BOT-PLAN.md` v2.0, `.trellis/tasks/12-10-desktop-assistant-phase0/`) and fast-forwarded `bingooyong/plan-desktop-assistant-local` into local `main` (not pushed to `origin`). Detailed handoff: `docs/mac-devpilot/PHASE0-HANDOFF.md`.
+- Owner sign-off (`Q-01..Q-12`) recorded in plan §6; V2 `WP6`/`WP7`/`WP11` marked cut, `WP10` scoped to `@bot` read-only input, and `WP12` deferred to Track B.
+- Delivered all four Phase 0 lanes with cross-family read-only reviews (`docs/mac-devpilot/desktop-assistant-audit/phase0-review/01-gpt-critic-l2-l4.md`, `02-gemini-critic-l1.md`, **0 open High findings**):
+  - **L1 (`DiagnosticRedactor`, EXP-06)**: precompiled header regexes and single-pass `[UInt8]` scanners for key/value and URL redaction; Gemini Round 2 **APPROVE** (`27/28` differential exactness vs `ddd3e63`, stricter `@` userinfo redaction on the 28th, 10 adversarial 64 KiB inputs `< 35 ms` including `dot-run` `9.79 ms` and `reverse-dns` `6.48 ms`).
+  - **L2 (`ClipboardSecretScanner`, EXP-03)**: 30 precompiled possessive/byte-prefiltered rules + 348-sample synthetic corpus (`recall = 1.0000`, `FP = 0.0000`, 64 KiB worst scan `19.33 ms`). Codex GPT Round 2 left **0 High / 2 Med** (`CR-L2-006` short word exemption on `token_mode`, `CR-L2-007` letters-only OpenAI/Anthropic keys).
+  - **L3 (`ClipboardImageSanitizer`, BF-001)**: strict PNG chunk walker stripping `tEXt`/`iTXt`/`zTXt`/`eXIf`/unknown ancillary chunks on both fast-path and re-encode paths, plus off-main `CIDetector` `otpauth://` QR rejection; Codex GPT **APPROVE**.
+  - **L4 (`build-app.sh` / `package-release.py`, BF-R2-005 / Q-10)**: `--signing-profile adhoc|self-signed|developer-id` matrix (default `adhoc` unchanged) with trimmed `TeamIdentifier` validation; Codex GPT Round 2 **APPROVE**.
+- Verification on merged branch: Core `592 tests / 54 suites` (`-warnings-as-errors --no-parallel`), `test_package_release_signing.py` `39 tests`, `verify-clipboard-sampler.py` `53 assertions`, and `build-app.sh --configuration Debug --local` (`codesign --verify --deep --strict`) all PASS.
+- Open / NOT_RUN: `EXP-01` real Keychain prompt count across two GUI rebuilds remains `NOT_RUN`; `/Applications/MacDevPilot.app` was not replaced; `swift-format` was unavailable locally. Security note: Codex GPT reported an `xctest` diagnostic printed a credential-bearing shell environment variable into tool transcripts — rotate affected host env credentials (not present in git).
+- Updated anti-regression contracts in `.trellis/spec/mac-devpilot/native/{clipboard,processes,release}.md`.
+
+---
+
 ## 2026-11-28 - 0.1.1 installed; GitHub build blocked, Release remains draft
 
 - User authorized all pending changes committed, installed App replacement and GitHub build/release. Committed all prior CRM/.workbuddy/Qoder material as9b70d78 and release metadata0.1.1/build2 as5021e82; fast-forwardedmain, pushedmain and immutabletag `mac-devpilot-v0.1.1` at5021e82e3f426ce0ebbd8c39a38e7bd02cb612d6.
