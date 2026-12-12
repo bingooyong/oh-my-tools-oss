@@ -24,4 +24,24 @@ struct DiagnosticRedactorPerformanceTests {
       }
     }
   }
+
+  @Test func required64KiBAdversarialInputsStayWithinBudget() {
+    let redactor = DiagnosticRedactor()
+    let inputs = [
+      ("dot-run", String(repeating: "a.", count: 32_768)),
+      ("plus-run", String(repeating: "a+", count: 32_768)),
+      ("reverse-dns", String(repeating: "com.apple.dev.", count: 4_680)),
+      ("quotes", String(repeating: #"\"password\": \"secret\", "#, count: 2_520)),
+      ("many-lines", String(repeating: "password=secret\r\n", count: 3_855)),
+      ("emoji", String(repeating: "🚀", count: 16_384)),
+    ]
+    for (name, input) in inputs {
+      let start = ContinuousClock.now
+      _ = redactor.redact(input)
+      let elapsed = start.duration(to: .now)
+      print("DiagnosticRedactor \(name): \(elapsed)")
+      #expect(input.utf8.count <= 65_536)
+      #expect(elapsed <= .milliseconds(100))
+    }
+  }
 }
