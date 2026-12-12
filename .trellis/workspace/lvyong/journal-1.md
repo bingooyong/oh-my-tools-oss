@@ -664,3 +664,31 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 |------|---------|
 | `34011c7` | fix(mac-devpilot): normalize clipboard images off the main thread |
 | `87825dd` | fix(mac-devpilot): decode panel previews off the main thread |
+
+## Session 20: Desktop Assistant Phase 0 实施、交叉审查与合并收尾
+
+**Date**: 2026-12-12
+**Task**: `.trellis/tasks/12-10-desktop-assistant-phase0/`
+**Package**: mac-devpilot
+**Branch**: `bingooyong/plan-desktop-assistant-local` → `main`
+
+### Summary
+
+完成 MacDevPilot 桌面助理规划（`DESKTOP-ASSISTANT-LOCAL-BOT-PLAN.md` v2.0）Phase 0 四条并行通道（L1 `DiagnosticRedactor` 线性化、L2 `ClipboardSecretScanner` + 348 样本语料、L3 `ClipboardImageSanitizer` PNG 辅助块剥离与 `otpauth` QR 拦截、L4 `--signing-profile` 签名矩阵），完成跨家族只读交叉审查并解决全部 High 缺陷后合入本地 `main`，沉淀契约与交接文档（`docs/mac-devpilot/PHASE0-HANDOFF.md` 与 `HANDOFF.md`）。
+
+### Testing
+
+- [OK] `swift test --package-path apps/mac-devpilot/Packages/DevPilotCore -Xswiftc -warnings-as-errors --no-parallel`: 592 tests / 54 suites PASS
+- [OK] `python3 -m unittest apps/mac-devpilot/scripts/test_package_release_signing.py`: 39 tests OK
+- [OK] `python3 apps/mac-devpilot/scripts/verify-clipboard-sampler.py`: 53 assertions PASS
+- [OK] `bash apps/mac-devpilot/scripts/build-app.sh --configuration Debug --local`: Exit 0, `codesign --verify --deep --strict` PASS
+- [NOT_RUN] `EXP-01` 真实 Keychain GUI 弹窗实测；`swift-format` 未在本地安装；`/Applications/MacDevPilot.app` 未替换
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 排查并轮换本机测试期间曾在 `xctest` 诊断日志中暴露的 Shell 环境变量凭据（详见 `docs/mac-devpilot/PHASE0-HANDOFF.md`）。
+- 决定是否顺手清理 L2 残余两条 Med（`CR-L2-006`/`CR-L2-007`），并在有 GUI 会话时实测 `EXP-01` 后启动 Phase 1a。
