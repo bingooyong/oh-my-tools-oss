@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 20
+- **Total Sessions**: 21
 - **Last Active**: 2026-12-12
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~623 | Active |
+| `journal-1.md` | ~735 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 21 | 2026-12-12 | 剪贴板真实验收、预览与历史升级修复 | `ec9e533`, `4119ffb`, `83f68af` | `main` |
 | 18 | 2026-12-04 | MacDevPilot Alfred 风格剪贴板与本地安装 | `dd680d6`, `5d112da`, `d13df85`, `2a42e52`, `ae6e72f`, `eff82dc` | `main` |
 | 17 | 2026-12-04 | MacDevPilot 应用图标设计与本地安装 | `af0dcd3`, `1ba317e` | `main` |
 | 16 | 2026-12-04 | MacDevPilot 剪贴板增强实现与验证 | `fad5a73` | `feat/devpilot-clipboard` |
