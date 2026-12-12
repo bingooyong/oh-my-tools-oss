@@ -3,7 +3,7 @@
   "name": "desktop-assistant-phase0",
   "title": "Desktop assistant Phase 0: redactor, secret guard, PNG/QR, signing",
   "description": "Phase 0 of DESKTOP-ASSISTANT-LOCAL-BOT-PLAN v2.0: linear DiagnosticRedactor (EXP-06), expanded clipboard secret guard with >=300-sample corpus (EXP-03), PNG text-chunk stripping and otpauth QR rejection (BF-001), signing-profile build matrix (BF-R2-005), plus specs.",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,8 +11,8 @@
   "creator": "lvyong",
   "assignee": "lvyong",
   "createdAt": "2026-12-10",
-  "completedAt": null,
-  "branch": null,
+  "completedAt": "2026-12-12",
+  "branch": "bingooyong/plan-desktop-assistant-local",
   "base_branch": "main",
   "worktree_path": null,
   "commit": null,
@@ -20,7 +20,13 @@
   "subtasks": [],
   "children": [],
   "parent": null,
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "docs/mac-devpilot/desktop-assistant-audit/phase0-review/01-gpt-critic-l2-l4.md",
+    "docs/mac-devpilot/desktop-assistant-audit/phase0-review/02-gemini-critic-l1.md",
+    ".trellis/spec/mac-devpilot/native/clipboard.md",
+    ".trellis/spec/mac-devpilot/native/processes.md",
+    ".trellis/spec/mac-devpilot/native/release.md"
+  ],
+  "notes": "All 4 Phase 0 lanes merged on bingooyong/plan-desktop-assistant-local with 0 open High findings (L1/L3/L4 APPROVE; L2 0 High / 2 residual Med CR-L2-006/007 after 2 revision rounds). Full DevPilotCore suite (592 tests / 54 suites) and signing unittest (39 tests) green. EXP-01 Keychain GUI measurement remains NOT_RUN.",
   "meta": {}
 }
