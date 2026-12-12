@@ -979,6 +979,137 @@ struct ClipboardHistoryTests {
     #expect(reopenedImages.first?.image == image)
   }
 
+  private enum HistoricalTextSchema: Int, CaseIterable {
+    case v1 = 1
+    case v2 = 2
+  }
+
+  @Test(arguments: HistoricalTextSchema.allCases)
+  private func storedTextSurvivesCapturePolicyChanges(_ schema: HistoricalTextSchema) async throws {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    let now = Date(timeIntervalSince1970: 8_000_000)
+    // Synthetic values accepted before assignment/Basic rules were introduced. The clone URL
+    // covers the inverse change: the current capture policy accepts username-only userinfo.
+    let historicalTexts = [
+      "password=EXAMPLEHistoricalPassphrase9",
+      "Basic RVhBTVBMRTpTWU5USEVUSUM=",
+      "Server=db.example.invalid;User ID=synthetic;Password=EXAMPLEHistoricalPassphrase9",
+      "https://git@example.invalid/project.git",
+    ]
+    let oldEntries = historicalTexts.enumerated().map { index, text in
+      ClipboardEntry(
+        id: UUID(), text: text, copiedAt: now.addingTimeInterval(-Double(index + 1)),
+        sourceBundleID: "com.example.Historical", isPinned: index == 0, isPersisted: true)
+    }
+    try createHistoricalTextDatabase(schema: schema, directory: directory, entries: oldEntries)
+    let before = try Data(contentsOf: database(in: directory))
+    let afterWrite: [ClipboardEntry]
+    do {
+      let repository = ClipboardHistoryRepository(directory: directory, now: { now })
+      try await repository.setMode(.disk)
+      let loaded = try await repository.list()
+      #expect(Set(loaded.map(\.id)) == Set(oldEntries.map(\.id)))
+      for original in oldEntries {
+        #expect(loaded.first(where: { $0.id == original.id }) == original)
+      }
+      #expect(try queryInteger("PRAGMA user_version", database: database(in: directory)) == 2)
+      if schema == .v2 {
+        #expect(try Data(contentsOf: database(in: directory)) == before)
+      }
+
+      for text in historicalTexts.prefix(3) {
+        #expect(!ClipboardCapturePolicy.permitsText(text))
+        await #expect(throws: ClipboardHistoryError.invalidText) {
+          try await repository.record(text: text)
+        }
+      }
+      #expect(ClipboardCapturePolicy.permitsText(historicalTexts[3]))
+      try await repository.record(text: "new safe post-upgrade capture")
+      afterWrite = try await repository.list()
+      #expect(afterWrite.count == oldEntries.count + 1)
+      for original in oldEntries {
+        #expect(afterWrite.first(where: { $0.id == original.id }) == original)
+      }
+
+    }
+
+    let reopened = ClipboardHistoryRepository(directory: directory, now: { now })
+    try await reopened.setMode(.disk)
+    #expect(try await reopened.list() == afterWrite)
+  }
+
+  private enum InvalidStoredText: CaseIterable {
+    case invalidUTF8, empty, oversized
+
+    var sqlValue: String {
+      switch self {
+      case .invalidUTF8: "X'fffe'"
+      case .empty: "X''"
+      case .oversized: "zeroblob(65537)"
+      }
+    }
+  }
+
+  @Test(arguments: HistoricalTextSchema.allCases, InvalidStoredText.allCases)
+  private func malformedStoredTextStillFailsClosed(
+    _ schema: HistoricalTextSchema, _ invalid: InvalidStoredText
+  ) async throws {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    let now = Date(timeIntervalSince1970: 8_000_000)
+    let entry = ClipboardEntry(id: UUID(), text: "valid synthetic text", copiedAt: now)
+    try createHistoricalTextDatabase(schema: schema, directory: directory, entries: [entry])
+    try executeSQL(
+      "PRAGMA ignore_check_constraints = ON; UPDATE clipboard_entry SET body = \(invalid.sqlValue)",
+      database: database(in: directory))
+    let before = try Data(contentsOf: database(in: directory))
+    let repository = ClipboardHistoryRepository(directory: directory, now: { now })
+    await #expect(throws: ClipboardHistoryError.storageUnavailable) {
+      try await repository.setMode(.disk)
+    }
+    #expect(try Data(contentsOf: database(in: directory)) == before)
+    #expect(
+      try queryInteger("PRAGMA user_version", database: database(in: directory)) == schema.rawValue)
+  }
+
+  @Test func storedTextHashMismatchStillFailsClosed() async throws {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    let now = Date(timeIntervalSince1970: 8_000_000)
+    let entry = ClipboardEntry(id: UUID(), text: "valid synthetic text", copiedAt: now)
+    try createHistoricalTextDatabase(schema: .v2, directory: directory, entries: [entry])
+    try executeSQL(
+      "UPDATE clipboard_entry SET content_hash = '\(String(repeating: "0", count: 64))'",
+      database: database(in: directory))
+    let before = try Data(contentsOf: database(in: directory))
+    let repository = ClipboardHistoryRepository(directory: directory, now: { now })
+    await #expect(throws: ClipboardHistoryError.storageUnavailable) {
+      try await repository.setMode(.disk)
+    }
+    #expect(try Data(contentsOf: database(in: directory)) == before)
+  }
+
+  private func createHistoricalTextDatabase(
+    schema: HistoricalTextSchema, directory: URL, entries: [ClipboardEntry]
+  ) throws {
+    switch schema {
+    case .v1:
+      try createV1Database(
+        directory: directory,
+        rows: entries.map {
+          (
+            id: $0.id, text: $0.text, copiedAt: $0.copiedAt, source: $0.sourceBundleID,
+            pinned: $0.isPinned
+          )
+        })
+    case .v2:
+      let storage = try ClipboardDiskStorage(directory: directory)
+      try #require(storage.readEntries().isEmpty)
+      try storage.apply(from: [], to: entries)
+    }
+  }
+
   @Test func v1DatabaseWithExtraTableThrowsUnsupportedSchemaWithoutModification() async throws {
     let directory = try fixture()
     defer { try? FileManager.default.removeItem(at: root(of: directory)) }
