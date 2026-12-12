@@ -119,11 +119,11 @@ def main():
         "--args",
         str(run_output),
     ]
+    ready_path = run_output / "interactive-ready"
     if args.interactive:
         launch.append("--interactive")
         subprocess.Popen(launch)
         report_path = run_output / "settings-window-result.json"
-        ready_path = run_output / "interactive-ready"
         deadline = time.monotonic() + 30
         while (
             not report_path.is_file() or not ready_path.is_file()
@@ -137,7 +137,11 @@ def main():
         report_path = run_output / "settings-window-result.json"
         launcher_result = result.returncode
         launcher_error = result.stderr
-    if launcher_result or not report_path.is_file():
+    if (
+        launcher_result
+        or not report_path.is_file()
+        or (args.interactive and not ready_path.is_file())
+    ):
         raise RuntimeError(
             f"Settings harness did not complete; launcher exit {launcher_result}; "
             f"evidence: {stage}\n" + (launcher_error + stderr_path.read_text())[-6000:]
@@ -163,8 +167,15 @@ def main():
     assert report["browserParentDisableVerified"]
     assert report["browserFailureMessagesVerified"]
     assert report["browserConflictReadOnlyAndStaleGatesVerified"]
+    assert report["namedClipboardMarkedTextKeysVerified"]
+    assert report["namedClipboardSameAppFocusReturnVerified"]
     assert not report["realBrowserActions"]
     assert not report["realServiceActions"] and not report["realLoginActions"]
+    if args.interactive:
+        clipboard = report["interactiveClipboard"]
+        assert clipboard["entryCount"] == 3
+        assert clipboard["pasteboardName"] != "NSGeneralPboard"
+        assert clipboard["hotKey"]["status"] == "registered"
     for artifact in run_output.iterdir():
         shutil.copy2(artifact, destination / artifact.name)
     if args.interactive:
