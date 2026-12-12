@@ -72,6 +72,53 @@ struct RedactionTests {
     }
   }
 
+  @Test func redactsCompoundSensitiveKeysWithExactOutput() {
+    let redactor = DiagnosticRedactor()
+    let samples = [
+      ("DB_PASSWORD=supersecretvalue", "DB_PASSWORD=<redacted>"),
+      ("CLIENT_SECRET=topsecret123", "CLIENT_SECRET=<redacted>"),
+      ("GITHUB_TOKEN=ghp_example1234567890", "GITHUB_TOKEN=<redacted>"),
+      ("auth_token: abcdef12345", "auth_token: <redacted>"),
+      ("aws_secret_access_key=wJalrXUtnFEMI", "aws_secret_access_key=<redacted>"),
+      ("user_session=sid-99887766", "user_session=<redacted>"),
+      ("jwt_secret=mysecret", "jwt_secret=<redacted>"),
+      ("mypassword=hunter2", "mypassword=<redacted>"),
+      ("oauth_refresh_token=rt_999999", "oauth_refresh_token=<redacted>"),
+      ("{\"client_secret\": \"s3cr3t\", \"ok\": true}", "{\"client_secret\": <redacted>"),
+      ("123_key=foo", "123_key=foo"),
+      ("foo_key=bar", "foo_key=<redacted>"),
+    ]
+    for (input, expected) in samples {
+      #expect(redactor.redact(input).text == expected)
+    }
+  }
+
+  @Test func preservesUTF8AndCRLFWhileRedactingURLsAndHeaders() {
+    let redactor = DiagnosticRedactor()
+    let input =
+      "启动失败: 配置错误 🚀 — 详情\n"
+      + "访问 https://example.com/文档/测试?foo=bar 失败\n"
+      + "Authorization: Bearer abcdef\n"
+      + "Cookie: sid=xyz\n"
+      + "https://alice:s3cr3t@example.com/api\n"
+      + "https://example.com/path?foo=bar#section\n"
+      + "https://example.com/path?\n"
+      + "https://example.com/path#frag?notquery=1\n"
+      + "password=secret\r\nnext=ok\r\n"
+    let expected =
+      "启动失败: 配置错误 🚀 — 详情\n"
+      + "访问 https://example.com/文档/测试<redacted> 失败\n"
+      + "Authorization: Bearer <redacted>\n"
+      + "Cookie: <redacted>\n"
+      + "https://<redacted>example.com/api\n"
+      + "https://example.com/path<redacted>#section\n"
+      + "https://example.com/path?\n"
+      + "https://example.com/path#frag?notquery=1\n"
+      + "password=<redacted>\r\nnext=ok\r\n"
+    #expect(redactor.redact(input).text == expected)
+    #expect(redactor.redact("123://user:pass@host/path").text == "123://user:pass@host/path")
+  }
+
   @Test func truncationDropsUnterminatedTailBeforeRedaction() {
     let redactor = DiagnosticRedactor(knownSecrets: ["synthetic-tail-secret"])
     let output = redactor.redactOutput(
