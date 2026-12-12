@@ -161,8 +161,9 @@ final class ClipboardDiskStorage {
             body.count <= ClipboardCapturePolicy.maximumTextBytes
           else { throw ClipboardHistoryError.storageUnavailable }
           let text = String(decoding: body, as: UTF8.self)
-          // Defense in depth for rows read from a user editable file. Treat it as a storage fault.
-          guard text.utf8.elementsEqual(body), ClipboardCapturePolicy.permitsText(text) else {
+          // Capture rules evolve independently of persisted rows. Keep historical bytes readable
+          // while rejecting malformed storage; new records still pass the current capture policy.
+          guard !body.isEmpty, text.utf8.elementsEqual(body) else {
             throw ClipboardHistoryError.storageUnavailable
           }
           entry = ClipboardEntry(
@@ -648,16 +649,13 @@ final class ClipboardDiskStorage {
           let pinned = row.integer(at: 4), pinned == 0 || pinned == 1
         else { throw ClipboardHistoryError.storageUnavailable }
         let text = String(decoding: body, as: UTF8.self)
-        guard text.utf8.elementsEqual(body) else {
+        guard !body.isEmpty, text.utf8.elementsEqual(body) else {
           throw ClipboardHistoryError.storageUnavailable
         }
         let source = row.text(at: 3)
         if !row.isNull(at: 3)
           && (source == nil || ClipboardHistoryRepository.validBundleID(source) != source)
         {
-          throw ClipboardHistoryError.storageUnavailable
-        }
-        guard ClipboardCapturePolicy.permitsText(text) else {
           throw ClipboardHistoryError.storageUnavailable
         }
         bytes += body.count
