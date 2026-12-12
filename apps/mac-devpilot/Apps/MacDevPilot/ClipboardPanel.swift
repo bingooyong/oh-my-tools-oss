@@ -298,15 +298,29 @@ private final class ClipboardPanelSelection: ObservableObject {
 /// Decoding a 5K screenshot blocks the caller for 65-140 ms, so both decodes run on a background
 /// executor. `CGImage` is immutable and `Sendable`, so the decoded image can cross the thread
 /// boundary and only the `NSImage` wrapper is built on the main actor.
-private enum ClipboardImageDecoder {
+enum ClipboardImageDecoder {
   /// Decodes the full-size image for the right-hand preview pane.
   static func decode(pngData: Data) -> CGImage? {
     let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
-    guard let source = CGImageSourceCreateWithData(pngData as CFData, nil),
+    guard !Task.isCancelled,
+      let source = CGImageSourceCreateWithData(pngData as CFData, nil),
       CGImageSourceGetCount(source) > 0,
       let image = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
     else { return nil }
-    return image
+    // ImageIO may return a lazy provider even after creating a CGImage. Materialize its pixels
+    // here so the first AppKit/SwiftUI draw cannot move PNG decoding back to the main actor.
+    let colorSpace =
+      image.colorSpace?.model == .rgb ? image.colorSpace : CGColorSpace(name: CGColorSpace.sRGB)
+    guard !Task.isCancelled, let colorSpace,
+      let context = CGContext(
+        data: nil, width: image.width, height: image.height,
+        bitsPerComponent: max(8, image.bitsPerComponent),
+        bytesPerRow: 0, space: colorSpace,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    guard !Task.isCancelled else { return nil }
+    return context.makeImage()
   }
 
   /// Decodes a scaled-down row thumbnail without decoding the full-size image.
@@ -324,7 +338,7 @@ private enum ClipboardImageDecoder {
 }
 
 @MainActor
-private final class ClipboardImageCache: ObservableObject {
+final class ClipboardImageCache: ObservableObject {
   private let previews = NSCache<NSUUID, NSImage>()
   private let thumbnails = NSCache<NSUUID, NSImage>()
   private var pendingThumbnails: [NSUUID: Task<CGImage?, Never>] = [:]
@@ -376,8 +390,9 @@ private final class ClipboardImageCache: ObservableObject {
     Task { @MainActor [weak self] in
       let decoded = await task.value
       guard let self else { return }
+      guard generation == self.previewGeneration else { return }
       self.pendingPreviews[key] = nil
-      guard generation == self.previewGeneration, let decoded else { return }
+      guard let decoded else { return }
       let preview = NSImage(
         cgImage: decoded, size: NSSize(width: decoded.width, height: decoded.height))
       self.previews.setObject(preview, forKey: key)
@@ -416,6 +431,8 @@ private final class ClipboardImageCache: ObservableObject {
 
   func clearPreviews() {
     previewGeneration &+= 1
+    for task in pendingPreviews.values { task.cancel() }
+    pendingPreviews.removeAll()
     previews.removeAllObjects()
   }
 }
