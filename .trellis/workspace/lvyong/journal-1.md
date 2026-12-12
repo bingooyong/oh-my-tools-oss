@@ -692,3 +692,44 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 
 - 排查并轮换本机测试期间曾在 `xctest` 诊断日志中暴露的 Shell 环境变量凭据（详见 `docs/mac-devpilot/PHASE0-HANDOFF.md`）。
 - 决定是否顺手清理 L2 残余两条 Med（`CR-L2-006`/`CR-L2-007`），并在有 GUI 会话时实测 `EXP-01` 后启动 Phase 1a。
+
+## Session 21: 剪贴板真实验收、预览与历史升级修复
+<!-- trellis-session: v=2 fp=db659c65aad99fbb -->
+
+**Date**: 2026-12-12
+**Task**: 剪贴板真实验收、预览与历史升级修复
+**Package**: mac-devpilot
+**Branch**: `main`
+
+### Summary
+
+完成原生Codex并行验收，修复惰性预览与立即重开竞态，实际安装发现并修复扫描规则升级导致历史整库不可用。最终Release已安装并实际恢复采集，真实物理门禁保留PARTIAL。
+
+### Main Changes
+
+- 预览后台materialize保留16位和色彩，旧pending代次清理保证立即重开可发布。
+- 历史读库使用稳定结构校验，新采集继续严格secret scanner，v1/v2兼容恢复。
+- 最终安装83f68af，sha709283f123f8797f，PID75915，偏好摘要一致，435文本65图片历史可访问。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ec9e533` | fix(mac-devpilot): materialize clipboard previews before drawing |
+| `4119ffb` | test(mac-devpilot): verify clipboard registration and composition paths |
+| `83f68af` | fix(mac-devpilot): preserve clipboard history across scanner upgrades |
+
+### Testing
+
+- [OK] Core全量595 tests/54 suites，Clipboard52/3，sampler53，Carbon29，preview23通过。
+- [OK] 原生GUI合成菜单、中文筛选、Return/Escape及同App回焦通过，两个preview mutation和旧库before失败均保留。
+- [OK] Swift6严格并发、warnings-as-errors、format/Ruff、双架构Release签名DMG及实际安装检查通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 任务12-12-devpilot-clipboard-acceptance保持in_progress，实际全局按键、跨App、IME/VoiceOver、睡眠锁屏和macOS14/Intel仍需对应会话。
+- 实际面板仍有冷初始化与233-359ms重复打开间隔，不能声明整面板零卡顿。
