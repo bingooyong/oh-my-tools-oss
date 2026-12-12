@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "原生包约束"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard.md", "reason": "剪贴板执行契约"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "安装来源及运行实例契约"}
+{"file": ".trellis/tasks/12-12-devpilot-clipboard-acceptance/prd.md", "reason": "验收需求"}
+{"file": ".trellis/tasks/12-12-devpilot-clipboard-acceptance/design.md", "reason": "证据分级与验证设计"}
+{"file": ".trellis/tasks/12-12-devpilot-clipboard-acceptance/research/current-paths.md", "reason": "两路 Codex 研究"}
+{"file": "apps/mac-devpilot/docs/ACCEPTANCE.md", "reason": "实际用户交互与环境门禁范围"}
+{"file": ".trellis/tasks/12-12-devpilot-clipboard-acceptance/research/quality-review.md", "reason": "独立检查和待处理结果"}

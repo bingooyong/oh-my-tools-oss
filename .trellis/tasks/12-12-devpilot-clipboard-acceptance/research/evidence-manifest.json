@@ -1,0 +1,17 @@
+{
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/installation.json": "9757dceb7a14e2951f9f96e248cfc1d7e5015039d73efc536bec49efc2439486",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/installed-gui-final.json": "be5370dad281f10463d5c0d0173eb3208f110091dc0735c639916ac8f72e8a0c",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/final-storage-metadata.json": "67008984a2a20812e2c24037d6a3358edbae6f0df6e99d45453ee9a9bda9b09f",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/interactive-gui-observation.json": "75845bca2d3d181b29499df9d5ad64559644cc11412d7a7c4d91f9d3888f344f",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/interactive-cleanup.json": "dfef8881db7f9100b69cd3c15b1097534c146788d1b1e638bb408ae964a866f5",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/history-policy-before.json": "7bd1ad13e19f1f44862faa2882e5e274c259d6920fb34238379474db9d05b1e4",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/history-policy-after.json": "8d8f998d293372c316856a7e1df597433c71fb31d170bdc7ce2c52dec3497fdb",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/history-policy-independent.json": "07e7fca1337d881e2b154a62b09f4779ce35285d6b362b01fb114ae94c3379ec",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/core-full-storage-fixed.json": "17393028fad11e582704ffcde2fb42e137048d61bbd537bc51694dd51c3b4a1a",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/sampler-storage-fixed.json": "93ed4427cdbf085e262cb991b32de7a2744c44ffb3063e4f40a80c16a4089a2e",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/settings-storage-fixed.json": "047b6e234c096f179a28eed817b4d43cafd0fdc033293755f57791bcfeca6ee3",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/release-build-storage-fixed.json": "32e33f0d8c758f2d3540a594c1b8887f09cccd47cd5ec5fc88100bb233afe74e",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/package-storage-fixed.json": "b985f90f98a3739768ef5a9f1d8c085407fd62522620edda6dc0095bd66e807b",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/upgrade-failure.json": "b598dce712cd96b8ac074806cf4d92a3e14e102e3dc0d2cee67869a687789484",
+  "apps/mac-devpilot/build/evidence/clipboard-acceptance-20261212/rollback-storage.json": "9ef3b02f6e2dab5a9c8118f26eb8b178d23abbccdeacaaec75f1e59bf4d1136d"
+}
