@@ -41,6 +41,9 @@ struct ClipboardOperationStatus: Equatable {
   @Published private(set) var preferencesNeedReset: Bool
   @Published private(set) var storageFault = false
   var onOpenPanel: @MainActor () -> Void = {}
+  /// Reports a blocked clipboard secret by *rule identifier only* (for example `github-token`).
+  /// The captured text and the matched bytes never leave the controller.
+  var onSecretBlockedRuleID: (@MainActor (String) -> Void)?
 
   private let repository: ClipboardHistoryRepository
   private let preferences: ClipboardPreferences
@@ -160,6 +163,7 @@ struct ClipboardOperationStatus: Equatable {
     if captureStatus != .disabled { captureStatus = .disabled }
     if hotKeyStatus != .disabled { hotKeyStatus = .disabled }
     onOpenPanel = {}
+    onSecretBlockedRuleID = nil
   }
 
   var captureStatusMessage: String {
@@ -600,7 +604,11 @@ struct ClipboardOperationStatus: Equatable {
         data.count <= ClipboardCapturePolicy.maximumTextBytes
       else { return }
       let text = String(decoding: data, as: UTF8.self)
-      guard text.utf8.elementsEqual(data), ClipboardCapturePolicy.permitsText(text) else { return }
+      guard text.utf8.elementsEqual(data) else { return }
+      guard ClipboardCapturePolicy.permitsText(text) else {
+        reportSecretBlock(text)
+        return
+      }
       guard permissionStillPermitsRead(startingFrom: permission) else {
         stopAfterReadFailure()
         return
@@ -630,13 +638,21 @@ struct ClipboardOperationStatus: Equatable {
       }
       guard let payload else { return }
       // Decoding a large screenshot on the main thread would stall the UI for 30-130 ms.
-      let image = await Self.normalizeImage(payload)
+      let normalization = await Self.normalizeImage(payload)
       guard isCurrentSample(sampleGeneration, count: count) else { return }
       guard permissionStillPermitsRead(startingFrom: permission) else {
         stopAfterReadFailure()
         return
       }
-      guard let image else { return }
+      let image: ClipboardImage
+      switch normalization {
+      case .normalized(let normalized): image = normalized
+      case .rejectedOneTimePasswordQR:
+        // Only the rule label leaves this branch; the image bytes stay inside the normalizer.
+        onSecretBlockedRuleID?("otpauth-qr")
+        return
+      case .rejected: return
+      }
       let afterBody = currentSource()
       guard !sourceOverflow, observedApps.isDisjoint(with: exclusions),
         afterBody.map({ !exclusions.contains($0) }) ?? true,
@@ -668,15 +684,22 @@ struct ClipboardOperationStatus: Equatable {
   /// Normalizes clipboard image bytes on a background executor so the main actor stays responsive.
   nonisolated private static func normalizeImage(
     _ payload: ClipboardImagePayload
-  ) async -> ClipboardImage? {
+  ) async -> ClipboardImageNormalizationResult {
     let task = Task.detached(priority: .userInitiated) {
-      ClipboardImageNormalizer.normalize(payload)
+      ClipboardImageNormalizer.normalizeResult(payload)
     }
     return await withTaskCancellationHandler {
       await task.value
     } onCancel: {
       task.cancel()
     }
+  }
+
+  /// Reports a blocked secret by rule identifier only.
+  /// The captured text stays inside this method: it is never logged, stored or forwarded.
+  private func reportSecretBlock(_ text: String) {
+    guard let match = ClipboardSecretScanner.shared.firstMatch(in: text) else { return }
+    onSecretBlockedRuleID?(match.rule.rawValue)
   }
 
   private func permissionStillPermitsRead(

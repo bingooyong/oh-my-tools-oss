@@ -41,6 +41,12 @@ final class SmartBreakController: ObservableObject {
   @Published private(set) var errorMessage: String?
   @Published private(set) var hotKeyErrorMessage: String?
   @Published private(set) var isRecordingShortcut = false
+  /// Latest sampled system signals (lock/session, sleep, fullscreen).
+  ///
+  /// This mirrors the controller's own `signals` sample so other surfaces can read the
+  /// system state without creating a second `AVCaptureDevice` discovery session or a
+  /// second `NSWorkspace` observer.
+  @Published private(set) var latestSystemSignals = SmartPauseSnapshot()
 
   var settings: SmartBreakSettings { store.values }
   var isRunning: Bool { monitoring && !terminated }
@@ -503,6 +509,9 @@ final class SmartBreakController: ObservableObject {
 
   private func updateSignals(now: TimeInterval) {
     signals = monitor.sample(settings: settings, now: now)
+    // Equality-gated publication: the published mirror must not wake observers when the
+    // sampled system state is unchanged.
+    if latestSystemSignals != signals { latestSystemSignals = signals }
     lastSampleAt = now
     capabilityNotes = monitor.capabilityNotes
   }

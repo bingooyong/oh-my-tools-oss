@@ -53,6 +53,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private let smartBreak: SmartBreakController?
   private let clipboard: ClipboardController?
   private let portsDraft: PortsSettingsDraft
+  private let petSettingsBuilder: (() -> AnyView)?
   var hasRecoveryConfirmation: Bool { portsDraft.recoveryConfirmation != nil }
   var recoveryConfirmationPresented: AnyPublisher<Bool, Never> {
     portsDraft.$recoveryConfirmation.map { $0 != nil }.eraseToAnyPublisher()
@@ -62,7 +63,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     preferences: MaintenancePreferencesStore, login: LoginItemModel,
     portsPreferences: PortsPreferencesStore = PortsPreferencesStore(),
     catalog: ServiceCatalogModel? = nil, smartBreak: SmartBreakController? = nil,
-    clipboard: ClipboardController? = nil
+    clipboard: ClipboardController? = nil,
+    petSettingsBuilder: (() -> AnyView)? = nil
   ) {
     self.preferences = preferences
     self.login = login
@@ -71,6 +73,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     self.servicesEditor = catalog.map(ServicesSettingsEditor.init)
     self.smartBreak = smartBreak
     self.clipboard = clipboard
+    self.petSettingsBuilder = petSettingsBuilder
     portsDraft = PortsSettingsDraft(store: portsPreferences)
     super.init(window: nil)
   }
@@ -86,6 +89,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
   func showClipboard() {
     navigation.pane = .clipboard
+    showSettings()
+  }
+
+  /// Opens the desktop-pet pane. The pane is only reachable when the host injected a
+  /// real pet settings builder.
+  func showPet() {
+    navigation.pane = .pet
     showSettings()
   }
 
@@ -109,7 +119,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         rootView: SettingsView(
           preferences: preferences, login: login, portsPreferences: portsPreferences,
           catalog: catalog, servicesEditor: servicesEditor, smartBreak: smartBreak,
-          navigation: navigation, clipboard: clipboard, portsDraft: portsDraft))
+          navigation: navigation, clipboard: clipboard, portsDraft: portsDraft,
+          petSettingsBuilder: petSettingsBuilder))
       settingsWindow.center()
       window = settingsWindow
     }
@@ -127,6 +138,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
   case ports = "端口"
   case smartBreak = "智能休息"
   case clipboard = "剪贴板"
+  case pet = "桌宠"
   var id: Self { self }
 }
 
@@ -146,6 +158,7 @@ struct SettingsView: View {
   let servicesEditor: ServicesSettingsEditor?
   let smartBreak: SmartBreakController?
   let clipboard: ClipboardController?
+  let petSettingsBuilder: (() -> AnyView)?
   @StateObject private var portsDraft: PortsSettingsDraft
   @StateObject private var navigation: SettingsNavigation
   @State private var isWindowVisible = false
@@ -156,7 +169,7 @@ struct SettingsView: View {
     catalog: ServiceCatalogModel? = nil, initialPane: SettingsPane = .services,
     servicesEditor: ServicesSettingsEditor? = nil, smartBreak: SmartBreakController? = nil,
     navigation: SettingsNavigation? = nil, clipboard: ClipboardController? = nil,
-    portsDraft: PortsSettingsDraft? = nil
+    portsDraft: PortsSettingsDraft? = nil, petSettingsBuilder: (() -> AnyView)? = nil
   ) {
     self.login = login
     self.portsPreferences = portsPreferences
@@ -164,9 +177,16 @@ struct SettingsView: View {
     self.servicesEditor = servicesEditor ?? catalog.map(ServicesSettingsEditor.init)
     self.smartBreak = smartBreak
     self.clipboard = clipboard
+    self.petSettingsBuilder = petSettingsBuilder
     _portsDraft = StateObject(
       wrappedValue: portsDraft ?? PortsSettingsDraft(store: portsPreferences))
     _navigation = StateObject(wrappedValue: navigation ?? SettingsNavigation(pane: initialPane))
+  }
+
+  /// The pet pane only appears when the host injects a real pet settings builder, so an
+  /// isolated settings harness keeps exactly the original tab set.
+  private var visiblePanes: [SettingsPane] {
+    petSettingsBuilder == nil ? SettingsPane.allCases.filter { $0 != .pet } : SettingsPane.allCases
   }
 
   var body: some View {
@@ -180,10 +200,14 @@ struct SettingsView: View {
         }
         Spacer()
         Picker("设置分类", selection: $navigation.pane) {
-          ForEach(SettingsPane.allCases) { Text($0.rawValue).tag($0) }
+          ForEach(visiblePanes) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
-        .frame(minWidth: 310, idealWidth: 365, maxWidth: 400)
+        .frame(
+          minWidth: 310,
+          idealWidth: petSettingsBuilder == nil ? 365 : 420,
+          maxWidth: petSettingsBuilder == nil ? 400 : 460
+        )
         .accessibilityIdentifier("devpilot.settings.pane")
       }
       Group {
@@ -220,6 +244,12 @@ struct SettingsView: View {
                   ClipboardSettingsView(model: clipboard)
                 } else {
                   Text("剪贴板设置暂不可用。").font(.caption).foregroundStyle(.secondary)
+                }
+              case .pet:
+                if let petSettingsBuilder {
+                  petSettingsBuilder()
+                } else {
+                  Text("桌宠设置暂不可用。").font(.caption).foregroundStyle(.secondary)
                 }
               case .services: EmptyView()
               }
@@ -312,6 +342,7 @@ struct SettingsView: View {
     case .ports: "端口设置保存后立即影响下一次扫描和操作入口。"
     case .smartBreak: "设置即时保存，仅保存在本机。退出 DevPilot 后停止提醒。"
     case .clipboard: "剪贴板历史保存在当前 Mac。"
+    case .pet: "桌宠偏好保存在本机；关闭后不留窗口、不留定时器。"
     }
   }
 
