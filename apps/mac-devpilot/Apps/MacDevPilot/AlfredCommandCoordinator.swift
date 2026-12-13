@@ -908,10 +908,14 @@ final class AlfredCommandCoordinator: ObservableObject {
     var next = updated
     if next.baseURL != gatewaySettings.baseURL || next.modelID != gatewaySettings.modelID
       || next.trustClass != gatewaySettings.trustClass
+      || next.authorizedAddresses != gatewaySettings.authorizedAddresses
     {
       next.endpointRevision &+= 1
       conversation.clear()
       discoveredModels = []
+    }
+    if next.trustClass != .privateGateway {
+      next.authorizedAddresses = []
     }
     do {
       // Remove stale Keychain entry if URL changed
@@ -1119,16 +1123,59 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 }
 
-/// Ephemeral, no-proxy, no-cookie, no-redirect HTTPS transport that also verifies the actual
-/// `URLSessionTaskTransactionMetrics.remoteAddress` against `GatewayConnectionPolicy` after connect.
-private struct EphemeralHTTPSGatewayTransport: GatewayTransport {
+/// Ephemeral, no-proxy, no-cookie, no-redirect HTTPS transport that fails closed unless
+/// `URLSessionTaskTransactionMetrics` confirms a non-proxy connection to a verified peer IP
+/// matching both the preflight-resolved set and `GatewayConnectionPolicy`.
+struct EphemeralHTTPSGatewayTransport: GatewayTransport {
   let profile: GatewayProfile
   let expectedEvidence: GatewayEndpointEvidence
 
+  static func verifyPeerMetrics(
+    hasMetrics: Bool,
+    remoteAddress: String?,
+    usedProxy: Bool,
+    profile: GatewayProfile,
+    expectedEvidence: GatewayEndpointEvidence
+  ) throws {
+    guard hasMetrics, !usedProxy,
+      let connectedIP = remoteAddress?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !connectedIP.isEmpty
+    else {
+      throw GatewayTransportError.endpointNotBound
+    }
+    let normalizedResolved = Set(expectedEvidence.resolvedAddresses.map { $0.lowercased() })
+    guard normalizedResolved.contains(connectedIP.lowercased()) else {
+      throw GatewayTransportError.endpointNotBound
+    }
+    let actualEvidence = GatewayEndpointEvidence(
+      baseURL: expectedEvidence.baseURL,
+      resolvedAddresses: [connectedIP],
+      connectedAddress: connectedIP,
+      tlsServerName: expectedEvidence.tlsServerName,
+      usedProxy: false,
+      endpointRevision: expectedEvidence.endpointRevision,
+      addressBindingVerified: true,
+      verifiedLocalModelID: nil,
+      forwardingDisabled: false)
+    do {
+      try GatewayConnectionPolicy.validate(
+        profile: profile, evidence: actualEvidence, origins: [.userLiteral])
+    } catch {
+      throw GatewayTransportError.endpointNotBound
+    }
+  }
+
   private final class VerifiedSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
+    private var _hasMetrics = false
     private var _remoteAddress: String?
     private var _usedProxy = false
+
+    var hasMetrics: Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      return _hasMetrics
+    }
 
     var remoteAddress: String? {
       lock.lock()
@@ -1155,6 +1202,7 @@ private struct EphemeralHTTPSGatewayTransport: GatewayTransport {
     ) {
       guard let tx = metrics.transactionMetrics.last else { return }
       lock.lock()
+      _hasMetrics = true
       _remoteAddress = tx.remoteAddress
       _usedProxy = tx.isProxyConnection
       lock.unlock()
@@ -1192,28 +1240,13 @@ private struct EphemeralHTTPSGatewayTransport: GatewayTransport {
       guard let http = response as? HTTPURLResponse else {
         throw GatewayTransportError.transport
       }
-      // Verify the actual connected peer IP & non-proxy connection against GatewayConnectionPolicy.
-      if delegate.usedProxy {
-        throw GatewayTransportError.endpointNotBound
-      }
-      if let connectedIP = delegate.remoteAddress {
-        let actualEvidence = GatewayEndpointEvidence(
-          baseURL: expectedEvidence.baseURL,
-          resolvedAddresses: [connectedIP],
-          connectedAddress: connectedIP,
-          tlsServerName: expectedEvidence.tlsServerName,
-          usedProxy: false,
-          endpointRevision: expectedEvidence.endpointRevision,
-          addressBindingVerified: true,
-          verifiedLocalModelID: nil,
-          forwardingDisabled: false)
-        do {
-          try GatewayConnectionPolicy.validate(
-            profile: profile, evidence: actualEvidence, origins: [.userLiteral])
-        } catch {
-          throw GatewayTransportError.endpointNotBound
-        }
-      }
+      // Fail closed when transaction metrics are absent, proxied, mismatched, or policy-rejected.
+      try Self.verifyPeerMetrics(
+        hasMetrics: delegate.hasMetrics,
+        remoteAddress: delegate.remoteAddress,
+        usedProxy: delegate.usedProxy,
+        profile: profile,
+        expectedEvidence: expectedEvidence)
       var headers: [String: String] = [:]
       for (k, v) in http.allHeaderFields {
         if let ks = k as? String, let vs = v as? String { headers[ks] = vs }

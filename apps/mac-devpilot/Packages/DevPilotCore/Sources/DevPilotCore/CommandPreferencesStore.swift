@@ -204,6 +204,7 @@ public struct StoredGatewaySettings: Codable, Equatable, Sendable {
   public var streamEnabled: Bool
   public var endpointRevision: UInt64
   public var authorizedHosts: [String]
+  public var authorizedAddresses: [String]
   public var youdaoEnabled: Bool
   public var youdaoCredentialID: UUID
 
@@ -216,6 +217,7 @@ public struct StoredGatewaySettings: Codable, Equatable, Sendable {
     streamEnabled: Bool = true,
     endpointRevision: UInt64 = 1,
     authorizedHosts: [String] = [],
+    authorizedAddresses: [String] = [],
     youdaoEnabled: Bool = false,
     youdaoCredentialID: UUID = UUID(uuidString: "C3000001-0000-4000-8000-000000000002")!
   ) {
@@ -227,8 +229,33 @@ public struct StoredGatewaySettings: Codable, Equatable, Sendable {
     self.streamEnabled = streamEnabled
     self.endpointRevision = endpointRevision
     self.authorizedHosts = authorizedHosts
+    self.authorizedAddresses = authorizedAddresses
     self.youdaoEnabled = youdaoEnabled
     self.youdaoCredentialID = youdaoCredentialID
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case profileID, name, baseURL, modelID, trustClass, streamEnabled,
+      endpointRevision, authorizedHosts, authorizedAddresses, youdaoEnabled, youdaoCredentialID
+  }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    profileID = try c.decode(UUID.self, forKey: .profileID)
+    name = try c.decode(String.self, forKey: .name)
+    baseURL = try c.decode(String.self, forKey: .baseURL)
+    modelID = try c.decode(String.self, forKey: .modelID)
+    trustClass = try c.decode(GatewayTrustClass.self, forKey: .trustClass)
+    streamEnabled = try c.decode(Bool.self, forKey: .streamEnabled)
+    endpointRevision = try c.decode(UInt64.self, forKey: .endpointRevision)
+    authorizedHosts = try c.decode([String].self, forKey: .authorizedHosts)
+    if c.contains(.authorizedAddresses) {
+      authorizedAddresses = try c.decode([String].self, forKey: .authorizedAddresses)
+    } else {
+      authorizedAddresses = []
+    }
+    youdaoEnabled = try c.decode(Bool.self, forKey: .youdaoEnabled)
+    youdaoCredentialID = try c.decode(UUID.self, forKey: .youdaoCredentialID)
   }
 
   public var isConfigured: Bool {
@@ -239,6 +266,10 @@ public struct StoredGatewaySettings: Codable, Equatable, Sendable {
 
   public func makeProfile() throws -> GatewayProfile {
     let hosts = Set(authorizedHosts.map { $0.lowercased() })
+    let addresses = Set(
+      authorizedAddresses
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        .filter { !$0.isEmpty })
     return try GatewayProfile(
       id: profileID,
       name: name.isEmpty ? "默认网关" : name,
@@ -248,7 +279,8 @@ public struct StoredGatewaySettings: Codable, Equatable, Sendable {
       trustClass: trustClass,
       streamMode: streamEnabled ? .enabled : .disabled,
       endpointRevision: endpointRevision,
-      authorizedHosts: hosts
+      authorizedHosts: hosts,
+      authorizedAddresses: addresses
     )
   }
 

@@ -187,6 +187,7 @@ struct GatewaySettingsView: View {
   @State private var baseURL: String = ""
   @State private var modelID: String = ""
   @State private var trustClass: GatewayTrustClass = .unclassified
+  @State private var authorizedAddressesInput: String = ""
   @State private var streamEnabled: Bool = true
   @State private var apiKeyInput: String = ""
   @State private var youdaoEnabled: Bool = false
@@ -235,6 +236,14 @@ struct GatewaySettingsView: View {
             }
             .labelsHidden()
             .frame(maxWidth: 260)
+          }
+          if trustClass == .privateGateway {
+            GridRow {
+              Text("授权私网 IP").font(.caption).frame(width: 78, alignment: .trailing)
+              TextField("如 10.0.0.5, 192.168.1.20（私网模式必填）", text: $authorizedAddressesInput)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("devpilot.gateway.authorizedAddresses")
+            }
           }
           GridRow {
             Text("API Key").font(.caption).frame(width: 78, alignment: .trailing)
@@ -310,6 +319,7 @@ struct GatewaySettingsView: View {
       baseURL = s.baseURL
       modelID = s.modelID
       trustClass = s.trustClass
+      authorizedAddressesInput = s.authorizedAddresses.joined(separator: ", ")
       streamEnabled = s.streamEnabled
       youdaoEnabled = s.youdaoEnabled
       coordinator.refreshCredentialIndicators()
@@ -326,6 +336,22 @@ struct GatewaySettingsView: View {
     next.youdaoEnabled = youdaoEnabled
     if let host = URL(string: next.baseURL)?.host?.lowercased(), !host.isEmpty {
       next.authorizedHosts = [host]
+    }
+    if trustClass == .privateGateway {
+      var parsed = authorizedAddressesInput
+        .split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace })
+        .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        .filter { !$0.isEmpty }
+      // If the Base URL host itself is already a literal IP and the user left the field empty,
+      // explicitly authorize that literal IP host.
+      if parsed.isEmpty, let host = URL(string: next.baseURL)?.host?.lowercased(),
+        host.allSatisfy({ $0.isHexDigit || $0 == "." || $0 == ":" })
+      {
+        parsed = [host]
+      }
+      next.authorizedAddresses = parsed
+    } else {
+      next.authorizedAddresses = []
     }
     coordinator.saveGatewayConfiguration(
       updated: next,

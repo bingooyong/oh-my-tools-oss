@@ -163,7 +163,47 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     panel.close()
     try check(panel.window == nil, "QuickCommandPanel closes synchronously cleanly")
 
-    // 6. Render Settings with all 3 new panes (left sidebar navigation rail, 920x680)
+    // 6. ALF-001 fail-closed peer-metrics verification
+    let pubProfile = try GatewayProfile(
+      name: "test-cloud", baseURL: "https://api.example.invalid/v1", modelID: "gpt-4.1-mini",
+      credentialReference: "api-key", trustClass: .publicCloud, endpointRevision: 1)
+    let pubEvidence = GatewayEndpointEvidence(
+      baseURL: try require(URL(string: pubProfile.baseURL), "baseURL"),
+      resolvedAddresses: ["93.184.216.34"], connectedAddress: "93.184.216.34",
+      tlsServerName: "api.example.invalid", usedProxy: false,
+      endpointRevision: 1, addressBindingVerified: true)
+    var rejectedMissingMetrics = false
+    do {
+      try EphemeralHTTPSGatewayTransport.verifyPeerMetrics(
+        hasMetrics: false, remoteAddress: nil, usedProxy: false,
+        profile: pubProfile, expectedEvidence: pubEvidence)
+    } catch GatewayTransportError.endpointNotBound { rejectedMissingMetrics = true }
+    var rejectedNilIP = false
+    do {
+      try EphemeralHTTPSGatewayTransport.verifyPeerMetrics(
+        hasMetrics: true, remoteAddress: nil, usedProxy: false,
+        profile: pubProfile, expectedEvidence: pubEvidence)
+    } catch GatewayTransportError.endpointNotBound { rejectedNilIP = true }
+    var rejectedMismatchedIP = false
+    do {
+      try EphemeralHTTPSGatewayTransport.verifyPeerMetrics(
+        hasMetrics: true, remoteAddress: "127.0.0.1", usedProxy: false,
+        profile: pubProfile, expectedEvidence: pubEvidence)
+    } catch GatewayTransportError.endpointNotBound { rejectedMismatchedIP = true }
+    var rejectedProxy = false
+    do {
+      try EphemeralHTTPSGatewayTransport.verifyPeerMetrics(
+        hasMetrics: true, remoteAddress: "93.184.216.34", usedProxy: true,
+        profile: pubProfile, expectedEvidence: pubEvidence)
+    } catch GatewayTransportError.endpointNotBound { rejectedProxy = true }
+    try EphemeralHTTPSGatewayTransport.verifyPeerMetrics(
+      hasMetrics: true, remoteAddress: "93.184.216.34", usedProxy: false,
+      profile: pubProfile, expectedEvidence: pubEvidence)
+    try check(
+      rejectedMissingMetrics && rejectedNilIP && rejectedMismatchedIP && rejectedProxy,
+      "ALF-001 HTTPS transport fails closed on missing/nil/proxied/mismatched peer metrics")
+
+    // 7. Render Settings with all 3 new panes (left sidebar navigation rail, 920x680)
     let settings = SettingsWindowController(
       preferences: MaintenancePreferencesStore(preferences: defaults),
       login: LoginItemModel(controller: HarnessLogin()),
