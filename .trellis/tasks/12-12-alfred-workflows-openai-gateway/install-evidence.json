@@ -1,5 +1,5 @@
 {
-  "recordedAtUTC": "2026-12-13T12:16:00Z",
+  "recordedAtUTC": "2026-12-13T12:21:54Z",
   "sourceBundle": "/Users/example/orca/workspaces/oh-my-tools/langouste/apps/mac-devpilot/build/MacDevPilot.app",
   "installedBundle": "/Applications/MacDevPilot.app",
   "sourceExecutableSHA256": "ba9d7df68904b696ff8509d83677832cbcdc09cd2f490bba159da35b1118bad8",
@@ -10,12 +10,12 @@
   "shortVersion": "0.1.1",
   "bundleVersion": "2",
   "codesignVerified": true,
-  "rollbackBundle": "/Users/example/orca/workspaces/oh-my-tools/langouste/apps/mac-devpilot/build/rollback-20261213T121513Z/MacDevPilot.app",
-  "sourceCommit": "fc451060cb169cd02feba875fd47af45b8f460f6",
+  "rollbackBundle": "/Users/example/orca/workspaces/oh-my-tools/langouste/apps/mac-devpilot/build/rollback-20261213T122154Z/MacDevPilot.app",
+  "sourceCommit": "0521e598dbbe0bcd52da16041e7c34b5ccaaad4f",
   "processes": [
     {
-      "pid": 30646,
-      "ps": "30646     1 /Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot"
+      "pid": 36880,
+      "ps": "36880     1 /Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot"
     }
   ],
   "syntheticOnly": true,
