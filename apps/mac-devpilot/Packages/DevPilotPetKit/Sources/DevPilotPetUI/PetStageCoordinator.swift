@@ -3,17 +3,438 @@ import Combine
 import DevPilotPetCore
 import SwiftUI
 
-@MainActor public final class PetStageCoordinator: ObservableObject {
-  @Published public private(set) var state: PetState; @Published public private(set) var preferences: PetPreferences; @Published public private(set) var availablePacks:[PetPack]; @Published public private(set) var preferencesStorageStatus:PetPreferencesStorageStatus
-  public private(set) var isPanelCreated=false; public private(set) var isAnimationTaskRunning=false; public private(set) var panelFrame:NSRect?
-  private let store:PetPreferencesStore; private var panel:PetPanelController?; private var watcher:PetRadarFileWatcher?; private var animationTask:Task<Void,Never>?
-  public init(store:PetPreferencesStore = PetPreferencesStore(), repository:PetPackRepository = PetPackRepository()) { self.store=store; preferences=store.preferences; preferencesStorageStatus=store.storageStatus; availablePacks=repository.all; state=PetState(phase:store.preferences.enabled ? .idle : .disabled); if preferences.enabled { start() } }
-  public func update(_ signal:PetSignal, at now:Date=Date()) { state=PetReducer.reduce(state:state,signal:signal,at:now,preferences:preferences); syncRuntime() }
-  public func setPreferences(_ next:PetPreferences) { preferences=next; try? store.save(next); preferencesStorageStatus=store.storageStatus; syncRuntime() }
-  public func shutdown() { animationTask?.cancel(); animationTask=nil; isAnimationTaskRunning=false; watcher?.stop(); watcher=nil; panel?.close(); panel=nil; isPanelCreated=false; panelFrame=nil }
-  private func start() { guard !isPanelCreated, preferences.enabled else{return}; panel=PetPanelController(); panel?.orderFrontRegardless(); isPanelCreated=true; if preferences.radarBridgeEnabled { watcher=PetRadarFileWatcher(directory:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".devpilot/AgentStatus")){[weak self] snapshot in guard let self else{return}; Task { @MainActor in self.update(.radarUpdated(snapshot)) } }; watcher?.start() }; syncRuntime() }
-  private func syncRuntime() { if preferences.enabled && !isPanelCreated { start() }; guard let panel else { return }; panel.setClickThrough(preferences.clickThroughWhenIdle && (state.phase == .idle || state.phase == .sleeping) && !state.shouldHidePanel); if state.shouldHidePanel { panel.orderOut(nil); stopAnimation() } else { panel.orderFrontRegardless(); if state.targetFPS > 0 { startAnimation() } else { stopAnimation() } }; panelFrame=panel.frame }
-  private func startAnimation() { guard animationTask == nil else{return}; isAnimationTaskRunning=true; animationTask=Task { [weak self] in guard let self else{return}; while !Task.isCancelled { try? await Task.sleep(for:.milliseconds(125)); if self.state.targetFPS <= 0 { break } }; await MainActor.run { self.isAnimationTaskRunning=false; self.animationTask=nil } } }
-  private func stopAnimation() { animationTask?.cancel(); animationTask=nil; isAnimationTaskRunning=false }
+/// Main-actor coordinator owning the standalone desktop pet lifecycle:
+/// - Zero windows, zero animation tasks, zero file watchers when `preferences.enabled == false`.
+/// - Single bounded low-frequency frame-stepping `Task` ONLY while visible and `targetFPS > 0`.
+/// - Purely navigation-driven interaction through `navigationDelegate`.
+@MainActor
+public final class PetStageCoordinator: ObservableObject {
+  @Published public private(set) var state: PetState
+  @Published public private(set) var preferences: PetPreferences
+  @Published public private(set) var availablePacks: [PetPack]
+  @Published public private(set) var activePack: PetPack?
+  @Published public private(set) var preferencesStorageStatus: PetPreferencesStorageStatus
+  @Published public private(set) var lastImportError: String?
+
+  public weak var navigationDelegate: PetNavigationDelegate?
+  public private(set) var isPanelCreated: Bool = false
+  public private(set) var isAnimationTaskRunning: Bool = false
+  public private(set) var isRadarWatcherRunning: Bool = false
+  public private(set) var panelFrame: NSRect?
+  public var panelController: PetPanelController? { panel }
+
+  private let store: PetPreferencesStore
+  private var repository: PetPackRepository
+  private let importer: PetPackImporter
+  private let radarDirectory: URL
+  private let clock: () -> Date
+  private var panel: PetPanelController?
+  private var watcher: PetRadarFileWatcher?
+  private var animationTask: Task<Void, Never>?
+  private var loadedPackID: String?
+  private var animationStepIndex: Int = 0
+  private var terminated: Bool = false
+
+  public init(
+    store: PetPreferencesStore = PetPreferencesStore(),
+    repository: PetPackRepository = PetPackRepository(),
+    importer: PetPackImporter = PetPackImporter(),
+    radarDirectory: URL = PetRadarFileWatcher.defaultDirectory(),
+    clock: @escaping () -> Date = Date.init
+  ) {
+    self.store = store
+    self.repository = repository
+    self.importer = importer
+    self.radarDirectory = radarDirectory
+    self.clock = clock
+    let initialPrefs = store.preferences
+    self.preferences = initialPrefs
+    self.preferencesStorageStatus = store.storageStatus
+    self.availablePacks = repository.all
+    self.activePack = repository.resolve(selectedPackID: initialPrefs.selectedPackID)
+    self.state = PetState(
+      phase: initialPrefs.enabled ? .idle : .disabled,
+      now: clock(),
+      isMuted: initialPrefs.muted
+    )
+    if initialPrefs.enabled {
+      startIfNeeded()
+    }
+  }
+
+  public func start() {
+    guard !terminated else { return }
+    if preferences.enabled {
+      startIfNeeded()
+    }
+  }
+
+  public func send(_ signal: PetSignal, at timestamp: Date? = nil) {
+    guard !terminated else { return }
+    let now = timestamp ?? clock()
+    state = PetReducer.reduce(state: state, signal: signal, at: now, preferences: preferences)
+    syncRuntime()
+  }
+
+  public func setPreferences(_ next: PetPreferences) {
+    guard !terminated else { return }
+    let normalized = next.normalized()
+    do {
+      try store.save(normalized)
+      preferences = store.preferences
+      preferencesStorageStatus = store.storageStatus
+    } catch {
+      preferencesStorageStatus = store.storageStatus
+      return
+    }
+    activePack = repository.resolve(selectedPackID: preferences.selectedPackID)
+    state.isMuted = preferences.muted
+    let now = clock()
+    if preferences.enabled && state.phase == .disabled {
+      state = PetReducer.reduce(state: state, signal: .tick(now: now), at: now, preferences: preferences)
+    } else if !preferences.enabled {
+      state = PetReducer.reduce(state: state, signal: .tick(now: now), at: now, preferences: preferences)
+    }
+    syncRuntime()
+  }
+
+  public func resetPreferences() {
+    store.reset()
+    preferences = store.preferences
+    preferencesStorageStatus = store.storageStatus
+    activePack = repository.resolve(selectedPackID: preferences.selectedPackID)
+    state = PetState(phase: .disabled, now: clock(), isMuted: false)
+    teardownRuntime()
+  }
+
+  public func reloadPacks() {
+    repository = PetPackRepository(
+      builtIn: repository.builtIn,
+      imported: importer.listImportedPacks()
+    )
+    availablePacks = repository.all
+    activePack = repository.resolve(selectedPackID: preferences.selectedPackID)
+    loadedPackID = nil
+    syncRuntime()
+  }
+
+  @discardableResult
+  public func importPack(from sourceDirectory: URL) -> Bool {
+    do {
+      let imported = try importer.importPack(from: sourceDirectory)
+      lastImportError = nil
+      reloadPacks()
+      var updated = preferences
+      updated.selectedPackID = imported.id
+      setPreferences(updated)
+      return true
+    } catch {
+      lastImportError = describeImportError(error)
+      return false
+    }
+  }
+
+  @discardableResult
+  public func removeImportedPack(id: String) -> Bool {
+    guard let pack = availablePacks.first(where: { $0.id == id }), !pack.isBuiltIn else {
+      return false
+    }
+    do {
+      try importer.removeImportedPack(id: id)
+      reloadPacks()
+      if preferences.selectedPackID == id {
+        var updated = preferences
+        updated.selectedPackID = PetPreferences.defaultPackID
+        setPreferences(updated)
+      }
+      return true
+    } catch {
+      lastImportError = "移除皮肤包失败"
+      return false
+    }
+  }
+
+  public func shutdown() {
+    terminated = true
+    teardownRuntime()
+  }
+
+  private func startIfNeeded() {
+    guard !terminated, preferences.enabled else { return }
+    if panel == nil {
+      let created = PetPanelController()
+      created.stageView.actions = PetPanelActions(
+        onTap: { [weak self] in self?.handleTap() },
+        onHoverChanged: { [weak self] hovering in
+          self?.send(.userInteraction(kind: .hovered(hovering)))
+        },
+        onDragFinished: { [weak self] corner, origin in
+          guard let self else { return }
+          var updated = self.preferences
+          updated.anchorCorner = corner
+          updated.customOrigin = origin
+          self.setPreferences(updated)
+        },
+        onToggleMute: { [weak self] in
+          guard let self else { return }
+          var updated = self.preferences
+          updated.muted.toggle()
+          self.setPreferences(updated)
+        },
+        onToggleMiniEdgePeek: { [weak self] in
+          guard let self else { return }
+          var updated = self.preferences
+          updated.miniEdgePeek.toggle()
+          self.setPreferences(updated)
+        },
+        onPresentationHide: { [weak self] in
+          guard let self else { return }
+          let until = self.clock().addingTimeInterval(30 * 60)
+          self.send(.userInteraction(kind: .presentationHide(until: until)))
+        },
+        onOpenSettings: { [weak self] in
+          self?.navigationDelegate?.petDidRequestOpenSettings()
+        },
+        onDisablePet: { [weak self] in
+          guard let self else { return }
+          var updated = self.preferences
+          updated.enabled = false
+          self.setPreferences(updated)
+        }
+      )
+      panel = created
+      isPanelCreated = true
+      loadedPackID = nil
+    }
+    syncRadarWatcher()
+    syncRuntime()
+  }
+
+  private func teardownRuntime() {
+    stopAnimation()
+    watcher?.stop()
+    watcher = nil
+    isRadarWatcherRunning = false
+    panel?.closeAll()
+    panel = nil
+    isPanelCreated = false
+    loadedPackID = nil
+    panelFrame = nil
+  }
+
+  private func syncRadarWatcher() {
+    if preferences.enabled && preferences.radarBridgeEnabled {
+      if watcher == nil {
+        let newWatcher = PetRadarFileWatcher(directory: radarDirectory) { [weak self] snapshot in
+          Task { @MainActor [weak self] in
+            self?.send(.radarUpdated(snapshot))
+          }
+        }
+        newWatcher.start()
+        watcher = newWatcher
+        isRadarWatcherRunning = newWatcher.isRunning
+      }
+    } else {
+      watcher?.stop()
+      watcher = nil
+      isRadarWatcherRunning = false
+    }
+  }
+
+  private func syncRuntime() {
+    guard preferences.enabled else {
+      teardownRuntime()
+      return
+    }
+    if panel == nil {
+      startIfNeeded()
+      return
+    }
+    syncRadarWatcher()
+    guard let panel else { return }
+
+    if let pack = activePack, loadedPackID != pack.id || !panel.stageView.spriteLayer.hasLoadedImage {
+      if panel.stageView.spriteLayer.loadSpritesheet(from: pack.spritesheetURL) {
+        loadedPackID = pack.id
+      }
+    }
+
+    panel.apply(preferences: preferences, pack: activePack, state: state)
+
+    if state.shouldHidePanel {
+      stopAnimation()
+      panel.hideBubble()
+      panel.orderOut(nil)
+      panel.stageView.spriteLayer.releaseImage()
+      loadedPackID = nil
+    } else {
+      applyFrame(step: animationStepIndex)
+      panel.orderFrontRegardless()
+      if state.targetFPS > 0, let pack = activePack, pack.animation(for: state.phase).frames.count > 1 {
+        startAnimation()
+      } else {
+        stopAnimation()
+      }
+    }
+    panelFrame = panel.frame
+  }
+
+  private func handleTap() {
+    let target = state.navigationTarget
+    let externalBundleID = state.externalAgentBundleID
+    send(.userInteraction(kind: .tapped))
+    navigationDelegate?.petDidRequestNavigation(to: target, externalBundleID: externalBundleID)
+  }
+
+  private func applyFrame(step: Int) {
+    guard let panel, let pack = activePack else { return }
+    let anim = pack.animation(for: state.phase)
+    guard !anim.frames.isEmpty else { return }
+    let frameIndex = anim.frames[step % anim.frames.count]
+    let atlas = pack.atlasFrame(forIndex: frameIndex)
+    panel.stageView.spriteLayer.setFrame(atlas)
+  }
+
+  private func startAnimation() {
+    guard animationTask == nil else { return }
+    isAnimationTaskRunning = true
+    animationTask = Task { [weak self] in
+      while !Task.isCancelled {
+        guard let self else { break }
+        let fps = self.state.targetFPS
+        let hidden = self.state.shouldHidePanel || !self.preferences.enabled
+        if hidden || fps <= 0 {
+          break
+        }
+        let intervalMs = max(80, Int(1000 / max(1, min(12, fps))))
+        try? await Task.sleep(for: .milliseconds(intervalMs))
+        if Task.isCancelled { break }
+        self.animationStepIndex &+= 1
+        self.applyFrame(step: self.animationStepIndex)
+      }
+      self?.animationTask = nil
+      self?.isAnimationTaskRunning = false
+    }
+  }
+
+  private func stopAnimation() {
+    animationTask?.cancel()
+    animationTask = nil
+    isAnimationTaskRunning = false
+    animationStepIndex = 0
+  }
+
+  private func describeImportError(_ error: Error) -> String {
+    if let validation = error as? PetPackValidationError {
+      switch validation {
+      case .symlink: return "拒绝导入：检测到符号链接"
+      case .hardlink: return "拒绝导入：检测到硬链接"
+      case .unsafePath: return "拒绝导入：路径越界"
+      case .sizeLimit: return "拒绝导入：文件数量或体积超过安全上限"
+      case .malformedPNG: return "拒绝导入：PNG 格式、尺寸或网格不合法"
+      case .invalidFile(let name): return "拒绝导入：包含不允许的文件（\(PetBubbleCatalog.sanitizeDisplayLabel(name, maxLength: 24))）"
+      case .invalidManifest: return "拒绝导入：pet.json 协议字段不合法"
+      case .invalidFrameIndex: return "拒绝导入：帧索引超出精灵表网格范围"
+      }
+    }
+    return "导入皮肤包失败，请检查 pet.json 与 PNG 格式"
+  }
 }
-public struct PetPackPreviewView: View { public let pack:PetPack; public init(pack:PetPack){self.pack=pack}; public var body: some View { Text(pack.displayName).font(.caption) } }
+
+/// Reusable crisp nearest-neighbor pixel preview for Settings and pack pickers.
+public struct PetPackPreviewView: NSViewRepresentable {
+  public let pack: PetPack
+  public let phase: PetPhase
+  public let animated: Bool
+
+  public init(pack: PetPack, phase: PetPhase = .idle, animated: Bool = false) {
+    self.pack = pack
+    self.phase = phase
+    self.animated = animated
+  }
+
+  public func makeNSView(context: Context) -> PetPreviewNSView {
+    let view = PetPreviewNSView()
+    view.configure(pack: pack, phase: phase, animated: animated)
+    return view
+  }
+
+  public func updateNSView(_ nsView: PetPreviewNSView, context: Context) {
+    nsView.configure(pack: pack, phase: phase, animated: animated)
+  }
+}
+
+@MainActor
+public final class PetPreviewNSView: NSView {
+  private let spriteLayer = PetSpriteLayer()
+  private var loadedPackID: String?
+  private var pack: PetPack?
+  private var phase: PetPhase = .idle
+  private var animated = false
+  private var step = 0
+  nonisolated(unsafe) private var task: Task<Void, Never>?
+
+  public override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    wantsLayer = true
+    layer?.addSublayer(spriteLayer)
+  }
+
+  public required init?(coder: NSCoder) {
+    super.init(coder: coder)
+    wantsLayer = true
+    layer?.addSublayer(spriteLayer)
+  }
+
+  deinit {
+    task?.cancel()
+  }
+
+  public override func layout() {
+    super.layout()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    spriteLayer.frame = bounds
+    CATransaction.commit()
+  }
+
+  public func configure(pack: PetPack, phase: PetPhase, animated: Bool) {
+    let packChanged = loadedPackID != pack.id
+    self.pack = pack
+    self.phase = phase
+    self.animated = animated
+    if packChanged {
+      _ = spriteLayer.loadSpritesheet(from: pack.spritesheetURL)
+      loadedPackID = pack.id
+      step = 0
+    }
+    renderCurrentStep()
+    updateAnimation()
+  }
+
+  private func renderCurrentStep() {
+    guard let pack else { return }
+    let anim = pack.animation(for: phase)
+    guard !anim.frames.isEmpty else { return }
+    let index = anim.frames[step % anim.frames.count]
+    spriteLayer.setFrame(pack.atlasFrame(forIndex: index))
+  }
+
+  private func updateAnimation() {
+    task?.cancel()
+    task = nil
+    guard animated, let pack else { return }
+    let anim = pack.animation(for: phase)
+    guard anim.frames.count > 1, anim.fps > 0 else { return }
+    let intervalMs = max(100, Int(1000 / max(1, min(12, anim.fps))))
+    task = Task { [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(intervalMs))
+        if Task.isCancelled { break }
+        guard let self else { break }
+        self.step &+= 1
+        self.renderCurrentStep()
+      }
+    }
+  }
+}

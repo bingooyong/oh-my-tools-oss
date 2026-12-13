@@ -1,22 +1,116 @@
 import Foundation
 
+/// High-level visual and behavioral phase of the desktop pet.
 public enum PetPhase: String, Codable, Equatable, Hashable, Sendable, CaseIterable {
-  case disabled, sleeping, idle, celebrating, working, resting, breakWarning, secretBlocked, errorUnhealthy, needsApproval
+  case disabled
+  case sleeping
+  case idle
+  case celebrating
+  case working
+  case resting
+  case breakWarning
+  case secretBlocked
+  case errorUnhealthy
+  case needsApproval
+
+  /// Explicit priority order (higher wins immediately).
   public var priority: Int {
-    switch self { case .needsApproval: 100; case .errorUnhealthy: 80; case .secretBlocked: 70; case .breakWarning: 60; case .resting: 55; case .working: 40; case .celebrating: 30; case .idle: 10; case .sleeping: 0; case .disabled: -1 }
+    switch self {
+    case .needsApproval: 100
+    case .errorUnhealthy: 80
+    case .secretBlocked: 70
+    case .breakWarning: 60
+    case .resting: 55
+    case .working: 40
+    case .celebrating: 30
+    case .idle: 10
+    case .sleeping: 0
+    case .disabled: -1
+    }
   }
-  public var targetFPS: Int { switch self { case .disabled, .idle, .sleeping, .resting: 0; case .working, .needsApproval, .errorUnhealthy, .breakWarning: 6; case .secretBlocked, .celebrating: 8 } }
+
+  /// Target discrete animation frame rate. Zero means a static single frame with zero timers.
+  public var targetFPS: Int {
+    switch self {
+    case .disabled, .sleeping, .idle, .resting: 0
+    case .working, .needsApproval, .errorUnhealthy, .breakWarning: 6
+    case .secretBlocked, .celebrating: 8
+    }
+  }
+
+  /// Canonical state key inside `pet.json`.
+  public var spriteStateKey: String {
+    switch self {
+    case .disabled, .idle: "idle"
+    case .sleeping, .resting: "sleeping"
+    case .working: "working"
+    case .needsApproval: "needsApproval"
+    case .errorUnhealthy: "errorUnhealthy"
+    case .secretBlocked: "secretBlocked"
+    case .breakWarning: "breakWarning"
+    case .celebrating: "celebrating"
+    }
+  }
 }
 
-public enum PetAnchorCorner: String, Codable, Equatable, Sendable, CaseIterable { case bottomRight, bottomLeft, topRight, topLeft }
-public enum PetSleepReason: String, Codable, Equatable, Sendable { case inactivity, systemSleep, sessionInactive, fullscreen, smartBreak, presentationMode }
-public enum PetNavigationTarget: String, Equatable, Sendable { case services, ports, clipboard, smartBreak, settings, externalAgent }
-public enum PetBreakPhase: String, Codable, Equatable, Sendable { case idle, warning, active, manualScreensaver }
-public enum PetUserInteraction: Equatable, Sendable { case tapped, hovered(Bool), toggleMute, snoozeBreakWarning(until: Date), presentationHide(until: Date), wake }
-public struct PetRadarAgent: Codable, Equatable, Sendable { public var bundleID: String; public var isRunning: Bool; public init(bundleID: String, isRunning: Bool) { self.bundleID = bundleID; self.isRunning = isRunning } }
-public struct PetRadarTotals: Codable, Equatable, Sendable { public var running: Int; public var total: Int; public init(running: Int = 0, total: Int = 0) { self.running = running; self.total = total } }
-public struct PetRadarSnapshot: Codable, Equatable, Sendable { public var schemaVersion: Int; public var updatedAtUnix: TimeInterval; public var ttlSeconds: Int; public var agents: [PetRadarAgent]; public var totals: PetRadarTotals; public init(schemaVersion: Int = 1, updatedAtUnix: TimeInterval, ttlSeconds: Int, agents: [PetRadarAgent], totals: PetRadarTotals) { self.schemaVersion = schemaVersion; self.updatedAtUnix = updatedAtUnix; self.ttlSeconds = min(600, max(1, ttlSeconds)); self.agents = agents; self.totals = totals } }
-public struct PetSignalSnapshot: Equatable, Sendable { public var phase: PetPhase; public var blockedCountInWindow: Int; public init(phase: PetPhase = .disabled, blockedCountInWindow: Int = 0) { self.phase = phase; self.blockedCountInWindow = blockedCountInWindow } }
+public enum PetAnchorCorner: String, Codable, Equatable, Hashable, Sendable, CaseIterable {
+  case bottomRight
+  case bottomLeft
+  case topRight
+  case topLeft
+
+  public var isRightEdge: Bool {
+    self == .bottomRight || self == .topRight
+  }
+
+  public var isTopEdge: Bool {
+    self == .topRight || self == .topLeft
+  }
+}
+
+public enum PetSleepReason: String, Codable, Equatable, Hashable, Sendable {
+  case inactivity
+  case systemSleep
+  case sessionInactive
+  case fullscreen
+  case smartBreak
+  case presentationMode
+}
+
+/// Strictly navigation-only destinations. The pet never executes destructive actions directly.
+public enum PetNavigationTarget: String, Codable, Equatable, Hashable, Sendable {
+  case services
+  case ports
+  case clipboard
+  case smartBreak
+  case settings
+  case externalAgent
+}
+
+public enum PetBubbleSeverity: String, Codable, Equatable, Hashable, Sendable {
+  case info
+  case warning
+  case error
+  case shield
+}
+
+public enum PetBreakPhase: String, Codable, Equatable, Hashable, Sendable {
+  case idle
+  case warning
+  case active
+  case manualScreensaver
+}
+
+public enum PetUserInteraction: Equatable, Sendable {
+  case tapped
+  case hovered(Bool)
+  case toggleMute
+  case snoozeBreakWarning(until: Date)
+  case presentationHide(until: Date)
+  case wake
+}
+
+/// Bounded, secret-free domain signals fed into `PetReducer`.
 public enum PetSignal: Equatable, Sendable {
   case serviceHealth(unhealthyCount: Int, startingCount: Int, pendingConfirmationCount: Int)
   case portStatus(conflictCount: Int, pendingConfirmationCount: Int)
