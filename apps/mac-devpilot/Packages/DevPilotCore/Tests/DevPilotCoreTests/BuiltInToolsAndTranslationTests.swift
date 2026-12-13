@@ -257,4 +257,52 @@ struct BuiltInToolsAndTranslationTests {
       ClipboardSecretScanner.shared.firstMatch(
         in: "sk-ant-api03-abcdefghijklmnopqrstuvwxyzABCDEFGH") != nil)
   }
+
+  @Test @MainActor func privateGatewayAuthorizedAddressesPersistAndSatisfyPolicy() throws {
+    let suite = "devpilot.gateway.private.tests.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let store = GatewayPreferencesStore(preferences: defaults)
+    var settings = store.values
+    settings.baseURL = "https://gw.internal.example/v1"
+    settings.modelID = "qwen-32b"
+    settings.trustClass = .privateGateway
+    settings.authorizedHosts = ["gw.internal.example"]
+    settings.authorizedAddresses = []
+    try store.save(settings)
+
+    // Missing authorizedAddresses fails closed
+    let unauthProfile = try store.values.makeProfile()
+    let evidence = GatewayEndpointEvidence(
+      baseURL: try #require(URL(string: unauthProfile.baseURL)),
+      resolvedAddresses: ["10.0.0.5"],
+      connectedAddress: "10.0.0.5",
+      tlsServerName: "gw.internal.example",
+      usedProxy: false,
+      endpointRevision: unauthProfile.endpointRevision,
+      addressBindingVerified: true)
+    #expect(throws: GatewayURLPolicyError.privateGatewayRequiresAuthorization) {
+      try GatewayConnectionPolicy.validate(
+        profile: unauthProfile, evidence: evidence, origins: [.userLiteral])
+    }
+
+    // Persisting authorizedAddresses satisfies GatewayConnectionPolicy after reload
+    settings.authorizedAddresses = ["10.0.0.5"]
+    settings.endpointRevision &+= 1
+    try store.save(settings)
+    let reloaded = GatewayPreferencesStore(preferences: defaults)
+    #expect(reloaded.values.authorizedAddresses == ["10.0.0.5"])
+    let authProfile = try reloaded.values.makeProfile()
+    let authEvidence = GatewayEndpointEvidence(
+      baseURL: try #require(URL(string: authProfile.baseURL)),
+      resolvedAddresses: ["10.0.0.5"],
+      connectedAddress: "10.0.0.5",
+      tlsServerName: "gw.internal.example",
+      usedProxy: false,
+      endpointRevision: authProfile.endpointRevision,
+      addressBindingVerified: true)
+    try GatewayConnectionPolicy.validate(
+      profile: authProfile, evidence: authEvidence, origins: [.userLiteral])
+  }
 }
