@@ -218,7 +218,18 @@ struct PetKitCoreTests {
       preferences: prefs
     )
     #expect(state.phase == .idle)
-    #expect(state.targetFPS == 0)
+    #expect(state.targetFPS == 2)
+
+    // Reduced motion forces 0 fps even in idle.
+    let reducedPrefs = PetPreferences(enabled: true, reducedMotion: true)
+    let reducedIdle = PetReducer.reduce(
+      state: state,
+      signal: .tick(now: t0.addingTimeInterval(2.6)),
+      at: t0.addingTimeInterval(2.6),
+      preferences: reducedPrefs
+    )
+    #expect(reducedIdle.phase == .idle)
+    #expect(reducedIdle.targetFPS == 0)
 
     // Secret blocked dedupes within 60s window & never leaks raw strings.
     state = PetReducer.reduce(
@@ -437,13 +448,21 @@ struct PetKitCoreTests {
     #expect(!coordinator.isAnimationTaskRunning)
     #expect(!coordinator.isRadarWatcherRunning)
 
-    // Enable -> panel created with exact non-activating flags, spritesheet loaded, 0 fps in idle.
+    // Enable -> panel created with exact non-activating flags, spritesheet loaded, 2 fps idle breathing.
     var prefs = coordinator.preferences
     prefs.enabled = true
     coordinator.setPreferences(prefs)
     #expect(coordinator.isPanelCreated)
     #expect(coordinator.isRadarWatcherRunning)
+    #expect(coordinator.isAnimationTaskRunning)
+    #expect(coordinator.state.targetFPS == 2)
+    // Reduced motion stops the idle animation task cleanly.
+    prefs.reducedMotion = true
+    coordinator.setPreferences(prefs)
     #expect(!coordinator.isAnimationTaskRunning)
+    prefs.reducedMotion = false
+    coordinator.setPreferences(prefs)
+    #expect(coordinator.isAnimationTaskRunning)
     if let panel = coordinator.panelController {
       #expect(panel.styleMask.contains(.borderless))
       #expect(panel.styleMask.contains(.nonactivatingPanel))
@@ -659,5 +678,33 @@ struct PetKitCoreTests {
     #expect(miniDropRight.corner == .topRight)
     #expect(miniDropRight.origin.x == visible.maxX - panelSize.width)
     #expect(miniDropRight.origin.y == 500)
+
+    // Configurable drag-to-edge auto-hide: touching edge enables mini edge-peek; dragging inward disables it;
+    // disabling autoHideAtEdge keeps miniEdgePeek unchanged even when dropped at the edge.
+    let autoHideOnRight = PetPanelController.dropResult(
+      NSPoint(x: visible.maxX - panelSize.width - 4, y: 400),
+      panelSize: panelSize, in: visible, miniEdgePeek: false, autoHideAtEdge: true)
+    #expect(autoHideOnRight.nextMiniEdgePeek == true)
+    #expect(autoHideOnRight.origin.x == visible.maxX - panelSize.width)
+    #expect(autoHideOnRight.corner == .bottomRight)
+
+    let autoUnhideInward = PetPanelController.dropResult(
+      NSPoint(x: 640, y: 400),
+      panelSize: panelSize, in: visible, miniEdgePeek: true, autoHideAtEdge: true)
+    #expect(autoUnhideInward.nextMiniEdgePeek == false)
+    #expect(autoUnhideInward.origin.x == 640)
+
+    let autoHideDisabled = PetPanelController.dropResult(
+      NSPoint(x: visible.maxX - panelSize.width - 4, y: 400),
+      panelSize: panelSize, in: visible, miniEdgePeek: false, autoHideAtEdge: false)
+    #expect(autoHideDisabled.nextMiniEdgePeek == false)
+
+    // Legacy v1 JSON without `autoHideAtEdge` decodes cleanly with default `true`.
+    let legacyJSON = Data(
+      #"{"schemaVersion":1,"enabled":true,"selectedPackID":"devpilot.nyan.bit","scale":3,"anchorCorner":"bottomRight","miniEdgePeek":false,"clickThroughWhenIdle":false,"hideInFullscreen":true,"muted":false,"radarBridgeEnabled":true,"reducedMotion":false}"#
+        .utf8)
+    let decodedLegacy = try? JSONDecoder().decode(PetPreferences.self, from: legacyJSON)
+    #expect(decodedLegacy?.autoHideAtEdge == true)
+    #expect(decodedLegacy?.selectedPackID == "devpilot.nyan.bit")
   }
 }

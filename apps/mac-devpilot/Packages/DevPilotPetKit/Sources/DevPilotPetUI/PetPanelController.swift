@@ -9,7 +9,7 @@ import SwiftUI
 public struct PetPanelActions {
   public var onTap: () -> Void
   public var onHoverChanged: (Bool) -> Void
-  public var onDragFinished: (PetAnchorCorner, PetPoint) -> Void
+  public var onDragFinished: (PetAnchorCorner, PetPoint, Bool?) -> Void
   public var onToggleMute: () -> Void
   public var onToggleMiniEdgePeek: () -> Void
   public var onPresentationHide: () -> Void
@@ -19,7 +19,7 @@ public struct PetPanelActions {
   public init(
     onTap: @escaping () -> Void = {},
     onHoverChanged: @escaping (Bool) -> Void = { _ in },
-    onDragFinished: @escaping (PetAnchorCorner, PetPoint) -> Void = { _, _ in },
+    onDragFinished: @escaping (PetAnchorCorner, PetPoint, Bool?) -> Void = { _, _, _ in },
     onToggleMute: @escaping () -> Void = {},
     onToggleMiniEdgePeek: @escaping () -> Void = {},
     onPresentationHide: @escaping () -> Void = {},
@@ -54,6 +54,7 @@ public final class PetStageView: NSView {
   public var actions = PetPanelActions()
   public var isMutedForMenu = false
   public var isMiniEdgePeekForMenu = false
+  public var autoHideAtEdgeForDrag = true
   public var miniHoverExitDelayNanoseconds: UInt64 = 180_000_000
   public var onDragStateChanged: ((Bool) -> Void)?
 
@@ -267,14 +268,20 @@ public final class PetStageView: NSView {
         ?? window.screen
         ?? NSScreen.main
       let visible = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-      let dropped = PetPanelController.dropOrigin(
+      let dropped = PetPanelController.dropResult(
         window.frame.origin,
         panelSize: window.frame.size,
         in: visible,
-        miniEdgePeek: isMiniEdgePeekForMenu
+        miniEdgePeek: isMiniEdgePeekForMenu,
+        autoHideAtEdge: autoHideAtEdgeForDrag
       )
       window.setFrameOrigin(dropped.origin)
-      actions.onDragFinished(dropped.corner, PetPoint(x: dropped.origin.x, y: dropped.origin.y))
+      let nextMiniOverride: Bool? = autoHideAtEdgeForDrag ? dropped.nextMiniEdgePeek : nil
+      actions.onDragFinished(
+        dropped.corner,
+        PetPoint(x: dropped.origin.x, y: dropped.origin.y),
+        nextMiniOverride
+      )
     } else {
       actions.onTap()
     }
@@ -450,6 +457,7 @@ public final class PetPanelController: NSPanel {
 
     stageView.isMutedForMenu = state.isMuted
     stageView.isMiniEdgePeekForMenu = preferences.miniEdgePeek
+    stageView.autoHideAtEdgeForDrag = preferences.autoHideAtEdge
     stageView.setBadgeCount(state.badgeCount)
 
     let cellWidth = CGFloat(pack?.manifest.sourceSize.width ?? 32)
@@ -619,6 +627,8 @@ public final class PetPanelController: NSPanel {
 
   public static let minimumEdgeInset: CGFloat = 8
   public static let magneticSnapThreshold: CGFloat = 20
+  public static let edgeAutoHideThreshold: CGFloat = 12
+  public static let edgeAutoUnhideThreshold: CGFloat = 28
 
   public static func resolvedOrigin(
     preferences: PetPreferences,
@@ -645,16 +655,20 @@ public final class PetPanelController: NSPanel {
     return NSPoint(x: x, y: y)
   }
 
-  /// Resolves the resting origin after a user drag.
-  /// - Normal mode: keeps the pet anywhere the user dropped it inside `visible`, with gentle
-  ///   magnetic edge alignment when dropped near the left/right margins.
-  /// - Mini edge-peek mode: docks flush to the nearest left/right edge at the dragged Y height.
-  public static func dropOrigin(
+  /// Resolves the resting origin and edge auto-hide state after a user drag.
+  /// - When `autoHideAtEdge == true`:
+  ///   - Dropping with the panel touching the left/right screen edge (`<= 12pt`) automatically
+  ///     enables edge-docked auto-hide (`nextMiniEdgePeek = true`) flush to that edge.
+  ///   - Dragging inward past `28pt` from both edges automatically exits edge-hide
+  ///     (`nextMiniEdgePeek = false`) and keeps the pet freely placed where dropped.
+  /// - When `autoHideAtEdge == false`: `nextMiniEdgePeek` preserves `miniEdgePeek`.
+  public static func dropResult(
     _ origin: NSPoint,
     panelSize: NSSize,
     in visible: NSRect,
-    miniEdgePeek: Bool
-  ) -> (corner: PetAnchorCorner, origin: NSPoint) {
+    miniEdgePeek: Bool,
+    autoHideAtEdge: Bool
+  ) -> (corner: PetAnchorCorner, origin: NSPoint, nextMiniEdgePeek: Bool) {
     let centerX = origin.x + panelSize.width / 2
     let centerY = origin.y + panelSize.height / 2
     let isRight = centerX >= visible.midX
@@ -671,9 +685,23 @@ public final class PetPanelController: NSPanel {
     let maxY = max(minY, visible.maxY - panelSize.height - minimumEdgeInset)
     let clampedY = min(max(minY, origin.y), maxY)
 
-    if miniEdgePeek {
+    var nextMini = miniEdgePeek
+    if autoHideAtEdge {
+      let touchesLeft = origin.x <= visible.minX + edgeAutoHideThreshold
+      let touchesRight = origin.x + panelSize.width >= visible.maxX - edgeAutoHideThreshold
+      let clearlyInward =
+        origin.x > visible.minX + edgeAutoUnhideThreshold
+        && origin.x + panelSize.width < visible.maxX - edgeAutoUnhideThreshold
+      if touchesLeft || touchesRight {
+        nextMini = true
+      } else if clearlyInward {
+        nextMini = false
+      }
+    }
+
+    if nextMini {
       let edgeX = isRight ? visible.maxX - panelSize.width : visible.minX
-      return (corner, NSPoint(x: edgeX, y: clampedY))
+      return (corner, NSPoint(x: edgeX, y: clampedY), true)
     }
 
     let minX = visible.minX + minimumEdgeInset
@@ -681,12 +709,30 @@ public final class PetPanelController: NSPanel {
     var droppedX = min(max(minX, origin.x), maxX)
     let leftSnap = visible.minX + screenMargin
     let rightSnap = max(minX, visible.maxX - panelSize.width - screenMargin)
-    if abs(droppedX - leftSnap) <= magneticSnapThreshold {
-      droppedX = leftSnap
-    } else if abs(droppedX - rightSnap) <= magneticSnapThreshold {
-      droppedX = rightSnap
+    if !autoHideAtEdge {
+      if abs(droppedX - leftSnap) <= magneticSnapThreshold {
+        droppedX = leftSnap
+      } else if abs(droppedX - rightSnap) <= magneticSnapThreshold {
+        droppedX = rightSnap
+      }
     }
-    return (corner, NSPoint(x: droppedX, y: clampedY))
+    return (corner, NSPoint(x: droppedX, y: clampedY), false)
+  }
+
+  public static func dropOrigin(
+    _ origin: NSPoint,
+    panelSize: NSSize,
+    in visible: NSRect,
+    miniEdgePeek: Bool
+  ) -> (corner: PetAnchorCorner, origin: NSPoint) {
+    let result = dropResult(
+      origin,
+      panelSize: panelSize,
+      in: visible,
+      miniEdgePeek: miniEdgePeek,
+      autoHideAtEdge: false
+    )
+    return (result.corner, result.origin)
   }
 
   public static func snapOrigin(

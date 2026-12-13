@@ -89,13 +89,8 @@ public final class PetStageCoordinator: ObservableObject {
       return
     }
     activePack = repository.resolve(selectedPackID: preferences.selectedPackID)
-    state.isMuted = preferences.muted
     let now = clock()
-    if preferences.enabled && state.phase == .disabled {
-      state = PetReducer.reduce(state: state, signal: .tick(now: now), at: now, preferences: preferences)
-    } else if !preferences.enabled {
-      state = PetReducer.reduce(state: state, signal: .tick(now: now), at: now, preferences: preferences)
-    }
+    state = PetReducer.reduce(state: state, signal: .tick(now: now), at: now, preferences: preferences)
     syncRuntime()
   }
 
@@ -169,11 +164,14 @@ public final class PetStageCoordinator: ObservableObject {
         onHoverChanged: { [weak self] hovering in
           self?.send(.userInteraction(kind: .hovered(hovering)))
         },
-        onDragFinished: { [weak self] corner, origin in
+        onDragFinished: { [weak self] corner, origin, autoMiniEdgePeek in
           guard let self else { return }
           var updated = self.preferences
           updated.anchorCorner = corner
           updated.customOrigin = origin
+          if let autoMiniEdgePeek {
+            updated.miniEdgePeek = autoMiniEdgePeek
+          }
           self.setPreferences(updated)
         },
         onToggleMute: { [weak self] in
