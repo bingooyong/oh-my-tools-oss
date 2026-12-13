@@ -1,25 +1,27 @@
 {
-  "recordedAtUTC": "2026-12-13T06:03:33.909800000Z",
+  "recordedAtUTC": "2026-12-13T12:11:54Z",
   "sourceBundle": "/Users/example/orca/workspaces/oh-my-tools/langouste/apps/mac-devpilot/build/MacDevPilot.app",
   "installedBundle": "/Applications/MacDevPilot.app",
-  "sourceExecutableSHA256": "9181d0e0c6f9aeecce395a8ab036268b4b49b8f766cb9939e2ab02a8f1856e6a",
-  "installedExecutableSHA256": "9181d0e0c6f9aeecce395a8ab036268b4b49b8f766cb9939e2ab02a8f1856e6a",
-  "sourceHelperSHA256": "5afba1bf614cf4442c3a57077921541cbf2a6312968c9509ebb182a6ad0245f4",
-  "installedHelperSHA256": "5afba1bf614cf4442c3a57077921541cbf2a6312968c9509ebb182a6ad0245f4",
+  "sourceExecutableSHA256": "ba9d7df68904b696ff8509d83677832cbcdc09cd2f490bba159da35b1118bad8",
+  "installedExecutableSHA256": "ba9d7df68904b696ff8509d83677832cbcdc09cd2f490bba159da35b1118bad8",
+  "sourceHelperSHA256": "5df3ac915056840e4c0e3b90fe0f68f348248388308c36cc2dc660b2189706f8",
+  "installedHelperSHA256": "5df3ac915056840e4c0e3b90fe0f68f348248388308c36cc2dc660b2189706f8",
   "bundleIdentifier": "com.bingooyong.mac-devpilot",
   "shortVersion": "0.1.1",
   "bundleVersion": "2",
   "codesignVerified": true,
-  "rollbackBundle": "/Users/example/orca/workspaces/oh-my-tools/langouste/apps/mac-devpilot/build/rollback-20261213T060235Z/MacDevPilot.app",
+  "rollbackBundle": "/Users/example/orca/workspaces/oh-my-tools/langouste/apps/mac-devpilot/build/rollback-20261213T120714Z/MacDevPilot.app",
+  "sourceCommit": "62e19278c33fff3c0869a2030779a03a757022d0",
   "processes": [
     {
-      "pid": 26047,
-      "ps": "26047     1 00:57 /Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot"
+      "pid": 25961,
+      "ps": "25961     1 /Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot"
     }
   ],
   "syntheticOnly": true,
   "limitations": [
     "Physical global hotkey/menu/VoiceOver and real file-search/workflow/gateway/Keychain acceptance remain unrun.",
-    "The installed binary is the merged W0 plus desktop-pet build from main commit 3050659."
+    "The installed app is an ad-hoc local build from the pushed main commit. Full Disk Access remains user-controlled and was not granted or detected by the app.",
+    "Spotlight provider and persistent file index are not implemented."
   ]
 }
