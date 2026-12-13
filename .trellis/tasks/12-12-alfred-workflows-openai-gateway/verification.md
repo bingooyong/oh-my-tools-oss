@@ -53,3 +53,10 @@
 - `bash scripts/verify.sh unit` 单独运行通过，60 个套件共 652 项，耗时 27.040 秒。与四组构建并行运行时曾出现 11 个问题，保留 `build/phase1/unit-concurrent-build.txt`。复测使用相同的 Swift 6 警告和计时要求，完整输出见 `build/evidence/unit.txt`。
 - `bash scripts/verify.sh build` 的 Debug 和 Release 在 arm64、x86_64 上均退出 0。构建结果由 `build/phase1/verify-build-final.log` 记录。
 - 设置窗口合成验收先前在激活切换期间丢失焦点。夹具现在核验前台进程、App 状态与原窗口身份，最多等待 250 毫秒后才派发本地按键。复测通过文本和 PNG 回写、焦点归还、立即关闭与组合输入断言，见 `build/phase1/clipboard-settings-final.log`。`verify-smart-break.py`、`verify-pet-companion.py` 和 `verify-ports-ui.py` 分别退出 0。
+
+## 2026-12-13 main 安装复核
+
+- PASS — `main` 已推送到 `origin/main`，当前提交为 `0aed950`。从该提交重新运行 `apps/mac-devpilot/scripts/build-app.sh --configuration Release --signing-profile adhoc --local`，构建包位于 `apps/mac-devpilot/build/MacDevPilot.app`。
+- PASS — `/Applications/MacDevPilot.app` 已替换为该构建包，`codesign --verify --deep --strict` 通过。构建包与安装包的主程序 SHA-256 均为 `ba9d7df68904b696ff8509d83677832cbcdc09cd2f490bba159da35b1118bad8`，当前安装进程为 PID 30646。
+- PASS — 安装证据已写入 `install-evidence.json`，包含源提交、主程序和 Runner 哈希、rollback 路径及进程记录。
+- NOT_RUN — 完全磁盘访问真实授予、Spotlight、真实用户目录搜索、物理热键、菜单栏、VoiceOver、macOS 14、Intel、Keychain ACL 和外部网关传输。
