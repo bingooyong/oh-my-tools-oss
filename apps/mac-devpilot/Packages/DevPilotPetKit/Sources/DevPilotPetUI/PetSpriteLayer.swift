@@ -8,6 +8,7 @@ import QuartzCore
 public final class PetSpriteLayer: CALayer {
   public private(set) var hasLoadedImage: Bool = false
   public private(set) var currentFrameIndex: Int = 0
+  public private(set) var isHorizontallyFlipped: Bool = false
 
   public override init() {
     super.init()
@@ -37,7 +38,19 @@ public final class PetSpriteLayer: CALayer {
       "bounds": NSNull(),
       "position": NSNull(),
       "frame": NSNull(),
+      "transform": NSNull(),
     ]
+  }
+
+  /// Mirrors the sprite horizontally (used when `edgePeek` docks on the left screen edge so the
+  /// character faces and waves rightward toward the desktop).
+  public func setHorizontalFlip(_ flipped: Bool) {
+    guard isHorizontallyFlipped != flipped else { return }
+    isHorizontallyFlipped = flipped
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    transform = flipped ? CATransform3DMakeScale(-1, 1, 1) : CATransform3DIdentity
+    CATransaction.commit()
   }
 
   @discardableResult

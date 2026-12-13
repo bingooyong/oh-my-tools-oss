@@ -37,7 +37,7 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 CELL = 32
 COLUMNS = 4
-ROWS = 8
+ROWS = 9
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 PACK_ROOT = APP_ROOT / "Packages" / "DevPilotPetKit" / "Sources" / "DevPilotPetCore" / "Resources" / "Pets"
@@ -424,10 +424,10 @@ def draw_pip_torso(canvas: Canvas, color) -> None:
 
 
 def draw_antenna(canvas: Canvas, pal) -> None:
-    """Cyan status antenna nub on top of Pip's head."""
-    canvas.rect(15, 1, 16, 2, pal["accent"])
-    canvas.rect(15, 1, 15, 1, (0xA8, 0xF4, 0xFA, 0xFF))
-    canvas.rect(15, 3, 16, 3, OUTLINE)
+    """Cyan status antenna nub on top of Pip's head (keeps >=2px top headroom for bounce)."""
+    canvas.rect(15, 2, 16, 3, pal["accent"])
+    canvas.rect(15, 2, 15, 2, (0xA8, 0xF4, 0xFA, 0xFF))
+    canvas.rect(15, 4, 16, 4, OUTLINE)
 
 
 def paint_aloha(canvas: Canvas, pose: dict) -> None:
@@ -463,9 +463,9 @@ def paint_hoodie(canvas: Canvas, pose: dict) -> None:
     # Cyan chest badge.
     canvas.rect(16, 19, 18, 20, pal["accent"])
     canvas.rect(17, 19, 17, 19, pal["accent_hi"])
-    # Hood drawn behind the head so it peeks over the crown.
-    outlined_block(canvas, 8, 0, 23, 4, pal["hood"], corner=3)
-    canvas.rect(10, 1, 21, 2, pal["hood_hi"])
+    # Hood drawn behind the head with >=2px top headroom so y_off=-1 never clips the outline.
+    outlined_block(canvas, 8, 2, 23, 5, pal["hood"], corner=3)
+    canvas.rect(10, 3, 21, 3, pal["hood_hi"])
     draw_arm(canvas, pal["hood"], pal["skin"]["base"], pose["arm_l"], True)
     draw_arm(canvas, pal["hood"], pal["skin"]["base"], pose["arm_r"], False)
     draw_pip_head(canvas, pal)
@@ -498,9 +498,9 @@ def paint_astro(canvas: Canvas, pose: dict) -> None:
     canvas.rect(16, 21, 17, 21, pal["panel_hi"])
     draw_arm(canvas, pal["suit"], pal["suit_lo"], pose["arm_l"], True)
     draw_arm(canvas, pal["suit"], pal["suit_lo"], pose["arm_r"], False)
-    # Helmet.
-    outlined_block(canvas, 7, 1, 23, 16, pal["helmet"], corner=3)
-    canvas.rect(9, 2, 21, 4, pal["helmet_hi"])
+    # Helmet (starts at y=2 so y_off=-1 bounce leaves the complete 1px dark outline at y=0).
+    outlined_block(canvas, 7, 2, 23, 16, pal["helmet"], corner=3)
+    canvas.rect(9, 3, 21, 4, pal["helmet_hi"])
     canvas.rect(7, 14, 23, 15, pal["helmet_lo"])
     # Visor.
     outlined_block(canvas, 9, 6, 21, 13, pal["visor"], corner=2)
@@ -756,7 +756,11 @@ def paint_cat(canvas: Canvas, pose: dict) -> None:
         canvas.rect(15, 20, 15, 20, pal["eye"])
         outlined_block(canvas, 20, 22, 25, 26, pal["fur"], corner=2)
         canvas.rect(23, 24, 24, 25, pal["cream"])
-        prop_zzz(canvas, 24, 0)
+        prop_zzz(canvas, 24, 1)
+        return
+
+    if pose.get("edge_peek"):
+        paint_cat_edge_peek(canvas, pose.get("wave_step", 0))
         return
 
     draw_cat_body(canvas, y_off, pose.get("tail", "still"), pose.get("stretch", False))
@@ -780,8 +784,8 @@ def paint_cat(canvas: Canvas, pose: dict) -> None:
         prop_badge(
             canvas,
             QUESTION_GLYPH,
-            25,
-            0,
+            24,
+            1,
             (0xFF, 0xB0, 0x2E, 0xFF),
             (0xC4, 0x86, 0x14, 0xFF),
             (0xFF, 0xD8, 0x7A, 0xFF),
@@ -790,14 +794,14 @@ def paint_cat(canvas: Canvas, pose: dict) -> None:
         prop_badge(
             canvas,
             BANG_GLYPH,
-            25,
-            0,
+            24,
+            1,
             (0xFF, 0x6B, 0x5E, 0xFF),
             (0xC4, 0x33, 0x2A, 0xFF),
             (0xFF, 0xA8, 0x9E, 0xFF),
         )
     if pose.get("sun"):
-        prop_sun(canvas, 25, 0)
+        prop_sun(canvas, 24, 1)
     if pose.get("hearts"):
         prop_hearts(canvas, 1, 1, (0xFF, 0x6B, 0x8F, 0xFF), (0xFF, 0xB8, 0xCB, 0xFF))
     if pose.get("stars"):
@@ -841,7 +845,146 @@ def paint_pip_sleeping(canvas: Canvas, costume: str) -> None:
         canvas.rect(9, 20, 10, 20, pal["skin"]["blush"])
         canvas.rect(16, 20, 17, 20, pal["skin"]["blush"])
         canvas.rect(13, 20, 14, 20, OUTLINE)
-    prop_zzz(canvas, 24, 0)
+    prop_zzz(canvas, 24, 1)
+
+
+def paint_pip_edge_peek(canvas: Canvas, costume: str, step: int) -> None:
+    """Pip peeking out sideways from the right screen bezel and waving hello (x=1..16)."""
+    palettes = {"aloha": ALOHA, "hoodie": HOODIE, "astro": ASTRO}
+    pal = palettes[costume]
+    body_color = {
+        "aloha": ALOHA["shirt"],
+        "hoodie": HOODIE["hood"],
+        "astro": ASTRO["suit"],
+    }[costume]
+    body_lo = {
+        "aloha": ALOHA["shirt_lo"],
+        "hoodie": HOODIE["hood_lo"],
+        "astro": ASTRO["suit_lo"],
+    }[costume]
+    hand_color = ASTRO["suit_lo"] if costume == "astro" else pal["skin"]["base"]
+
+    # Torso tucked flush against x=16 (screen bezel line).
+    outlined_block(canvas, 10, 18, 16, 28, body_color, corner=2)
+    canvas.rect(10, 26, 16, 28, body_lo)
+    if costume == "aloha":
+        canvas.rect(11, 20, 12, 21, pal["leaf"])
+        canvas.rect(12, 22, 13, 22, pal["leaf_lo"])
+        canvas.rect(14, 18, 16, 21, pal["tee"])
+    elif costume == "hoodie":
+        canvas.rect(12, 19, 14, 20, pal["accent"])
+        canvas.rect(13, 19, 13, 19, pal["accent_hi"])
+        canvas.rect(11, 23, 15, 25, pal["hood_lo"])
+    elif costume == "astro":
+        canvas.rect(11, 20, 15, 22, pal["panel"])
+        canvas.rect(12, 20, 13, 21, pal["glow"])
+        canvas.rect(14, 20, 15, 20, pal["orange"])
+
+    # Peeking head (steady height, no vertical bounce, looking left toward user).
+    if costume == "astro":
+        outlined_block(canvas, 5, 5, 16, 17, pal["helmet"], corner=3)
+        canvas.rect(7, 6, 15, 7, pal["helmet_hi"])
+        canvas.rect(5, 15, 16, 16, pal["helmet_lo"])
+        outlined_block(canvas, 6, 8, 14, 14, pal["visor"], corner=2)
+        canvas.rect(7, 9, 10, 9, pal["visor_hi"])
+        if step == 2:
+            canvas.rect(7, 11, 9, 11, pal["glow"])
+            canvas.rect(11, 11, 13, 11, pal["glow"])
+        else:
+            canvas.rect(7, 10, 9, 12, pal["glow"])
+            canvas.rect(11, 10, 13, 12, pal["glow"])
+            canvas.rect(8, 10, 8, 11, pal["glow_hi"])
+            canvas.rect(12, 10, 12, 11, pal["glow_hi"])
+    else:
+        if costume == "hoodie":
+            outlined_block(canvas, 5, 4, 16, 8, pal["hood"], corner=2)
+            canvas.rect(7, 5, 15, 5, pal["hood_hi"])
+        skin = pal["skin"]
+        outlined_block(canvas, 6, 6, 16, 17, skin["base"], corner=2)
+        canvas.rect(7, 7, 15, 8, skin["hi"])
+        canvas.rect(6, 15, 16, 16, skin["lo"])
+        if costume == "aloha":
+            canvas.rect(11, 3, 12, 4, pal["accent"])
+            canvas.rect(11, 3, 11, 3, (0xA8, 0xF4, 0xFA, 0xFF))
+            canvas.rect(11, 5, 12, 5, OUTLINE)
+        canvas.rect(7, 8, 9, 8, OUTLINE)
+        canvas.rect(12, 8, 14, 8, OUTLINE)
+        if step == 2:
+            canvas.rect(7, 11, 9, 11, OUTLINE)
+            canvas.rect(12, 11, 14, 11, OUTLINE)
+        else:
+            canvas.rect(7, 10, 9, 12, (0xFF, 0xFF, 0xFF, 0xFF))
+            canvas.rect(12, 10, 14, 12, (0xFF, 0xFF, 0xFF, 0xFF))
+            canvas.rect(7, 10, 8, 12, OUTLINE)
+            canvas.rect(12, 10, 13, 12, OUTLINE)
+            canvas.set(7, 10, (0xFF, 0xFF, 0xFF, 0xFF))
+            canvas.set(12, 10, (0xFF, 0xFF, 0xFF, 0xFF))
+        canvas.rect(7, 14, 8, 14, skin["blush"])
+        canvas.rect(9, 14, 12, 14, OUTLINE)
+        canvas.rect(10, 15, 11, 15, OUTLINE)
+
+    # Waving left arm & hand extending out on the left (x=1..9).
+    if step in (0, 2):
+        canvas.rect(6, 18, 9, 21, body_color)
+        outlined_block(canvas, 3, 13, 6, 18, body_color, corner=1)
+        outlined_block(canvas, 2, 10, 5, 13, hand_color, corner=1)
+        canvas.set(1, 9, (0xFF, 0xD2, 0x4A, 0xFF))
+    elif step == 1:
+        canvas.rect(6, 18, 9, 21, body_color)
+        outlined_block(canvas, 2, 15, 6, 19, body_color, corner=1)
+        outlined_block(canvas, 1, 12, 4, 15, hand_color, corner=1)
+        canvas.set(2, 10, (0x38, 0xD6, 0xE0, 0xFF))
+    else:
+        canvas.rect(6, 18, 9, 21, body_color)
+        outlined_block(canvas, 4, 15, 7, 19, body_color, corner=1)
+        outlined_block(canvas, 3, 12, 6, 15, hand_color, corner=1)
+
+
+def paint_cat_edge_peek(canvas: Canvas, step: int) -> None:
+    """NyanBit peeking out from the right screen bezel and waving a paw hello (x=1..16)."""
+    pal = CAT
+    outlined_block(canvas, 10, 19, 16, 28, pal["fur"], corner=2)
+    block(canvas, 11, 22, 15, 28, pal["cream"], corner=1)
+    canvas.rect(10, 19, 16, 19, pal["collar"])
+    canvas.rect(11, 20, 12, 21, pal["bell"])
+    canvas.set(11, 21, pal["bell_lo"])
+
+    outlined_block(canvas, 6, 4, 8, 8, pal["fur"], corner=1)
+    outlined_block(canvas, 13, 4, 15, 8, pal["fur"], corner=1)
+    canvas.rect(7, 6, 8, 7, pal["ear"])
+    canvas.rect(13, 6, 14, 7, pal["ear"])
+
+    outlined_block(canvas, 5, 8, 16, 18, pal["fur"], corner=3)
+    canvas.rect(6, 9, 15, 9, (0xFF, 0xFF, 0xFF, 0xFF))
+    canvas.rect(5, 17, 16, 18, pal["fur_lo"])
+
+    if step == 2:
+        canvas.rect(7, 13, 8, 13, pal["eye"])
+        canvas.rect(12, 13, 13, 13, pal["eye"])
+    else:
+        canvas.rect(7, 12, 8, 15, pal["eye"])
+        canvas.rect(12, 12, 13, 15, pal["eye"])
+        canvas.set(7, 12, pal["glint"])
+        canvas.set(12, 12, pal["glint"])
+    canvas.rect(9, 16, 10, 16, pal["nose"])
+    canvas.set(8, 17, pal["eye"])
+    canvas.set(11, 17, pal["eye"])
+    canvas.rect(6, 16, 7, 16, pal["fur_lo"])
+
+    if step in (0, 2):
+        outlined_block(canvas, 4, 17, 9, 21, pal["fur"], corner=1)
+        outlined_block(canvas, 2, 12, 5, 17, pal["fur"], corner=2)
+        canvas.rect(3, 13, 4, 14, pal["ear"])
+        canvas.set(1, 11, (0xFF, 0xB0, 0x2E, 0xFF))
+    elif step == 1:
+        outlined_block(canvas, 4, 18, 9, 21, pal["fur"], corner=1)
+        outlined_block(canvas, 1, 14, 5, 18, pal["fur"], corner=2)
+        canvas.rect(2, 15, 3, 16, pal["ear"])
+        canvas.set(2, 12, (0x38, 0xD6, 0xE0, 0xFF))
+    else:
+        outlined_block(canvas, 5, 18, 9, 21, pal["fur"], corner=1)
+        outlined_block(canvas, 3, 15, 6, 19, pal["fur"], corner=2)
+        canvas.rect(4, 16, 5, 17, pal["ear"])
 
 
 # --------------------------------------------------------------------------------------
@@ -897,6 +1040,11 @@ PIP_POSES = [
     {"sleeping": True},
     {"sleeping": True},
     {"sleeping": True},
+    # Row 8 -- edgePeek (peeking sideways from screen edge and waving hello).
+    {"edge_peek": True, "wave_step": 0},
+    {"edge_peek": True, "wave_step": 1},
+    {"edge_peek": True, "wave_step": 2},
+    {"edge_peek": True, "wave_step": 3},
 ]
 
 CAT_POSES = [
@@ -940,6 +1088,11 @@ CAT_POSES = [
     {"sleeping": True},
     {"sleeping": True},
     {"sleeping": True},
+    # Row 8 -- edgePeek (peeking sideways from screen edge and waving paw hello).
+    {"edge_peek": True, "wave_step": 0},
+    {"edge_peek": True, "wave_step": 1},
+    {"edge_peek": True, "wave_step": 2},
+    {"edge_peek": True, "wave_step": 3},
 ]
 
 
@@ -949,8 +1102,8 @@ def apply_pip_props(canvas: Canvas, pose: dict) -> None:
         prop_badge(
             canvas,
             QUESTION_GLYPH,
-            25,
-            0,
+            24,
+            1,
             (0xFF, 0xB0, 0x2E, 0xFF),
             (0xC4, 0x86, 0x14, 0xFF),
             (0xFF, 0xD8, 0x7A, 0xFF),
@@ -959,14 +1112,14 @@ def apply_pip_props(canvas: Canvas, pose: dict) -> None:
         prop_badge(
             canvas,
             BANG_GLYPH,
-            25,
-            0,
+            24,
+            1,
             (0xFF, 0x6B, 0x5E, 0xFF),
             (0xC4, 0x33, 0x2A, 0xFF),
             (0xFF, 0xA8, 0x9E, 0xFF),
         )
     if pose.get("sun"):
-        prop_sun(canvas, 25, 0)
+        prop_sun(canvas, 24, 1)
     if pose.get("hearts"):
         prop_hearts(canvas, 1, 1, (0xFF, 0x6B, 0x8F, 0xFF), (0xFF, 0xB8, 0xCB, 0xFF))
     if pose.get("stars"):
@@ -981,13 +1134,15 @@ def apply_pip_props(canvas: Canvas, pose: dict) -> None:
 
 
 def build_pip_frames(costume: str):
-    """Render the 32 frames of one Pip costume."""
+    """Render the 36 frames of one Pip costume."""
     painter = PIP_PAINTERS[costume]
     frames = []
     for pose in PIP_POSES:
         inner = Canvas(CELL, CELL)
         if pose.get("sleeping"):
             paint_pip_sleeping(inner, costume)
+        elif pose.get("edge_peek"):
+            paint_pip_edge_peek(inner, costume, pose.get("wave_step", 0))
         else:
             painter(inner, pose)
         frame = Canvas(CELL, CELL)
@@ -1098,6 +1253,7 @@ BUILTIN_STATES = {
     "breakWarning": {"frames": [20, 21, 22, 23], "fps": 6},
     "celebrating": {"frames": [24, 25, 26, 27], "fps": 8},
     "sleeping": {"frames": [28], "fps": 0},
+    "edgePeek": {"frames": [32, 33, 34, 35], "fps": 3},
 }
 
 COMPAT_STATES = {
@@ -1194,6 +1350,20 @@ def pack_payload(
     }
 
 
+def assert_zero_outline_clipping(pack_id: str, frames) -> None:
+    """Fail closed if any frame clips a non-outline pixel against the 32x32 cell boundary."""
+    violations = []
+    for idx, f in enumerate(frames):
+        top = [x for x in range(f.width) if f.pixels[0][x][3] > 0 and f.pixels[0][x] != OUTLINE]
+        bot = [x for x in range(f.width) if f.pixels[f.height - 1][x][3] > 0 and f.pixels[f.height - 1][x] != OUTLINE]
+        left = [y for y in range(f.height) if f.pixels[y][0][3] > 0 and f.pixels[y][0] != OUTLINE]
+        right = [y for y in range(f.height) if f.pixels[y][f.width - 1][3] > 0 and f.pixels[y][f.width - 1] != OUTLINE]
+        if top or bot or left or right:
+            violations.append(f"frame {idx}: top={len(top)} bot={len(bot)} left={len(left)} right={len(right)}")
+    if violations:
+        raise SystemExit(f"Outline clipping detected in {pack_id}: " + "; ".join(violations))
+
+
 def generate(check_only: bool = False) -> int:
     """Generate (or verify) every built-in pack plus the compatibility fixture."""
     written = []
@@ -1203,6 +1373,7 @@ def generate(check_only: bool = False) -> int:
             frames = build_cat_frames()
         else:
             frames = build_pip_frames(pack["costume"])
+        assert_zero_outline_clipping(pack["id"], frames)
         manifest = build_builtin_manifest(pack)
         directory = PACK_ROOT / f"{pack['id']}.petpack"
         written.append((pack["id"], directory, manifest, frames, COLUMNS, ROWS, CELL, CELL))

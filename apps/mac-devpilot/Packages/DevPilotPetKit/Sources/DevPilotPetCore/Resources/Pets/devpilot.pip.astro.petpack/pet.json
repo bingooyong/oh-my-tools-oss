@@ -12,7 +12,7 @@
   "spritesheet": {
     "file": "sprites.png",
     "columns": 4,
-    "rows": 8
+    "rows": 9
   },
   "states": {
     "idle": {
@@ -83,6 +83,15 @@
         28
       ],
       "fps": 0
+    },
+    "edgePeek": {
+      "frames": [
+        32,
+        33,
+        34,
+        35
+      ],
+      "fps": 3
     }
   }
 }

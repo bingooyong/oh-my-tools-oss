@@ -224,9 +224,14 @@ struct NativePetHarness {
     peekPanel.reposition(animated: false)
     let collapsedSliver = peekPanel.frame.intersection(visible)
     let visibleSliver = visible.maxX - peekPanel.frame.minX
+    let expectedSliver = PetPanelController.miniPeekSliverWidth(scale: peekPreferences.scale)
     try require(
-      visibleSliver > 0 && visibleSliver <= PetPanelController.miniPeekVisibleSliver + 1,
-      "Mini edge-peek did not leave a bounded sliver on screen (\(visibleSliver)pt)")
+      visibleSliver > 0 && visibleSliver <= expectedSliver + 1,
+      "Mini edge-peek did not leave a bounded sliver on screen (\(visibleSliver)pt vs \(expectedSliver)pt)")
+    try require(stage.isCollapsedMiniEdgePeek, "Collapsed mini edge-peek did not activate edgePeek mode")
+    try require(
+      peekPanel.stageView.spriteLayer.currentFrameIndex == 32,
+      "Collapsed mini edge-peek did not switch to waving edgePeek frame 32")
 
     // Hovering in mini edge-peek must expand flush to the edge so the expanded frame strictly
     // contains the entire collapsed sliver (preventing hover-enter/exit flicker oscillation),
