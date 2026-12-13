@@ -32,9 +32,17 @@ public final class PetStageCoordinator: ObservableObject {
   private var watcher: PetRadarFileWatcher?
   private var animationTask: Task<Void, Never>?
   private var animationGeneration: UInt64 = 0
+  /// Quiet idle settles to a static 0 fps frame after a short breathing window so the pet does not
+  /// continuously wake `WindowServer` when untouched; edge-peek waves warmly for 4s then settles.
+  public static let idleAnimationBurstSeconds: TimeInterval = 15.0
+  public static let edgePeekWaveBurstSeconds: TimeInterval = 4.0
+
   private var loadedPackID: String?
   private var animationStepIndex: Int = 0
   private var wasCollapsedMiniEdgePeek: Bool = false
+  private var edgePeekWaveUntil: Date?
+  private var idleAnimateUntil: Date?
+  private var lastTrackedPhase: PetPhase = .disabled
   private var terminated: Bool = false
 
   /// True while the pet is tucked on the screen edge in Mini peek mode (showing the waving `edgePeek` sprite).
@@ -83,6 +91,9 @@ public final class PetStageCoordinator: ObservableObject {
   public func send(_ signal: PetSignal, at timestamp: Date? = nil) {
     guard !terminated else { return }
     let now = timestamp ?? clock()
+    if case .userInteraction = signal {
+      idleAnimateUntil = now.addingTimeInterval(Self.idleAnimationBurstSeconds)
+    }
     state = PetReducer.reduce(state: state, signal: signal, at: now, preferences: preferences)
     syncRuntime()
   }
@@ -346,6 +357,22 @@ public final class PetStageCoordinator: ObservableObject {
       panel.stageView.spriteLayer.configureRendering(forCellSize: pack.manifest.sourceSize)
       if panel.stageView.spriteLayer.loadSpritesheet(from: pack.spritesheetURL) {
         loadedPackID = pack.id
+        let now = clock()
+        idleAnimateUntil = now.addingTimeInterval(Self.idleAnimationBurstSeconds)
+        if isCollapsedMiniEdgePeek {
+          edgePeekWaveUntil = now.addingTimeInterval(Self.edgePeekWaveBurstSeconds)
+        }
+      }
+    }
+
+    let now = clock()
+    if state.phase != lastTrackedPhase {
+      lastTrackedPhase = state.phase
+      if state.phase == .idle {
+        idleAnimateUntil = now.addingTimeInterval(Self.idleAnimationBurstSeconds)
+      }
+      if isCollapsedMiniEdgePeek {
+        edgePeekWaveUntil = now.addingTimeInterval(Self.edgePeekWaveBurstSeconds)
       }
     }
 
@@ -354,6 +381,7 @@ public final class PetStageCoordinator: ObservableObject {
     if state.shouldHidePanel {
       stopAnimation()
       wasCollapsedMiniEdgePeek = false
+      edgePeekWaveUntil = nil
       panel.hideBubble()
       panel.orderOut(nil)
       panel.stageView.spriteLayer.releaseImage()
@@ -363,6 +391,12 @@ public final class PetStageCoordinator: ObservableObject {
       if collapsedPeek != wasCollapsedMiniEdgePeek {
         wasCollapsedMiniEdgePeek = collapsedPeek
         animationStepIndex = 0
+        if collapsedPeek {
+          edgePeekWaveUntil = now.addingTimeInterval(Self.edgePeekWaveBurstSeconds)
+        } else {
+          edgePeekWaveUntil = nil
+          idleAnimateUntil = now.addingTimeInterval(Self.idleAnimationBurstSeconds)
+        }
       }
       panel.stageView.spriteLayer.setHorizontalFlip(collapsedPeek && !preferences.anchorCorner.isRightEdge)
       applyFrame(step: animationStepIndex)
@@ -386,9 +420,20 @@ public final class PetStageCoordinator: ObservableObject {
   private func effectiveAnimationFPS() -> Int {
     guard preferences.enabled, !preferences.reducedMotion, !state.shouldHidePanel else { return 0 }
     if state.phase == .disabled || state.phase == .sleeping || state.phase == .resting { return 0 }
+    let now = clock()
     if isCollapsedMiniEdgePeek {
-      let packFPS = activePack?.edgePeekAnimation().fps ?? 3
-      return max(2, min(6, packFPS > 0 ? packFPS : 3))
+      // Wave warmly during the burst window, then settle on a static peeking frame (0 fps).
+      if let until = edgePeekWaveUntil, now < until {
+        let packFPS = activePack?.edgePeekAnimation().fps ?? 3
+        return max(2, min(6, packFPS > 0 ? packFPS : 3))
+      }
+      return 0
+    }
+    if state.phase == .idle && !state.isHovered {
+      if let until = idleAnimateUntil, now < until {
+        return state.targetFPS
+      }
+      return 0
     }
     return state.targetFPS
   }
@@ -419,6 +464,10 @@ public final class PetStageCoordinator: ObservableObject {
         let fps = self.effectiveAnimationFPS()
         let hidden = self.state.shouldHidePanel || !self.preferences.enabled
         if hidden || fps <= 0 {
+          if !hidden {
+            self.animationStepIndex = 0
+            self.applyFrame(step: 0)
+          }
           break
         }
         let intervalMs = max(80, Int(1000 / max(1, min(12, fps))))
@@ -514,6 +563,7 @@ public final class PetPreviewNSView: NSView {
   private var animated = false
   private var step = 0
   nonisolated(unsafe) private var task: Task<Void, Never>?
+  nonisolated(unsafe) private var windowObservers: [NSObjectProtocol] = []
 
   public override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -529,6 +579,9 @@ public final class PetPreviewNSView: NSView {
 
   deinit {
     task?.cancel()
+    for observer in windowObservers {
+      NotificationCenter.default.removeObserver(observer)
+    }
   }
 
   public override func layout() {
@@ -541,12 +594,23 @@ public final class PetPreviewNSView: NSView {
 
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    if window == nil {
-      task?.cancel()
-      task = nil
-    } else {
+    removeWindowObservers()
+    if let win = window {
+      installWindowObservers(for: win)
       updateAnimation()
+    } else {
+      stopAnimationTask()
     }
+  }
+
+  public override func viewDidHide() {
+    super.viewDidHide()
+    stopAnimationTask()
+  }
+
+  public override func viewDidUnhide() {
+    super.viewDidUnhide()
+    updateAnimation()
   }
 
   public func configure(pack: PetPack, phase: PetPhase, animated: Bool) {
@@ -564,6 +628,45 @@ public final class PetPreviewNSView: NSView {
     updateAnimation()
   }
 
+  /// True only while the hosting window is actually visible and unoccluded on screen.
+  /// Retained hidden windows (like `SettingsWindowController` after close) return `false` so zero
+  /// background animation tasks or Core Animation transactions run while Settings is closed.
+  private var isVisiblyPresented: Bool {
+    guard let win = window, !isHiddenOrHasHiddenAncestor else { return false }
+    return win.isVisible && !win.isMiniaturized && win.occlusionState.contains(.visible)
+  }
+
+  private func installWindowObservers(for win: NSWindow) {
+    let names: [Notification.Name] = [
+      NSWindow.willCloseNotification,
+      NSWindow.didChangeOcclusionStateNotification,
+      NSWindow.didMiniaturizeNotification,
+      NSWindow.didDeminiaturizeNotification,
+    ]
+    for name in names {
+      let token = NotificationCenter.default.addObserver(
+        forName: name, object: win, queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated {
+          self?.updateAnimation()
+        }
+      }
+      windowObservers.append(token)
+    }
+  }
+
+  private func removeWindowObservers() {
+    for observer in windowObservers {
+      NotificationCenter.default.removeObserver(observer)
+    }
+    windowObservers.removeAll()
+  }
+
+  private func stopAnimationTask() {
+    task?.cancel()
+    task = nil
+  }
+
   private func renderCurrentStep() {
     guard let pack else { return }
     let anim = pack.animation(for: phase)
@@ -573,9 +676,8 @@ public final class PetPreviewNSView: NSView {
   }
 
   private func updateAnimation() {
-    task?.cancel()
-    task = nil
-    guard window != nil, animated, let pack else { return }
+    stopAnimationTask()
+    guard isVisiblyPresented, animated, let pack else { return }
     let anim = pack.animation(for: phase)
     guard anim.frames.count > 1, anim.fps > 0 else { return }
     let intervalMs = max(100, Int(1000 / max(1, min(12, anim.fps))))
@@ -583,7 +685,7 @@ public final class PetPreviewNSView: NSView {
       while !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(intervalMs))
         if Task.isCancelled { break }
-        guard let self else { break }
+        guard let self, self.isVisiblyPresented else { break }
         self.step &+= 1
         self.renderCurrentStep()
       }

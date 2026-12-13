@@ -61,6 +61,22 @@ public actor ConfigRepository {
     (
       configurationDigest: ConfigurationDigest, trustData: Data, ids: Set<String>
     )?
+  private var statLoadCache:
+    (
+      configStat: CatalogPrivateDirectory.FileStatSignature?,
+      lastGoodStat: CatalogPrivateDirectory.FileStatSignature?,
+      trustStat: CatalogPrivateDirectory.FileStatSignature?,
+      diagnostic: ConfigRepositoryError?,
+      revision: String,
+      unsupportedServices: [UnsupportedServiceSummary]
+    )?
+  private var statTrustedCache:
+    (
+      expectedRevision: String,
+      configStat: CatalogPrivateDirectory.FileStatSignature,
+      trustStat: CatalogPrivateDirectory.FileStatSignature?,
+      ids: Set<String>
+    )?
 
   private enum ConfigurationCacheResult {
     case active(ConfigSnapshot)
@@ -75,6 +91,20 @@ public actor ConfigRepository {
     observationSequence &+= 1
     do {
       try storage.validateIdentity()
+      let configStat = try storage.statSignature(Self.configurationFileName)
+      let lastGoodStat = try storage.statSignature(Self.lastGoodFileName)
+      let trustStat = try storage.statSignature(Self.trustFileName)
+      if lastGoodLoaded, let cached = statLoadCache,
+        cached.configStat == configStat,
+        cached.lastGoodStat == lastGoodStat,
+        cached.trustStat == trustStat
+      {
+        return state(
+          diagnostic: cached.diagnostic,
+          revision: cached.revision,
+          unsupportedServices: cached.unsupportedServices
+        )
+      }
       if !lastGoodLoaded {
         if let data = try storage.read(Self.lastGoodFileName),
           let configuration = try? ConfigurationCodec.decode(data)
@@ -86,6 +116,15 @@ public actor ConfigRepository {
       raw = try storage.read(Self.configurationFileName)
       guard let data = raw else {
         try reconcileTrust(with: nil)
+        statLoadCache = (
+          configStat: try? storage.statSignature(Self.configurationFileName),
+          lastGoodStat: try? storage.statSignature(Self.lastGoodFileName),
+          trustStat: try? storage.statSignature(Self.trustFileName),
+          diagnostic: .missing,
+          revision: "missing",
+          unsupportedServices: []
+        )
+        statTrustedCache = nil
         return state(diagnostic: .missing, revision: "missing")
       }
       let revision = CatalogStorageValidation.digest(data)
@@ -95,6 +134,15 @@ public actor ConfigRepository {
       switch result {
       case .rejected(let diagnostic, let unsupported):
         try reconcileTrust(with: nil)
+        statLoadCache = (
+          configStat: try? storage.statSignature(Self.configurationFileName),
+          lastGoodStat: try? storage.statSignature(Self.lastGoodFileName),
+          trustStat: try? storage.statSignature(Self.trustFileName),
+          diagnostic: diagnostic,
+          revision: revision,
+          unsupportedServices: unsupported
+        )
+        statTrustedCache = nil
         return state(diagnostic: diagnostic, revision: revision, unsupportedServices: unsupported)
       case .active(let snapshot):
         try reconcileTrust(with: snapshot)
@@ -106,11 +154,21 @@ public actor ConfigRepository {
           throw ConfigRepositoryError.conflict
         }
         lastGood = snapshot
+        statLoadCache = (
+          configStat: try? storage.statSignature(Self.configurationFileName),
+          lastGoodStat: try? storage.statSignature(Self.lastGoodFileName),
+          trustStat: try? storage.statSignature(Self.trustFileName),
+          diagnostic: nil,
+          revision: revision,
+          unsupportedServices: []
+        )
         return state(diagnostic: nil, revision: revision)
       }
     } catch {
       // Unsafe storage must not leak its raw bytes through an earlier successful read.
       raw = nil
+      statLoadCache = nil
+      statTrustedCache = nil
       return state(
         diagnostic: error as? ConfigRepositoryError ?? .ioFailed, revision: "unavailable")
     }
@@ -214,6 +272,16 @@ public actor ConfigRepository {
   /// One fresh source/trust check for list refresh; it does not authorize a future operation.
   public func trustedServiceIDs(expectedRevision: String) -> Set<String> {
     do {
+      try storage.validateIdentity()
+      if let configStat = try storage.statSignature(Self.configurationFileName),
+        let trustStat = try? storage.statSignature(Self.trustFileName),
+        let cached = statTrustedCache,
+        cached.expectedRevision == expectedRevision,
+        cached.configStat == configStat,
+        cached.trustStat == trustStat
+      {
+        return cached.ids
+      }
       let snapshot = try requireCurrent(expectedRevision)
       let (data, envelope) = try readTrust()
       let trusted = try trustedServiceIDs(
@@ -222,8 +290,19 @@ public actor ConfigRepository {
         try storage.read(Self.configurationFileName).map(CatalogStorageValidation.digest)
           == expectedRevision
       else { return [] }
+      if let configStat = try storage.statSignature(Self.configurationFileName) {
+        statTrustedCache = (
+          expectedRevision: expectedRevision,
+          configStat: configStat,
+          trustStat: try? storage.statSignature(Self.trustFileName),
+          ids: trusted
+        )
+      }
       return trusted
-    } catch { return [] }
+    } catch {
+      statTrustedCache = nil
+      return []
+    }
   }
 
   private func state(
@@ -276,6 +355,8 @@ public actor ConfigRepository {
   }
 
   private func verifySaved(_ data: Data) throws -> ConfigRepositoryState {
+    statLoadCache = nil
+    statTrustedCache = nil
     let result = load()
     guard result.activeSnapshot != nil, result.revision == CatalogStorageValidation.digest(data)
     else { throw ConfigRepositoryError.verificationFailed }
@@ -323,6 +404,8 @@ public actor ConfigRepository {
     trustCache = (data, TrustEnvelope(schemaVersion: 1, approvals: approvals))
     invalidTrustData = nil
     trustedServiceIDsCache = nil
+    statLoadCache = nil
+    statTrustedCache = nil
   }
 
   private func reconcileTrust(with snapshot: ConfigSnapshot?) throws {
