@@ -68,3 +68,11 @@ P0 校验授权根、目录导航、元数据和文件动作。Core 用临时目
 查询两项达到目标。空索引单样本超过预算。多进程冷建与真实窗口首屏仍需采样。
 
 2026-12-13 独立原生测试向文件模式输入 `invoice.pdf` 与 `/svc demo`，两者各触发一次文件查询回调，保留完整文本，提交回调均为零。Core 串行运行 652 项通过，Debug 和 Release 双架构均构建成功。完整记录见[工作台集成回归](../12-12-alfred-workflows-openai-gateway/verification.md)。
+
+## 2026-12-13 目录授权、内存索引与完全磁盘访问入口
+
+- PASS（静态实现）— `FileSearchRoot.authorize(directory:)` 通过 `NSOpenPanel` 选择目录后保存 root ID、规范化路径和身份快照。启动、重建、查询和动作前会重新验证根及祖先身份。
+- PASS（静态实现）— `FileSearchIndex` 和 `FileSearchCatalog` 提供每个授权根的内存元数据索引。索引只保存名称、相对路径、类型、时间和身份快照，不读取正文，不持久化索引，退出时关闭并清空。
+- PASS（静态实现）— `FileSearchCatalog` 使用有界目录枚举、`openat`、`O_NOFOLLOW`、`fstat`、设备/inode 校验和不可移除的敏感硬排除。索引范围不会因为 `/`、`~`、Spotlight 或完全磁盘访问而自动扩大。
+- PASS（静态实现）— 设置页加入“打开完全磁盘访问设置”按钮。它只打开 `Privacy_AllFiles` 系统设置入口，不能自动授予权限、不能自动添加全盘或主目录，也不会关闭敏感排除。
+- NOT_RUN — 独立 GUI 点击、用户在系统设置中实际授予权限、真实用户目录搜索、Spotlight 查询和 Finder 交接。历史安装哈希和旧进程记录未用于证明本轮入口已安装。
