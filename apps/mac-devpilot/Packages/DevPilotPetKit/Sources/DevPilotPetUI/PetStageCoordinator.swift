@@ -124,10 +124,22 @@ public final class PetStageCoordinator: ObservableObject {
     syncRuntime()
   }
 
+  public func installedPackDigest(id: String) -> String? {
+    importer.installedPackDigest(id: id)
+  }
+
   @discardableResult
-  public func importPack(from sourceDirectory: URL, allowReplace: Bool = false) -> Bool {
+  public func importPack(
+    from sourceDirectory: URL,
+    allowReplace: Bool = false,
+    expectedExistingDigest: String? = nil
+  ) -> Bool {
     do {
-      let imported = try importer.importPack(from: sourceDirectory, allowReplace: allowReplace)
+      let imported = try importer.importPack(
+        from: sourceDirectory,
+        allowReplace: allowReplace,
+        expectedExistingDigest: expectedExistingDigest
+      )
       lastImportError = nil
       reloadPacks()
       var updated = preferences
@@ -144,10 +156,15 @@ public final class PetStageCoordinator: ObservableObject {
   public func importTranscodedPack(
     _ transcoded: TranscodedPetPack,
     allowReplace: Bool = false,
+    expectedExistingDigest: String? = nil,
     activate: Bool = true
   ) -> Bool {
     do {
-      let imported = try importer.importTranscodedPack(transcoded, allowReplace: allowReplace)
+      let imported = try importer.importTranscodedPack(
+        transcoded,
+        allowReplace: allowReplace,
+        expectedExistingDigest: expectedExistingDigest
+      )
       lastImportError = nil
       reloadPacks()
       if activate {
@@ -173,11 +190,16 @@ public final class PetStageCoordinator: ObservableObject {
     folderName: String,
     from directory: URL = PetPackImporter.defaultCodexPetsDirectory(),
     allowReplace: Bool = false,
+    expectedExistingDigest: String? = nil,
     activate: Bool = true
   ) -> Bool {
     do {
       let imported = try importer.importLocalCodexPet(
-        folderName: folderName, from: directory, allowReplace: allowReplace)
+        folderName: folderName,
+        from: directory,
+        allowReplace: allowReplace,
+        expectedExistingDigest: expectedExistingDigest
+      )
       lastImportError = nil
       reloadPacks()
       if activate {
