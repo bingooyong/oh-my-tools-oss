@@ -1,22 +1,25 @@
 {
-  "recordedAtUTC": "2026-12-13T05:11:19.599234+00:00",
-  "sourceBundle": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/MacDevPilot.app",
+  "recordedAtUTC": "2026-12-13T06:03:33.909800000Z",
+  "sourceBundle": "/Users/example/orca/workspaces/oh-my-tools/langouste/apps/mac-devpilot/build/MacDevPilot.app",
   "installedBundle": "/Applications/MacDevPilot.app",
-  "sourceExecutableSHA256": "55dc74fea3ff5c02a54d588111c2e7fc72fc0a3a74abb2ac19f851414cea050d",
-  "installedExecutableSHA256": "55dc74fea3ff5c02a54d588111c2e7fc72fc0a3a74abb2ac19f851414cea050d",
+  "sourceExecutableSHA256": "9181d0e0c6f9aeecce395a8ab036268b4b49b8f766cb9939e2ab02a8f1856e6a",
+  "installedExecutableSHA256": "9181d0e0c6f9aeecce395a8ab036268b4b49b8f766cb9939e2ab02a8f1856e6a",
+  "sourceHelperSHA256": "5afba1bf614cf4442c3a57077921541cbf2a6312968c9509ebb182a6ad0245f4",
+  "installedHelperSHA256": "5afba1bf614cf4442c3a57077921541cbf2a6312968c9509ebb182a6ad0245f4",
   "bundleIdentifier": "com.bingooyong.mac-devpilot",
   "shortVersion": "0.1.1",
   "bundleVersion": "2",
   "codesignVerified": true,
-  "rollbackBundle": "/Users/example/Code/01Code/github.com/bingooyong/oh-my-tools/apps/mac-devpilot/build/rollback-20261213T050527Z/MacDevPilot.app",
+  "rollbackBundle": "/Users/example/orca/workspaces/oh-my-tools/langouste/apps/mac-devpilot/build/rollback-20261213T060235Z/MacDevPilot.app",
   "processes": [
     {
-      "pid": 64816,
-      "ps": "64816     1 S    Sun Dec 13 13:05:28 2026     /Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot"
+      "pid": 26047,
+      "ps": "26047     1 00:57 /Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot"
     }
   ],
   "syntheticOnly": true,
   "limitations": [
-    "Physical global hotkey/menu/VoiceOver and real file-search/workflow/gateway/Keychain acceptance remain unrun."
+    "Physical global hotkey/menu/VoiceOver and real file-search/workflow/gateway/Keychain acceptance remain unrun.",
+    "The installed binary is the merged W0 plus desktop-pet build from main commit 3050659."
   ]
 }
