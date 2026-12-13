@@ -42,7 +42,8 @@ struct BuiltInToolsAndTranslationTests {
     }
     #expect(urlEnc.first?.copyValue == "a%20b%2Fc%3Fx%3D1")
 
-    guard case .candidates(let urlDec) = BuiltInToolsEngine.evaluate("urld a%20b%2Fc%3Fx%3D1") else {
+    guard case .candidates(let urlDec) = BuiltInToolsEngine.evaluate("urld a%20b%2Fc%3Fx%3D1")
+    else {
       Issue.record("expected urld candidates")
       return
     }
@@ -72,7 +73,8 @@ struct BuiltInToolsAndTranslationTests {
 
   @Test func jsonTimestampUUIDHashAndLocalJWT() {
     // JSON pretty + minify + depth bound
-    guard case .candidates(let jsonItems) = BuiltInToolsEngine.evaluate(#"json {"b":2,"a":1}"#) else {
+    guard case .candidates(let jsonItems) = BuiltInToolsEngine.evaluate(#"json {"b":2,"a":1}"#)
+    else {
       Issue.record("expected json candidates")
       return
     }
@@ -190,7 +192,8 @@ struct BuiltInToolsAndTranslationTests {
         let form = String(decoding: body, as: UTF8.self)
         #expect(form.contains("signType=v3"))
         #expect(!form.contains("test-secret-value"))
-        let json = #"{"errorCode":"0","translation":["你好"],"basic":{"phonetic":"həˈləʊ","explains":["int. 你好"]}}"#
+        let json =
+          #"{"errorCode":"0","translation":["你好"],"basic":{"phonetic":"həˈləʊ","explains":["int. 你好"]}}"#
         return (Data(json.utf8), 200)
       })
     let result = try await client.translate(
@@ -213,7 +216,9 @@ struct BuiltInToolsAndTranslationTests {
     try FileManager.default.createDirectory(at: rawTemp, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: rawTemp) }
     let authorized = try FileSearchRoot.authorize(directory: rawTemp)
-    #expect(authorized.url.path.hasPrefix("/private/var/") || authorized.url.path.hasPrefix("/private/tmp/"))
+    #expect(
+      authorized.url.path.hasPrefix("/private/var/")
+        || authorized.url.path.hasPrefix("/private/tmp/"))
   }
 
   @Test @MainActor func preferencesStoresRoundTripAndFailClosedOnCorruption() throws {

@@ -54,36 +54,6 @@ public struct FileActionExecutor: Sendable {
     self.copyPath = copyPath
   }
 
-  @MainActor
-  public func execute(
-    _ action: FileAction, result: FileSearchResultDTO, in root: FileSearchRoot
-  ) throws -> FileActionOutcome {
-    let directory = try root.open()
-    let components = try FileSearchPath.normalizeRelativePath(result.relativePath)
-      .split(separator: "/").map(String.init)
-    guard !components.isEmpty else { throw FileActionError.invalidResult }
-    var target = directory
-    for component in components {
-      target = try target.openChild(component, directoryOnly: false)
-    }
-    guard target.kind == result.kind, target.snapshot == result.snapshot else {
-      throw FileActionError.targetChanged
-    }
-    let url = try FileSearchPath.url(for: result.relativePath, under: root.url)
-    switch action {
-    case .copyPath:
-      guard copyPath(url.path) else { throw FileActionError.copyFailed }
-      return .copiedPath(url.path)
-    case .open:
-      try Self.validateOpen(result)
-      guard openURL(url) else { throw FileActionError.openFailed }
-      return .opened(url)
-    case .reveal:
-      guard revealURL(url) else { throw FileActionError.revealFailed }
-      return .revealed(url)
-    }
-  }
-
   static func validateOpen(_ result: FileSearchResultDTO) throws {
     guard result.kind == .regularFile else { throw FileActionError.unsupportedType }
     guard result.snapshot.permissions & 0o111 == 0 else { throw FileActionError.executable }
@@ -100,7 +70,7 @@ public struct FileActionExecutor: Sendable {
     _ action: FileAction, url: URL, target: FileSearchDescriptor, ticket: FileActionTicket
   ) throws -> FileActionOutcome {
     do {
-      try target.checkBinding()
+      try target.checkBinding(requireExactSnapshot: true)
     } catch FileIdentityError.unsafeLink {
       throw FileActionError.unsafeLink
     } catch {

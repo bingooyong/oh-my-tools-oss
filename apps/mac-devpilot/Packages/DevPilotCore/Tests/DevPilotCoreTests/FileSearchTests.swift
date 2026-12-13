@@ -85,6 +85,30 @@ struct FileSearchTests {
     #expect(!all.contains { $0.dto.displayName == "linked.txt" })
   }
 
+  @Test func mandatoryAndCustomExclusionsRespectPathComponents() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let directories = ["Docs/Private", "Docs/Private-more", "Docs/.AWS", "Docs/.ssh-public"]
+    for path in directories {
+      let child = url.appendingPathComponent(path, isDirectory: true)
+      try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+      try write("fixture", to: child.appendingPathComponent("note.txt"))
+    }
+    for name in [".ENV.local", "demo.KEY", "id_RSA.pub", "file.P12", ".NPMRC", ".netrc"] {
+      try write("fixture", to: url.appendingPathComponent(name))
+    }
+    #expect(throws: FileIdentityError.invalidRoot) {
+      _ = try FileSearchRoot.authorize(directory: url.appendingPathComponent("Docs/.AWS"))
+    }
+    let root = try FileSearchRoot.authorize(directory: url, excludedRelativePaths: ["Docs/Private"])
+    let index = FileSearchIndex(root: root)
+    let snapshot = try await index.rebuild()
+    #expect(snapshot.status == .incomplete)
+    let files = try await index.search(FileSearchQuery(text: "", kind: .regularFile))
+    #expect(
+      files.map(\.dto.relativePath) == ["Docs/.ssh-public/note.txt", "Docs/Private-more/note.txt"])
+  }
+
   @Test func searchDropsStaleGenerationAndRootPathEscapes() async throws {
     let rootURL = try fixture()
     defer { try? FileManager.default.removeItem(at: rootURL) }
@@ -98,8 +122,79 @@ struct FileSearchTests {
       _ = try await index.search(query, generation: 1)
     }
     #expect(throws: FileIdentityError.pathEscapesRoot) {
-      _ = try FileSearchPath.url(for: "../outside", under: rootURL)
+      _ = try FileSearchPath.normalizeRelativePath("../outside")
     }
+  }
+
+  @Test func siblingChangesKeepLeafValidButReplacingItsParentRevokesIt() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let docs = url.appendingPathComponent("Docs", isDirectory: true)
+    let note = docs.appendingPathComponent("note.txt")
+    try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: false)
+    try write("fixture", to: note)
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date(timeIntervalSince1970: 1_000_000)], ofItemAtPath: docs.path)
+    let root = try FileSearchRoot.authorize(directory: url)
+    let index = FileSearchIndex(root: root)
+    _ = try await index.rebuild()
+    let results = try await index.search(FileSearchQuery(text: ""))
+    let file = try #require(results.first { $0.dto.kind == .regularFile }?.dto)
+    let folder = try #require(results.first { $0.dto.kind == .directory }?.dto)
+    let executor = FileActionExecutor(copyPath: { $0 == note.path })
+
+    let directoryBeforeChange = try root.open().openChild("Docs", directoryOnly: true)
+    try write("sibling", to: docs.appendingPathComponent("second.txt"))
+    // Recheck the target after the main actor hop, even if it passed the index check earlier.
+    await #expect(throws: FileActionError.targetChanged) {
+      _ = try await executor.perform(
+        .reveal, url: docs, target: directoryBeforeChange, ticket: FileActionTicket())
+    }
+    #expect(
+      try await index.execute(.copyPath, result: file, using: executor) == .copiedPath(note.path))
+    await #expect(throws: FileActionError.targetChanged) {
+      _ = try await index.execute(.reveal, result: folder, using: executor)
+    }
+
+    // Preserve the leaf inode while replacing only its parent directory.
+    let previous = url.appendingPathComponent("Previous", isDirectory: true)
+    try FileManager.default.moveItem(at: docs, to: previous)
+    try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: false)
+    try FileManager.default.moveItem(at: previous.appendingPathComponent("note.txt"), to: note)
+    await #expect(throws: FileActionError.targetChanged) {
+      _ = try await index.execute(.copyPath, result: file, using: executor)
+    }
+  }
+
+  @Test func cancelAndRebuildRevokeOnlySupersededActions() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let note = url.appendingPathComponent("note.txt")
+    try write("fixture", to: note)
+    let root = try FileSearchRoot.authorize(directory: url)
+    let index = FileSearchIndex(root: root)
+    _ = try await index.rebuild(generation: 1)
+    let query = try FileSearchQuery(text: "note")
+    let hits = try await index.search(query, generation: 7)
+    let file = try #require(hits.first?.dto)
+    let executor = FileActionExecutor(copyPath: { $0 == note.path })
+    await index.cancel(generation: 6)
+    #expect(
+      try await index.execute(.copyPath, result: file, using: executor) == .copiedPath(note.path))
+    await index.cancel(generation: 7)
+    await #expect(throws: FileActionError.invalidResult) {
+      _ = try await index.execute(.copyPath, result: file, using: executor)
+    }
+    await #expect(throws: FileSearchError.staleGeneration) {
+      _ = try await index.search(query, generation: 7)
+    }
+    let newer = try await index.search(query, generation: 8)
+    let selected = try #require(newer.first?.dto)
+    _ = try await index.rebuild(generation: 2)
+    await #expect(throws: FileActionError.invalidResult) {
+      _ = try await index.execute(.copyPath, result: selected, using: executor)
+    }
+    #expect(try await index.search(query, generation: 9).count == 1)
   }
 
   @Test func actionsRevalidateIdentityAndRejectExecutableOrUnknownFiles() async throws {
@@ -183,13 +278,16 @@ struct FileSearchTests {
       try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
       try write("fixture", to: child.appendingPathComponent("Résumé.TXT"))
     }
+    try write("fixture", to: url.appendingPathComponent("a.txt"))
+    try write("fixture", to: url.appendingPathComponent("Docs/notes.txt"))
     let root = try FileSearchRoot.authorize(directory: url)
     let index = FileSearchIndex(root: root)
     _ = try await index.rebuild()
     let top = try await index.search(FileSearchQuery.parse("/"))
-    #expect(top.map(\.dto.relativePath) == ["Docs", "Docs-other"])
+    #expect(top.map(\.dto.relativePath) == ["Docs", "Docs-other", "a.txt"])
     let children = try await index.search(FileSearchQuery.parse("~/Docs"))
-    #expect(children.map(\.dto.relativePath) == ["Docs/项目"])
+    #expect(children.map(\.dto.relativePath) == ["Docs/项目", "Docs/notes.txt"])
+    #expect(children.map(\.dto.kind) == [.directory, .regularFile])
     let query = try FileSearchQuery(text: "re\u{301}sume\u{301}", relativePath: "Docs")
     let local = try await index.search(query)
     #expect(local.map(\.dto.relativePath) == ["Docs/项目/Archive/Résumé.TXT"])

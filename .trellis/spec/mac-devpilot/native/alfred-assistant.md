@@ -14,6 +14,8 @@ Applies to `QuickCommandPanel.swift`, `AlfredCommandCoordinator.swift`, `AlfredS
 ## 3. Security & Privacy Contracts
 
 1. **File Search (`FileIdentity.swift`, `FileSearch.swift`, `FileAction.swift`, `FileSearchPreferencesStore`)**:
+   - `/find ` and `/wf ` have separate opt-in flags. With search off, skip root restoration, authorization and indexing. Closing the workbench cancels pending queries, file actions, streams and panel-owned workflows. Preserve a directory picker owned by the panel while it is modal.
+   - A selected directory binds navigation to its root ID. Show direct files and folders from that root only. Preserve the root UUID across restart, invalidate stale generations, and revalidate the target via `FileSearchIndex.execute` immediately before invoking the App handler.
    - Lexical prefix-only alias rewrite ONLY for macOS root-level symlinks `/var` → `/private/var` and `/tmp` → `/private/tmp`. Never call `realpath()` on user-controlled paths.
    - Root walk opens every segment via `openat + O_NOFOLLOW` and `fstat`; rejects system root, whole home directory, remote volumes, cross-volume entries, symlinks, hard-linked regular files (`nlink != 1`), executables, packages, and hard-excluded sensitive paths (`~/.ssh`, `~/.aws`, `~/Library/Keychains`, `.env*`, `*.pem`, `*.key`, `*.p12`, `id_rsa*`, `.npmrc`, `.netrc`).
    - `FileSearchPreferencesStore` (`devpilot.fileSearch.roots.v1`) stores ONLY `{id, normalizedPath, identitySnapshot}` — NEVER file index entries. Re-verifies `device`, `inode`, and `owner` on launch and fails closed to `permissionDenied` on mismatch or corruption.
@@ -22,18 +24,20 @@ Applies to `QuickCommandPanel.swift`, `AlfredCommandCoordinator.swift`, `AlfredS
    - `pwd` uses `SecRandomCopyBytes` CSPRNG only; `jwt` decodes Base64URL Header/Payload locally in memory only. Both set `isSecretTransient = true`.
    - `SystemClipboardPasteboard.writeTransient(_:concealed:board:)` attaches `org.nspasteboard.TransientType`, `org.nspasteboard.ConcealedType` (when `concealed == true`), and `restoreMarkerType` with `.currentHostOnly` so secrets never enter Clipboard History or disk.
    - `calc` / `=` uses a pure bounded recursive-descent parser (max 512 B input, 128 tokens, depth 32, exponent 1024, finite checks rejecting NaN/Inf/div0; zero `NSExpression`, JS, or shell).
-3. **3-Tier Translation & OpenAI-Compatible Gateway (`TranslationService.swift`, `OpenAICompatibleGateway.swift`, `EphemeralHTTPSGatewayTransport`)**:
-   - **L0**: Native macOS `DCSCopyTextDefinition` (offline 0ms, 0 network, 0 TCC, bounded 600 chars).
-   - **L1**: `OpenAICompatibleGateway` + `EgressGate` (16 KiB request cap, SHA-256 binding, ANSI/BiDi sanitizer preserving `\n` and `\t`, Keychain-only API key via `KeychainGatewayCredentialStore` keyed by `profileID + endpointDigest`).
-   - **Fail-Closed Peer Verification (`ALF-001`)**: `EphemeralHTTPSGatewayTransport` disables proxies/cookies/caches/redirects and MUST verify `URLSessionTaskTransactionMetrics` (`hasMetrics == true`, `usedProxy == false`, non-empty `remoteAddress` inside `expectedEvidence.resolvedAddresses`, and `GatewayConnectionPolicy.validate(...)`). Missing metrics or nil `remoteAddress` throws `.endpointNotBound`.
+3. **3-Tier Translation & OpenAI-Compatible Gateway (`TranslationService.swift`, `OpenAICompatibleGateway.swift`, `GatewayTLSSender`)**:
+   - **L0**: Native macOS `DCSCopyTextDefinition` (offline, bounded 600 chars).
+   - **L1**: `OpenAICompatibleGateway` + `EgressGate` (16 KiB request cap, SHA-256 binding, ANSI/BiDi sanitizer preserving `\n` and `\t`, session key bound to profile and endpoint).
+   - **Peer verification (ALF-001)**. Use the approved numeric endpoint, original TLS server name and system trust. Require a direct Network.framework establishment report and matching peer address and port before sending HTTP bytes. Reject missing evidence, proxies and redirects. Limit each SSE frame to 64 KiB and each response to 16 MiB. Consume the HTTP message boundary after `[DONE]`.
+   - **Credential lifetime**. The ad-hoc app uses `SessionGatewayCredentials`. Clear saved and draft keys on session reset, including an empty store. Clear model results and detach the old API key on endpoint changes. Persistent Keychain access requires EXP-01 verification.
+   - **Request lifetime**. Only the active request ID can publish a delta, result or terminal state. Append the prompt to a copy of the conversation, trimming to 20 turns before encoding. Commit that copy with the reply on success. Drawer copy uses the visible output.
    - **Private Gateway Authorization (`ALF-002`)**: `StoredGatewaySettings` persists both `authorizedHosts` and `authorizedAddresses`, passes both into `GatewayProfile`, invalidates stale addresses when leaving `.privateGateway`, and bumps `endpointRevision` on change.
-   - **L2 Youdao Zhiyun v3**: Opt-in only; HTTPS `https://openapi.youdao.com/api`, SHA-256 v3 signature with official truncated input, Keychain-only `AppKey`/`AppSecret`, POST form body only (zero credentials in URL query), `ClipboardSecretScanner` blocks sensitive input, ephemeral no-redirect transport.
+   - **L2 Youdao Zhiyun v3**: Opt-in only; HTTPS `https://openapi.youdao.com/api`, SHA-256 v3 signature with official truncated input, in-memory `AppKey`/`AppSecret`, POST form body only (zero credentials in URL query), `ClipboardSecretScanner` blocks sensitive input, ephemeral no-redirect transport.
 4. **Deterministic Workflows (`WorkflowManifest.swift`, `WorkflowRuntime.swift`)**:
-   - Strict schema validation, acyclic DAG, max 32 nodes / 64 edges / 256 KiB manifest, explicit digest+permission approval via `WorkflowRuntime.approve(...)` before execution, metadata-only ring history (`<= 20` runs, cleared on quit), synchronous `shutdown()` on App termination.
+   - Strict schema validation, acyclic DAG, max 32 nodes / 64 edges / 256 KiB manifest, explicit digest+permission approval via `WorkflowRuntime.approve(...)` before execution, metadata-only ring history (`<= 20` runs, cleared on quit), cancel pending work on shutdown. Require explicit node approval for each enabled preset. Empty input prompts for text and never samples the clipboard.
 5. **Quick Command HUD Layout Invariant**:
    - `QuickCommandPanel` uses `.fullSizeContentView` with an embedded `NSScrollView` for the top `NSTextView`; `scroll.automaticallyAdjustsContentInsets = false` and `scroll.contentInsets = NSEdgeInsetsZero` are mandatory so macOS does not push single-line typed text down 28pt under the transparent titlebar.
 
 ## 4. Tests Required
 
 - `DevPilotCore`: `FileSearchTests`, `WorkflowGatewayTests`, `WorkflowContractsTests`, `BuiltInToolsAndTranslationTests`, `ClipboardSecretScannerTests` (`EXP-03` recall `1.0000`, FP `0.0000`, `< 100ms`, `CR-L2-006/007`).
-- Native harnesses: `verify-alfred-assistant.py` (12 assertions + visual PNG checks), plus regression checks `verify-settings-window.py` (800pt width invariant), `verify-smart-break.py`, `verify-pet-companion.py`, `verify-ports-ui.py`.
+- Native harnesses: `verify-alfred-assistant.py` (synthetic roots, session lifecycle, tool output, workflow authorization and settings), plus regression checks `verify-settings-window.py` (800pt width invariant), `verify-smart-break.py`, `verify-pet-companion.py`, `verify-ports-ui.py`.

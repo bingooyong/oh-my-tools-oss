@@ -286,6 +286,11 @@ private enum GatewayAddress: Equatable {
 }
 
 public enum GatewayURLPolicy {
+  static func isAllowedPrivatePeer(_ address: String) -> Bool {
+    let kind = GatewayAddress(address)
+    return kind == .privateNetwork || kind == .global
+  }
+
   public static func validate(_ raw: String) throws -> URL {
     guard raw.utf8.count <= 2_048, !raw.contains("\0"),
       var parts = URLComponents(string: raw, encodingInvalidCharacters: false)
@@ -431,7 +436,9 @@ public struct GatewayRequestApproval: Equatable, Sendable {
   public let origins: Set<ActionOrigin>
   public let nonce: UUID
 
-  fileprivate init(profile: GatewayProfile, method: String, url: URL, body: Data, origins: Set<ActionOrigin>) {
+  fileprivate init(
+    profile: GatewayProfile, method: String, url: URL, body: Data, origins: Set<ActionOrigin>
+  ) {
     profileID = profile.id
     endpointRevision = profile.endpointRevision
     self.method = method
@@ -473,7 +480,9 @@ public actor EgressGate {
   ) throws -> EgressLease {
     guard flight == nil else { throw EgressGateError.busy }
     guard !origins.isEmpty else { throw EgressGateError.emptyOrigin }
-    guard !origins.contains(where: \.localOnly) else { throw EgressGateError.fileSearchOriginBlocked }
+    guard !origins.contains(where: \.localOnly) else {
+      throw EgressGateError.fileSearchOriginBlocked
+    }
     if profile.trustClass != .onDevice && origins != [.userLiteral] {
       throw EgressGateError.strictDataRequiresOnDevice
     }
@@ -484,11 +493,14 @@ public actor EgressGate {
     case "POST" where !body.isEmpty: path = "/chat/completions"
     default: throw EgressGateError.invalidMethod
     }
-    guard url.absoluteString == profile.baseURL + path else { throw EgressGateError.endpointChanged }
+    guard url.absoluteString == profile.baseURL + path else {
+      throw EgressGateError.endpointChanged
+    }
     guard let text = String(data: body, encoding: .utf8),
       ClipboardSecretScanner.shared.firstMatch(in: text) == nil
     else { throw EgressGateError.sensitivePayload }
-    let approval = GatewayRequestApproval(profile: profile, method: method, url: url, body: body, origins: origins)
+    let approval = GatewayRequestApproval(
+      profile: profile, method: method, url: url, body: body, origins: origins)
     let lease = EgressLease(approval: approval)
     flight = Flight(lease: lease, profile: profile, originalBody: body)
     return lease
@@ -504,7 +516,8 @@ public actor EgressGate {
     self.flight?.originalBody = nil
     let approval = flight.lease.approval
     guard flight.profile == profile, approval.method == method, approval.url == url,
-      approval.origins == origins else { throw EgressGateError.staleApproval }
+      approval.origins == origins
+    else { throw EgressGateError.staleApproval }
     guard originalBody == body, gatewayDigest(body) == approval.bodyDigest else {
       throw EgressGateError.bodyChanged
     }

@@ -9,17 +9,31 @@ struct FileSearchSettingsView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       VStack(alignment: .leading, spacing: 10) {
+        Toggle(
+          "启用 /find 文件搜索",
+          isOn: Binding(
+            get: { coordinator.commandFlags.fileSearchEnabled },
+            set: coordinator.setFileSearchEnabled)
+        )
+        .accessibilityIdentifier("devpilot.fileSearch.enabled")
         HStack {
           Label("授权搜索目录", systemImage: "doc.text.magnifyingglass")
             .font(.system(size: 13, weight: .semibold))
           Spacer()
           Button("添加授权目录") { coordinator.chooseFileSearchRoot() }
+            .disabled(
+              !coordinator.commandFlags.fileSearchEnabled
+                || coordinator.fileSearchStore.requiresRecovery
+            )
             .accessibilityIdentifier("devpilot.fileSearch.addRoot")
         }
         Text("仅索引你明确选择目录的文件名与元数据，不读取文件内容、不落盘索引、退出 App 自动清空。")
           .font(.caption).foregroundStyle(.secondary)
-        Text(verbatim: "强制排除：~/.ssh、~/.aws、~/Library/Keychains、.env*、*.pem、*.key、*.p12、id_rsa*、.npmrc、.netrc。")
-          .font(.caption2).foregroundStyle(.secondary)
+        Text(
+          verbatim:
+            "强制排除：~/.ssh、~/.aws、~/Library/Keychains、.env*、*.pem、*.key、*.p12、id_rsa*、.npmrc、.netrc。"
+        )
+        .font(.caption2).foregroundStyle(.secondary)
         Text(coordinator.fileSearchStatusMessage)
           .font(.caption).foregroundStyle(.blue)
 
@@ -50,8 +64,11 @@ struct FileSearchSettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
           ForEach(coordinator.rootStates) { root in
             HStack(spacing: 10) {
-              Image(systemName: root.status == .permissionDenied ? "exclamationmark.triangle.fill" : "folder.fill")
-                .foregroundStyle(root.status == .permissionDenied ? .orange : .accentColor)
+              Image(
+                systemName: root.status == .permissionDenied
+                  ? "exclamationmark.triangle.fill" : "folder.fill"
+              )
+              .foregroundStyle(root.status == .permissionDenied ? .orange : .accentColor)
               VStack(alignment: .leading, spacing: 2) {
                 Text(root.path).font(.system(size: 12, weight: .medium))
                   .lineLimit(1).truncationMode(.middle)
@@ -104,8 +121,10 @@ struct WorkflowSettingsView: View {
           Button("恢复默认快捷键（⌥Space）") { coordinator.resetCorruptHotKeyStorage() }
             .font(.caption)
         }
-        Text("在任意应用中按下快捷键即可弹出单输入框工作台，输入 /find、b64、pwd、tr、=、/wf、@bot 或剪贴板关键词快速执行；再次按下或按 Esc 立即收起并归还焦点。")
-          .font(.caption).foregroundStyle(.secondary)
+        Text(
+          "在任意应用中按下快捷键即可弹出单输入框工作台，输入 /find、b64、pwd、tr、=、/wf、@bot 或剪贴板关键词快速执行；再次按下或按 Esc 立即收起并归还焦点。"
+        )
+        .font(.caption).foregroundStyle(.secondary)
       }
       .padding(14)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -132,7 +151,13 @@ struct WorkflowSettingsView: View {
       .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
 
       VStack(alignment: .leading, spacing: 10) {
-        Label("确定性多步工作流模板（/wf <别名> <输入>）", systemImage: "flowchart")
+        Toggle(
+          "启用 /wf 工作流命令",
+          isOn: Binding(
+            get: { coordinator.commandFlags.workflowEnabled }, set: coordinator.setWorkflowEnabled)
+        )
+        .accessibilityIdentifier("devpilot.workflow.enabled")
+        Label("工作流模板", systemImage: "flowchart")
           .font(.system(size: 13, weight: .semibold))
         TextField("测试输入文本（例如 JSON 或 Base64）", text: $coordinator.workflowTestInput)
           .textFieldStyle(.roundedBorder)
@@ -150,14 +175,21 @@ struct WorkflowSettingsView: View {
             }
             Spacer()
             if coordinator.approvedWorkflowIDs.contains(preset.manifest.id) {
-              Button("撤销授权") { coordinator.revokeWorkflowPreset(preset) }.font(.caption)
+              Button("停用") { coordinator.revokeWorkflowPreset(preset) }.font(.caption)
             } else {
-              Button("授权") { coordinator.approveWorkflowPreset(preset) }.font(.caption)
+              Button("启用") { Task { await coordinator.approveWorkflowPreset(preset) } }.font(
+                .caption)
             }
-            Button("试运行") {
-              coordinator.runWorkflowPreset(preset, input: coordinator.workflowTestInput, inHUD: false)
+            if coordinator.runningWorkflowID == preset.manifest.id {
+              Button("取消") { coordinator.cancelWorkflow() }
+            } else {
+              Button("试运行") {
+                coordinator.runWorkflowPreset(
+                  preset, input: coordinator.workflowTestInput, inHUD: false)
+              }.disabled(
+                coordinator.runningWorkflowID != nil
+                  || !coordinator.approvedWorkflowIDs.contains(preset.manifest.id))
             }
-            .font(.caption)
           }
           .padding(8)
           .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
@@ -187,7 +219,8 @@ struct WorkflowSettingsView: View {
               Text(record.status.rawValue).font(.caption.monospaced())
               Text("· \(record.nodeCount) 节点").font(.caption).foregroundStyle(.secondary)
               Spacer()
-              Text(record.runID.uuidString.prefix(8)).font(.caption2.monospaced()).foregroundStyle(.secondary)
+              Text(record.runID.uuidString.prefix(8)).font(.caption2.monospaced()).foregroundStyle(
+                .secondary)
             }
           }
         }
@@ -217,8 +250,8 @@ struct GatewaySettingsView: View {
   @State private var baseURL: String = ""
   @State private var modelID: String = ""
   @State private var trustClass: GatewayTrustClass = .unclassified
-  @State private var authorizedAddressesInput: String = ""
   @State private var streamEnabled: Bool = true
+  @State private var approvedIPs = ""
   @State private var apiKeyInput: String = ""
   @State private var youdaoEnabled: Bool = false
   @State private var youdaoAppKeyInput: String = ""
@@ -230,7 +263,7 @@ struct GatewaySettingsView: View {
       VStack(alignment: .leading, spacing: 12) {
         Label("OpenAI 兼容网关（用于 @bot 与 AI 翻译）", systemImage: "network.badge.shield.half.filled")
           .font(.system(size: 13, weight: .semibold))
-        Text("仅允许 HTTPS 地址；文件搜索来源全程留在本地，禁止出站。API Key 仅保存在 macOS Keychain，绝不写入偏好文件。")
+        Text("使用 HTTPS 地址。密钥只保留在本次会话，屏幕休眠、切换用户或退出时清除。")
           .font(.caption).foregroundStyle(.secondary)
 
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
@@ -269,16 +302,16 @@ struct GatewaySettingsView: View {
           }
           if trustClass == .privateGateway {
             GridRow {
-              Text("授权私网 IP").font(.caption).frame(width: 78, alignment: .trailing)
-              TextField("如 10.0.0.5, 192.168.1.20（私网模式必填）", text: $authorizedAddressesInput)
+              Text("允许的 IP").font(.caption).frame(width: 78, alignment: .trailing)
+              TextField("多个 IP 用逗号分隔", text: $approvedIPs)
                 .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("devpilot.gateway.authorizedAddresses")
+                .accessibilityIdentifier("devpilot.gateway.allowedIPs")
             }
           }
           GridRow {
             Text("API Key").font(.caption).frame(width: 78, alignment: .trailing)
             SecureField(
-              coordinator.hasStoredGatewayKey ? "已保存在 Keychain（留空保持不变）" : "sk-...（存入系统 Keychain）",
+              coordinator.hasStoredGatewayKey ? "本次会话已设置，留空保留" : "输入本次会话使用的密钥",
               text: $apiKeyInput
             )
             .textFieldStyle(.roundedBorder)
@@ -293,13 +326,12 @@ struct GatewaySettingsView: View {
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("devpilot.gateway.save")
           Button("测试连接并刷新模型") {
-            saveAll()
-            coordinator.testGatewayAndRefreshModels()
+            saveAll(refresh: true)
           }
           .disabled(coordinator.isTestingGateway)
           Button("清空对话") { coordinator.clearBotConversation() }
           Spacer()
-          Button("清除 Keychain 密钥", role: .destructive) {
+          Button("清除会话密钥", role: .destructive) {
             coordinator.clearGatewayCredentials()
           }
           .font(.caption)
@@ -316,25 +348,27 @@ struct GatewaySettingsView: View {
       VStack(alignment: .leading, spacing: 10) {
         Label("可选：有道智云翻译 API（v3 SHA-256 HTTPS）", systemImage: "character.book.closed")
           .font(.system(size: 13, weight: .semibold))
-        Text("默认已支持零配置的 macOS 本机词典（离线 0ms）与上方 OpenAI 兼容网关翻译。如需使用有道智云 `yd ` 命令，可在此显式填入官方 AppKey 与 AppSecret（存 Keychain）。")
+        Text("使用 yd 命令前，请填写本次会话的 AppKey 与 AppSecret。")
           .font(.caption).foregroundStyle(.secondary)
         Toggle("启用有道智云翻译（yd 命令）", isOn: $youdaoEnabled).font(.caption)
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
           GridRow {
             Text("AppKey").font(.caption).frame(width: 78, alignment: .trailing)
             SecureField(
-              coordinator.hasStoredYoudaoKeys ? "已保存在 Keychain（留空保持不变）" : "有道应用 ID",
+              coordinator.hasStoredYoudaoKeys ? "本次会话已设置，留空保留" : "有道应用 ID",
               text: $youdaoAppKeyInput
             )
             .textFieldStyle(.roundedBorder)
+            .accessibilityIdentifier("devpilot.gateway.youdaoAppKey")
           }
           GridRow {
             Text("AppSecret").font(.caption).frame(width: 78, alignment: .trailing)
             SecureField(
-              coordinator.hasStoredYoudaoKeys ? "已保存在 Keychain（留空保持不变）" : "有道应用密钥",
+              coordinator.hasStoredYoudaoKeys ? "本次会话已设置，留空保留" : "有道应用密钥",
               text: $youdaoAppSecretInput
             )
             .textFieldStyle(.roundedBorder)
+            .accessibilityIdentifier("devpilot.gateway.youdaoAppSecret")
           }
         }
       }
@@ -347,47 +381,47 @@ struct GatewaySettingsView: View {
       loaded = true
       let s = coordinator.gatewaySettings
       baseURL = s.baseURL
+      approvedIPs = s.authorizedAddresses.joined(separator: ", ")
       modelID = s.modelID
       trustClass = s.trustClass
-      authorizedAddressesInput = s.authorizedAddresses.joined(separator: ", ")
       streamEnabled = s.streamEnabled
       youdaoEnabled = s.youdaoEnabled
       coordinator.refreshCredentialIndicators()
     }
+    .onChange(of: baseURL) { _, value in
+      guard value != coordinator.gatewaySettings.baseURL else { return }
+      apiKeyInput = ""
+      approvedIPs = ""
+    }
+    .onReceive(coordinator.gatewayCredentialsCleared) { clearCredentialDrafts() }
+    .onDisappear { clearCredentialDrafts() }
     .accessibilityIdentifier("devpilot.settings.gateway")
   }
 
-  private func saveAll() {
+  private func saveAll(refresh: Bool = false) {
     var next = coordinator.gatewaySettings
     next.baseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
     next.modelID = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
     next.trustClass = trustClass
     next.streamEnabled = streamEnabled
     next.youdaoEnabled = youdaoEnabled
-    if let host = URL(string: next.baseURL)?.host?.lowercased(), !host.isEmpty {
-      next.authorizedHosts = [host]
-    }
-    if trustClass == .privateGateway {
-      var parsed = authorizedAddressesInput
-        .split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace })
-        .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-        .filter { !$0.isEmpty }
-      // If the Base URL host itself is already a literal IP and the user left the field empty,
-      // explicitly authorize that literal IP host.
-      if parsed.isEmpty, let host = URL(string: next.baseURL)?.host?.lowercased(),
-        host.allSatisfy({ $0.isHexDigit || $0 == "." || $0 == ":" })
-      {
-        parsed = [host]
-      }
-      next.authorizedAddresses = parsed
-    } else {
-      next.authorizedAddresses = []
-    }
-    coordinator.saveGatewayConfiguration(
-      updated: next,
-      newAPIKey: apiKeyInput.isEmpty ? nil : apiKeyInput,
-      youdaoAppKey: youdaoAppKeyInput.isEmpty ? nil : youdaoAppKeyInput,
-      youdaoAppSecret: youdaoAppSecretInput.isEmpty ? nil : youdaoAppSecretInput)
+    next.authorizedHosts = URL(string: next.baseURL)?.host.map { [$0.lowercased()] } ?? []
+    next.authorizedAddresses =
+      trustClass == .privateGateway
+      ? approvedIPs.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map { $0.lowercased() }
+      : []
+    guard
+      coordinator.saveGatewayConfiguration(
+        updated: next,
+        newAPIKey: apiKeyInput.isEmpty ? nil : apiKeyInput,
+        youdaoAppKey: youdaoAppKeyInput.isEmpty ? nil : youdaoAppKeyInput,
+        youdaoAppSecret: youdaoAppSecretInput.isEmpty ? nil : youdaoAppSecretInput)
+    else { return }
+    if refresh { coordinator.testGatewayAndRefreshModels() }
+    clearCredentialDrafts()
+  }
+
+  private func clearCredentialDrafts() {
     apiKeyInput = ""
     youdaoAppKeyInput = ""
     youdaoAppSecretInput = ""

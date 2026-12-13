@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CoreServices
 import CryptoKit
 import DevPilotCore
@@ -46,6 +47,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   @Published var isTestingGateway: Bool = false
   @Published var hasStoredGatewayKey: Bool = false
   @Published var hasStoredYoudaoKeys: Bool = false
+  let gatewayCredentialsCleared = PassthroughSubject<Void, Never>()
 
   // MARK: - Published Quick Command Workbench Hotkey State (Default: ⌥Space)
   @Published private(set) var hotKeySettings: QuickCommandHotKeySettings
@@ -56,15 +58,26 @@ final class AlfredCommandCoordinator: ObservableObject {
   // MARK: - Dependencies & Callbacks
   let fileSearchStore: FileSearchPreferencesStore
   let gatewayStore: GatewayPreferencesStore
+  private let credentials = SessionGatewayCredentials()
   let hotKeyStore: QuickCommandHotKeyPreferencesStore
   private let hotKeyController: (any SmartBreakHotKeyControlling)?
-  private let credentialStore: KeychainGatewayCredentialStore
   private let workflowRuntime = WorkflowRuntime()
+  @Published private(set) var runningWorkflowID: UUID?
+  private var workflowTask: Task<Void, Never>?
+  private var workflowInPanel = false
+  private var sessionID = UUID()
+  private var modelListTask: Task<Void, Never>?
   private var authorizedRoots: [UUID: FileSearchRoot] = [:]
   private var fileIndexes: [UUID: FileSearchIndex] = [:]
   private var indexTasks: [UUID: Task<Void, Never>] = [:]
+  @Published private(set) var commandFlags: PanelFeatureFlags
+  private var fileActionTask: Task<Void, Never>?
+  private(set) var isChoosingFileSearchRoot = false
+  private var fileQuery: String?
+  private var navigationRootID: UUID?
   private var searchTask: Task<Void, Never>?
   private var streamTask: Task<Void, Never>?
+  private var activeStreamID: UUID?
   private var searchGeneration: UInt64 = 0
   private var conversation = GatewayConversation()
   private var isTerminated = false
@@ -81,46 +94,87 @@ final class AlfredCommandCoordinator: ObservableObject {
     fileSearchStore: FileSearchPreferencesStore = FileSearchPreferencesStore(),
     gatewayStore: GatewayPreferencesStore = GatewayPreferencesStore(),
     hotKeyStore: QuickCommandHotKeyPreferencesStore = QuickCommandHotKeyPreferencesStore(),
-    hotKeyController: (any SmartBreakHotKeyControlling)? = nil,
-    credentialStore: KeychainGatewayCredentialStore = KeychainGatewayCredentialStore()
+    hotKeyController: (any SmartBreakHotKeyControlling)? = nil
   ) {
+    self.commandFlags = fileSearchStore.commandFlags
     self.fileSearchStore = fileSearchStore
     self.gatewayStore = gatewayStore
     self.hotKeyStore = hotKeyStore
     self.hotKeyController = hotKeyController
-    self.credentialStore = credentialStore
     self.gatewaySettings = gatewayStore.values
     self.hotKeySettings = hotKeyStore.values
   }
 
   func start() {
     guard !isTerminated else { return }
-    restoreSavedRoots()
-    refreshCredentialIndicators()
     syncQuickCommandHotKey()
+    if commandFlags.fileSearchEnabled { restoreSavedRoots() }
   }
 
-  func shutdown() {
-    isTerminated = true
-    isRecordingHotKey = false
-    hotKeyController?.unregister()
-    isHotKeyRegistered = false
-    hotKeyErrorMessage = nil
+  func setFileSearchEnabled(_ enabled: Bool) {
+    guard enabled != commandFlags.fileSearchEnabled else { return }
+    commandFlags.fileSearchEnabled = enabled
+    fileSearchStore.commandFlags = commandFlags
+    if enabled {
+      restoreSavedRoots()
+    } else {
+      stopIndexing()
+      fileSearchStatusMessage = "文件搜索已关闭。"
+    }
+  }
+
+  func setWorkflowEnabled(_ enabled: Bool) {
+    commandFlags.workflowEnabled = enabled
+    fileSearchStore.commandFlags = commandFlags
+    if !enabled { cancelWorkflow() }
+  }
+
+  private func invalidateSearch() {
+    searchGeneration &+= 1
     searchTask?.cancel()
     searchTask = nil
-    streamTask?.cancel()
-    streamTask = nil
+    fileActionTask?.cancel()
+    fileActionTask = nil
+    if fileQuery != nil {
+      candidates = []
+      selectedIndex = 0
+    }
+  }
+
+  func closePanel() {
+    if workflowInPanel { cancelWorkflow() }
+    clearStreamDrawer()
+    invalidateSearch()
+    fileQuery = nil
+    navigationRootID = nil
+    candidates = []
+    selectedIndex = 0
+    statusBanner = nil
+  }
+
+  private func stopIndexing() {
+    invalidateSearch()
+    fileQuery = nil
+    navigationRootID = nil
     for task in indexTasks.values { task.cancel() }
     indexTasks.removeAll()
     let indexes = Array(fileIndexes.values)
     fileIndexes.removeAll()
     authorizedRoots.removeAll()
-    conversation.clear()
-    isStreaming = false
-    Task {
-      for index in indexes { await index.close() }
-      await workflowRuntime.shutdown()
-    }
+    rootStates = []
+    Task { for index in indexes { await index.close() } }
+  }
+
+  func shutdown() {
+    guard !isTerminated else { return }
+    isTerminated = true
+    isRecordingHotKey = false
+    hotKeyController?.unregister()
+    isHotKeyRegistered = false
+    hotKeyErrorMessage = nil
+    stopIndexing()
+    clearSession()
+    Task { await workflowRuntime.shutdown() }
   }
 
   func setHotKeyRecording(_ recording: Bool) {
@@ -166,7 +220,9 @@ final class AlfredCommandCoordinator: ObservableObject {
   // MARK: - HUD Query & Candidate Evaluation
 
   func updateLiveInput(mode: QuickCommandMode, text: String, clipboardLocked: Bool) {
-    searchTask?.cancel()
+    invalidateSearch()
+    fileQuery = nil
+    if mode != .fileSearch { navigationRootID = nil }
     statusBanner = nil
 
     switch mode {
@@ -229,16 +285,20 @@ final class AlfredCommandCoordinator: ObservableObject {
       scheduleFileSearch(queryText: text)
 
     case .workflow:
+      guard commandFlags.workflowEnabled else {
+        candidates = []
+        return
+      }
       updateWorkflowCandidates(queryText: text)
 
     case .bot:
       let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !gatewaySettings.isConfigured {
+      if !gatewaySettings.isConfigured || !hasStoredGatewayKey {
         candidates = [
           CommandCandidateItem(
             id: "bot.unconfigured",
             title: "尚未配置 OpenAI 兼容网关",
-            subtitle: "按 ↩ 前往「设置 → 网关」配置接口地址、模型与 Keychain 密钥",
+            subtitle: "按 ↩ 前往「设置 → 网关」配置接口地址、模型与 会话密钥",
             badge: "需配置", icon: "network.badge.shield.half.filled",
             secondaryAction: .openSettings("gateway"))
         ]
@@ -246,8 +306,10 @@ final class AlfredCommandCoordinator: ObservableObject {
         candidates = [
           CommandCandidateItem(
             id: "bot.send",
-            title: trimmed.isEmpty ? "输入问题后按 ↩ 询问 @bot" : "发送给 \(gatewaySettings.modelID)：\(trimmed)",
-            subtitle: "网关：\(gatewaySettings.baseURL) · \(trustClassLabel(gatewaySettings.trustClass)) · Esc 取消",
+            title: trimmed.isEmpty
+              ? "输入问题后按 ↩ 询问 @bot" : "发送给 \(gatewaySettings.modelID)：\(trimmed)",
+            subtitle:
+              "网关：\(gatewaySettings.baseURL) · \(trustClassLabel(gatewaySettings.trustClass)) · Esc 取消",
             badge: "回车发送", icon: "sparkles")
         ]
       }
@@ -290,12 +352,25 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 
   func cancelActiveStream() {
-    if streamTask != nil {
-      streamTask?.cancel()
-      streamTask = nil
-      isStreaming = false
-      onCommandActivity?(false, nil)
-    }
+    guard let activeStreamID else { return }
+    streamTask?.cancel()
+    finishStream(activeStreamID)
+  }
+
+  private func beginStream() -> UUID {
+    let id = UUID()
+    activeStreamID = id
+    isStreaming = true
+    onCommandActivity?(true, nil)
+    return id
+  }
+
+  private func finishStream(_ id: UUID, activity: String? = nil) {
+    guard id == activeStreamID else { return }
+    activeStreamID = nil
+    streamTask = nil
+    isStreaming = false
+    onCommandActivity?(false, activity)
   }
 
   // MARK: - Candidate Execution (Primary / Secondary / Copy)
@@ -307,7 +382,7 @@ final class AlfredCommandCoordinator: ObservableObject {
 
     // Direct submission for @bot or translation when triggered by Return
     if case .bot = mode {
-      if !gatewaySettings.isConfigured {
+      if !gatewaySettings.isConfigured || !hasStoredGatewayKey {
         onOpenSettingsPane?(.gateway)
         onDismissPanel?()
         return nil
@@ -334,6 +409,16 @@ final class AlfredCommandCoordinator: ObservableObject {
     let item = candidates[idx]
 
     if let insert = item.insertCommandText {
+      if insert.hasPrefix("/find ") && !commandFlags.fileSearchEnabled {
+        onOpenSettingsPane?(.fileSearch)
+        onDismissPanel?()
+        return nil
+      }
+      if insert.hasPrefix("/wf ") && !commandFlags.workflowEnabled {
+        onOpenSettingsPane?(.workflow)
+        onDismissPanel?()
+        return nil
+      }
       return insert
     }
     if item.id == "fs.chooseRoot" {
@@ -354,6 +439,7 @@ final class AlfredCommandCoordinator: ObservableObject {
       return nil
     }
     if item.id.hasPrefix("wf.run.") {
+      guard commandFlags.workflowEnabled else { return nil }
       let presetID = String(item.id.dropFirst("wf.run.".count))
       if let preset = workflowPresets.first(where: { $0.id == presetID }) {
         let payload = workflowInputPayload(from: rawText, alias: preset.commandAlias)
@@ -364,6 +450,13 @@ final class AlfredCommandCoordinator: ObservableObject {
 
     if let fileDTO = item.fileResult {
       let parsedMode = (try? FileSearchQuery.parse(rawText).mode) ?? .name
+      if fileDTO.kind == .directory && parsedMode != .reveal {
+        guard mode == .fileSearch, fileDTO.generation == searchGeneration,
+          authorizedRoots[fileDTO.rootID] != nil
+        else { return nil }
+        navigationRootID = fileDTO.rootID
+        return "/find /" + fileDTO.relativePath
+      }
       let action: FileAction = parsedMode == .reveal ? .reveal : .open
       performFileAction(action, result: fileDTO)
       return nil
@@ -460,17 +553,8 @@ final class AlfredCommandCoordinator: ObservableObject {
     for saved in fileSearchStore.roots {
       let url = URL(fileURLWithPath: saved.normalizedPath, isDirectory: true)
       do {
-        let verified = try FileSearchRoot.authorize(directory: url)
-        guard verified.snapshot.device == saved.identitySnapshot.device,
-          verified.snapshot.inode == saved.identitySnapshot.inode,
-          verified.snapshot.owner == saved.identitySnapshot.owner
-        else {
-          rootStates.append(
-            RootRuntimeState(
-              id: saved.id, path: saved.normalizedPath, status: .permissionDenied,
-              entryCount: 0, skippedCount: 0, message: "目录身份已变化，请重新授权"))
-          continue
-        }
+        let verified = try FileSearchRoot(
+          id: saved.id, url: url, expectedSnapshot: saved.identitySnapshot)
         authorizedRoots[verified.id] = verified
         let index = FileSearchIndex(root: verified)
         fileIndexes[verified.id] = index
@@ -490,6 +574,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 
   func chooseFileSearchRoot() {
+    guard commandFlags.fileSearchEnabled, !fileSearchStore.requiresRecovery else { return }
     let panel = NSOpenPanel()
     panel.canChooseFiles = false
     panel.canChooseDirectories = true
@@ -497,23 +582,25 @@ final class AlfredCommandCoordinator: ObservableObject {
     panel.canCreateDirectories = false
     panel.prompt = "授权目录"
     panel.message = "仅索引所选目录的文件名与元数据，不读取文件内容；系统自动排除 ~/.ssh、.env 等敏感文件。"
+    isChoosingFileSearchRoot = true
+    defer { isChoosingFileSearchRoot = false }
     guard panel.runModal() == .OK, let url = panel.url else { return }
     authorizeFileSearchRoot(url: url)
   }
 
   func authorizeFileSearchRoot(url: URL) {
+    guard commandFlags.fileSearchEnabled, !fileSearchStore.requiresRecovery else { return }
     do {
       let authorized = try FileSearchRoot.authorize(directory: url)
-      if let existing = fileSearchStore.roots.first(where: { $0.normalizedPath == authorized.url.path }) {
-        rebuildFileSearchRoot(id: existing.id)
-        return
-      }
       var next = fileSearchStore.roots
+      let previous = next.first { $0.normalizedPath == authorized.url.path }
+      if let previous { next.removeAll { $0.id == previous.id } }
       next.append(
         SavedFileSearchRoot(
           id: authorized.id, normalizedPath: authorized.url.path,
           identitySnapshot: authorized.snapshot))
       try fileSearchStore.save(next)
+      if let previous { detachRoot(id: previous.id) }
       authorizedRoots[authorized.id] = authorized
       let index = FileSearchIndex(root: authorized)
       fileIndexes[authorized.id] = index
@@ -539,6 +626,20 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 
   func revokeFileSearchRoot(id: UUID) {
+    do {
+      try fileSearchStore.save(fileSearchStore.roots.filter { $0.id != id })
+      detachRoot(id: id)
+      updateFileSearchSummaryMessage()
+      if let fileQuery { scheduleFileSearch(queryText: fileQuery) }
+    } catch {
+      setFileSearchEnabled(false)
+      fileSearchStatusMessage = "撤销未能保存，文件搜索已暂停。请检查目录配置。"
+    }
+  }
+
+  private func detachRoot(id: UUID) {
+    invalidateSearch()
+    clearNavigationIfNeeded(removing: id)
     indexTasks[id]?.cancel()
     indexTasks.removeValue(forKey: id)
     if let index = fileIndexes.removeValue(forKey: id) {
@@ -546,12 +647,17 @@ final class AlfredCommandCoordinator: ObservableObject {
     }
     authorizedRoots.removeValue(forKey: id)
     rootStates.removeAll { $0.id == id }
-    let remaining = fileSearchStore.roots.filter { $0.id != id }
-    try? fileSearchStore.save(remaining)
-    updateFileSearchSummaryMessage()
+  }
+
+  private func clearNavigationIfNeeded(removing id: UUID) {
+    guard navigationRootID == id else { return }
+    // Never replay the old relative path against a different authorized root.
+    navigationRootID = nil
+    fileQuery = nil
   }
 
   private func startIndexing(rootID: UUID, index: FileSearchIndex) {
+    invalidateSearch()
     indexTasks[rootID]?.cancel()
     indexTasks[rootID] = Task { [weak self] in
       do {
@@ -567,6 +673,7 @@ final class AlfredCommandCoordinator: ObservableObject {
             : "已索引 \(snapshot.entryCount) 项（跳过 \(snapshot.skippedCount) 个软链/硬链或排除项）"
         }
         self.updateFileSearchSummaryMessage()
+        if let fileQuery = self.fileQuery { self.scheduleFileSearch(queryText: fileQuery) }
       } catch is CancellationError {
         return
       } catch {
@@ -590,6 +697,12 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 
   private func scheduleFileSearch(queryText: String) {
+    guard commandFlags.fileSearchEnabled else {
+      candidates = []
+      return
+    }
+    fileQuery = queryText
+    invalidateSearch()
     if authorizedRoots.isEmpty {
       candidates = [
         CommandCandidateItem(
@@ -602,25 +715,47 @@ final class AlfredCommandCoordinator: ObservableObject {
       selectedIndex = 0
       return
     }
-    searchGeneration &+= 1
+    guard let parsed = try? FileSearchQuery.parse(queryText, limit: 30) else {
+      candidates = [
+        CommandCandidateItem(
+          id: "fs.invalid", title: "查询路径非法（禁止 .. 越界或 NUL）",
+          subtitle: "请在已授权目录范围内搜索", badge: "受限", icon: "exclamationmark.triangle")
+      ]
+      selectedIndex = 0
+      return
+    }
+    if parsed.mode != .navigate { navigationRootID = nil }
     let gen = searchGeneration
-    let rootsSnapshot = authorizedRoots
+    let rootsSnapshot = authorizedRoots.filter {
+      navigationRootID == nil || $0.key == navigationRootID
+    }
     let indexesSnapshot = fileIndexes
     searchTask = Task { [weak self] in
       do {
-        let parsed = try FileSearchQuery.parse(queryText, limit: 30)
         var collected: [(FileSearchResult, String)] = []
         for (rootID, root) in rootsSnapshot {
           guard !Task.isCancelled else { return }
           guard let index = indexesSnapshot[rootID] else { continue }
-          if let hits = try? await index.search(parsed, generation: gen) {
+          do {
+            let hits = try await index.search(parsed, generation: gen)
             let rootName = root.url.lastPathComponent
             collected.append(contentsOf: hits.map { ($0, rootName) })
+          } catch FileSearchError.rootIdentityChanged {
+            guard let self, !Task.isCancelled, self.searchGeneration == gen else { return }
+            self.expireRoot(id: rootID)
+          } catch FileSearchError.rootUnavailable {
+            continue
           }
         }
         guard let self, !Task.isCancelled, self.searchGeneration == gen else { return }
         collected.sort { lhs, rhs in
+          if parsed.foldersFirst, lhs.0.dto.kind != rhs.0.dto.kind {
+            return lhs.0.dto.kind == .directory
+          }
           if lhs.0.score != rhs.0.score { return lhs.0.score > rhs.0.score }
+          if lhs.0.dto.relativePath == rhs.0.dto.relativePath {
+            return lhs.0.dto.rootID.uuidString < rhs.0.dto.rootID.uuidString
+          }
           return lhs.0.dto.relativePath < rhs.0.dto.relativePath
         }
         let top = collected.prefix(30)
@@ -636,11 +771,13 @@ final class AlfredCommandCoordinator: ObservableObject {
         } else {
           self.candidates = top.map { result, rootName in
             let dto = result.dto
-            let badgeText: String = parsed.mode == .reveal ? "Finder 定位" : (dto.kind == .directory ? "目录" : "文件")
+            let badgeText: String =
+              parsed.mode == .reveal ? "Finder 定位" : (dto.kind == .directory ? "目录" : "文件")
             return CommandCandidateItem(
               id: "fs.\(dto.id.uuidString)",
               title: dto.displayName,
-              subtitle: "\(rootName)/\(dto.relativePath) · ↩ \(parsed.mode == .reveal ? "在 Finder 中显示" : "打开") · ⌘↩ 定位 · ⌘C 复制路径",
+              subtitle:
+                "\(rootName)/\(dto.relativePath) · ↩ \(parsed.mode == .reveal ? "在 Finder 中显示" : "打开") · ⌘↩ 定位 · ⌘C 复制路径",
               badge: badgeText,
               icon: dto.kind == .directory ? "folder.fill" : "doc.text",
               secondaryAction: .revealInFinder,
@@ -652,20 +789,39 @@ final class AlfredCommandCoordinator: ObservableObject {
         guard let self, !Task.isCancelled, self.searchGeneration == gen else { return }
         self.candidates = [
           CommandCandidateItem(
-            id: "fs.invalid", title: "查询路径非法（禁止 .. 越界或 NUL）",
-            subtitle: "请在已授权目录范围内搜索", badge: "受限", icon: "exclamationmark.triangle")
+            id: "fs.failed", title: "文件搜索失败",
+            subtitle: "请检查目录授权或重建索引", badge: "文件", icon: "exclamationmark.triangle")
         ]
         self.selectedIndex = 0
       }
     }
   }
 
+  private func expireRoot(id: UUID) {
+    clearNavigationIfNeeded(removing: id)
+    authorizedRoots.removeValue(forKey: id)
+    if let index = fileIndexes.removeValue(forKey: id) { Task { await index.close() } }
+    if let i = rootStates.firstIndex(where: { $0.id == id }) {
+      rootStates[i].status = .permissionDenied
+      rootStates[i].entryCount = 0
+      rootStates[i].message = "目录身份已变化，请重新授权。"
+    }
+    candidates.removeAll { $0.fileResult?.rootID == id }
+    selectedIndex = 0
+    updateFileSearchSummaryMessage()
+  }
+
   func performFileAction(_ action: FileAction, result: FileSearchResultDTO) {
-    guard let index = fileIndexes[result.rootID] else {
+    guard commandFlags.fileSearchEnabled, result.generation == searchGeneration,
+      candidates.contains(where: { $0.fileResult == result }),
+      let index = fileIndexes[result.rootID]
+    else {
       statusBanner = "目录授权已失效，请重新选择目录"
       return
     }
-    Task { [weak self] in
+    fileActionTask?.cancel()
+    fileActionTask = Task { [weak self] in
+      guard !Task.isCancelled else { return }
       let executor = FileActionExecutor(
         openURL: { url in NSWorkspace.shared.open(url) },
         revealURL: { url in
@@ -677,7 +833,9 @@ final class AlfredCommandCoordinator: ObservableObject {
         })
       do {
         let outcome = try await index.execute(action, result: result, using: executor)
-        guard let self else { return }
+        guard let self, !Task.isCancelled, self.searchGeneration == result.generation else {
+          return
+        }
         switch outcome {
         case .opened:
           self.statusBanner = "已打开 \(result.displayName)"
@@ -689,7 +847,20 @@ final class AlfredCommandCoordinator: ObservableObject {
           self.statusBanner = "已复制路径（不进剪贴板历史）"
         }
       } catch {
-        self?.statusBanner = "操作被拒绝：文件已变化、为可执行文件或不在安全类型白名单"
+        guard let self, !Task.isCancelled, self.searchGeneration == result.generation else {
+          return
+        }
+        if error as? FileSearchError == .rootIdentityChanged
+          || error as? FileActionError == .rootUnavailable
+        {
+          self.expireRoot(id: result.rootID)
+        } else if let failure = error as? FileActionError,
+          [.targetChanged, .unsafeLink, .invalidResult].contains(failure)
+        {
+          self.candidates.removeAll { $0.fileResult == result }
+          self.selectedIndex = min(self.selectedIndex, max(0, self.candidates.count - 1))
+        }
+        self.statusBanner = "文件或目录已变化，或该类型不支持直接打开。"
       }
     }
   }
@@ -718,7 +889,7 @@ final class AlfredCommandCoordinator: ObservableObject {
         CommandCandidateItem(
           id: "tr.l0.dict",
           title: String(firstLine.prefix(96)),
-          subtitle: "macOS 本机词典（离线 0ms）· ↩ 复制释义",
+          subtitle: "macOS 本机词典（离线）· ↩ 复制释义",
           badge: "本机词典", icon: "book.closed.fill",
           copyValue: dictText))
     }
@@ -738,7 +909,8 @@ final class AlfredCommandCoordinator: ObservableObject {
     let llmReady = gatewaySettings.isConfigured && hasStoredGatewayKey
     let llmItem = CommandCandidateItem(
       id: "tr.run.llm",
-      title: "使用 \(gatewaySettings.modelID.isEmpty ? "AI 网关" : gatewaySettings.modelID) 翻译「\(String(query.prefix(48)))」",
+      title:
+        "使用 \(gatewaySettings.modelID.isEmpty ? "AI 网关" : gatewaySettings.modelID) 翻译「\(String(query.prefix(48)))」",
       subtitle: "\(dir.displayBadge) · 流式译文与例句 · 按 ↩ 执行",
       badge: "AI 翻译", icon: "sparkles",
       copyValue: query)
@@ -756,7 +928,7 @@ final class AlfredCommandCoordinator: ObservableObject {
         CommandCandidateItem(
           id: "tr.configure",
           title: "配置 OpenAI 兼容网关或有道智云密钥以翻译长句",
-          subtitle: "按 ↩ 打开「设置 → 网关」填入接口地址或有道 AppKey/AppSecret（存 Keychain）",
+          subtitle: "按 ↩ 打开「设置 → 网关」填入接口地址或有道 AppKey/AppSecret（仅本次会话）",
           badge: "去配置", icon: "slider.horizontal.3",
           secondaryAction: .openSettings("gateway")))
     }
@@ -782,19 +954,20 @@ final class AlfredCommandCoordinator: ObservableObject {
     streamTitle = "有道智云翻译 · \(TranslationLanguageDetector.detectDirection(for: query).displayBadge)"
     streamOutput = ""
     streamError = nil
-    isStreaming = true
-    onCommandActivity?(true, nil)
+    let requestID = beginStream()
 
     let appKeyKey = gatewaySettings.youdaoAppKeyCredentialKey
     let appSecretKey = gatewaySettings.youdaoAppSecretCredentialKey
     streamTask = Task { [weak self] in
-      guard let self else { return }
+      guard let self, self.activeStreamID == requestID else { return }
+      var activity: String?
+      defer { self.finishStream(requestID, activity: activity) }
       do {
-        let appKey = try await self.credentialStore.credential(for: appKeyKey)
-        let appSecret = try await self.credentialStore.credential(for: appSecretKey)
+        let appKey = try await self.credentials.credential(for: appKeyKey)
+        let appSecret = try await self.credentials.credential(for: appSecretKey)
         let client = YoudaoTranslateClient()
         let result = try await client.translate(query, appKey: appKey, appSecret: appSecret)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, self.activeStreamID == requestID else { return }
         var lines = [result.translation]
         if let phonetic = result.phonetic, !phonetic.isEmpty {
           lines.append("音标：/\(phonetic)/")
@@ -803,19 +976,15 @@ final class AlfredCommandCoordinator: ObservableObject {
           lines.append(contentsOf: result.explains.map { "• \($0)" })
         }
         self.streamOutput = lines.joined(separator: "\n")
-        self.isStreaming = false
-        self.onCommandActivity?(false, "youdao.\(UUID().uuidString)")
-      } catch is CancellationError {
-        self.isStreaming = false
-        self.onCommandActivity?(false, nil)
-      } catch YoudaoTranslateError.blockedSensitiveContent {
-        self.isStreaming = false
-        self.streamError = "检测到疑似密钥或凭据，已阻断外发翻译。"
-        self.onCommandActivity?(false, nil)
+        activity = "youdao.\(requestID.uuidString)"
       } catch {
-        self.isStreaming = false
-        self.streamError = "有道翻译失败（\(String(describing: error))），请检查密钥与网络。"
-        self.onCommandActivity?(false, nil)
+        guard !Task.isCancelled, self.activeStreamID == requestID else { return }
+        switch error {
+        case is CancellationError: return
+        case YoudaoTranslateError.blockedSensitiveContent:
+          self.streamError = "检测到疑似密钥或凭据，已阻断外发翻译。"
+        default: self.streamError = "有道翻译失败，请检查密钥与网络。"
+        }
       }
     }
   }
@@ -834,7 +1003,8 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   private func updateWorkflowCandidates(queryText: String) {
     let trimmed = queryText.trimmingCharacters(in: .whitespacesAndNewlines)
-    let firstWord = trimmed.split(whereSeparator: { $0.isWhitespace }).first.map(String.init)?.lowercased() ?? ""
+    let firstWord =
+      trimmed.split(whereSeparator: { $0.isWhitespace }).first.map(String.init)?.lowercased() ?? ""
     let matching = workflowPresets.filter { preset in
       if trimmed.isEmpty { return true }
       return preset.commandAlias.lowercased().hasPrefix(firstWord)
@@ -852,7 +1022,7 @@ final class AlfredCommandCoordinator: ObservableObject {
         id: "wf.run.\(preset.id)",
         title: "\(preset.commandAlias) — \(preset.name)",
         subtitle: sub,
-        badge: isApproved ? "已授权" : "首次运行授权",
+        badge: isApproved ? "已启用" : "待启用",
         icon: "flowchart",
         secondaryAction: .openSettings("workflow"))
     }
@@ -869,179 +1039,242 @@ final class AlfredCommandCoordinator: ObservableObject {
     return trimmed
   }
 
-  func approveWorkflowPreset(_ preset: BuiltInWorkflowPreset) {
-    Task { [weak self] in
-      guard let self else { return }
-      try? await self.workflowRuntime.approve(
-        preset.manifest,
-        reviewedDigest: preset.manifest.stableDigest,
-        approvedNodeIDs: Set(preset.manifest.nodes.map(\.id)),
-        permissions: preset.manifest.permissions)
-      self.approvedWorkflowIDs.insert(preset.manifest.id)
+  func approveWorkflowPreset(_ preset: BuiltInWorkflowPreset) async {
+    let manifest = preset.manifest
+    guard workflowPresets.contains(where: { $0.manifest == manifest }) else { return }
+    let session = sessionID
+    do {
+      try await workflowRuntime.approve(
+        manifest, reviewedDigest: manifest.stableDigest,
+        approvedNodeIDs: Set(manifest.nodes.map(\.id)), permissions: manifest.permissions)
+      guard session == sessionID else { return }
+      approvedWorkflowIDs.insert(manifest.id)
+      workflowTestStatus = "已启用「\(preset.name)」。"
+    } catch {
+      workflowTestStatus = "工作流授权失败。"
     }
   }
 
   func revokeWorkflowPreset(_ preset: BuiltInWorkflowPreset) {
-    Task { [weak self] in
-      guard let self else { return }
-      await self.workflowRuntime.revoke(workflowID: preset.manifest.id)
-      self.approvedWorkflowIDs.remove(preset.manifest.id)
-    }
+    approvedWorkflowIDs.remove(preset.manifest.id)
+    if runningWorkflowID == preset.manifest.id { cancelWorkflow() }
+    workflowTestStatus = "已停用「\(preset.name)」。"
+    Task { await workflowRuntime.revoke(workflowID: preset.manifest.id) }
+  }
+
+  func cancelWorkflow() {
+    guard let workflowTask else { return }
+    workflowTask.cancel()
+    self.workflowTask = nil
+    workflowInPanel = false
+    runningWorkflowID = nil
+    workflowTestStatus = "工作流已取消。"
+    onCommandActivity?(false, nil)
   }
 
   func runWorkflowPreset(_ preset: BuiltInWorkflowPreset, input: String, inHUD: Bool) {
-    let actualInput = input.isEmpty ? (NSPasteboard.general.string(forType: .string) ?? "") : input
-    guard !actualInput.isEmpty else {
-      if inHUD {
-        statusBanner = "请在 /wf \(preset.commandAlias) 后输入文本，或先复制文本再运行。"
-      } else {
-        workflowTestStatus = "请输入测试文本。"
-      }
+    func feedback(_ message: String) {
+      if inHUD { statusBanner = message } else { workflowTestStatus = message }
+    }
+    guard !inHUD || commandFlags.workflowEnabled else { return }
+    guard !input.isEmpty else {
+      feedback("请在命令后输入要处理的文本。")
       return
     }
+    guard approvedWorkflowIDs.contains(preset.manifest.id),
+      workflowPresets.contains(where: { $0.manifest == preset.manifest })
+    else {
+      feedback("请先在「设置 → 工作流」启用「\(preset.name)」。")
+      return
+    }
+    guard workflowTask == nil, !isStreaming else {
+      feedback("请等待当前任务完成，或先取消。")
+      return
+    }
+    runningWorkflowID = preset.manifest.id
+    workflowInPanel = inHUD
+    workflowTestOutput = ""
+    if inHUD { clearStreamDrawer() }
+    feedback("正在运行「\(preset.name)」…")
     onCommandActivity?(true, nil)
-    Task { [weak self] in
-      guard let self else { return }
+    workflowTask = Task { [weak self, workflowRuntime] in
+      let outcome: Result<WorkflowRunResult, Error>
       do {
-        if !self.approvedWorkflowIDs.contains(preset.manifest.id) {
-          try await self.workflowRuntime.approve(
-            preset.manifest,
-            reviewedDigest: preset.manifest.stableDigest,
-            approvedNodeIDs: Set(preset.manifest.nodes.map(\.id)),
-            permissions: preset.manifest.permissions)
-          self.approvedWorkflowIDs.insert(preset.manifest.id)
-        }
-        let result = try await self.workflowRuntime.run(
-          preset.manifest, input: actualInput, origin: .userLiteral)
-        let history = await self.workflowRuntime.recentRuns()
-        self.workflowRunHistory = history
-        if inHUD {
-          self.streamTitle = "工作流 · \(preset.name)"
-          self.streamOutput = GatewayTextSanitizer.sanitize(result.output)
-          self.streamError = nil
-          self.isStreaming = false
-          self.statusBanner = "工作流完成（\(result.record.nodeCount) 个节点），按 ⌘C 复制结果"
-        } else {
-          self.workflowTestOutput = GatewayTextSanitizer.sanitize(result.output)
-          self.workflowTestStatus = "执行成功（\(result.record.nodeCount) 节点）"
-        }
-        self.onCommandActivity?(false, "wf.\(result.runID.uuidString)")
+        outcome = .success(
+          try await workflowRuntime.run(preset.manifest, input: input, origin: .userLiteral))
       } catch {
-        let history = await self.workflowRuntime.recentRuns()
-        self.workflowRunHistory = history
-        let msg = "工作流执行失败（\(String(describing: error))）"
+        outcome = .failure(error)
+      }
+      let history = await workflowRuntime.recentRuns()
+      guard let self, !Task.isCancelled else { return }
+      self.workflowTask = nil
+      self.workflowInPanel = false
+      self.runningWorkflowID = nil
+      self.workflowRunHistory = history
+      self.onCommandActivity?(false, nil)
+      if inHUD { self.streamTitle = "工作流 · \(preset.name)" }
+      switch outcome {
+      case .success(let result):
+        let output = GatewayTextSanitizer.sanitize(result.output)
         if inHUD {
-          self.streamTitle = "工作流 · \(preset.name)"
-          self.streamError = msg
-          self.isStreaming = false
+          self.streamOutput = output
+          self.statusBanner = "工作流完成，按 ⌘C 复制结果"
         } else {
-          self.workflowTestStatus = msg
+          self.workflowTestOutput = output
+          self.workflowTestStatus = "已完成 \(result.record.nodeCount) 个步骤。"
         }
-        self.onCommandActivity?(false, nil)
+      case .failure(let error):
+        let message =
+          (error as? WorkflowRuntimeError) == .invalidJSON ? "请输入有效的 JSON。" : "工作流失败，请检查输入内容和大小。"
+        if inHUD { self.streamError = message } else { self.workflowTestStatus = message }
       }
     }
+  }
+
+  func clearSession() {
+    closePanel()
+    cancelWorkflow()
+    clearGatewayCredentials()
+    sessionID = UUID()
+    for id in approvedWorkflowIDs { Task { await workflowRuntime.revoke(workflowID: id) } }
+    approvedWorkflowIDs.removeAll()
+    workflowTestInput = ""
+    workflowTestOutput = ""
+    workflowTestStatus = nil
+    workflowRunHistory.removeAll()
+    Task { await workflowRuntime.clearHistory() }
   }
 
   // MARK: - OpenAI-Compatible Gateway & @bot
 
-  func refreshCredentialIndicators() {
-    let settings = gatewaySettings
-    Task { [weak self] in
-      guard let self else { return }
-      if let profile = try? settings.makeProfile() {
-        let key = GatewayCredentialKey(profile: profile)
-        let ok = (try? await self.credentialStore.credential(for: key)) != nil
-        self.hasStoredGatewayKey = ok
-      } else {
-        self.hasStoredGatewayKey = false
+  /// The local ad-hoc build keeps keys only for this unlocked session. Profile metadata
+  /// is saved first, so an invalid draft never replaces the working credential.
+  @discardableResult
+  func saveGatewayConfiguration(
+    updated: StoredGatewaySettings, newAPIKey: String?,
+    youdaoAppKey: String?, youdaoAppSecret: String?
+  ) -> Bool {
+    var next = updated
+    let old = gatewaySettings
+    do {
+      var pending = credentials.values
+      let newProfile = next.baseURL.isEmpty ? nil : try next.makeProfile()
+      if next.trustClass == .privateGateway, next.authorizedAddresses.isEmpty {
+        throw GatewayURLPolicyError.privateGatewayRequiresAuthorization
       }
-      let ydKey = (try? await self.credentialStore.credential(for: settings.youdaoAppKeyCredentialKey)) != nil
-      let ydSec = (try? await self.credentialStore.credential(for: settings.youdaoAppSecretCredentialKey)) != nil
-      self.hasStoredYoudaoKeys = ydKey && ydSec
+      let oldProfile = try? old.makeProfile()
+      let changedEndpoint =
+        oldProfile?.baseURL != newProfile?.baseURL || old.trustClass != next.trustClass
+        || old.authorizedAddresses != next.authorizedAddresses
+        || old.authorizedHosts != next.authorizedHosts
+      if changedEndpoint, let oldProfile {
+        pending[GatewayCredentialKey(profile: oldProfile)] = nil
+      }
+      if let newAPIKey {
+        guard let newProfile else { throw GatewayURLPolicyError.invalidURL }
+        pending[GatewayCredentialKey(profile: newProfile)] = newAPIKey
+      }
+      if let youdaoAppKey { pending[next.youdaoAppKeyCredentialKey] = youdaoAppKey }
+      if let youdaoAppSecret { pending[next.youdaoAppSecretCredentialKey] = youdaoAppSecret }
+      guard
+        pending.values.allSatisfy({
+          !$0.isEmpty && $0.utf8.count <= GatewayLimits.maxRequestBytes
+            && $0.utf8.allSatisfy { (33...126).contains($0) }
+        })
+      else {
+        throw GatewayCredentialError.invalidReference
+      }
+      let changed = next != old || pending != credentials.values
+      if changed { next.endpointRevision = old.endpointRevision &+ 1 }
+      try gatewayStore.save(next)
+      if changed {
+        cancelModelList()
+        clearBotConversation()
+        if changedEndpoint || newAPIKey != nil { discoveredModels = [] }
+      }
+      credentials.values = pending
+      gatewaySettings = next
+      refreshCredentialIndicators()
+      gatewayStatusMessage = "已保存配置。密钥仅在本次解锁会话中有效。"
+      return true
+    } catch GatewayURLPolicyError.privateGatewayRequiresAuthorization {
+      gatewayStatusMessage = "请填写私有网关的主机地址和允许连接的 IP。"
+    } catch {
+      gatewayStatusMessage = "未保存。请检查 HTTPS 地址、信任分类、模型和密钥格式。"
     }
+    return false
   }
 
-  func saveGatewayConfiguration(
-    updated: StoredGatewaySettings,
-    newAPIKey: String?,
-    youdaoAppKey: String?,
-    youdaoAppSecret: String?
-  ) {
-    var next = updated
-    if next.baseURL != gatewaySettings.baseURL || next.modelID != gatewaySettings.modelID
-      || next.trustClass != gatewaySettings.trustClass
-      || next.authorizedAddresses != gatewaySettings.authorizedAddresses
-    {
-      next.endpointRevision &+= 1
-      conversation.clear()
-      discoveredModels = []
-    }
-    if next.trustClass != .privateGateway {
-      next.authorizedAddresses = []
-    }
-    do {
-      // Remove stale Keychain entry if URL changed
-      if let oldProfile = try? gatewaySettings.makeProfile(),
-        gatewaySettings.baseURL != next.baseURL
-      {
-        try? credentialStore.removeValue(for: GatewayCredentialKey(profile: oldProfile))
-      }
-      if next.isConfigured {
-        let validatedProfile = try next.makeProfile()
-        if let apiKey = newAPIKey?.trimmingCharacters(in: .whitespacesAndNewlines), !apiKey.isEmpty {
-          try credentialStore.set(apiKey, for: GatewayCredentialKey(profile: validatedProfile))
-        }
-      }
-      if let ydKey = youdaoAppKey?.trimmingCharacters(in: .whitespacesAndNewlines), !ydKey.isEmpty {
-        try credentialStore.set(ydKey, for: next.youdaoAppKeyCredentialKey)
-      }
-      if let ydSec = youdaoAppSecret?.trimmingCharacters(in: .whitespacesAndNewlines), !ydSec.isEmpty {
-        try credentialStore.set(ydSec, for: next.youdaoAppSecretCredentialKey)
-      }
-      try gatewayStore.save(next)
-      gatewaySettings = next
-      gatewayStatusMessage = "配置已保存（密钥仅存储在系统 Keychain）。"
-      refreshCredentialIndicators()
-    } catch {
-      gatewayStatusMessage = "保存失败：请检查 HTTPS 地址、信任分类（禁止未分类）及合法模型名（\(String(describing: error))）。"
-    }
+  func refreshCredentialIndicators() {
+    hasStoredGatewayKey =
+      (try? gatewaySettings.makeProfile()).map {
+        credentials.values[GatewayCredentialKey(profile: $0)] != nil
+      } ?? false
+    hasStoredYoudaoKeys =
+      credentials.values[gatewaySettings.youdaoAppKeyCredentialKey] != nil
+      && credentials.values[gatewaySettings.youdaoAppSecretCredentialKey] != nil
   }
 
   func clearGatewayCredentials() {
-    if let profile = try? gatewaySettings.makeProfile() {
-      try? credentialStore.removeValue(for: GatewayCredentialKey(profile: profile))
-    }
-    try? credentialStore.removeValue(for: gatewaySettings.youdaoAppKeyCredentialKey)
-    try? credentialStore.removeValue(for: gatewaySettings.youdaoAppSecretCredentialKey)
+    cancelModelList()
+    clearBotConversation()
+    credentials.values.removeAll()
+    gatewayCredentialsCleared.send()
+    discoveredModels = []
     refreshCredentialIndicators()
-    gatewayStatusMessage = "已从系统 Keychain 清除网关与有道密钥。"
+    gatewayStatusMessage = "已清除会话密钥。"
+  }
+
+  private func cancelModelList() {
+    modelListTask?.cancel()
+    modelListTask = nil
+    isTestingGateway = false
   }
 
   func testGatewayAndRefreshModels() {
-    guard gatewaySettings.isConfigured else {
-      gatewayStatusMessage = "请先填写 HTTPS Base URL、信任分类与默认模型名。"
+    guard gatewaySettings.isConfigured, hasStoredGatewayKey else {
+      gatewayStatusMessage = "请先填写网关地址、信任分类、模型 ID 和会话密钥。"
       return
     }
+    cancelModelList()
     isTestingGateway = true
-    gatewayStatusMessage = "正在测试连接并获取模型列表…"
+    gatewayStatusMessage = "正在获取模型列表…"
     let settings = gatewaySettings
-    Task { [weak self] in
+    modelListTask = Task { [weak self] in
       guard let self else { return }
+      defer {
+        if !Task.isCancelled {
+          self.isTestingGateway = false
+          self.modelListTask = nil
+        }
+      }
       do {
         let profile = try settings.makeProfile()
-        let evidence = try Self.resolveEndpointEvidence(for: profile, trustClass: settings.trustClass)
-        let client = OpenAICompatibleGateway(
-          transport: EphemeralHTTPSGatewayTransport(profile: profile, expectedEvidence: evidence),
-          credentials: self.credentialStore)
+        let (client, evidence) = try await self.makeGateway(for: profile)
         let models = try await client.models(profile: profile, endpointEvidence: evidence)
+        guard !Task.isCancelled, self.gatewaySettings == settings else { return }
         self.discoveredModels = models.map(\.id)
-        self.isTestingGateway = false
         self.gatewayStatusMessage =
-          models.isEmpty ? "连接成功，但服务端未返回模型列表（可手填模型 ID）。" : "连接成功，发现 \(models.count) 个模型。"
+          models.isEmpty ? "未获取到模型列表，可手填模型 ID。" : "发现 \(models.count) 个模型。"
       } catch {
-        self.isTestingGateway = false
-        self.gatewayStatusMessage = "连接测试失败（\(String(describing: error))）。"
+        guard !Task.isCancelled, self.gatewaySettings == settings else { return }
+        self.discoveredModels = []
+        self.gatewayStatusMessage = Self.gatewayMessage(error)
       }
+    }
+  }
+
+  private static func gatewayMessage(_ error: Error) -> String {
+    switch error {
+    case GatewayChatError.unauthorized: "请检查本次会话的 API Key。"
+    case GatewayChatError.timedOut: "网关请求超时。"
+    case GatewayChatError.rateLimited: "请求过于频繁，请稍后重试。"
+    case GatewayChatError.requestTooLarge: "请求超过 16 KiB，请缩短输入或清空对话。"
+    case GatewayChatError.busy: "请等待当前请求完成。"
+    case GatewayChatError.blockedSensitiveOrigin: "此内容仅允许在本机处理。"
+    case GatewayChatError.endpointNotVerified, is GatewayURLPolicyError: "无法验证网关地址，请检查信任分类和授权 IP。"
+    case GatewayChatError.streamMissingDone: "流式响应中断，请重新发送。"
+    default: "网关请求失败，请检查连接和模型设置。"
     }
   }
 
@@ -1055,19 +1288,27 @@ final class AlfredCommandCoordinator: ObservableObject {
       return
     }
     do {
-      let msg = try OpenAIChatMessage(role: "user", content: trimmed)
-      var turnMessages = conversation.messages
-      if turnMessages.isEmpty {
-        turnMessages.append(
-          try OpenAIChatMessage(
-            role: "system",
-            content: "你是 MacDevPilot 简洁高效的本地技术助手。请用中文简明直接回答，避免冗长客套。"))
-      }
-      turnMessages.append(msg)
-      runGatewayChat(title: "@bot · \(gatewaySettings.modelID)", messages: turnMessages, saveToHistory: msg)
+      let turn = try Self.pendingBotTurn(history: conversation, prompt: trimmed)
+      runGatewayChat(
+        title: "@bot · \(gatewaySettings.modelID)", messages: turn.messages, pendingHistory: turn)
     } catch {
       streamError = "请求构造失败（长度超限或非法字符）。"
     }
+  }
+
+  static func pendingBotTurn(history: GatewayConversation, prompt: String) throws
+    -> GatewayConversation
+  {
+    var pending = history
+    if pending.messages.isEmpty {
+      pending.append(
+        try OpenAIChatMessage(
+          role: "system",
+          content: "你是 MacDevPilot 简洁高效的本地技术助手。请用中文简明直接回答，避免冗长客套。"))
+    }
+    // Apply the turn limit before encoding. A failed request leaves the last good history intact.
+    pending.append(try OpenAIChatMessage(role: "user", content: prompt))
+    return pending
   }
 
   func clearBotConversation() {
@@ -1077,83 +1318,82 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 
   private func runGatewayChat(
-    title: String, messages: [OpenAIChatMessage], saveToHistory userMessage: OpenAIChatMessage? = nil
+    title: String, messages: [OpenAIChatMessage],
+    pendingHistory: GatewayConversation? = nil
   ) {
-    cancelActiveStream()
-    guard gatewaySettings.isConfigured else {
-      streamTitle = title
-      streamError = "尚未配置 OpenAI 兼容网关，请前往「设置 → 网关」。"
+    guard workflowTask == nil, !isStreaming else {
+      statusBanner = "请等待当前任务完成。"
       return
     }
+    clearStreamDrawer()
     streamTitle = title
-    streamOutput = ""
-    streamError = nil
-    isStreaming = true
-    onCommandActivity?(true, nil)
-
+    guard gatewaySettings.isConfigured, hasStoredGatewayKey else {
+      streamError = "请在「设置 → 网关」填写地址、模型和本次会话的 API Key。"
+      return
+    }
+    let requestID = beginStream()
     let settings = gatewaySettings
     streamTask = Task { [weak self] in
-      guard let self else { return }
+      guard let self, self.activeStreamID == requestID else { return }
+      defer { self.finishStream(requestID) }
       do {
         let profile = try settings.makeProfile()
-        let evidence = try Self.resolveEndpointEvidence(for: profile, trustClass: settings.trustClass)
-        let client = OpenAICompatibleGateway(
-          transport: EphemeralHTTPSGatewayTransport(profile: profile, expectedEvidence: evidence),
-          credentials: self.credentialStore)
+        let (client, evidence) = try await self.makeGateway(for: profile)
         let finalText: String
         if profile.streamMode == .enabled {
           let chunks = try await client.stream(
-            profile: profile, messages: messages, origin: .userLiteral, endpointEvidence: evidence)
+            profile: profile, messages: messages, endpointEvidence: evidence
+          ) {
+            [weak self] delta in
+            await self?.appendDelta(delta, requestID: requestID)
+          }
           finalText = chunks.joined()
-          self.streamOutput = finalText
         } else {
-          let response = try await client.complete(
-            profile: profile, messages: messages, origin: .userLiteral, endpointEvidence: evidence)
-          finalText = response.content
-          self.streamOutput = finalText
+          finalText = try await client.complete(
+            profile: profile, messages: messages, endpointEvidence: evidence
+          ).content
         }
-        guard !Task.isCancelled else { return }
-        if let userMessage, let reply = try? OpenAIChatMessage(role: "assistant", content: finalText) {
-          self.conversation.append(userMessage)
-          self.conversation.append(reply)
+        guard !Task.isCancelled, self.activeStreamID == requestID, self.gatewaySettings == settings
+        else { return }
+        self.streamOutput = finalText
+        if var pendingHistory,
+          let reply = try? OpenAIChatMessage(role: "assistant", content: finalText)
+        {
+          pendingHistory.append(reply)
+          self.conversation = pendingHistory
         }
-        self.isStreaming = false
-        self.onCommandActivity?(false, "bot.\(UUID().uuidString)")
-      } catch is CancellationError {
-        self.isStreaming = false
-        self.onCommandActivity?(false, nil)
       } catch {
-        self.isStreaming = false
-        self.streamError = "网关请求失败（\(String(describing: error))），请检查地址、密钥与信任分类。"
-        self.onCommandActivity?(false, nil)
+        guard !Task.isCancelled, self.activeStreamID == requestID, self.gatewaySettings == settings
+        else { return }
+        self.streamError = Self.gatewayMessage(error)
       }
     }
   }
 
-  /// Resolves real DNS addresses for the endpoint host via POSIX `getaddrinfo` (no fabricated IPs)
-  /// and never claims unverified on-device forwarding proofs.
-  private static func resolveEndpointEvidence(
-    for profile: GatewayProfile, trustClass: GatewayTrustClass
-  ) throws -> GatewayEndpointEvidence {
-    guard let url = URL(string: profile.baseURL), let host = url.host?.lowercased(), !host.isEmpty
-    else { throw GatewayURLPolicyError.invalidURL }
-    let addresses = resolveHostAddresses(host)
-    guard let first = addresses.first else {
-      throw GatewayURLPolicyError.endpointNotBound
-    }
-    return GatewayEndpointEvidence(
-      baseURL: url,
-      resolvedAddresses: addresses,
-      connectedAddress: first,
-      tlsServerName: host,
-      usedProxy: false,
-      endpointRevision: profile.endpointRevision,
-      addressBindingVerified: true,
-      verifiedLocalModelID: nil,
-      forwardingDisabled: false)
+  private func appendDelta(_ delta: String, requestID: UUID) {
+    guard !Task.isCancelled, activeStreamID == requestID else { return }
+    streamOutput += delta
   }
 
-  private static func resolveHostAddresses(_ host: String) -> [String] {
+  private func makeGateway(for profile: GatewayProfile) async throws -> (
+    OpenAICompatibleGateway, GatewayEndpointEvidence
+  ) {
+    guard let url = URL(string: profile.baseURL), let host = url.host?.lowercased() else {
+      throw GatewayURLPolicyError.invalidURL
+    }
+    let addresses = await Task.detached { Self.resolveHostAddresses(host) }.value
+    try Task.checkCancellation()
+    guard let selected = addresses.first else { throw GatewayURLPolicyError.endpointNotBound }
+    // The transport binds the selected numeric endpoint, then checks the TLS peer before writing.
+    let evidence = GatewayEndpointEvidence(
+      baseURL: url, resolvedAddresses: addresses,
+      connectedAddress: selected, tlsServerName: host, endpointRevision: profile.endpointRevision,
+      addressBindingVerified: true)
+    let transport = PeerBoundGatewayTransport(sender: GatewayTLSSender(), evidence: evidence)
+    return (OpenAICompatibleGateway(transport: transport, credentials: credentials), evidence)
+  }
+
+  private nonisolated static func resolveHostAddresses(_ host: String) -> [String] {
     var hints = addrinfo()
     hints.ai_socktype = SOCK_STREAM
     var res: UnsafeMutablePointer<addrinfo>?
@@ -1164,7 +1404,9 @@ final class AlfredCommandCoordinator: ObservableObject {
     while let node = cur {
       var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
       if let addr = node.pointee.ai_addr,
-        getnameinfo(addr, node.pointee.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0
+        getnameinfo(
+          addr, node.pointee.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST)
+          == 0
       {
         let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
         let ip = String(decoding: bytes, as: UTF8.self)
@@ -1185,145 +1427,13 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 }
 
-/// Ephemeral, no-proxy, no-cookie, no-redirect HTTPS transport that fails closed unless
-/// `URLSessionTaskTransactionMetrics` confirms a non-proxy connection to a verified peer IP
-/// matching both the preflight-resolved set and `GatewayConnectionPolicy`.
-struct EphemeralHTTPSGatewayTransport: GatewayTransport {
-  let profile: GatewayProfile
-  let expectedEvidence: GatewayEndpointEvidence
+@MainActor
+private final class SessionGatewayCredentials: GatewayCredentialStoring {
+  var values: [GatewayCredentialKey: String] = [:]
 
-  static func verifyPeerMetrics(
-    hasMetrics: Bool,
-    remoteAddress: String?,
-    usedProxy: Bool,
-    profile: GatewayProfile,
-    expectedEvidence: GatewayEndpointEvidence
-  ) throws {
-    guard hasMetrics, !usedProxy,
-      let connectedIP = remoteAddress?.trimmingCharacters(in: .whitespacesAndNewlines),
-      !connectedIP.isEmpty
-    else {
-      throw GatewayTransportError.endpointNotBound
-    }
-    let normalizedResolved = Set(expectedEvidence.resolvedAddresses.map { $0.lowercased() })
-    guard normalizedResolved.contains(connectedIP.lowercased()) else {
-      throw GatewayTransportError.endpointNotBound
-    }
-    let actualEvidence = GatewayEndpointEvidence(
-      baseURL: expectedEvidence.baseURL,
-      resolvedAddresses: [connectedIP],
-      connectedAddress: connectedIP,
-      tlsServerName: expectedEvidence.tlsServerName,
-      usedProxy: false,
-      endpointRevision: expectedEvidence.endpointRevision,
-      addressBindingVerified: true,
-      verifiedLocalModelID: nil,
-      forwardingDisabled: false)
-    do {
-      try GatewayConnectionPolicy.validate(
-        profile: profile, evidence: actualEvidence, origins: [.userLiteral])
-    } catch {
-      throw GatewayTransportError.endpointNotBound
-    }
-  }
-
-  private final class VerifiedSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private let lock = NSLock()
-    private var _hasMetrics = false
-    private var _remoteAddress: String?
-    private var _usedProxy = false
-
-    var hasMetrics: Bool {
-      lock.lock()
-      defer { lock.unlock() }
-      return _hasMetrics
-    }
-
-    var remoteAddress: String? {
-      lock.lock()
-      defer { lock.unlock() }
-      return _remoteAddress
-    }
-
-    var usedProxy: Bool {
-      lock.lock()
-      defer { lock.unlock() }
-      return _usedProxy
-    }
-
-    func urlSession(
-      _ session: URLSession, task: URLSessionTask,
-      willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest
-    ) async -> URLRequest? {
-      nil
-    }
-
-    func urlSession(
-      _ session: URLSession, task: URLSessionTask,
-      didFinishCollecting metrics: URLSessionTaskMetrics
-    ) {
-      guard let tx = metrics.transactionMetrics.last else { return }
-      lock.lock()
-      _hasMetrics = true
-      _remoteAddress = tx.remoteAddress
-      _usedProxy = tx.isProxyConnection
-      lock.unlock()
-    }
-  }
-
-  func send(_ request: GatewayHTTPRequest) async throws -> GatewayHTTPResponse {
-    guard request.url.scheme?.lowercased() == "https" else {
-      throw GatewayTransportError.endpointNotBound
-    }
-    let config = URLSessionConfiguration.ephemeral
-    config.connectionProxyDictionary = [:]
-    config.httpCookieStorage = nil
-    config.httpShouldSetCookies = false
-    config.httpCookieAcceptPolicy = .never
-    config.urlCredentialStorage = nil
-    config.urlCache = nil
-    config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-    config.timeoutIntervalForRequest = GatewayLimits.idleTimeout
-    config.timeoutIntervalForResource = GatewayLimits.sessionTimeout
-
-    let delegate = VerifiedSessionDelegate()
-    let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
-    defer { session.finishTasksAndInvalidate() }
-
-    var urlRequest = URLRequest(url: request.url, timeoutInterval: GatewayLimits.sessionTimeout)
-    urlRequest.httpMethod = request.method
-    urlRequest.httpBody = request.body.isEmpty ? nil : request.body
-    for (k, v) in request.headers {
-      urlRequest.setValue(v, forHTTPHeaderField: k)
-    }
-
-    do {
-      let (data, response) = try await session.data(for: urlRequest)
-      guard let http = response as? HTTPURLResponse else {
-        throw GatewayTransportError.transport
-      }
-      // Fail closed when transaction metrics are absent, proxied, mismatched, or policy-rejected.
-      try Self.verifyPeerMetrics(
-        hasMetrics: delegate.hasMetrics,
-        remoteAddress: delegate.remoteAddress,
-        usedProxy: delegate.usedProxy,
-        profile: profile,
-        expectedEvidence: expectedEvidence)
-      var headers: [String: String] = [:]
-      for (k, v) in http.allHeaderFields {
-        if let ks = k as? String, let vs = v as? String { headers[ks] = vs }
-      }
-      return GatewayHTTPResponse(statusCode: http.statusCode, headers: headers, body: data)
-    } catch let error as GatewayTransportError {
-      throw error
-    } catch is CancellationError {
-      throw GatewayTransportError.cancelled
-    } catch let error as URLError where error.code == .cancelled {
-      throw GatewayTransportError.cancelled
-    } catch let error as URLError where error.code == .timedOut {
-      throw GatewayTransportError.timedOut
-    } catch {
-      throw GatewayTransportError.transport
-    }
+  func credential(for key: GatewayCredentialKey) async throws -> String {
+    try Task.checkCancellation()
+    guard let value = values[key] else { throw GatewayCredentialError.missing }
+    return value
   }
 }

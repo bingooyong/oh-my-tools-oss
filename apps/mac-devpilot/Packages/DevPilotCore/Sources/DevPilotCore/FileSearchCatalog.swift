@@ -38,12 +38,13 @@ struct FileSearchCatalog: Sendable {
 
   /// Reopen from the authorized descriptor, verifying every recorded directory on the way.
   func open(
-    _ index: Int, in directory: FileSearchDescriptor, root: FileSearchRoot
+    _ index: Int, in directory: FileSearchDescriptor, root: FileSearchRoot,
+    traversingDirectory: Bool = false
   ) throws -> FileSearchDescriptor {
     let entry = entries[index]
     let parent: FileSearchDescriptor
     if let parentIndex = entry.parentIndex {
-      parent = try open(parentIndex, in: directory, root: root)
+      parent = try open(parentIndex, in: directory, root: root, traversingDirectory: true)
     } else {
       parent = directory
     }
@@ -51,7 +52,13 @@ struct FileSearchCatalog: Sendable {
       throw FileIdentityError.hardExcluded
     }
     let child = try parent.openChild(entry.name, directoryOnly: entry.kind == .directory)
-    guard child.kind == entry.kind, child.snapshot == entry.snapshot else {
+    // A sibling can change a directory's size and mtime without replacing it.
+    // The selected target (including a selected directory) still requires an exact match.
+    guard child.kind == entry.kind,
+      traversingDirectory
+        ? child.kind == .directory && child.snapshot.sameDirectory(as: entry.snapshot)
+        : child.snapshot == entry.snapshot
+    else {
       throw FileIdentityError.targetIdentityChanged
     }
     return child
@@ -72,7 +79,7 @@ struct FileSearchCatalog: Sendable {
       try Task.checkCancellation()
       while cursors.count < 2, let index = directories.popLast() {
         do {
-          let child = try catalog.open(index, in: directory, root: root)
+          let child = try catalog.open(index, in: directory, root: root, traversingDirectory: true)
           let path = catalog.entries[index].path
           cursors.append(
             try FileSearchDirectory(root: root, directory: child, path: path, parent: index))
@@ -233,6 +240,10 @@ extension FileSearchCatalog {
     let directory = try root.open()
     let wildcard = query.wildcardPrefix
     let needle = FileSearchPath.fold(wildcard ? String(query.text.dropFirst()) : query.text)
+    let spansComponents = needle.utf8.contains(0x2F)
+    let asciiNeedle = needle.utf8.allSatisfy { $0 < 128 } ? Array(needle.utf8) : []
+    var lastParent: Int?
+    var parentMatches = false
     let scope = FileSearchPath.fold(query.relativePath)
     let prefix = scope.isEmpty ? "" : scope + "/"
     var best: [FileSearchCandidate] = []
@@ -242,7 +253,6 @@ extension FileSearchCatalog {
       if index.isMultiple(of: 128) { try Task.checkCancellation() }
       if let kind = query.kind, kind != entry.kind { continue }
       if query.mode == .navigate {
-        guard entry.kind == .directory else { continue }
         let parentPath = entry.parentIndex.map { entries[$0].foldedPath } ?? ""
         guard parentPath == scope else { continue }
       } else if !prefix.isEmpty && !entry.foldedPath.hasPrefix(prefix) {
@@ -260,12 +270,23 @@ extension FileSearchCatalog {
         score = 1000
       } else if entry.foldedName.hasPrefix(needle) {
         score = 700
-      } else if entry.foldedName.contains(needle) {
+      } else if contains(needle, ascii: asciiNeedle, in: entry.foldedName) {
         score = 400
-      } else if !wildcard && entry.foldedPath.contains(needle) {
-        score = 100
       } else {
-        continue
+        guard !wildcard else { continue }
+        if spansComponents {
+          guard contains(needle, ascii: asciiNeedle, in: entry.foldedPath) else { continue }
+        } else {
+          // A slash-free query that missed the name can only match its parent path.
+          // Directory batches group siblings, so one cached answer suffices.
+          guard let parent = entry.parentIndex else { continue }
+          if parent != lastParent {
+            lastParent = parent
+            parentMatches = contains(needle, ascii: asciiNeedle, in: entries[parent].foldedPath)
+          }
+          guard parentMatches else { continue }
+        }
+        score = 100
       }
 
       // Retain at most one screen of offsets. Broad queries must not allocate every DTO.
@@ -300,6 +321,18 @@ extension FileSearchCatalog {
         result: FileSearchResult(
           dto: dto, score: candidate.score, createdAtNanoseconds: entry.createdAtNanoseconds))
     }
+  }
+
+  private func contains(_ needle: String, ascii: [UInt8], in text: String) -> Bool {
+    // Both strings are already folded. Avoid Foundation substring conversion for ASCII,
+    // but keep its canonical matching behavior for non-ASCII and non-contiguous strings.
+    guard !ascii.isEmpty else { return text.contains(needle) }
+    return text.utf8.withContiguousStorageIfAvailable { bytes in
+      guard bytes.allSatisfy({ $0 < 128 }) else { return text.contains(needle) }
+      return ascii.withUnsafeBufferPointer { token in
+        memmem(bytes.baseAddress, bytes.count, token.baseAddress, token.count) != nil
+      }
+    } ?? text.contains(needle)
   }
 
   private func precedes(

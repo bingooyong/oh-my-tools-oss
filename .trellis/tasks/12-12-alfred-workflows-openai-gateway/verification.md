@@ -4,12 +4,14 @@
 
 |初始模式|输入|预期模式|完整余串|预期副作用计数|实测|
 |---|---|---|---|---|---|
-|菜单进入文件|`invoice.pdf`|文件|`invoice.pdf`|0/0/0/0|NOT_RUN|
-|文件|`/svc demo`|文件|`/svc demo`|0/0/0/0|NOT_RUN|
-|Bot|`整理这段文本`|Bot|`整理这段文本`|0/0/0/0|NOT_RUN|
-|默认剪贴板|`/etc/hosts`|剪贴板|`/etc/hosts`|0/0/0/0|NOT_RUN|
-|工作流|`普通任务文本`|工作流|`普通任务文本`|0/0/0/0|NOT_RUN|
-|纯检索锁定|`/svc demo`|剪贴板|`/svc demo`|0/0/0/0|NOT_RUN|
+|菜单进入文件|`invoice.pdf`|文件|`invoice.pdf`|0/0/0/0|PASS（合成输入）|
+|文件|`/svc demo`|文件|`/svc demo`|0/0/0/0|PASS（合成输入）|
+|Bot|`整理这段文本`|Bot|`整理这段文本`|0/0/0/0|PASS（合成输入）|
+|默认剪贴板|`/etc/hosts`|剪贴板|`/etc/hosts`|0/0/0/0|PASS（合成输入）|
+|工作流|`普通任务文本`|工作流|`普通任务文本`|0/0/0/0|PASS（合成输入）|
+|纯检索锁定|`/svc demo`|剪贴板|`/svc demo`|0/0/0/0|PASS（合成输入）|
+
+2026-12-13 在独立 AppKit 进程中使用 `NSTextView.insertText` 写入每一行。`verifyLiveRouting` 验证当前模式、输入框和单次查询回调的完整文本、纯检索锁定状态以及零提交回调。文件模式由 `/find ` 初始化。实际菜单点击、系统输入法和真实出站计数留作人工验收。
 
 完整路由规则见 [W0 合同](research/local-bot-plan-summary.md)。目标模式普通输入和纯检索锁定输入必须保留完整余串，不能回落到剪贴板之外的模式。确认面类别数及同时可见峰值待 App 集成后实测。
 
@@ -35,3 +37,19 @@
 - PASS — strict `swift-format` for the changed App router and Core routing test, `git diff --check`, all four Debug/Release arm64/x86_64 builds, App smoke, and the isolated settings synthetic harness completed successfully.
 - PASS — the latest Release package was installed at `/Applications/MacDevPilot.app` and launched from that path with a matching executable hash.
 - NOT_RUN — physical global hot-key dispatch, real menu interaction, VoiceOver, macOS 14/Intel hardware, real file search/workflow execution, gateway transport, Keychain ACL, and runtime routing table execution remain outside this synthetic check.
+
+## 2026-12-13 工作台、工作流和网关集成复验
+
+工作台沿用主线 `b91a616` 的全局 `⌥Space`，可在工作流页重新录制。`/wf ` 默认关闭。启用该模式和所选模板后，可输入 `/wf json {"b":2,"a":1}` 运行内置流程。执行前核验模板摘要与节点授权，撤销后再次执行需重新启用。空输入直接提示。关闭工作台取消本面板启动的任务，已关闭面板的结果不能写回下一次会话。自动化范围为一次手动触发后执行本地图，定时与 Cron 属于 Track B S3。
+
+网关页配置 HTTPS 地址、信任分类、模型与会话密钥。私有网关另需授权具体主机和 IP。`GET /v1/models` 支持手填回退，`POST /v1/chat/completions` 支持文本与 SSE。16 KiB 请求、64 KiB 帧和 16 MiB 响应限制独立生效。系统 TLS、实际目标与直连报告都需在发送前通过核验。文件搜索来源及其衍生值禁止出站。20 轮会话在构造下一请求前截断，成功后提交，翻译和 Bot 通过请求 ID 丢弃迟到回调。
+
+本机使用 ad-hoc 签名。API Key 和有道密钥只保留在解锁会话的内存中，屏幕休眠、会话失活和退出时清除，也清理设置页草稿。非秘密配置可以跨启动恢复。EXP-01 Keychain ACL、真实服务端认证、代理及网络环境、真实 IME、VoiceOver 和 Intel 设备仍待实测。
+
+`apps/mac-devpilot/build/phase1/alfred-routing/result.json` 记录 41 项原生断言通过。使用临时目录、独立偏好与命名剪贴板，覆盖关闭后重开、内置流程授权与撤销、空输入、会话清除通知、配置失败保留、地址变化、第 21 轮消息和译文复制。`build/phase1/focused-hotkey.log` 中 69 项定向测试通过，网关使用合成请求与假传输。两个 Trellis 任务的上下文验证、23 份 Swift 源文件的严格格式检查和 Xcode 工程语法检查均通过。
+
+## 2026-12-13 集成回归
+
+- `bash scripts/verify.sh unit` 单独运行通过，60 个套件共 652 项，耗时 27.040 秒。与四组构建并行运行时曾出现 11 个问题，保留 `build/phase1/unit-concurrent-build.txt`。复测使用相同的 Swift 6 警告和计时要求，完整输出见 `build/evidence/unit.txt`。
+- `bash scripts/verify.sh build` 的 Debug 和 Release 在 arm64、x86_64 上均退出 0。构建结果由 `build/phase1/verify-build-final.log` 记录。
+- 设置窗口合成验收先前在激活切换期间丢失焦点。夹具现在核验前台进程、App 状态与原窗口身份，最多等待 250 毫秒后才派发本地按键。复测通过文本和 PNG 回写、焦点归还、立即关闭与组合输入断言，见 `build/phase1/clipboard-settings-final.log`。`verify-smart-break.py`、`verify-pet-companion.py` 和 `verify-ports-ui.py` 分别退出 0。

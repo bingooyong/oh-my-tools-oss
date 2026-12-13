@@ -52,45 +52,54 @@ struct QuickCommandRoute: Equatable, Sendable {
 enum QuickCommandRouter {
   static func route(
     submittedText: String, currentMode: QuickCommandMode = .clipboardSearch,
-    extensionsApproved: Bool = false, hasMarkedText: Bool = false,
+    featureFlags: PanelFeatureFlags = PanelFeatureFlags(), hasMarkedText: Bool = false,
     clipboardSearchLocked: Bool = false
   ) -> QuickCommandRoute {
-    guard !currentMode.isTargetMode else {
-      return QuickCommandRoute(mode: currentMode, remainder: submittedText)
-    }
-    guard !hasMarkedText, !clipboardSearchLocked else {
-      return QuickCommandRoute(mode: currentMode, remainder: submittedText)
-    }
-    guard extensionsApproved else {
-      return routeDefault(submittedText)
-    }
-    if submittedText.hasPrefix("/find ") {
-      return QuickCommandRoute(mode: .fileSearch, remainder: String(submittedText.dropFirst(6)))
-    }
-    if submittedText.hasPrefix("/wf ") {
-      return QuickCommandRoute(mode: .workflow, remainder: String(submittedText.dropFirst(4)))
-    }
-    return routeDefault(submittedText)
+    let routed = PanelRouter.route(
+      input: submittedText, currentMode: panelMode(for: currentMode), featureFlags: featureFlags,
+      hasMarkedText: hasMarkedText, clipboardSearchLocked: clipboardSearchLocked)
+    return appRoute(for: routed)
+  }
+
+  /// Compatibility entry point for isolated harnesses and callers that used the original
+  /// single approval bit. Production code passes independent feature flags.
+  static func route(
+    submittedText: String, currentMode: QuickCommandMode = .clipboardSearch,
+    extensionsApproved: Bool, hasMarkedText: Bool = false, clipboardSearchLocked: Bool = false
+  ) -> QuickCommandRoute {
+    route(
+      submittedText: submittedText, currentMode: currentMode,
+      featureFlags: PanelFeatureFlags(
+        fileSearchEnabled: extensionsApproved, workflowEnabled: extensionsApproved),
+      hasMarkedText: hasMarkedText, clipboardSearchLocked: clipboardSearchLocked)
   }
 
   static func routeDefault(_ submittedText: String) -> QuickCommandRoute {
-    if submittedText.hasPrefix("/svc ") {
-      let remainder = String(submittedText.dropFirst(5))
-      return QuickCommandRoute(mode: .service(remainder), remainder: remainder)
+    route(submittedText: submittedText)
+  }
+
+  private static func panelMode(for mode: QuickCommandMode) -> PanelMode {
+    switch mode {
+    case .clipboardSearch: .clipboard
+    case .service: .service
+    case .port: .port
+    case .tool: .tool
+    case .bot: .bot
+    case .fileSearch: .fileSearch
+    case .workflow: .workflow
     }
-    if submittedText.hasPrefix("/port ") {
-      let remainder = String(submittedText.dropFirst(6))
-      return QuickCommandRoute(mode: .port(remainder), remainder: remainder)
+  }
+
+  private static func appRoute(for result: PanelRoutingResult) -> QuickCommandRoute {
+    switch result.mode {
+    case .clipboard: QuickCommandRoute(mode: .clipboardSearch, remainder: result.text)
+    case .service: QuickCommandRoute(mode: .service(result.text), remainder: result.text)
+    case .port: QuickCommandRoute(mode: .port(result.text), remainder: result.text)
+    case .tool: QuickCommandRoute(mode: .tool(result.text), remainder: result.text)
+    case .bot: QuickCommandRoute(mode: .bot(result.text), remainder: result.text)
+    case .fileSearch: QuickCommandRoute(mode: .fileSearch, remainder: result.text)
+    case .workflow: QuickCommandRoute(mode: .workflow, remainder: result.text)
     }
-    if submittedText.hasPrefix("/tool ") {
-      let remainder = String(submittedText.dropFirst(6))
-      return QuickCommandRoute(mode: .tool(remainder), remainder: remainder)
-    }
-    if submittedText.hasPrefix("@bot ") {
-      let remainder = String(submittedText.dropFirst(5))
-      return QuickCommandRoute(mode: .bot(remainder), remainder: remainder)
-    }
-    return QuickCommandRoute(mode: .clipboardSearch, remainder: submittedText)
   }
 }
 
@@ -110,8 +119,13 @@ final class QuickCommandHUDState: ObservableObject {
   var onSelectRow: (@MainActor (Int) -> Void)?
   var onActivateRow: (@MainActor (Int) -> Void)?
   var onStopStream: (@MainActor () -> Void)?
-  var onCopyStream: (@MainActor () -> Void)?
+  var onCopyStream: (@MainActor (String) -> Void)?
   var onClearStream: (@MainActor () -> Void)?
+
+  func copyStreamOutput() {
+    guard !streamOutput.isEmpty else { return }
+    onCopyStream?(streamOutput)
+  }
 }
 
 @MainActor
@@ -128,7 +142,9 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   let hudState = QuickCommandHUDState()
 
   private(set) var mode: QuickCommandMode = .clipboardSearch
-  private let extensionsApproved: Bool
+  private(set) var featureFlags: PanelFeatureFlags
+  var onClose: (@MainActor () -> Void)?
+  var isChoosingDirectory: @MainActor () -> Bool = { false }
   private var clipboardSearchLocked = false
   private weak var editor: NSTextView?
   private weak var placeholderLabel: NSTextField?
@@ -138,13 +154,23 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   private var route: QuickCommandRoute {
     QuickCommandRouter.route(
       submittedText: editor?.string ?? "", currentMode: mode,
-      extensionsApproved: extensionsApproved, hasMarkedText: editor?.hasMarkedText() ?? false,
+      featureFlags: featureFlags, hasMarkedText: editor?.hasMarkedText() ?? false,
       clipboardSearchLocked: clipboardSearchLocked
     )
   }
 
+  func updateFeatureFlags(_ flags: PanelFeatureFlags) {
+    featureFlags = flags
+    if (mode == .fileSearch && !flags.fileSearchEnabled)
+      || (mode == .workflow && !flags.workflowEnabled)
+    {
+      close()
+    }
+  }
+
   init(extensionsApproved: Bool = false) {
-    self.extensionsApproved = extensionsApproved
+    featureFlags = PanelFeatureFlags(
+      fileSearchEnabled: extensionsApproved, workflowEnabled: extensionsApproved)
     super.init(window: nil)
     hudState.onSelectRow = { [weak self] idx in
       self?.hudState.selectedIndex = idx
@@ -154,16 +180,6 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     }
     hudState.onStopStream = { [weak self] in
       self?.onCancelStream?()
-    }
-    hudState.onCopyStream = { [weak self] in
-      guard let self else { return }
-      self.onCopySelected?(self.hudState.selectedIndex)
-    }
-    hudState.onClearStream = { [weak self] in
-      self?.onCancelStream?()
-      self?.hudState.streamTitle = nil
-      self?.hudState.streamOutput = ""
-      self?.hudState.streamError = nil
     }
   }
 
@@ -190,9 +206,12 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   override func close() {
+    guard let panel = window else { return }
+    panel.delegate = nil
+    onClose?()
     let targetApp = previousApplication
     previousApplication = nil
-    window?.orderOut(nil)
+    panel.orderOut(nil)
     window = nil
     editor = nil
     placeholderLabel = nil
@@ -225,7 +244,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     hudState.clipboardLocked = false
     editor.string = text
     let routed = QuickCommandRouter.route(
-      submittedText: text, currentMode: mode, extensionsApproved: extensionsApproved,
+      submittedText: text, currentMode: mode, featureFlags: featureFlags,
       clipboardSearchLocked: clipboardSearchLocked)
     if routed.mode != .clipboardSearch {
       mode = routed.mode
@@ -238,10 +257,12 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   func windowDidResignKey(_ notification: Notification) {
-    guard let panel = notification.object as? NSWindow, panel === window else { return }
-    // Keep panel open while streaming or if user wants to inspect output; otherwise hide shell.
-    guard !hudState.isStreaming else { return }
-    panel.orderOut(nil)
+    guard let panel = notification.object as? NSWindow, panel === window,
+      !isChoosingDirectory()
+    else { return }
+    // The user already chose the next window. Do not steal focus on dismissal.
+    previousApplication = nil
+    close()
   }
 
   func textDidChange(_ notification: Notification) {
@@ -249,7 +270,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     guard !editor.hasMarkedText() else { return }
     if mode == .clipboardSearch {
       let routed = QuickCommandRouter.route(
-        submittedText: editor.string, currentMode: mode, extensionsApproved: extensionsApproved,
+        submittedText: editor.string, currentMode: mode, featureFlags: featureFlags,
         clipboardSearchLocked: clipboardSearchLocked)
       if routed.mode != .clipboardSearch {
         mode = routed.mode
@@ -343,7 +364,8 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     visual.layer?.borderWidth = 1
     visual.layer?.borderColor = NSColor.separatorColor.cgColor
 
-    let modeButton = NSButton(title: mode.title, target: self, action: #selector(toggleClipboardMode))
+    let modeButton = NSButton(
+      title: mode.title, target: self, action: #selector(toggleClipboardMode))
     modeButton.bezelStyle = .recessed
     modeButton.controlSize = .small
     modeButton.font = .systemFont(ofSize: 12, weight: .medium)
@@ -443,21 +465,19 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   @objc private func toggleClipboardMode() {
-    if mode.isTargetMode {
-      mode = .clipboardSearch
-      clipboardSearchLocked = false
-      hudState.clipboardLocked = false
-    } else {
-      forceClipboardSearch()
-    }
     editor?.string = ""
-    updateModeButton()
-    notifyLiveQuery()
+    forceClipboardSearch()
     window?.makeFirstResponder(editor)
   }
 
   private func activateCandidate(at index: Int) {
     guard let editor else { return }
+    if mode == .clipboardSearch, hudState.candidates.indices.contains(index),
+      hudState.candidates[index].id == "clip.search"
+    {
+      submit()
+      return
+    }
     if let onExecutePrimary {
       if let insert = onExecutePrimary(index, mode, editor.string) {
         applyInputText(insert)
@@ -472,7 +492,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     guard let editor else { return }
     let currentText = editor.string
     let routed = QuickCommandRouter.route(
-      submittedText: currentText, currentMode: mode, extensionsApproved: extensionsApproved,
+      submittedText: currentText, currentMode: mode, featureFlags: featureFlags,
       hasMarkedText: editor.hasMarkedText(), clipboardSearchLocked: clipboardSearchLocked)
 
     if routed.mode == .clipboardSearch, !clipboardSearchLocked,
@@ -626,7 +646,7 @@ private struct QuickCommandHUDContentView: View {
           Button("停止") { state.onStopStream?() }.font(.caption)
         } else {
           if !state.streamOutput.isEmpty {
-            Button("复制") { state.onCopyStream?() }.font(.caption)
+            Button("复制") { state.copyStreamOutput() }.font(.caption)
           }
           Button("收起") { state.onClearStream?() }.font(.caption)
         }
@@ -649,7 +669,8 @@ private struct QuickCommandHUDContentView: View {
     .background(.quaternary.opacity(0.28))
   }
 
-  private func candidateRow(_ item: CommandCandidateItem, index: Int, isSelected: Bool) -> some View {
+  private func candidateRow(_ item: CommandCandidateItem, index: Int, isSelected: Bool) -> some View
+  {
     HStack(spacing: 10) {
       ZStack {
         RoundedRectangle(cornerRadius: 7, style: .continuous)
