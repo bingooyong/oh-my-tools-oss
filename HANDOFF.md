@@ -1,5 +1,27 @@
 # ToolDock Handoff
 
+## 2026-12-13 - Open-Source Desktop Pet Market (Awesome Codex Pet + Petdex + Custom Taps), Codex v1/v2 Adapter & `/pet` Switcher delivered and installed
+
+- Delivered open-source Desktop Pet extensibility and built-in Pet Marketplace for MacDevPilot using **Pattern 11 (Cross-Family Red-Team Design Audit: Codex GPT, 3 Critical + 9 Medium design gates)** and **Pattern 05 (Cross-Family Read-Only Code Audit: Codex GPT, 2 rounds + final descriptor post-commit closure)** with autonomous First-Principles + JEV decision-making.
+- **Implemented Features & Contracts** (`.trellis/spec/mac-devpilot/native/pet-market.md`):
+  - **Built-in Dual Open-Source Markets + Pluggable HTTPS Taps (`PetMarketCatalog.swift`, `PetMarketController.swift`)**:
+    - **Awesome Codex Pet** (`https://raw.githubusercontent.com/legeling/awesome-codex-pet/main/pets.json`, **388 curated bilingual zh/en pets**, 11 localized categories, lazy ~150 KiB previews via `codexpet.top`).
+    - **Petdex** (`https://assets.petdex.dev/manifests/petdex-v1.json`, **5,477 community pets**, on-demand preview to prevent bulk bandwidth).
+    - **Custom HTTPS Taps** (`PetMarketRegistryStore`, key `devpilot.pet.registries.v1`, fail-closed corrupt recovery): supports Awesome Codex Pet array, Petdex `{ pets: [...] }`, and custom `pets[]` schemas.
+  - **Codex v1 (`8×9`) / v2 (`8×11`) WebP/PNG Transcoder (`CodexPetAdapter.swift`)**: Preflights image headers via `CGImageSourceCopyPropertiesAtIndex` BEFORE pixel allocation (`<= 4096×4096`, `<= 8 MP`, `<= 32 MiB` decoded budget), crops standard 9 rows and downscales `192×208 → 48×52` (`384×468` RGBA PNG + `48×52` `preview.png`), strips all non-rendering chunks via `PetPackValidator.inspectPNG`, maps Codex rows (`running → working`, `review → needsApproval`, `waving → edgePeek & breakWarning`, `jumping → celebrating`, `failed → errorUnhealthy & secretBlocked`), and keeps every output strictly within existing `PetPackValidator` ceilings (`<= 512×512`, cell `<= 64×64`).
+  - **Security & Zero-Network Boundary (`PET-MKT-C1..C3`, `H1..H4`)**:
+    - `DevPilotPetKit` remains 100% zero-network; `PetMarketController` lives isolated in the App layer and makes **0 requests** during startup, disabled state, default Settings tab, or shutdown.
+    - `URLSessionPetMarketFetcher`: ephemeral session (no cookies/credentials/cache, preserves macOS system proxy), HTTPS + host-allowlist + 2-hop redirect validation, streaming byte caps, and fail-closed peer-metrics verification (`verifyPeerMetrics` fails closed on empty metrics, nil direct `remoteAddress`, or private direct IPs).
+    - `PetPackImporter`: descriptor-anchored (`O_DIRECTORY | O_NOFOLLOW`) staging & `renameatx_np(RENAME_EXCL / RENAME_SWAP)`, rejects built-in ID collisions (`devpilot.*`), requires `allowReplace == true` + matching `expectedExistingDigest` (SHA-256 of existing `sprites.png`), verifies `st_dev/st_ino/st_uid` before & after swap (with rollback on race), and validates committed trees directly through the open `committedFD` without path reopen.
+    - Read-only `~/.codex/pets` discovery (`scanLocalCodexPets` / `importLocalCodexPet`) via `openat(..., O_NOFOLLOW)`, rejecting symlinks/hardlinks/traversal and never mutating `~/.codex/` (strict `Q-11`).
+  - **Normalized Display & 3-Tab Settings UI (`PetPanelController.swift`, `PetSpriteLayer.swift`, `PetSettingsView.swift`)**:
+    - `48×52` transcoded packs normalize to `97×104 pt` at `3×` with `.linear` filtering while `<= 32px` pixel packs keep exact integer `104×104 pt` and `.nearest` filtering; unified `stageGeometry` guarantees expanded frame strictly contains collapsed edge-peek sliver across scales `2–4` on both edges.
+    - 3-tab UI inside Settings → 桌宠 (**我的宠物** / **宠物市场** / **来源与导入**) with drag-and-drop `.petpack`/Codex folder import, 24/page pagination, bounded 4-concurrency LRU thumbnail pipeline, and `/pet` Quick Command Workbench integration (`⌥Space` → `/pet` switches installed pets or opens Market).
+- **Cross-Family Audit (`docs/mac-devpilot/desktop-assistant-audit/pet-market-review-01-codex.md`)**: Codex GPT Round 1 found 2 High (`PET-MKT-C1-EMPTY-PEER-METRICS`, `PET-MKT-C3-REPLACE-IDENTITY-TOCTOU`), both fixed and verified in Round 2 (`06c8c56`); Round 2 left 1 Med (`PET-MKT-C3-POSTCOMMIT-PATH-TOCTOU`), resolved via `validateCommittedDescriptor` in `a58e6fd`.
+- **Verification**: `DevPilotPetKit` **17 / 17** tests (`2` suites, `-warnings-as-errors`), `verify-pet-companion.py` **12 / 12** (including 0-TCC static gate), `verify-pet-market.py` **7 / 7** (plus visual PNG inspection of all 3 tabs + live end-to-end download & transcode of `firefly--lingxiaotian` `2.21 MB WebP → 261 KB PNG` and live parse of `388` Awesome Codex Pet + `5,477` Petdex entries), `verify-settings-window.py`, `verify-alfred-assistant.py` all PASS.
+
+---
+
 ## 2026-12-13 - Quick Command session, file navigation and gateway release
 
 - Built the Universal ad-hoc app from clean `main` commit `c1ae554aa01bc87f9916e255d62b2f1618a25e05`. The installed `/Applications/MacDevPilot.app` passed strict signature, executable digest and bundle smoke checks. LaunchServices reported one ready instance at verification time. Managed session count was zero before and after the swap.
@@ -12,6 +34,8 @@
 | App executable | `234344b414293ff14364bd2fbe048eafc7a6dda234f5f2ad11dde5ba7e7d2acb` |
 | DevPilotRunner | `ce49dfdfeb0d69848a7abf402b0a34ea8b0b301915fe05b8c42e31eb94dcd94b` |
 | DMG | `c0b20bd65d658127eed6b7f4b48dd0cac383d707000fd51eeb919923d0357286` |
+
+---
 
 ## 2026-12-13 - Alfred-Style Quick Command Workbench (`⌥Space`), File Search, Micro-Tools, 3-Tier Translation, Workflows & OpenAI Gateway delivered and installed
 

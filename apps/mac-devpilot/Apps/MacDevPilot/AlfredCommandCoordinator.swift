@@ -89,6 +89,9 @@ final class AlfredCommandCoordinator: ObservableObject {
   var onCommandActivity: (@MainActor (Bool, String?) -> Void)?
   var onDismissPanel: (@MainActor () -> Void)?
   var onToggleQuickCommand: (@MainActor () -> Void)?
+  var petCatalogProvider: (@MainActor () -> [(id: String, name: String, author: String, isActive: Bool)])?
+  var onSelectPetPack: (@MainActor (String) -> Void)?
+  var onOpenPetMarket: (@MainActor () -> Void)?
 
   init(
     fileSearchStore: FileSearchPreferencesStore = FileSearchPreferencesStore(),
@@ -236,6 +239,11 @@ final class AlfredCommandCoordinator: ObservableObject {
       if trimmed.isEmpty {
         candidates = BuiltInToolsEngine.emptyStateCatalog()
         selectedIndex = 0
+        return
+      }
+      if trimmed == "/pet" || trimmed.lowercased().hasPrefix("/pet ") {
+        let query = trimmed.count > 4 ? String(trimmed.dropFirst(4)).trimmingCharacters(in: .whitespaces) : ""
+        updatePetCandidates(query: query)
         return
       }
       if let match = BuiltInToolsEngine.evaluate(text) {
@@ -421,6 +429,18 @@ final class AlfredCommandCoordinator: ObservableObject {
       }
       return insert
     }
+    if item.id == "pet.market.open" {
+      onOpenPetMarket?()
+      onDismissPanel?()
+      return nil
+    }
+    if item.id.hasPrefix("pet.select.") {
+      let packID = String(item.id.dropFirst("pet.select.".count))
+      onSelectPetPack?(packID)
+      statusBanner = "已切换桌宠：\(item.title)"
+      onDismissPanel?()
+      return nil
+    }
     if item.id == "fs.chooseRoot" {
       chooseFileSearchRoot()
       return nil
@@ -527,6 +547,40 @@ final class AlfredCommandCoordinator: ObservableObject {
     } else {
       statusBanner = "复制失败"
     }
+  }
+
+  private func updatePetCandidates(query: String) {
+    let packs = petCatalogProvider?() ?? []
+    let lowered = query.lowercased()
+    var items: [CommandCandidateItem] = []
+    for pack in packs {
+      if lowered.isEmpty
+        || pack.name.lowercased().contains(lowered)
+        || pack.id.lowercased().contains(lowered)
+        || pack.author.lowercased().contains(lowered)
+      {
+        items.append(
+          CommandCandidateItem(
+            id: "pet.select.\(pack.id)",
+            title: pack.name,
+            subtitle: pack.isActive ? "当前使用中 · 作者：\(pack.author)" : "按 ↩ 切换并启用 · 作者：\(pack.author)",
+            badge: pack.isActive ? "使用中" : "切换",
+            icon: "pawprint.fill"
+          )
+        )
+      }
+    }
+    items.append(
+      CommandCandidateItem(
+        id: "pet.market.open",
+        title: "打开开源桌宠市场（浏览并一键安装）",
+        subtitle: "内置 Awesome Codex Pet (388) 与 Petdex (5,400+)，支持自定义源与 ~/.codex/pets 只读导入",
+        badge: "市场",
+        icon: "globe"
+      )
+    )
+    candidates = items
+    selectedIndex = 0
   }
 
   private func openSettingsByName(_ name: String) {

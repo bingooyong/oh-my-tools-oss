@@ -75,6 +75,10 @@ public enum BuiltInToolsEngine {
         id: "cat.bot", title: "@bot — 问本地/自定义网关助手",
         subtitle: "通过已配置 OpenAI 兼容网关进行只读问答",
         badge: "Bot", icon: "sparkles", insertCommandText: "@bot "),
+      CommandCandidateItem(
+        id: "cat.pet", title: "/pet — 切换桌宠与开源宠物市场",
+        subtitle: "快速切换已安装角色，或打开开源市场浏览 5,800+ 社区宠物",
+        badge: "桌宠", icon: "pawprint.fill", insertCommandText: "/pet "),
     ]
   }
 
