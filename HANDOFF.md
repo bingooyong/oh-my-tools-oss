@@ -1,5 +1,33 @@
 # ToolDock Handoff
 
+## 2026-12-13 - Open-Source Desktop Pet Market (Awesome Codex Pet + Petdex + Custom Taps), Codex v1/v2 Adapter & `/pet` Switcher delivered and installed
+
+- Delivered open-source Desktop Pet extensibility and built-in Pet Marketplace for MacDevPilot using **Pattern 11 (Cross-Family Red-Team Design Audit: Codex GPT, 3 Critical + 9 Medium design gates)** and **Pattern 05 (Cross-Family Read-Only Code Audit: Codex GPT, 2 rounds + final descriptor post-commit closure)** with autonomous First-Principles + JEV decision-making.
+- **Implemented Features & Contracts** (`.trellis/spec/mac-devpilot/native/pet-market.md`):
+  - **Built-in Dual Open-Source Markets + Pluggable HTTPS Taps (`PetMarketCatalog.swift`, `PetMarketController.swift`)**:
+    - **Awesome Codex Pet** (`https://raw.githubusercontent.com/legeling/awesome-codex-pet/main/pets.json`, **388 curated bilingual zh/en pets**, 11 localized categories, lazy ~150 KiB previews via `codexpet.top`).
+    - **Petdex** (`https://assets.petdex.dev/manifests/petdex-v1.json`, **5,477 community pets**, on-demand preview to prevent bulk bandwidth).
+    - **Custom HTTPS Taps** (`PetMarketRegistryStore`, key `devpilot.pet.registries.v1`, fail-closed corrupt recovery): supports Awesome Codex Pet array, Petdex `{ pets: [...] }`, and custom `pets[]` schemas.
+  - **Codex v1 (`8×9`) / v2 (`8×11`) WebP/PNG Transcoder (`CodexPetAdapter.swift`)**: Preflights image headers via `CGImageSourceCopyPropertiesAtIndex` BEFORE pixel allocation (`<= 4096×4096`, `<= 8 MP`, `<= 32 MiB` decoded budget), crops standard 9 rows and downscales `192×208 → 48×52` (`384×468` RGBA PNG + `48×52` `preview.png`), strips all non-rendering chunks via `PetPackValidator.inspectPNG`, maps Codex rows (`running → working`, `review → needsApproval`, `waving → edgePeek & breakWarning`, `jumping → celebrating`, `failed → errorUnhealthy & secretBlocked`), and keeps every output strictly within existing `PetPackValidator` ceilings (`<= 512×512`, cell `<= 64×64`).
+  - **Security & Zero-Network Boundary (`PET-MKT-C1..C3`, `H1..H4`)**:
+    - `DevPilotPetKit` remains 100% zero-network; `PetMarketController` lives isolated in the App layer and makes **0 requests** during startup, disabled state, default Settings tab, or shutdown.
+    - `URLSessionPetMarketFetcher`: ephemeral session (no cookies/credentials/cache, preserves macOS system proxy), HTTPS + host-allowlist + 2-hop redirect validation, streaming byte caps, and fail-closed peer-metrics verification (`verifyPeerMetrics` fails closed on empty metrics, nil direct `remoteAddress`, or private direct IPs).
+    - `PetPackImporter`: descriptor-anchored (`O_DIRECTORY | O_NOFOLLOW`) staging & `renameatx_np(RENAME_EXCL / RENAME_SWAP)`, rejects built-in ID collisions (`devpilot.*`), requires `allowReplace == true` + matching `expectedExistingDigest` (SHA-256 of existing `sprites.png`), verifies `st_dev/st_ino/st_uid` before & after swap (with rollback on race), and validates committed trees directly through the open `committedFD` without path reopen.
+    - Read-only `~/.codex/pets` discovery (`scanLocalCodexPets` / `importLocalCodexPet`) via `openat(..., O_NOFOLLOW)`, rejecting symlinks/hardlinks/traversal and never mutating `~/.codex/` (strict `Q-11`).
+  - **Normalized Display & 3-Tab Settings UI (`PetPanelController.swift`, `PetSpriteLayer.swift`, `PetSettingsView.swift`)**:
+    - `48×52` transcoded packs normalize to `97×104 pt` at `3×` with `.linear` filtering while `<= 32px` pixel packs keep exact integer `104×104 pt` and `.nearest` filtering; unified `stageGeometry` guarantees expanded frame strictly contains collapsed edge-peek sliver across scales `2–4` on both edges.
+    - 3-tab UI inside Settings → 桌宠 (**我的宠物** / **宠物市场** / **来源与导入**) with drag-and-drop `.petpack`/Codex folder import, 24/page pagination, bounded 4-concurrency LRU thumbnail pipeline, and `/pet` Quick Command Workbench integration (`⌥Space` → `/pet` switches installed pets or opens Market).
+- **Cross-Family Audit (`docs/mac-devpilot/desktop-assistant-audit/pet-market-review-01-codex.md`)**: Codex GPT Round 1 found 2 High (`PET-MKT-C1-EMPTY-PEER-METRICS`, `PET-MKT-C3-REPLACE-IDENTITY-TOCTOU`), both fixed and verified in Round 2 (`06c8c56`); Round 2 left 1 Med (`PET-MKT-C3-POSTCOMMIT-PATH-TOCTOU`), resolved via `validateCommittedDescriptor` in `a58e6fd`.
+- **Verification**: `DevPilotPetKit` **17 / 17** tests (`2` suites, `-warnings-as-errors`), `verify-pet-companion.py` **12 / 12** (including 0-TCC static gate), `verify-pet-market.py` **7 / 7** (plus visual PNG inspection of all 3 tabs + live end-to-end download & transcode of `firefly--lingxiaotian` `2.21 MB WebP → 261 KB PNG` and live parse of `388` Awesome Codex Pet + `5,477` Petdex entries), `verify-settings-window.py` (`28` previews, `800pt` intact), `verify-alfred-assistant.py` **12 / 12** all PASS.
+- **Universal Release & Production Install**:
+  - Clean Release from `sourceCommit: a58e6fd6e6df475afe14f37b231276d8d3757ee3` (`sourceDirty: false`):
+    - `Contents/MacOS/MacDevPilot` SHA-256: `bbad39b6f6823d2fe1d0a504cbb409f6ab8b18a5e35cc9fba3fe9f39af459758` (`arm64 + x86_64`)
+    - `Contents/Helpers/DevPilotRunner` SHA-256: `b4d6f70be69abeb711259307641d4ecf278c1942123f508faffc84d3bbee968e` (`arm64 + x86_64`)
+    - Local DMG: `apps/mac-devpilot/build/PetMarketRelease-20261213/MacDevPilot-0.1.1-macos-universal.dmg` (SHA-256 `b9aa5afabf9bafb272eeeebe65d4a702616ef95630ae21c32aa17d3c6123fe40`, `SHA256SUMS.txt` 7/7 OK).
+  - Gracefully quit prior `/Applications/MacDevPilot.app` (PID `70004`), backed up to `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-pet-market-20261213T105044Z.app`, atomically swapped via `renamex_np`, refreshed LaunchServices, verified digests/`codesign`/`smoke.py --bundle-only`, and launched latest `/Applications/MacDevPilot.app` (**PID `13984`**; user preferences untouched).
+
+---
+
 ## 2026-12-13 - Alfred-Style Quick Command Workbench (`⌥Space`), File Search, Micro-Tools, 3-Tier Translation, Workflows & OpenAI Gateway delivered and installed
 
 - Delivered MacDevPilot's unified Spotlight/Alfred-style desktop workbench (tasks `.trellis/tasks/12-12-alfred-file-search/` and `.trellis/tasks/12-12-alfred-workflows-openai-gateway/` marked `completed`) using **Pattern 11 (Cross-Family Expert Adversarial Design: Codex GPT Red Team + Gemini Blue Team → Referee)** and **Pattern 05 (Cross-Family Read-Only Critique: Codex GPT, 2 rounds → APPROVE)**.

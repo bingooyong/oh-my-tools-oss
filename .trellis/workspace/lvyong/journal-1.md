@@ -867,3 +867,26 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 ### Next Steps
 
 - 用户可在任意应用中直接按 **`⌥Space`（Option + 空格）** 呼出快捷工作台，体验 `/find` 文件搜索、`b64`/`pwd`/`=`/`ts`/`uuid`/`hash`/`jwt` 微工具、`tr`/`yd` 翻译、`/wf` 工作流及 `@bot` 助手，或在「设置 → 工作流 / 文件 / 网关」自定义热键、授权目录与接口密钥。
+
+
+---
+
+## Session 25 — 2026-12-13 — 开源桌宠市场（Awesome Codex Pet + Petdex + 自定义源）、Codex v1/v2 转码器与 `/pet` 快捷切换交付安装
+
+### Goal & Patterns
+- 基于第一性原理与 JEV 决策模型，采用 **Pattern 11（Codex GPT 跨家族红队架构预审）** 与 **Pattern 05（Codex GPT 跨家族只读代码审计）**，为 MacDevPilot 桌面宠物构建可扩展的开源市场与多渠道导入体系，打包安装到 `/Applications/MacDevPilot.app` 并合入推送 `origin/main`。
+
+### Key Changes
+- **零联网核心适配层 (`DevPilotPetCore`)**：
+  - `PetMarketCatalog.swift`：内置 **Awesome Codex Pet**（388 个中英双语精选宠物）与 **Petdex**（5,477 个社区宠物）双开源只读市场源，支持自定义 HTTPS Tap 持久化（`devpilot.pet.registries.v1`，损坏 fail-closed）、本地磁盘缓存（`0700`/`0600`）、24 条/页分页检索与纯函数 SSRF/公网 IP 校验策略。
+  - `CodexPetAdapter.swift`：使用 macOS 原生 `ImageIO` 解码前先校验图像头与像素/字节预算防解压缩炸弹，将 Codex v1 (`8×9`) / v2 (`8×11`) `192×208` WebP/PNG 精灵表 4:1 无畸变转码为 `384×468` (`48×52` 单格) + `48×52` 预览 PNG，过 `PetPackValidator.inspectPNG` 彻底剥离非渲染块并自动映射 9 行动作（含行 3 招手 → `edgePeek`）。
+  - `PetPackImporter.swift`：全链路目录句柄防 TOCTOU（`openat(..., O_NOFOLLOW)`、`renameatx_np(RENAME_EXCL/RENAME_SWAP)`、拒绝内置 ID 碰撞、强制替换携带 `expectedExistingDigest`、交换前后 `st_dev/st_ino/st_uid` 复验及 `validateCommittedDescriptor` 提交后句柄直验）+ `~/.codex/pets` 只读扫描导入（严守 `Q-11`）。
+- **归一化渲染与隔离市场 UI (`DevPilotPetUI` + App)**：
+  - `PetPanelController.swift` / `PetSpriteLayer.swift`：经典 `≤32px` 保持整数倍 + `.nearest`，高分转码 `48×52` 归一化至 `97×104 pt @ 3×` + `.linear`，统一 `stageGeometry` 保证左右边缘 Mini 微露严格被展开态包含。
+  - `PetMarketController.swift` / `PetSettingsView.swift`：App 层隔离网络客户端（启动/关闭/默认页 0 出网、代理兼容、空对端指标 fail-closed、4 并发可取消 LRU 缩略图流水线），设置页新增「我的宠物 / 宠物市场 / 来源与导入」三标签与拖放导入。
+  - `BuiltInToolsEngine.swift` / `AlfredCommandCoordinator.swift` / `MacDevPilotApp.swift`：`⌥Space` 工作台新增 `/pet` 快捷切换已装宠物与直达市场入口。
+
+### Verification & Release
+- **跨家族审计**：[pet-market-review-01-codex.md](file:///Users/example/orca/workspaces/oh-my-tools/langouste/docs/mac-devpilot/desktop-assistant-audit/pet-market-review-01-codex.md) Round 1 发现的 2 项 High（空对端指标 fail-open、替换摘要/inode TOCTOU）已在 `06c8c56` 修复并通过 Codex Round 2 复核；Round 2 遗留的 1 项 Med（提交后路径重开校验）已在 `a58e6fd` 通过 `validateCommittedDescriptor` 闭环。
+- **实测与回归**：`DevPilotPetKit` 17/17、`verify-pet-companion.py` 12/12（含 0-TCC 静态门禁）、`verify-pet-market.py` 7/7（含 3 张设置页截图视觉核对）、实网端到端拉取 388 条 Awesome Codex Pet + 5,477 条 Petdex 目录并成功将 `firefly--lingxiaotian` `2.21 MB WebP` 转码为 `261 KB` 纯 PNG、`verify-settings-window.py`（800pt 完整）、`verify-alfred-assistant.py` 12/12 全绿。
+- **Universal Release 与安装**：基于 clean commit `a58e6fd` 构建通用发布包（`MacDevPilot` SHA-256 `bbad39b6f6823d2fe1d0a504cbb409f6ab8b18a5e35cc9fba3fe9f39af459758`，`DevPilotRunner` SHA-256 `b4d6f70be69abeb711259307641d4ecf278c1942123f508faffc84d3bbee968e`，DMG `b9aa5afabf9bafb272eeeebe65d4a702616ef95630ae21c32aa17d3c6123fe40`），回滚备份至 `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-pet-market-20261213T105044Z.app`，原子替换 `/Applications/MacDevPilot.app` 并启动（PID `13984`，现有偏好零改动）。
