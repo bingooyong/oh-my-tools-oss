@@ -30,7 +30,7 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   // MARK: - Published File Search State
   @Published private(set) var rootStates: [RootRuntimeState] = []
-  @Published var fileSearchStatusMessage: String = "尚未授权目录，请在「设置 → 文件」添加目录。"
+  @Published var fileSearchStatusMessage: String = "尚未添加搜索目录，请在「设置 → 文件」添加目录。"
 
   // MARK: - Published Workflow State
   let workflowPresets: [BuiltInWorkflowPreset] = BuiltInWorkflowCatalog.deterministicPresets()
@@ -544,7 +544,7 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   private func restoreSavedRoots() {
     guard !fileSearchStore.requiresRecovery else {
-      fileSearchStatusMessage = "目录授权配置已损坏，已暂停文件搜索（请在设置中重置）。"
+      fileSearchStatusMessage = "搜索范围配置已损坏，已暂停文件搜索（请在设置中重置）。"
       return
     }
     rootStates = []
@@ -573,6 +573,20 @@ final class AlfredCommandCoordinator: ObservableObject {
     updateFileSearchSummaryMessage()
   }
 
+  func openFullDiskAccessSettings() {
+    guard
+      let url = URL(
+        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
+    else { return }
+    guard NSWorkspace.shared.open(url) else {
+      let message = "无法自动打开完全磁盘访问设置，请在系统设置 → 隐私与安全性 → 完全磁盘访问中手动添加 MacDevPilot。"
+      fileSearchStatusMessage = message
+      statusBanner = message
+      return
+    }
+    statusBanner = "已打开完全磁盘访问设置。授权由 macOS 完成，返回后仍需手动添加搜索目录。"
+  }
+
   func chooseFileSearchRoot() {
     guard commandFlags.fileSearchEnabled, !fileSearchStore.requiresRecovery else { return }
     let panel = NSOpenPanel()
@@ -580,8 +594,8 @@ final class AlfredCommandCoordinator: ObservableObject {
     panel.canChooseDirectories = true
     panel.allowsMultipleSelection = false
     panel.canCreateDirectories = false
-    panel.prompt = "授权目录"
-    panel.message = "仅索引所选目录的文件名与元数据，不读取文件内容；系统自动排除 ~/.ssh、.env 等敏感文件。"
+    panel.prompt = "添加搜索目录"
+    panel.message = "仅将所选目录加入应用内搜索范围，索引文件名与元数据，不读取文件内容；系统自动排除 ~/.ssh、.env 等敏感文件。"
     isChoosingFileSearchRoot = true
     defer { isChoosingFileSearchRoot = false }
     guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -611,7 +625,7 @@ final class AlfredCommandCoordinator: ObservableObject {
       startIndexing(rootID: authorized.id, index: index)
       updateFileSearchSummaryMessage()
     } catch {
-      fileSearchStatusMessage = "无法授权该目录（拒绝系统根目录、整个主目录、符号链接或敏感目录）。"
+      fileSearchStatusMessage = "无法添加该目录（拒绝系统根目录、整个主目录、符号链接或敏感目录）。"
       statusBanner = fileSearchStatusMessage
     }
   }
@@ -680,7 +694,7 @@ final class AlfredCommandCoordinator: ObservableObject {
         guard let self, !Task.isCancelled else { return }
         if let i = self.rootStates.firstIndex(where: { $0.id == rootID }) {
           self.rootStates[i].status = .failed
-          self.rootStates[i].message = "索引失败，请重新授权目录"
+          self.rootStates[i].message = "索引失败，请重新选择目录"
         }
         self.updateFileSearchSummaryMessage()
       }
@@ -689,10 +703,10 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   private func updateFileSearchSummaryMessage() {
     if rootStates.isEmpty {
-      fileSearchStatusMessage = "尚未授权目录，点击「添加授权目录」后即可在面板使用 /find 搜索。"
+      fileSearchStatusMessage = "尚未添加搜索目录，点击「添加搜索目录」后即可在面板使用 /find 搜索。"
     } else {
       let total = rootStates.reduce(0) { $0 + $1.entryCount }
-      fileSearchStatusMessage = "已授权 \(rootStates.count) 个目录，内存元数据共 \(total) 项（退出自动清除）。"
+      fileSearchStatusMessage = "已添加 \(rootStates.count) 个搜索目录，内存元数据共 \(total) 项（退出自动清除）。"
     }
   }
 
@@ -707,9 +721,9 @@ final class AlfredCommandCoordinator: ObservableObject {
       candidates = [
         CommandCandidateItem(
           id: "fs.chooseRoot",
-          title: "尚未授权文件搜索目录 — 按 ↩ 选择目录",
-          subtitle: "仅索引所选目录的文件名与元数据（强制排除 ~/.ssh / .env / *.key）",
-          badge: "授权", icon: "folder.badge.plus",
+          title: "尚未添加搜索目录 — 按 ↩ 选择目录",
+          subtitle: "仅搜索应用内允许列表中的目录（强制排除 ~/.ssh / .env / *.key）",
+          badge: "范围", icon: "folder.badge.plus",
           secondaryAction: .openSettings("fileSearch"))
       ]
       selectedIndex = 0
@@ -719,7 +733,7 @@ final class AlfredCommandCoordinator: ObservableObject {
       candidates = [
         CommandCandidateItem(
           id: "fs.invalid", title: "查询路径非法（禁止 .. 越界或 NUL）",
-          subtitle: "请在已授权目录范围内搜索", badge: "受限", icon: "exclamationmark.triangle")
+          subtitle: "请在已添加的搜索目录范围内搜索", badge: "受限", icon: "exclamationmark.triangle")
       ]
       selectedIndex = 0
       return
@@ -764,7 +778,7 @@ final class AlfredCommandCoordinator: ObservableObject {
             CommandCandidateItem(
               id: "fs.empty",
               title: queryText.isEmpty ? "输入文件名、/ 或 ~ 开始查找" : "未找到匹配「\(queryText)」的文件",
-              subtitle: "已搜索 \(rootsSnapshot.count) 个授权目录 · 支持 open / find / *通配",
+              subtitle: "已搜索 \(rootsSnapshot.count) 个应用内目录 · 支持 open / find / *通配",
               badge: "文件", icon: "magnifyingglass",
               secondaryAction: .openSettings("fileSearch"))
           ]
@@ -790,7 +804,7 @@ final class AlfredCommandCoordinator: ObservableObject {
         self.candidates = [
           CommandCandidateItem(
             id: "fs.failed", title: "文件搜索失败",
-            subtitle: "请检查目录授权或重建索引", badge: "文件", icon: "exclamationmark.triangle")
+            subtitle: "请检查搜索目录或重建索引", badge: "文件", icon: "exclamationmark.triangle")
         ]
         self.selectedIndex = 0
       }
@@ -804,7 +818,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     if let i = rootStates.firstIndex(where: { $0.id == id }) {
       rootStates[i].status = .permissionDenied
       rootStates[i].entryCount = 0
-      rootStates[i].message = "目录身份已变化，请重新授权。"
+      rootStates[i].message = "目录身份已变化，请重新选择目录。"
     }
     candidates.removeAll { $0.fileResult?.rootID == id }
     selectedIndex = 0
@@ -816,7 +830,7 @@ final class AlfredCommandCoordinator: ObservableObject {
       candidates.contains(where: { $0.fileResult == result }),
       let index = fileIndexes[result.rootID]
     else {
-      statusBanner = "目录授权已失效，请重新选择目录"
+      statusBanner = "搜索目录已失效，请重新选择目录"
       return
     }
     fileActionTask?.cancel()
