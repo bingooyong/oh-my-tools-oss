@@ -9,8 +9,18 @@ let package = Package(
     .library(name: "DevPilotPetUI", targets: ["DevPilotPetUI"]),
   ],
   targets: [
-    .target(name: "DevPilotPetCore", resources: [.copy("Resources/Pets")]),
-    .target(name: "DevPilotPetUI", dependencies: ["DevPilotPetCore"]),
-    .testTarget(name: "DevPilotPetKitTests", dependencies: ["DevPilotPetCore", "DevPilotPetUI"]),
+    .target(
+      name: "DevPilotPetCore",
+      resources: [.copy("Resources/Pets")]
+    ),
+    .target(
+      name: "DevPilotPetUI",
+      dependencies: ["DevPilotPetCore"]
+    ),
+    .testTarget(
+      name: "DevPilotPetKitTests",
+      dependencies: ["DevPilotPetCore", "DevPilotPetUI"],
+      resources: [.copy("Fixtures")]
+    ),
   ]
 )

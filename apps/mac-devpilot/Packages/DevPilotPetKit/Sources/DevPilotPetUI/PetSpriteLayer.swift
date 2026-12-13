@@ -1,16 +1,84 @@
-import AppKit
-import QuartzCore
-import CoreGraphics
 import DevPilotPetCore
+import Foundation
 import ImageIO
+import QuartzCore
 
+/// Nearest-neighbor Core Animation layer rendering a single pre-decoded spritesheet `CGImage`
+/// via discrete `contentsRect` frame stepping (zero implicit animations, zero per-frame decoding).
 public final class PetSpriteLayer: CALayer {
-  private var image: CGImage?; public private(set) var frameIndex=0
-  public override init() { super.init(); configure() }
-  public override init(layer: Any) { super.init(layer: layer); configure() }
-  public required init?(coder: NSCoder) { super.init(coder: coder); configure() }
-  private func configure() { magnificationFilter = .nearest; minificationFilter = .nearest; contentsGravity = .resizeAspect; drawsAsynchronously = false; actions = ["contentsRect": NSNull(), "contents": NSNull()] }
-  public func load(data: Data) { guard let source=CGImageSourceCreateWithData(data as CFData,nil), let image=CGImageSourceCreateImageAtIndex(source,0,nil) else { return }; self.image=image; contents=image }
-  public func setFrame(_ frame: PetSpriteAtlasFrame) { contentsRect=frame.contentsRect; frameIndex=frame.row * frame.columns + frame.column }
-  public func releaseImage() { image=nil; contents=nil }
+  public private(set) var hasLoadedImage: Bool = false
+  public private(set) var currentFrameIndex: Int = 0
+
+  public override init() {
+    super.init()
+    configurePixelRendering()
+  }
+
+  public override init(layer: Any) {
+    super.init(layer: layer)
+    configurePixelRendering()
+  }
+
+  public required init?(coder: NSCoder) {
+    super.init(coder: coder)
+    configurePixelRendering()
+  }
+
+  private func configurePixelRendering() {
+    magnificationFilter = .nearest
+    minificationFilter = .nearest
+    contentsGravity = .resizeAspect
+    drawsAsynchronously = false
+    isOpaque = false
+    backgroundColor = nil
+    actions = [
+      "contentsRect": NSNull(),
+      "contents": NSNull(),
+      "bounds": NSNull(),
+      "position": NSNull(),
+      "frame": NSNull(),
+    ]
+  }
+
+  @discardableResult
+  public func loadSpritesheet(from fileURL: URL) -> Bool {
+    guard let data = try? Data(contentsOf: fileURL) else { return false }
+    return loadSpritesheet(data: data)
+  }
+
+  @discardableResult
+  public func loadSpritesheet(data: Data) -> Bool {
+    let options: [CFString: Any] = [
+      kCGImageSourceShouldCache: true,
+      kCGImageSourceShouldCacheImmediately: true,
+    ]
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let image = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+    else {
+      releaseImage()
+      return false
+    }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    contents = image
+    hasLoadedImage = true
+    CATransaction.commit()
+    return true
+  }
+
+  public func setFrame(_ atlasFrame: PetSpriteAtlasFrame) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    contentsRect = atlasFrame.contentsRect
+    currentFrameIndex = atlasFrame.row * atlasFrame.columns + atlasFrame.column
+    CATransaction.commit()
+  }
+
+  public func releaseImage() {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    contents = nil
+    hasLoadedImage = false
+    CATransaction.commit()
+  }
 }
