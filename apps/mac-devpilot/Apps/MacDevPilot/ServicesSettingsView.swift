@@ -339,16 +339,19 @@ struct ServicesSettingsView: View {
   @ObservedObject var catalog: ServiceCatalogModel
   @StateObject private var editor: ServicesSettingsEditor
   let stopOwner: UUID
+  let confirmationStore: ConfirmationArbiterStore?
   @State private var showingDelete = false
   @State private var showingDiscard = false
   @State private var showingTrust = false
   @State private var trustTarget: (serviceID: String, revision: String)?
 
   init(
-    catalog: ServiceCatalogModel, editor: ServicesSettingsEditor? = nil, stopOwner: UUID = UUID()
+    catalog: ServiceCatalogModel, editor: ServicesSettingsEditor? = nil, stopOwner: UUID = UUID(),
+    confirmationStore: ConfirmationArbiterStore? = nil
   ) {
     self.catalog = catalog
     self.stopOwner = stopOwner
+    self.confirmationStore = confirmationStore
     _editor = StateObject(wrappedValue: editor ?? ServicesSettingsEditor(catalog: catalog))
   }
 
@@ -369,9 +372,9 @@ struct ServicesSettingsView: View {
           .accessibilityIdentifier("devpilot.services.feedback")
       }
     }
-    .disabled(ownsStopConfirmation)
-    .allowsHitTesting(!ownsStopConfirmation)
-    .accessibilityHidden(ownsStopConfirmation)
+    .disabled(ownsStopConfirmation || hasOtherConfirmation)
+    .allowsHitTesting(!ownsStopConfirmation && !hasOtherConfirmation)
+    .accessibilityHidden(ownsStopConfirmation || hasOtherConfirmation)
     .overlay {
       if ownsStopConfirmation, let proposal = catalog.pendingStop {
         ServiceStopConfirmationOverlay(
@@ -382,7 +385,6 @@ struct ServicesSettingsView: View {
       }
     }
     .onChange(of: editor.selectedID) { _, _ in catalog.cancelStop(owner: stopOwner) }
-    .onDisappear { catalog.cancelStop(owner: stopOwner) }
     .onChange(of: catalog.revision) { editor.synchronize() }
     .onChange(of: catalog.services) { editor.synchronize() }
     .onAppear { editor.synchronize() }
@@ -416,6 +418,11 @@ struct ServicesSettingsView: View {
 
   private var ownsStopConfirmation: Bool {
     catalog.stopConfirmationOwner == stopOwner && catalog.pendingStop != nil
+  }
+
+  private var hasOtherConfirmation: Bool {
+    guard let active = confirmationStore?.activeProposal else { return false }
+    return !ownsStopConfirmation || active.owner != "service"
   }
 
   private var sidebar: some View {
