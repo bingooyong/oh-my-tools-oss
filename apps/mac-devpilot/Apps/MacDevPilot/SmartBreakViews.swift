@@ -35,6 +35,7 @@ struct SmartBreakSettingsView: View {
   @State private var bundleIdentifier = ""
   @State private var applicationScope = SmartBreakApplicationScope.frontmost
   @State private var confirmReset = false
+  @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
   init(controller: SmartBreakController, isVisible: Bool) {
     self.controller = controller
@@ -131,6 +132,29 @@ struct SmartBreakSettingsView: View {
 
   private var presentation: some View {
     section("休息界面", symbol: "rectangle.inset.filled") {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("界面主题")
+          .font(.system(size: 12, weight: .medium))
+          .foregroundStyle(.secondary)
+        LazyVGrid(
+          columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+          spacing: 10
+        ) {
+          ForEach(SmartBreakOverlayTheme.allCases, id: \.self) { theme in
+            themeCard(for: theme)
+          }
+        }
+        Toggle("启用界面柔和动效", isOn: setting(\.ambientAnimationEnabled))
+          .accessibilityIdentifier("devpilot.smartBreak.ambientAnimation")
+        Text("主题同时应用于定时休息与前台屏保。关闭动效或开启系统「减弱动态效果」时将呈现静态护眼画面。")
+          .font(.caption).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        if accessibilityReduceMotion {
+          Label("当前系统已开启「减弱动态效果」，休息界面将以静态护眼画面呈现。", systemImage: "figure.walk.motion")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+      }
+      Divider()
       Toggle("显示休息倒计时", isOn: setting(\.showCountdown))
         .accessibilityIdentifier("devpilot.smartBreak.countdown")
       Toggle("休息结束时播放提示音", isOn: setting(\.playCompletionSound))
@@ -145,6 +169,74 @@ struct SmartBreakSettingsView: View {
       Text("镜像投屏时始终暂停；扩展显示器与投屏分别判断。")
         .font(.caption).foregroundStyle(.secondary)
     }
+  }
+
+  private func themeCard(for theme: SmartBreakOverlayTheme) -> some View {
+    let selected = controller.settings.overlayTheme == theme
+    return Button {
+      var next = controller.settings
+      next.overlayTheme = theme
+      controller.save(next)
+    } label: {
+      ZStack(alignment: .bottomLeading) {
+        // Strictly static thumbnail (zero TimelineView, zero timers while Settings is retained).
+        SmartBreakAmbientCanvas(
+          theme: theme,
+          isManualScreensaver: false,
+          elapsed: theme.previewTime,
+          progress: 0.45,
+          reducedMotion: true
+        )
+        VStack(spacing: 4) {
+          Text("02:35")
+            .font(.system(size: 13, weight: .ultraLight, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.88))
+          Capsule()
+            .fill(theme.accentColor.opacity(0.75))
+            .frame(width: 36, height: 2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .offset(y: -12)
+
+        LinearGradient(
+          colors: [.clear, .black.opacity(0.72)],
+          startPoint: .top,
+          endPoint: .bottom
+        )
+        .frame(height: 44)
+
+        VStack(alignment: .leading, spacing: 1) {
+          Text(theme.displayName)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+          Text(theme.subtitle)
+            .font(.system(size: 10))
+            .foregroundStyle(.white.opacity(0.76))
+            .lineLimit(1)
+        }
+        .padding(.horizontal, 9)
+        .padding(.bottom, 7)
+
+        if selected {
+          Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.teal)
+            .background(Circle().fill(.black.opacity(0.55)))
+            .padding(7)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        }
+      }
+      .frame(height: 92)
+      .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+      .overlay(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .strokeBorder(selected ? Color.teal : Color.secondary.opacity(0.28), lineWidth: selected ? 1.5 : 1)
+      )
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("devpilot.smartBreak.theme.\(theme.rawValue)")
+    .accessibilityLabel("\(theme.displayName)，\(theme.subtitle)\(selected ? "，已选中" : "")")
   }
 
   private var smartPause: some View {

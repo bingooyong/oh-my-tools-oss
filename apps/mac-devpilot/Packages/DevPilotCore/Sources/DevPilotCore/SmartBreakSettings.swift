@@ -4,6 +4,41 @@ public enum SmartBreakDisplayStrategy: String, Codable, CaseIterable, Sendable {
   case primary, all
 }
 
+public enum SmartBreakOverlayTheme: String, Codable, CaseIterable, Equatable, Sendable {
+  case breathingHalo
+  case auroraDrift
+  case quietStarfield
+  case zenRipples
+
+  public var displayName: String {
+    switch self {
+    case .breathingHalo: "呼吸光环"
+    case .auroraDrift: "极光流光"
+    case .quietStarfield: "静谧星空"
+    case .zenRipples: "禅意水波"
+    }
+  }
+
+  public var subtitle: String {
+    switch self {
+    case .breathingHalo: "4-7-8 节律光环，舒缓眼部与呼吸"
+    case .auroraDrift: "低蓝光夜幕中缓慢流动的极光丝带"
+    case .quietStarfield: "深空星尘与暖色流萤极缓视差漂移"
+    case .zenRipples: "深岩水面缓散同心涟漪，纯粹安静"
+    }
+  }
+
+  /// Canonical deterministic time offset used for static thumbnails and reduced-motion snapshots.
+  public var previewTime: TimeInterval {
+    switch self {
+    case .breathingHalo: 3.2
+    case .auroraDrift: 7.5
+    case .quietStarfield: 11.0
+    case .zenRipples: 4.0
+    }
+  }
+}
+
 public enum SmartBreakApplicationScope: String, Codable, CaseIterable, Sendable {
   case frontmost, running
 }
@@ -125,6 +160,8 @@ public struct SmartBreakSettings: Codable, Equatable, Sendable {
   public var shortcutEnabled = true
   public var shortcut = SmartBreakShortcut.defaultToggle
   public var screensaverCoversAllDisplays = true
+  public var overlayTheme: SmartBreakOverlayTheme = .breathingHalo
+  public var ambientAnimationEnabled = true
   public var v2DefaultsApplied = true
 
   public init() {}
@@ -166,7 +203,8 @@ public struct SmartBreakSettings: Codable, Equatable, Sendable {
     case playCompletionSound, forceBreakMode, allowEarlyFinish, suppressDuringCameraUse
     case suppressDuringFullScreen, suppressWhenExternalDisplayConnected, pauseWhenIdle
     case idleThresholdSeconds, resumeGraceSeconds, displayStrategy, applicationRules
-    case shortcutEnabled, shortcut, screensaverCoversAllDisplays, v2DefaultsApplied
+    case shortcutEnabled, shortcut, screensaverCoversAllDisplays
+    case overlayTheme, ambientAnimationEnabled, v2DefaultsApplied
   }
 
   public init(from decoder: Decoder) throws {
@@ -215,6 +253,12 @@ public struct SmartBreakSettings: Codable, Equatable, Sendable {
     screensaverCoversAllDisplays =
       try c.decodeIfPresent(Bool.self, forKey: .screensaverCoversAllDisplays)
       ?? screensaverCoversAllDisplays
+    overlayTheme =
+      try c.decodeIfPresent(SmartBreakOverlayTheme.self, forKey: .overlayTheme)
+      ?? overlayTheme
+    ambientAnimationEnabled =
+      try c.decodeIfPresent(Bool.self, forKey: .ambientAnimationEnabled)
+      ?? ambientAnimationEnabled
     v2DefaultsApplied = true
     try validate()
   }
