@@ -473,4 +473,56 @@ struct PetKitCoreTests {
     #expect(!coordinator.isAnimationTaskRunning)
     #expect(!coordinator.isRadarWatcherRunning)
   }
+
+  @Test func criticRegressionsPNGCRCMuteLatchOSCAndTotals() throws {
+    // PET-001: reject corrupted CRC, missing IDAT, and unknown critical chunks.
+    let builtIn = try #require(BuiltInPetPacks.load().first)
+    var badCRC = try Data(contentsOf: builtIn.spritesheetURL)
+    badCRC[badCRC.count - 1] ^= 0xFF
+    #expect(throws: PetPackValidationError.malformedPNG) {
+      _ = try PetPackValidator.inspectPNG(badCRC)
+    }
+
+    // Synthetic signature + IHDR + unknown critical ABCD + IEND (no IDAT).
+    var noIDAT = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    func appendChunk(_ type: String, _ payload: [UInt8]) {
+      var len = UInt32(payload.count).bigEndian
+      noIDAT.append(Data(bytes: &len, count: 4))
+      let tBytes = Array(type.utf8)
+      var crcBuf = Data(tBytes)
+      crcBuf.append(contentsOf: payload)
+      noIDAT.append(contentsOf: tBytes)
+      noIDAT.append(contentsOf: payload)
+      var c = crc32(crcBuf).bigEndian
+      noIDAT.append(Data(bytes: &c, count: 4))
+    }
+    appendChunk("IHDR", [0, 0, 0, 8, 0, 0, 0, 8, 8, 6, 0, 0, 0])
+    appendChunk("ABCD", [1, 2, 3])
+    appendChunk("IEND", [])
+    #expect(throws: PetPackValidationError.malformedPNG) {
+      _ = try PetPackValidator.inspectPNG(noIDAT)
+    }
+
+    // PET-005: preferences.muted is single source of truth (no sticky OR-latch).
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    var s = PetState(phase: .idle, now: t0, isMuted: true)
+    s = PetReducer.reduce(
+      state: s, signal: .tick(now: t0.addingTimeInterval(1)), at: t0.addingTimeInterval(1),
+      preferences: PetPreferences(enabled: true, muted: false))
+    #expect(s.isMuted == false)
+
+    // PET-008: OSC escape sequences and zero-width format characters are stripped.
+    let oscInput = "\u{1B}]0;EvilTitle\u{07}Pip\u{200B}\u{2060}\u{FEFF}Clean"
+    #expect(PetBubbleCatalog.sanitizeDisplayLabel(oscInput) == "PipClean")
+
+    // PET-009: negative or oversized totals are rejected fail-closed.
+    let negTotals = Data(
+      #"{"schemaVersion":1,"updatedAtUnix":1800000000,"ttlSeconds":60,"agents":[],"totals":{"working":-1,"waitingOnHuman":0,"succeeded":0,"failed":0}}"#
+        .utf8)
+    #expect(PetRadarSnapshot.decodeValidated(data: negTotals, now: t0) == nil)
+    let hugeTotals = Data(
+      #"{"schemaVersion":1,"updatedAtUnix":1800000000,"ttlSeconds":60,"agents":[],"totals":{"working":5000,"waitingOnHuman":0,"succeeded":0,"failed":0}}"#
+        .utf8)
+    #expect(PetRadarSnapshot.decodeValidated(data: hugeTotals, now: t0) == nil)
+  }
 }

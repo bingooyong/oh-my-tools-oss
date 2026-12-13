@@ -176,7 +176,9 @@ public enum PetBubbleCatalog {
       if v < 0x20 || (0x7F...0x9F).contains(v)
         || (0x202A...0x202E).contains(v)
         || (0x2066...0x2069).contains(v)
+        || v == 0x200B || v == 0x200C || v == 0x200D
         || v == 0x200E || v == 0x200F || v == 0x061C
+        || v == 0x2060 || v == 0xFEFF
       {
         continue
       }
@@ -194,7 +196,10 @@ public enum PetBubbleCatalog {
       let ch = text[index]
       if ch == "\u{1B}" {
         let next = text.index(after: index)
-        if next < text.endIndex, text[next] == "[" {
+        guard next < text.endIndex else { break }
+        let introducer = text[next]
+        if introducer == "[" {
+          // CSI sequence: ESC [ ... final byte 0x40..0x7E
           var cursor = text.index(after: next)
           while cursor < text.endIndex {
             let scalar = text[cursor].unicodeScalars.first?.value ?? 0
@@ -203,8 +208,22 @@ public enum PetBubbleCatalog {
           }
           index = cursor
           continue
+        } else if introducer == "]" || introducer == "P" || introducer == "^" || introducer == "_" {
+          // OSC / DCS / PM / APC string terminated by BEL (0x07) or ST (ESC \)
+          var cursor = text.index(after: next)
+          while cursor < text.endIndex {
+            let current = text[cursor]
+            cursor = text.index(after: cursor)
+            if current == "\u{07}" { break }
+            if current == "\u{1B}", cursor < text.endIndex, text[cursor] == "\\" {
+              cursor = text.index(after: cursor)
+              break
+            }
+          }
+          index = cursor
+          continue
         }
-        index = next
+        index = text.index(after: next)
         continue
       }
       output.append(ch)

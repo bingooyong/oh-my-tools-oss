@@ -19,7 +19,8 @@ public enum PetReducer {
   ) -> PetState {
     let now = rawNow.timeIntervalSinceReferenceDate.isFinite ? rawNow : state.phaseSince
     var next = state
-    next.isMuted = preferences.muted || state.isMuted
+    // Preferences is the single source of truth for mute state (no sticky OR-latch).
+    next.isMuted = preferences.muted
 
     // Clock-jump guard: reset transient deadlines on backwards or multi-hour leaps.
     let phaseDelta = now.timeIntervalSince(next.phaseSince)
