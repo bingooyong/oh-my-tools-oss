@@ -11,6 +11,9 @@ struct ServiceMenuView: View {
   let onOpenClipboard: (@MainActor () -> Void)?
   let ports: PortsViewModel?
   let smartBreak: SmartBreakController?
+  /// Optional compact desktop-pet bar rendered right above the footer.
+  /// `nil` keeps the menu exactly as it was before the pet integration.
+  let petQuickBar: (() -> AnyView)?
   @StateObject private var browser: ServiceBrowserController
   @State private var isMenuVisible = false
   @State private var stopOwner = UUID()
@@ -21,7 +24,8 @@ struct ServiceMenuView: View {
     model: ServiceCatalogModel, onOpenSettings: @escaping @MainActor () -> Void,
     ports: PortsViewModel? = nil, smartBreak: SmartBreakController? = nil,
     onConfigureService: (@MainActor (String) -> Void)? = nil,
-    browser: ServiceBrowserController? = nil, onOpenClipboard: (@MainActor () -> Void)? = nil
+    browser: ServiceBrowserController? = nil, onOpenClipboard: (@MainActor () -> Void)? = nil,
+    petQuickBar: (() -> AnyView)? = nil
   ) {
     self.model = model
     self.onOpenSettings = onOpenSettings
@@ -29,6 +33,7 @@ struct ServiceMenuView: View {
     self.ports = ports
     self.smartBreak = smartBreak
     self.onOpenClipboard = onOpenClipboard
+    self.petQuickBar = petQuickBar
     _browser = StateObject(wrappedValue: browser ?? ServiceBrowserController())
   }
 
@@ -54,6 +59,7 @@ struct ServiceMenuView: View {
       } else {
         servicesContent
       }
+      petQuickBarRow
       footer
     }
     .disabled(hasConfirmation).allowsHitTesting(!hasConfirmation)
@@ -285,6 +291,18 @@ struct ServiceMenuView: View {
     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.service.\(service.id)")
+  }
+
+  /// Compact desktop-pet bar. Only rendered when the host injects a builder, so an
+  /// isolated menu harness keeps exactly the original layout.
+  @ViewBuilder
+  private var petQuickBarRow: some View {
+    if let petQuickBar {
+      Divider()
+      petQuickBar()
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
   }
 
   private var footer: some View {
