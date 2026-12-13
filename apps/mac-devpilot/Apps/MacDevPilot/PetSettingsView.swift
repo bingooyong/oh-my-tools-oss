@@ -246,7 +246,7 @@ struct PetSettingsView: View {
       Toggle("边缘微露 Mini 模式", isOn: preferenceBinding(\.miniEdgePeek))
         .toggleStyle(.switch)
         .accessibilityIdentifier("devpilot.settings.pet.miniEdgePeek")
-      Toggle("待机点击穿透", isOn: preferenceBinding(\.clickThroughWhenIdle))
+      Toggle("待机点击穿透（开启后待机态不可拖拽）", isOn: preferenceBinding(\.clickThroughWhenIdle))
         .toggleStyle(.switch)
         .accessibilityIdentifier("devpilot.settings.pet.clickThrough")
       Toggle("全屏自动隐藏", isOn: preferenceBinding(\.hideInFullscreen))

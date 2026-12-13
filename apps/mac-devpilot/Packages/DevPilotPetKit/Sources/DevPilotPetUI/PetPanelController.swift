@@ -70,7 +70,11 @@ public final class PetStageView: NSView {
   private func setupLayers() {
     wantsLayer = true
     guard let root = layer else { return }
-    root.backgroundColor = NSColor.clear.cgColor
+    // Subtle 1% alpha hit backing ensures macOS WindowServer reliably delivers click/drag
+    // events anywhere inside the pet frame (not just on opaque pixels between ears/limbs)
+    // while remaining visually imperceptible.
+    root.backgroundColor = NSColor(white: 0.5, alpha: 0.01).cgColor
+    root.cornerRadius = 16
     root.isOpaque = false
     root.masksToBounds = false
 
@@ -191,47 +195,86 @@ public final class PetStageView: NSView {
     }
   }
 
+  public override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+    true
+  }
+
+  public override var mouseDownCanMoveWindow: Bool {
+    false
+  }
+
   public override func mouseDown(with event: NSEvent) {
     guard let window else { return }
     cancelPendingHoverExit()
-    dragStartScreenPoint = NSEvent.mouseLocation
-    dragStartWindowOrigin = window.frame.origin
+    let startScreenPoint = NSEvent.mouseLocation
+    let startWindowOrigin = window.frame.origin
+    dragStartScreenPoint = startScreenPoint
+    dragStartWindowOrigin = startWindowOrigin
     didMoveDuringDrag = false
     onDragStateChanged?(true)
-  }
 
-  public override func mouseDragged(with event: NSEvent) {
-    guard let window, let startPoint = dragStartScreenPoint, let startOrigin = dragStartWindowOrigin
-    else { return }
-    let current = NSEvent.mouseLocation
-    let dx = current.x - startPoint.x
-    let dy = current.y - startPoint.y
-    if hypot(dx, dy) >= 4 {
-      didMoveDuringDrag = true
-    }
-    guard didMoveDuringDrag else { return }
-    let proposed = NSPoint(x: startOrigin.x + dx, y: startOrigin.y + dy)
-    window.setFrameOrigin(proposed)
-  }
+    var pushedClosedHand = false
+    var trackingEnded = false
 
-  public override func mouseUp(with event: NSEvent) {
-    defer {
-      dragStartScreenPoint = nil
-      dragStartWindowOrigin = nil
-      didMoveDuringDrag = false
-      onDragStateChanged?(false)
+    // Synchronous AppKit event-tracking loop guarantees smooth dragging across monitors and
+    // on the first press even while MacDevPilot is an inactive LSUIElement menu-bar app.
+    window.trackEvents(
+      matching: [.leftMouseDragged, .leftMouseUp],
+      timeout: NSEvent.foreverDuration,
+      mode: .eventTracking
+    ) { [weak self] nextEvent, stop in
+      guard let self, let nextEvent else {
+        stop.pointee = true
+        return
+      }
+      switch nextEvent.type {
+      case .leftMouseDragged:
+        let current = NSEvent.mouseLocation
+        let dx = current.x - startScreenPoint.x
+        let dy = current.y - startScreenPoint.y
+        if !self.didMoveDuringDrag && hypot(dx, dy) >= 4 {
+          self.didMoveDuringDrag = true
+          NSCursor.closedHand.push()
+          pushedClosedHand = true
+        }
+        if self.didMoveDuringDrag {
+          let proposed = NSPoint(x: startWindowOrigin.x + dx, y: startWindowOrigin.y + dy)
+          window.setFrameOrigin(proposed)
+        }
+      case .leftMouseUp:
+        trackingEnded = true
+        stop.pointee = true
+      default:
+        break
+      }
     }
-    guard let window else { return }
-    if didMoveDuringDrag {
-      let screen = window.screen ?? NSScreen.main
-      let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-      let snapped = PetPanelController.snapOrigin(
+
+    let moved = didMoveDuringDrag
+    didMoveDuringDrag = false
+    dragStartScreenPoint = nil
+    dragStartWindowOrigin = nil
+    if pushedClosedHand {
+      NSCursor.pop()
+    }
+    // Clear drag state BEFORE invoking onDragFinished so panel.apply() reconciles final origin.
+    onDragStateChanged?(false)
+
+    guard trackingEnded || moved else { return }
+    if moved {
+      let cursor = NSEvent.mouseLocation
+      let targetScreen =
+        NSScreen.screens.first(where: { $0.frame.contains(cursor) })
+        ?? window.screen
+        ?? NSScreen.main
+      let visible = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+      let dropped = PetPanelController.dropOrigin(
         window.frame.origin,
         panelSize: window.frame.size,
-        in: visible
+        in: visible,
+        miniEdgePeek: isMiniEdgePeekForMenu
       )
-      window.setFrameOrigin(snapped.origin)
-      actions.onDragFinished(snapped.corner, PetPoint(x: snapped.origin.x, y: snapped.origin.y))
+      window.setFrameOrigin(dropped.origin)
+      actions.onDragFinished(dropped.corner, PetPoint(x: dropped.origin.x, y: dropped.origin.y))
     } else {
       actions.onTap()
     }
@@ -425,6 +468,7 @@ public final class PetPanelController: NSPanel {
       preferences.clickThroughWhenIdle
       && (state.phase == .idle || state.phase == .sleeping)
       && !isDragging
+      && !isHovered
       && !preferences.miniEdgePeek
     setClickThrough(shouldClickThrough)
 
@@ -509,7 +553,19 @@ public final class PetPanelController: NSPanel {
   }
 
   public func reposition(animated: Bool) {
-    let targetScreen = screen ?? NSScreen.main
+    let targetScreen: NSScreen?
+    if let custom = currentPreferences.customOrigin {
+      let center = NSPoint(
+        x: CGFloat(custom.x) + frame.width / 2,
+        y: CGFloat(custom.y) + frame.height / 2
+      )
+      targetScreen =
+        NSScreen.screens.first(where: { $0.visibleFrame.contains(center) })
+        ?? screen
+        ?? NSScreen.main
+    } else {
+      targetScreen = screen ?? NSScreen.main
+    }
     let visible = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
     let finalOrigin = Self.originForState(
       preferences: currentPreferences,
@@ -561,20 +617,21 @@ public final class PetPanelController: NSPanel {
     return finalOrigin
   }
 
+  public static let minimumEdgeInset: CGFloat = 8
+  public static let magneticSnapThreshold: CGFloat = 20
+
   public static func resolvedOrigin(
     preferences: PetPreferences,
     panelSize: NSSize,
     in visible: NSRect
   ) -> NSPoint {
     if let custom = preferences.customOrigin {
-      let clampedX = min(
-        max(visible.minX + screenMargin, CGFloat(custom.x)),
-        max(visible.minX + screenMargin, visible.maxX - panelSize.width - screenMargin)
-      )
-      let clampedY = min(
-        max(visible.minY + screenMargin, CGFloat(custom.y)),
-        max(visible.minY + screenMargin, visible.maxY - panelSize.height - screenMargin)
-      )
+      let minX = visible.minX + minimumEdgeInset
+      let maxX = max(minX, visible.maxX - panelSize.width - minimumEdgeInset)
+      let minY = visible.minY + minimumEdgeInset
+      let maxY = max(minY, visible.maxY - panelSize.height - minimumEdgeInset)
+      let clampedX = min(max(minX, CGFloat(custom.x)), maxX)
+      let clampedY = min(max(minY, CGFloat(custom.y)), maxY)
       return NSPoint(x: clampedX, y: clampedY)
     }
     let x =
@@ -586,6 +643,50 @@ public final class PetPanelController: NSPanel {
       ? visible.maxY - panelSize.height - screenMargin
       : visible.minY + screenMargin
     return NSPoint(x: x, y: y)
+  }
+
+  /// Resolves the resting origin after a user drag.
+  /// - Normal mode: keeps the pet anywhere the user dropped it inside `visible`, with gentle
+  ///   magnetic edge alignment when dropped near the left/right margins.
+  /// - Mini edge-peek mode: docks flush to the nearest left/right edge at the dragged Y height.
+  public static func dropOrigin(
+    _ origin: NSPoint,
+    panelSize: NSSize,
+    in visible: NSRect,
+    miniEdgePeek: Bool
+  ) -> (corner: PetAnchorCorner, origin: NSPoint) {
+    let centerX = origin.x + panelSize.width / 2
+    let centerY = origin.y + panelSize.height / 2
+    let isRight = centerX >= visible.midX
+    let isTop = centerY >= visible.midY
+    let corner: PetAnchorCorner
+    switch (isRight, isTop) {
+    case (true, false): corner = .bottomRight
+    case (false, false): corner = .bottomLeft
+    case (true, true): corner = .topRight
+    case (false, true): corner = .topLeft
+    }
+
+    let minY = visible.minY + minimumEdgeInset
+    let maxY = max(minY, visible.maxY - panelSize.height - minimumEdgeInset)
+    let clampedY = min(max(minY, origin.y), maxY)
+
+    if miniEdgePeek {
+      let edgeX = isRight ? visible.maxX - panelSize.width : visible.minX
+      return (corner, NSPoint(x: edgeX, y: clampedY))
+    }
+
+    let minX = visible.minX + minimumEdgeInset
+    let maxX = max(minX, visible.maxX - panelSize.width - minimumEdgeInset)
+    var droppedX = min(max(minX, origin.x), maxX)
+    let leftSnap = visible.minX + screenMargin
+    let rightSnap = max(minX, visible.maxX - panelSize.width - screenMargin)
+    if abs(droppedX - leftSnap) <= magneticSnapThreshold {
+      droppedX = leftSnap
+    } else if abs(droppedX - rightSnap) <= magneticSnapThreshold {
+      droppedX = rightSnap
+    }
+    return (corner, NSPoint(x: droppedX, y: clampedY))
   }
 
   public static func snapOrigin(
