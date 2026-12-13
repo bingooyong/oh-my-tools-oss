@@ -17,17 +17,17 @@ struct FileSearchSettingsView: View {
         )
         .accessibilityIdentifier("devpilot.fileSearch.enabled")
         HStack {
-          Label("授权搜索目录", systemImage: "doc.text.magnifyingglass")
+          Label("搜索范围（应用内允许列表）", systemImage: "doc.text.magnifyingglass")
             .font(.system(size: 13, weight: .semibold))
           Spacer()
-          Button("添加授权目录") { coordinator.chooseFileSearchRoot() }
+          Button("添加搜索目录") { coordinator.chooseFileSearchRoot() }
             .disabled(
               !coordinator.commandFlags.fileSearchEnabled
                 || coordinator.fileSearchStore.requiresRecovery
             )
             .accessibilityIdentifier("devpilot.fileSearch.addRoot")
         }
-        Text("仅索引你明确选择目录的文件名与元数据，不读取文件内容、不落盘索引、退出 App 自动清空。")
+        Text("当前使用应用内的内存元数据索引，只搜索你明确添加的目录，不读取文件内容、不落盘索引，退出 App 后自动清空。Spotlight 尚未接入。")
           .font(.caption).foregroundStyle(.secondary)
         Text(
           verbatim:
@@ -37,9 +37,20 @@ struct FileSearchSettingsView: View {
         Text(coordinator.fileSearchStatusMessage)
           .font(.caption).foregroundStyle(.blue)
 
+        VStack(alignment: .leading, spacing: 6) {
+          Label("系统权限", systemImage: "lock.shield")
+            .font(.caption.weight(.semibold))
+          Text("完全磁盘访问由 macOS 控制，应用不能自行授予。打开系统设置不会自动扩大搜索范围，也不会关闭敏感路径排除。")
+            .font(.caption2).foregroundStyle(.secondary)
+          Button("打开“完全磁盘访问”设置") { coordinator.openFullDiskAccessSettings() }
+            .font(.caption)
+            .accessibilityIdentifier("devpilot.fileSearch.openFullDiskAccessSettings")
+        }
+        .padding(.top, 2)
+
         if coordinator.fileSearchStore.requiresRecovery {
           HStack {
-            Text("目录授权配置损坏，已进入安全只读状态。")
+            Text("搜索范围配置损坏，已进入安全只读状态。")
               .font(.caption).foregroundStyle(.orange)
             Spacer()
             Button("重置目录配置") { coordinator.fileSearchStore.resetCorruptStorage() }
@@ -53,8 +64,8 @@ struct FileSearchSettingsView: View {
       if coordinator.rootStates.isEmpty {
         VStack(spacing: 8) {
           Image(systemName: "folder.badge.plus").font(.title2).foregroundStyle(.secondary)
-          Text("暂未授权任何目录").font(.subheadline)
-          Text("点击右上角「添加授权目录」后，即可在命令面板输入 `/find ` 快速查找文件。")
+          Text("暂未添加搜索目录").font(.subheadline)
+          Text("点击右上角「添加搜索目录」后，即可在命令面板输入 `/find ` 快速查找文件。")
             .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
