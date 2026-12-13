@@ -191,7 +191,7 @@ public enum PetReducer {
 
     if totalApprovals > 0 {
       desiredPhase = .needsApproval
-      badgeCount = totalApprovals
+      badgeCount = totalApprovals + totalErrors
       if radarWaiting > 0 {
         navTarget = .externalAgent
       } else if next.portPendingConfirmationCount > 0 {
@@ -199,20 +199,27 @@ public enum PetReducer {
       } else {
         navTarget = .services
       }
-      bubbleCandidate = PetBubbleCatalog.needsApproval(count: totalApprovals, target: navTarget)
+      bubbleCandidate = PetBubbleCatalog.needsApproval(
+        count: totalApprovals,
+        errorCount: totalErrors,
+        target: navTarget
+      )
     } else if totalErrors > 0 {
       desiredPhase = .errorUnhealthy
       badgeCount = totalErrors
       if next.serviceUnhealthyCount > 0 {
         navTarget = .services
-        bubbleCandidate = PetBubbleCatalog.serviceUnhealthy(count: next.serviceUnhealthyCount)
       } else if next.portConflictCount > 0 {
         navTarget = .ports
-        bubbleCandidate = PetBubbleCatalog.portConflict(count: next.portConflictCount)
       } else {
         navTarget = .externalAgent
-        bubbleCandidate = PetBubbleCatalog.agentFailed(count: radarFailed)
       }
+      bubbleCandidate = PetBubbleCatalog.combinedErrors(
+        serviceCount: next.serviceUnhealthyCount,
+        portCount: next.portConflictCount,
+        agentCount: radarFailed,
+        target: navTarget
+      )
     } else if next.secretActiveUntil != nil, let ruleID = next.lastBlockedRuleID {
       desiredPhase = .secretBlocked
       badgeCount = next.blockedCountInWindow

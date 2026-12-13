@@ -97,22 +97,64 @@ public enum PetBubbleCatalog {
 
   public static func needsApproval(
     count: Int,
+    errorCount: Int = 0,
     target: PetNavigationTarget = .services
   ) -> PetBubbleContent {
     let safeCount = max(1, count)
+    let safeErrors = max(0, errorCount)
     let hint: String
     switch target {
     case .externalAgent: hint = "单击切换到 Orca 查看"
     case .ports: hint = "单击前往端口面板核验"
     default: hint = "单击前往面板核验"
     }
+    let text =
+      safeErrors > 0
+      ? "有 \(safeCount) 项待确认 · \(safeErrors) 项异常（请在面板核验）"
+      : "有 \(safeCount) 项操作待确认（请在面板核验）"
     return PetBubbleContent(
       tag: "待确认",
-      text: "有 \(safeCount) 项操作待确认（请在面板核验）",
+      text: text,
       navigationHint: hint,
       target: target,
       severity: .warning,
       autoShow: true
+    )
+  }
+
+  public static func combinedErrors(
+    serviceCount: Int,
+    portCount: Int,
+    agentCount: Int,
+    target: PetNavigationTarget
+  ) -> PetBubbleContent {
+    let safeService = max(0, serviceCount)
+    let safePort = max(0, portCount)
+    let safeAgent = max(0, agentCount)
+    let nonZeroKinds = (safeService > 0 ? 1 : 0) + (safePort > 0 ? 1 : 0) + (safeAgent > 0 ? 1 : 0)
+    if nonZeroKinds <= 1 {
+      if safeService > 0 { return serviceUnhealthy(count: safeService) }
+      if safePort > 0 { return portConflict(count: safePort) }
+      return agentFailed(count: max(1, safeAgent))
+    }
+    var parts: [String] = []
+    if safeService > 0 { parts.append("\(safeService) 个服务异常") }
+    if safePort > 0 { parts.append("\(safePort) 个端口冲突") }
+    if safeAgent > 0 { parts.append("\(safeAgent) 个 Agent 异常") }
+    let total = safeService + safePort + safeAgent
+    let hint: String
+    switch target {
+    case .ports: hint = "单击查看端口面板"
+    case .externalAgent: hint = "单击切换到 Orca 查看"
+    default: hint = "单击查看服务面板"
+    }
+    return PetBubbleContent(
+      tag: "多项异常",
+      text: "共 \(total) 项异常（\(parts.joined(separator: " · "))）",
+      navigationHint: hint,
+      target: target,
+      severity: .error,
+      autoShow: false
     )
   }
 

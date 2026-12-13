@@ -221,10 +221,20 @@ struct NativePetHarness {
     stage.setPreferences(peekPreferences)
     let peekPanel = try requirePanel(stage)
     peekPanel.reposition(animated: false)
+    let collapsedSliver = peekPanel.frame.intersection(visible)
     let visibleSliver = visible.maxX - peekPanel.frame.minX
     try require(
       visibleSliver > 0 && visibleSliver <= PetPanelController.miniPeekVisibleSliver + 1,
       "Mini edge-peek did not leave a bounded sliver on screen (\(visibleSliver)pt)")
+
+    // Hovering in mini edge-peek must expand flush to the edge so the expanded frame strictly
+    // contains the entire collapsed sliver (preventing hover-enter/exit flicker oscillation).
+    stage.send(.userInteraction(kind: .hovered(true)), at: clock.now)
+    peekPanel.reposition(animated: false)
+    try require(
+      peekPanel.frame.contains(collapsedSliver),
+      "Expanded mini edge-peek frame \(peekPanel.frame) does not contain collapsed sliver \(collapsedSliver)")
+    stage.send(.userInteraction(kind: .hovered(false)), at: clock.now)
     assertions.append("miniEdgePeekAndSnapOriginStayInsideScreenBounds")
 
     // 7. An active Smart Break hides the panel and stops every animation task.
