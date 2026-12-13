@@ -185,6 +185,22 @@ struct ClipboardSecretScannerTests {
         "secret_arn: arn:aws:secretsmanager:us-east-1:000000000000:secret:example-AbCdEf"))
   }
 
+  @Test func metadataAndLetterOnlyProvidersFailClosed() {
+    let letters = String(repeating: "EXAMPLE", count: 6)
+    for prefix in ["sk-", "sk-proj-", "sk-svcacct-", "sk-admin-", "sk-ant-"] {
+      #expect(scanner.firstMatch(in: prefix + letters) != nil)
+    }
+    #expect(scanner.firstMatch(in: "token_mode=supersecretpass") != nil)
+    #expect(scanner.firstMatch(in: "token_mode=super-secret-word") != nil)
+    #expect(scanner.firstMatch(in: "token_mode=EXAMPLE_BUILD_TOKEN") != nil)
+    #expect(scanner.firstMatch(in: "password_hint=production") != nil)
+    #expect(scanner.firstMatch(in: "secret_name=supersecretexample") != nil)
+    #expect(scanner.firstMatch(in: "password_strength_score=scorePassword") != nil)
+    #expect(scanner.firstMatch(in: "password_strength_score=scorePassword(input)") == nil)
+    #expect(scanner.firstMatch(in: "token_mode=production") == nil)
+    #expect(scanner.firstMatch(in: "sk-notification-service-consumer-v2") == nil)
+  }
+
   @Test func auditRegressionFormsAreRejected() {
     // The 18 of 21 synthetic forms the round-1 audit measured as missed, plus the three
     // that already worked, expressed as expressions of the required rule families.

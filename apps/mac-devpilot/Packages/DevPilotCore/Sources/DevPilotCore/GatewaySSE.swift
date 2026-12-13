@@ -103,7 +103,9 @@ public struct SSEDecoder: Sendable {
       hasDone = data == "[DONE]"
       return ServerSentEvent(event: eventName, id: eventID, data: data)
     }
-    guard let line = String(data: pendingLine, encoding: .utf8) else { throw SSEDecoderError.invalidUTF8 }
+    guard let line = String(data: pendingLine, encoding: .utf8) else {
+      throw SSEDecoderError.invalidUTF8
+    }
     pendingLine.removeAll(keepingCapacity: true)
     let separator = line.firstIndex(of: ":") ?? line.endIndex
     let field = line[..<separator]
@@ -113,7 +115,7 @@ public struct SSEDecoder: Sendable {
     case "event": eventName = String(value)
     case "id" where !value.contains("\0"): eventID = String(value)
     case "data": dataLines.append(String(value))
-    default: break // Comments and unknown extension fields have no effect.
+    default: break  // Comments and unknown extension fields have no effect.
     }
     return nil
   }

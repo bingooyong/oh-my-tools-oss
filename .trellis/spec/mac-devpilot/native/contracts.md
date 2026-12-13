@@ -160,7 +160,7 @@ Applies to the shared QuickCommand panel, `PanelRouter`, `ConfirmationArbiterSto
 ### 11.2 Signatures
 
 - `PanelRouter.route(input:currentMode:featureFlags:hasMarkedText:clipboardSearchLocked:) -> PanelRoutingResult` is pure and preserves the complete input for a selected target mode.
-- `QuickCommandRouter.route(submittedText:currentMode:extensionsApproved:hasMarkedText:clipboardSearchLocked:) -> QuickCommandRoute` mirrors the W0 panel behavior at the App boundary. The last two arguments default to `false` and preserve IME deferral and explicit clipboard-search locking.
+- `QuickCommandRouter.route(submittedText:currentMode:extensionsApproved:hasMarkedText:clipboardSearchLocked:) -> QuickCommandRoute` remains available to isolated callers. Production passes `featureFlags:` with independent file and workflow preferences and forwards marked text and clipboard locking to `PanelRouter`.
 - `ConfirmationArbiterStore.present(owner:proposal:at:id:)`, `approve(proposalID:input:at:)`, and `cancel(proposalID:)` are the only shared-slot mutations.
 - `ServiceCatalogModel`, `PortsViewModel`, and `PortsSettingsDraft` accept the same optional `ConfirmationArbiterStore` instance.
 

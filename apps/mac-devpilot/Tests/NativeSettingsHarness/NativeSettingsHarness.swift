@@ -437,10 +437,20 @@ private enum HarnessFailure: Error { case assertion(String) }
     guard clipboard.entries.count == 2, clipboard.entries.first?.text == "新条目" else {
       throw HarnessFailure.assertion("Named clipboard did not populate panel history")
     }
+    var isFrontmost: Bool {
+      NSWorkspace.shared.frontmostApplication?.processIdentifier
+        == NSRunningApplication.current.processIdentifier
+    }
+
+    func hasForegroundFocus(_ target: NSWindow) -> Bool {
+      target.isVisible && target.isKeyWindow && NSApp.keyWindow === target && NSApp.isActive
+        && isFrontmost
+    }
+
     NSApplication.shared.activate(ignoringOtherApps: true)
     returnFocusWindow.makeKeyAndOrderFront(nil)
     try await waitUntil("owned settings window is key before opening clipboard") {
-      returnFocusWindow.isKeyWindow
+      hasForegroundFocus(returnFocusWindow)
     }
     presenter.show()
     try await waitUntil("clip panel opens visible and key") {
@@ -452,10 +462,20 @@ private enum HarnessFailure: Error { case assertion(String) }
 
     func sendLocalKey(
       _ code: UInt16, _ characters: String, modifiers: NSEvent.ModifierFlags = [],
-      to target: NSWindow
-    ) throws {
-      guard presenter.window === target, target.isKeyWindow, NSApp.isActive else {
-        throw HarnessFailure.assertion("Clipboard fixture lost focus before key \(code)")
+      to target: NSWindow, line: Int = #line
+    ) async throws {
+      // AppKit and the workspace publish activation changes on different run-loop turns.
+      for _ in 0..<10 {
+        if presenter.window !== target || hasForegroundFocus(target) { break }
+        try await Task.sleep(for: .milliseconds(25))
+      }
+      guard presenter.window === target, hasForegroundFocus(target) else {
+        throw HarnessFailure.assertion(
+          "Clipboard fixture lost focus before key \(code) at line \(line), "
+            + "sameWindow=\(presenter.window === target), visible=\(target.isVisible), "
+            + "key=\(target.isKeyWindow), active=\(NSApp.isActive), "
+            + "appKey=\(NSApp.keyWindow === target), "
+            + "frontmost=\(isFrontmost)")
       }
       guard
         let event = NSEvent.keyEvent(
@@ -488,7 +508,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       guard editor.hasMarkedText() else {
         throw HarnessFailure.assertion("Clipboard field editor did not hold marked text")
       }
-      try sendLocalKey(code, characters, modifiers: modifiers, to: window)
+      try await sendLocalKey(code, characters, modifiers: modifiers, to: window)
       guard presenter.window === window, window.isVisible,
         board.changeCount == beforeMarkedKeys
       else {
@@ -501,7 +521,7 @@ private enum HarnessFailure: Error { case assertion(String) }
     guard !editor.hasMarkedText(), editor.string.isEmpty else {
       throw HarnessFailure.assertion("Clipboard composition did not finish with an empty query")
     }
-    try sendLocalKey(125, "\u{F701}", to: window)
+    try await sendLocalKey(125, "\u{F701}", to: window)
     let newerText = "面板打开后复制的合成条目"
     board.clearContents()
     guard board.setString(newerText, forType: .string) else {
@@ -512,7 +532,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       throw HarnessFailure.assertion("Expected a newer clipboard entry while the panel was open")
     }
     let beforeCopy = board.changeCount
-    try sendLocalKey(36, "\r", to: window)
+    try await sendLocalKey(36, "\r", to: window)
     guard presenter.window == nil || presenter.window?.isVisible != true else {
       throw HarnessFailure.assertion("Return copy did not dismiss clipboard panel immediately")
     }
@@ -539,7 +559,7 @@ private enum HarnessFailure: Error { case assertion(String) }
     guard let escapeWindow = presenter.window else {
       throw HarnessFailure.assertion("Clipboard panel disappeared before Escape")
     }
-    try sendLocalKey(53, "\u{1B}", to: escapeWindow)
+    try await sendLocalKey(53, "\u{1B}", to: escapeWindow)
     try await waitUntil("Escape closes panel") { presenter.window?.isVisible != true }
     guard board.changeCount == beforeEscape else {
       throw HarnessFailure.assertion("Escape changed the named clipboard")
@@ -604,7 +624,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       throw HarnessFailure.assertion(
         "Clipboard panel should disable fade animation for instant dismiss")
     }
-    try sendLocalKey(36, "\r", to: imageWindow)
+    try await sendLocalKey(36, "\r", to: imageWindow)
     guard presenter.window == nil || presenter.window?.isVisible != true else {
       throw HarnessFailure.assertion(
         "Image Return copy did not dismiss clipboard panel immediately")
@@ -634,9 +654,9 @@ private enum HarnessFailure: Error { case assertion(String) }
     guard let quickCopyWindow = presenter.window else {
       throw HarnessFailure.assertion("Clipboard panel disappeared before Cmd-1")
     }
-    try sendLocalKey(125, "\u{F701}", to: quickCopyWindow)
+    try await sendLocalKey(125, "\u{F701}", to: quickCopyWindow)
     let beforeQuickCopy = board.changeCount
-    try sendLocalKey(18, "1", modifiers: [.command], to: quickCopyWindow)
+    try await sendLocalKey(18, "1", modifiers: [.command], to: quickCopyWindow)
     guard presenter.window == nil || presenter.window?.isVisible != true else {
       throw HarnessFailure.assertion("Cmd-1 quick copy did not dismiss clipboard panel immediately")
     }

@@ -14,15 +14,40 @@ public struct GatewayHTTPRequest: Equatable, Sendable {
   }
 }
 
-public struct GatewayHTTPResponse: Equatable, Sendable {
+/// Response bodies are pulled as needed. Readers must cancel the underlying request on
+/// cancellation and may not buffer an unbounded stream while the consumer is suspended.
+public protocol GatewayResponseBody: Sendable {
+  func nextChunk() async throws -> Data?
+  func cancel() async
+}
+
+private actor BufferedGatewayBody: GatewayResponseBody {
+  private var chunks: ArraySlice<Data>
+  init(_ chunks: [Data]) { self.chunks = chunks[...] }
+  func nextChunk() throws -> Data? {
+    try Task.checkCancellation()
+    return chunks.popFirst()
+  }
+  func cancel() { chunks = [] }
+}
+
+public struct GatewayHTTPResponse: Sendable {
   public let statusCode: Int
   public let headers: [String: String]
-  public let body: Data
+  public let body: any GatewayResponseBody
 
   public init(statusCode: Int, headers: [String: String] = [:], body: Data = Data()) {
+    self.init(statusCode: statusCode, headers: headers, chunks: body.isEmpty ? [] : [body])
+  }
+
+  public init(statusCode: Int, headers: [String: String] = [:], chunks: [Data]) {
+    self.init(statusCode: statusCode, headers: headers, reader: BufferedGatewayBody(chunks))
+  }
+
+  public init(statusCode: Int, headers: [String: String] = [:], reader: any GatewayResponseBody) {
     self.statusCode = statusCode
     self.headers = headers
-    self.body = body
+    body = reader
   }
 }
 
@@ -34,10 +59,19 @@ public enum GatewayTransportError: Error, Equatable, Sendable {
 }
 
 public protocol GatewayTransport: Sendable {
+  func accepts(_ evidence: GatewayEndpointEvidence) -> Bool
   func send(_ request: GatewayHTTPRequest) async throws -> GatewayHTTPResponse
 }
 
+extension GatewayTransport {
+  public func accepts(_ evidence: GatewayEndpointEvidence) -> Bool { false }
+}
+
 public actor FakeGatewayTransport: GatewayTransport {
+  public nonisolated func accepts(_ evidence: GatewayEndpointEvidence) -> Bool {
+    evidence.addressBindingVerified
+  }
+
   public private(set) var requests: [GatewayHTTPRequest] = []
   private var responses: [Result<GatewayHTTPResponse, GatewayTransportError>]
 
@@ -50,6 +84,7 @@ public actor FakeGatewayTransport: GatewayTransport {
   }
 
   public func send(_ request: GatewayHTTPRequest) async throws -> GatewayHTTPResponse {
+    try Task.checkCancellation()
     requests.append(request)
     guard !responses.isEmpty else { throw GatewayTransportError.transport }
     return try responses.removeFirst().get()
@@ -110,9 +145,20 @@ public struct PeerBoundGatewayTransport: GatewayTransport {
     self.evidence = evidence
   }
 
+  public func accepts(_ expected: GatewayEndpointEvidence) -> Bool {
+    expected == evidence && expected.addressBindingVerified && !expected.usedProxy
+      && !(sender is UnavailableGatewayPeerBoundSender)
+  }
+
   public func send(_ request: GatewayHTTPRequest) async throws -> GatewayHTTPResponse {
-    guard request.url.scheme?.lowercased() == "https",
-      request.url.host?.lowercased() == evidence.baseURL.host?.lowercased()
+    let path: String
+    switch request.method {
+    case "GET": path = "/models"
+    case "POST": path = "/chat/completions"
+    default: throw GatewayTransportError.endpointNotBound
+    }
+    guard accepts(evidence), evidence.baseURL.scheme == "https",
+      request.url.absoluteString == evidence.baseURL.absoluteString + path
     else { throw GatewayTransportError.endpointNotBound }
     return try await sender.send(request, expected: evidence)
   }

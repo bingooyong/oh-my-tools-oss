@@ -133,6 +133,26 @@ public final class FileSearchPreferencesStore: ObservableObject {
   public static let storageKey = "devpilot.fileSearch.roots.v1"
   public static let maxStoredBytes = 65_536
   public static let maxRoots = 16
+  private static let searchEnabledKey = "devpilot.commands.fileSearch.enabled"
+  private static let workflowEnabledKey = "devpilot.commands.workflow.enabled"
+
+  public var commandFlags: PanelFeatureFlags {
+    get {
+      PanelFeatureFlags(
+        fileSearchEnabled: defaults.bool(forKey: Self.searchEnabledKey),
+        workflowEnabled: defaults.bool(forKey: Self.workflowEnabledKey))
+    }
+    set {
+      defaults.set(newValue.fileSearchEnabled, forKey: Self.searchEnabledKey)
+      defaults.set(newValue.workflowEnabled, forKey: Self.workflowEnabledKey)
+    }
+  }
+
+  private static func valid(_ roots: [SavedFileSearchRoot]) -> Bool {
+    roots.count <= maxRoots && Set(roots.map(\.id)).count == roots.count
+      && Set(roots.map(\.normalizedPath)).count == roots.count
+      && roots.allSatisfy { $0.normalizedPath.hasPrefix("/") && !$0.normalizedPath.contains("\0") }
+  }
 
   private struct Envelope: Codable, Equatable {
     let schemaVersion: Int
@@ -162,7 +182,7 @@ public final class FileSearchPreferencesStore: ObservableObject {
     }
     do {
       let decoded = try JSONDecoder().decode(Envelope.self, from: data)
-      guard decoded.schemaVersion == 1, decoded.roots.count <= Self.maxRoots else {
+      guard decoded.schemaVersion == 1, Self.valid(decoded.roots) else {
         roots = []
         requiresRecovery = true
         return
@@ -177,7 +197,7 @@ public final class FileSearchPreferencesStore: ObservableObject {
 
   public func save(_ updated: [SavedFileSearchRoot]) throws {
     guard !requiresRecovery else { throw SmartBreakSettingsError.recoveryRequired }
-    guard updated.count <= Self.maxRoots else { throw FileIdentityError.invalidRoot }
+    guard Self.valid(updated) else { throw FileIdentityError.invalidRoot }
     let data = try JSONEncoder().encode(Envelope(schemaVersion: 1, roots: updated))
     guard data.count <= Self.maxStoredBytes else { throw FileIdentityError.invalidRoot }
     defaults.set(data, forKey: Self.storageKey)
@@ -194,7 +214,7 @@ public final class FileSearchPreferencesStore: ObservableObject {
 // MARK: - Fail-Closed Non-Secret Gateway & Translation Preferences Store
 
 /// Non-secret metadata persisted in UserDefaults. API keys and Youdao secrets are NEVER stored
-/// here; they live exclusively in macOS Keychain (`KeychainGatewayCredentialStore`).
+/// here. The app supplies credentials separately for the active session.
 public struct StoredGatewaySettings: Codable, Equatable, Sendable {
   public var profileID: UUID
   public var name: String
@@ -337,6 +357,7 @@ public final class GatewayPreferencesStore: ObservableObject {
         requiresRecovery = true
         return
       }
+      try Self.validate(decoded.settings)
       values = decoded.settings
       requiresRecovery = false
     } catch {
@@ -345,15 +366,26 @@ public final class GatewayPreferencesStore: ObservableObject {
     }
   }
 
-  public func save(_ updated: StoredGatewaySettings) throws {
-    guard !requiresRecovery else { throw SmartBreakSettingsError.recoveryRequired }
-    // Ensure no API key or secret accidentally slipped into non-secret fields.
-    if !updated.baseURL.isEmpty, ClipboardSecretScanner.shared.firstMatch(in: updated.baseURL) != nil {
+  private static func validate(_ settings: StoredGatewaySettings) throws {
+    if !settings.baseURL.isEmpty || !settings.modelID.isEmpty
+      || settings.trustClass != .unclassified
+    {
+      _ = try settings.makeProfile()
+    }
+    let fields =
+      [settings.name, settings.baseURL, settings.modelID] + settings.authorizedHosts
+      + settings.authorizedAddresses
+    guard fields.allSatisfy({ ClipboardSecretScanner.shared.firstMatch(in: $0) == nil }) else {
       throw GatewayURLPolicyError.credentialsInURL
     }
-    if !updated.modelID.isEmpty, ClipboardSecretScanner.shared.firstMatch(in: updated.modelID) != nil {
-      throw GatewayURLPolicyError.invalidURL
+    guard settings.authorizedAddresses.allSatisfy(GatewayURLPolicy.isAllowedPrivatePeer) else {
+      throw GatewayURLPolicyError.privateGatewayRequiresAuthorization
     }
+  }
+
+  public func save(_ updated: StoredGatewaySettings) throws {
+    guard !requiresRecovery else { throw SmartBreakSettingsError.recoveryRequired }
+    try Self.validate(updated)
     let data = try JSONEncoder().encode(Envelope(schemaVersion: 1, settings: updated))
     guard data.count <= Self.maxStoredBytes else { throw GatewayURLPolicyError.invalidURL }
     defaults.set(data, forKey: Self.storageKey)

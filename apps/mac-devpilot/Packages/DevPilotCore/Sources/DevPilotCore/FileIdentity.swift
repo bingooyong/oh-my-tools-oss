@@ -111,16 +111,6 @@ enum FileSearchPath {
     return URL(fileURLWithPath: "/" + canonicalized, isDirectory: true)
   }
 
-  static func url(for relativePath: String, under root: URL) throws -> URL {
-    let normalized = try normalizeRelativePath(relativePath)
-    guard !normalized.isEmpty else { throw FileIdentityError.invalidPath }
-    var url = root
-    for component in normalized.split(separator: "/") {
-      url.appendPathComponent(String(component), isDirectory: false)
-    }
-    return url
-  }
-
   static func normalizeRelativePath(_ path: String) throws -> String {
     guard !path.hasPrefix("/"), !path.contains("\0"), path.utf8.count <= maximumBytes else {
       throw FileIdentityError.invalidPath
@@ -308,7 +298,7 @@ final class FileSearchDescriptor: Sendable {
     }
   }
 
-  func checkBinding() throws {
+  func checkBinding(requireExactSnapshot: Bool = false) throws {
     guard let parent else { return }
     try parent.checkBinding()
     let bound = try parent.lookup(name)
@@ -317,7 +307,8 @@ final class FileSearchDescriptor: Sendable {
     try Self.checkType(held)
     let actual = FileIdentitySnapshot(held)
     guard actual == FileIdentitySnapshot(bound),
-      kind == .directory ? actual.sameDirectory(as: snapshot) : actual == snapshot
+      kind == .directory && !requireExactSnapshot
+        ? actual.sameDirectory(as: snapshot) : actual == snapshot
     else { throw FileIdentityError.targetIdentityChanged }
     try rejectFinderAliasOrBundle()
   }

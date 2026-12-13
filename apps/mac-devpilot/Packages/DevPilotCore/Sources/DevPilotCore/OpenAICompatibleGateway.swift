@@ -1,77 +1,93 @@
 import Foundation
 
-public struct OpenAIChatMessage: Codable, Equatable, Hashable, Sendable {
+public struct OpenAIChatMessage: Encodable, Equatable, Hashable, Sendable {
   public let role: String
   public let content: String
+  public let origins: Set<ActionOrigin>
 
-  public init(role: String, content: String) throws {
-    guard ["system", "user", "assistant"].contains(role), !content.contains("\0"),
-      content.utf8.count <= GatewayLimits.maxRequestBytes,
-      ClipboardSecretScanner.shared.firstMatch(in: content) == nil
+  // Provenance is controller-owned metadata. It must not be sent to a provider.
+  private enum CodingKeys: String, CodingKey { case role, content }
+
+  public init(role: String, content: String, origins: Set<ActionOrigin> = [.userLiteral]) throws {
+    guard ["system", "user", "assistant"].contains(role), !content.contains("\0"), !origins.isEmpty
     else { throw GatewayChatError.invalidMessage }
+    guard content.utf8.count <= GatewayLimits.maxRequestBytes else {
+      throw GatewayChatError.requestTooLarge
+    }
     self.role = role
-    self.content = content
+    self.origins = origins
+    if ClipboardSecretScanner.shared.firstMatch(in: content) != nil {
+      // The scanner deliberately returns no matched bytes or ranges. Replace the entire field.
+      self.content = "<REDACTED_\(UUID().uuidString)>"
+    } else {
+      self.content = content
+    }
   }
 }
 
-public struct OpenAIChatRequest: Codable, Equatable, Sendable {
+public struct OpenAIChatRequest: Encodable, Equatable, Sendable {
   public let model: String
   public let messages: [OpenAIChatMessage]
   public let stream: Bool
 
   public init(model: String, messages: [OpenAIChatMessage], stream: Bool = false) throws {
-    guard !model.isEmpty, !messages.isEmpty, messages.count <= GatewayLimits.maxSessionTurns else {
-      throw GatewayChatError.invalidRequest
-    }
+    guard !model.isEmpty, !messages.isEmpty,
+      messages.count <= 2 * GatewayLimits.maxSessionTurns + 1,
+      messages.filter({ $0.role == "user" }).count <= GatewayLimits.maxSessionTurns
+    else { throw GatewayChatError.invalidRequest }
     self.model = model
     self.messages = messages
     self.stream = stream
   }
 }
 
-public struct OpenAIChatResponse: Codable, Equatable, Sendable {
+private struct OpenAIText: Decodable {
+  let content: String?
+
+  init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: StrictCodingKey.self)
+    guard !fields.contains(.init("tool_calls")), !fields.contains(.init("function_call")) else {
+      throw GatewayChatError.protocolFailure
+    }
+    content = try fields.decodeIfPresent(String.self, forKey: .init("content"))
+  }
+}
+
+private struct OpenAIChoice: Decodable {
+  let message: OpenAIText?
+  let delta: OpenAIText?
+  let finishReason: String?
+
+  init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: StrictCodingKey.self)
+    finishReason = try fields.decodeIfPresent(String.self, forKey: .init("finish_reason"))
+    guard !fields.contains(.init("tool_calls")), !fields.contains(.init("function_call")),
+      finishReason != "tool_calls", finishReason != "function_call"
+    else { throw GatewayChatError.protocolFailure }
+    message = try fields.decodeIfPresent(OpenAIText.self, forKey: .init("message"))
+    delta = try fields.decodeIfPresent(OpenAIText.self, forKey: .init("delta"))
+  }
+}
+
+public struct OpenAIChatResponse: Decodable, Equatable, Sendable {
   public let id: String?
   public let model: String?
   public let content: String
   public let finishReason: String?
 
-  public init(id: String? = nil, model: String? = nil, content: String, finishReason: String? = nil)
-  {
-    self.id = id
-    self.model = model
-    self.content = content
-    self.finishReason = finishReason
-  }
-
   private enum CodingKeys: String, CodingKey { case id, model, choices }
-  private struct Choice: Codable {
-    let message: Message
-    let finishReason: String?
-    private enum CodingKeys: String, CodingKey {
-      case message
-      case finishReason = "finish_reason"
-    }
-  }
-  private struct Message: Codable { let content: String? }
 
   public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    let choices = try container.decode([Choice].self, forKey: .choices)
-    guard let choice = choices.first, let content = choice.message.content else {
+    let fields = try decoder.container(keyedBy: CodingKeys.self)
+    let choices = try fields.decode([OpenAIChoice].self, forKey: .choices)
+    guard let choice = choices.first, let text = choice.message?.content else {
       throw GatewayChatError.invalidResponse
     }
-    id = try container.decodeIfPresent(String.self, forKey: .id)
-    model = try container.decodeIfPresent(String.self, forKey: .model)
-    self.content = GatewayTextSanitizer.sanitize(content)
-    finishReason = choice.finishReason
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encodeIfPresent(id, forKey: .id)
-    try container.encodeIfPresent(model, forKey: .model)
-    try container.encode(
-      [Choice(message: Message(content: content), finishReason: finishReason)], forKey: .choices)
+    id = try fields.decodeIfPresent(String.self, forKey: .id).map(GatewayTextSanitizer.sanitize)
+    model = try fields.decodeIfPresent(String.self, forKey: .model).map(
+      GatewayTextSanitizer.sanitize)
+    content = GatewayTextSanitizer.sanitize(text)
+    finishReason = choice.finishReason.map(GatewayTextSanitizer.sanitize)
   }
 }
 
@@ -86,73 +102,76 @@ public struct OpenAIModel: Codable, Equatable, Hashable, Sendable {
 }
 
 public enum GatewayChatError: Error, Equatable, Sendable {
-  case invalidMessage
-  case invalidRequest
-  case requestTooLarge
-  case unauthorized
-  case rateLimited
-  case serverFailure
-  case redirectRejected
-  case invalidResponse
-  case protocolFailure
-  case streamMissingDone
-  case responseTooLarge
-  case timedOut
-  case cancelled
-  case busy
-  case blockedSensitiveOrigin
-  case endpointNotVerified
+  case invalidMessage, invalidRequest, requestTooLarge, unauthorized, rateLimited, serverFailure
+  case redirectRejected, invalidResponse, protocolFailure, streamMissingDone, responseTooLarge
+  case timedOut, cancelled, busy, blockedSensitiveOrigin, endpointNotVerified
   case unsupportedStatus(Int)
 }
 
 public struct GatewayConversation: Equatable, Sendable {
-  public private(set) var messages: [OpenAIChatMessage]
+  public private(set) var messages: [OpenAIChatMessage] = []
 
   public init(messages: [OpenAIChatMessage] = []) {
-    self.messages = Array(messages.suffix(GatewayLimits.maxSessionTurns))
+    for message in messages { append(message) }
+  }
+
+  public var origins: Set<ActionOrigin> {
+    messages.reduce(into: Set<ActionOrigin>()) { $0.formUnion($1.origins) }
   }
 
   public mutating func append(_ message: OpenAIChatMessage) {
     messages.append(message)
-    if messages.count > GatewayLimits.maxSessionTurns {
-      messages.removeFirst(messages.count - GatewayLimits.maxSessionTurns)
+    let turns = messages.indices.filter { messages[$0].role == "user" }
+    if turns.count > GatewayLimits.maxSessionTurns {
+      messages.removeSubrange(turns[0]..<turns[1])
     }
+    let maxMessages = 2 * GatewayLimits.maxSessionTurns + 1
+    if messages.count > maxMessages { messages.removeFirst(messages.count - maxMessages) }
   }
 
-  public mutating func clear() { messages.removeAll(keepingCapacity: false) }
+  public mutating func clear() { messages.removeAll() }
 }
 
 public enum GatewayTextSanitizer {
   public static func sanitize(_ value: String) -> String {
+    var sanitizer = GatewayOutputFilter()
+    return sanitizer.append(value)
+  }
+}
+
+/// The filter spans provider deltas so split ANSI sequences cannot reappear in the UI.
+private struct GatewayOutputFilter {
+  private enum State { case text, escape, csi, osc, oscEscape }
+  private var state = State.text
+
+  mutating func append(_ text: String) -> String {
     var result = String.UnicodeScalarView()
-    var index = value.unicodeScalars.startIndex
-    while index < value.unicodeScalars.endIndex {
-      let scalar = value.unicodeScalars[index]
-      if scalar.value == 0x1B {
-        index = value.unicodeScalars.index(after: index)
-        if index < value.unicodeScalars.endIndex, value.unicodeScalars[index].value == 0x5B {
-          index = value.unicodeScalars.index(after: index)
-          while index < value.unicodeScalars.endIndex {
-            let next = value.unicodeScalars[index]
-            index = value.unicodeScalars.index(after: index)
-            if (0x40...0x7E).contains(next.value) { break }
-          }
-        } else {
-          while index < value.unicodeScalars.endIndex {
-            let next = value.unicodeScalars[index]
-            index = value.unicodeScalars.index(after: index)
-            if (0x40...0x7E).contains(next.value) { break }
-          }
+    for scalar in text.unicodeScalars {
+      let code = scalar.value
+      switch state {
+      case .escape:
+        switch code {
+        case 0x5b: state = .csi
+        case 0x5d: state = .osc
+        default: state = .text
         }
-        continue
+      case .csi:
+        if (0x40...0x7e).contains(code) { state = .text }
+      case .osc:
+        if code == 0x07 || code == 0x9c { state = .text }
+        if code == 0x1b { state = .oscEscape }
+      case .oscEscape:
+        state = code == 0x5c ? .text : .osc
+      case .text:
+        switch code {
+        case 0x1b: state = .escape
+        case 0x9b: state = .csi
+        case 0x9d: state = .osc
+        case 9, 10: result.append(scalar)
+        case 0...31, 127...159, 0x061c, 0x200e, 0x200f, 0x202a...0x202e, 0x2066...0x2069: break
+        default: result.append(scalar)
+        }
       }
-      let isBidi =
-        (0x202A...0x202E).contains(scalar.value)
-        || (0x2066...0x2069).contains(scalar.value)
-        || scalar.value == 0x200E || scalar.value == 0x200F
-      let isControl = scalar.value < 0x20 && scalar.value != 0x09 && scalar.value != 0x0A
-      if !isBidi && !isControl { result.append(scalar) }
-      index = value.unicodeScalars.index(after: index)
     }
     return String(result)
   }
@@ -165,7 +184,7 @@ public actor OpenAICompatibleGateway {
 
   public init(
     transport: any GatewayTransport, credentials: any GatewayCredentialStoring,
-    gate: EgressGate = EgressGate()
+    gate: EgressGate = .shared
   ) {
     self.transport = transport
     self.credentials = credentials
@@ -176,245 +195,240 @@ public actor OpenAICompatibleGateway {
     profile: GatewayProfile, messages: [OpenAIChatMessage], origin: ActionOrigin = .userLiteral,
     endpointEvidence: GatewayEndpointEvidence? = nil
   ) async throws -> OpenAIChatResponse {
-    let body = try encode(OpenAIChatRequest(model: profile.modelID, messages: messages))
-    let url = try endpoint(profile: profile, path: "chat/completions")
-    try validateEvidence(profile: profile, evidence: endpointEvidence, origins: [origin])
-    let lease = try await acquire(
-      profile: profile, url: url, method: "POST", body: body, origins: [origin])
-    do {
-      let token = try await credential(for: profile)
-      let approvedBody = try await gate.consume(
-        lease, profile: profile, url: url, method: "POST", body: body, origins: [origin])
-      let response = try await sendWithBudget(
-        GatewayHTTPRequest(
-          method: "POST", url: url,
-          headers: authorizationHeaders(token: token, contentType: "application/json"),
-          body: approvedBody), timeout: profile.timeoutSeconds)
-      try validateStatus(response.statusCode)
-      guard response.body.count <= GatewayLimits.maxResponseBytes else {
-        throw GatewayChatError.responseTooLarge
-      }
-      do { return try JSONDecoder().decode(OpenAIChatResponse.self, from: response.body) } catch let
-        error as GatewayChatError
-      { throw error } catch { throw GatewayChatError.invalidResponse }
-    } catch {
-      await gate.release(lease)
-      if let error = error as? GatewayTransportError { throw mapTransportError(error) }
-      throw error
-    }
+    let reply = try await request(
+      profile: profile, messages: messages, origin: origin,
+      evidence: endpointEvidence, stream: false)
+    return try Self.decode(OpenAIChatResponse.self, from: reply.data)
   }
 
   public func stream(
     profile: GatewayProfile, messages: [OpenAIChatMessage], origin: ActionOrigin = .userLiteral,
-    endpointEvidence: GatewayEndpointEvidence? = nil
+    endpointEvidence: GatewayEndpointEvidence? = nil,
+    onDelta: (@Sendable (String) async -> Void)? = nil
   ) async throws -> [String] {
-    let body = try encode(
-      OpenAIChatRequest(model: profile.modelID, messages: messages, stream: true))
-    let url = try endpoint(profile: profile, path: "chat/completions")
-    try validateEvidence(profile: profile, evidence: endpointEvidence, origins: [origin])
-    let lease = try await acquire(
-      profile: profile, url: url, method: "POST", body: body, origins: [origin])
-    do {
-      let token = try await credential(for: profile)
-      let approvedBody = try await gate.consume(
-        lease, profile: profile, url: url, method: "POST", body: body, origins: [origin])
-      let response = try await sendWithBudget(
-        GatewayHTTPRequest(
-          method: "POST", url: url,
-          headers: authorizationHeaders(
-            token: token, contentType: "application/json", stream: true),
-          body: approvedBody), timeout: profile.timeoutSeconds)
-      try validateStatus(response.statusCode)
-      guard response.body.count <= GatewayLimits.maxResponseBytes else {
-        throw GatewayChatError.responseTooLarge
-      }
-      let events = try SSEDecoder.decode(data: response.body)
-      var values: [String] = []
-      for event in events where event.data != "[DONE]" {
-        guard let data = event.data.data(using: .utf8), !data.isEmpty else { continue }
-        let chunk = try JSONDecoder().decode(OpenAIStreamChunk.self, from: data)
-        if let content = chunk.choices.first?.delta.content {
-          values.append(GatewayTextSanitizer.sanitize(content))
-        }
-      }
-      await gate.release(lease)
-      return values
-    } catch {
-      await gate.release(lease)
-      if let error = error as? GatewayTransportError { throw mapTransportError(error) }
-      if error is SSEDecoderError { throw GatewayChatError.protocolFailure }
-      throw error
-    }
+    let reply = try await request(
+      profile: profile, messages: messages, origin: origin,
+      evidence: endpointEvidence, stream: true, onDelta: onDelta)
+    return reply.deltas
   }
 
   public func models(
     profile: GatewayProfile, origin: ActionOrigin = .userLiteral,
     endpointEvidence: GatewayEndpointEvidence? = nil
   ) async throws -> [OpenAIModel] {
-    let url = try endpoint(profile: profile, path: "models")
-    let body = Data()
-    try validateEvidence(profile: profile, evidence: endpointEvidence, origins: [origin])
-    let lease = try await acquire(
-      profile: profile, url: url, method: "GET", body: body, origins: [origin])
+    struct Envelope: Decodable { let data: [OpenAIModel] }
+    let reply: Reply
     do {
-      let token = try await credential(for: profile)
-      _ = try await gate.consume(
-        lease, profile: profile, url: url, method: "GET", body: body, origins: [origin])
-      var attempt = 0
-      while true {
-        do {
-          let response = try await sendWithBudget(
-            GatewayHTTPRequest(
-              method: "GET", url: url, headers: authorizationHeaders(token: token)),
-            timeout: profile.timeoutSeconds)
-          if (500...599).contains(response.statusCode) && attempt < GatewayLimits.maxRetryCount {
-            attempt += 1
-            continue
-          }
-          try validateStatus(response.statusCode)
-          guard response.body.count <= GatewayLimits.maxResponseBytes else {
-            throw GatewayChatError.responseTooLarge
-          }
-          let result = try decodeModels(response.body)
-          await gate.release(lease)
-          return result
-        } catch let error as GatewayTransportError {
-          throw mapTransportError(error)
-        }
-      }
-    } catch {
-      await gate.release(lease)
-      throw error
+      reply = try await request(
+        profile: profile, messages: nil, origin: origin,
+        evidence: endpointEvidence, stream: false)
+    } catch GatewayChatError.unsupportedStatus(404), GatewayChatError.unsupportedStatus(405) {
+      // Some compatible gateways only implement chat. Allow manual model selection.
+      return []
     }
+    let models = try Self.decode(Envelope.self, from: reply.data).data
+    guard
+      models.allSatisfy({
+        !$0.id.isEmpty && $0.id.utf8.count <= 256 && $0.id == GatewayTextSanitizer.sanitize($0.id)
+      })
+    else { throw GatewayChatError.invalidResponse }
+    return models
   }
 
-  private func validateEvidence(
-    profile: GatewayProfile, evidence: GatewayEndpointEvidence?, origins: Set<ActionOrigin>
-  ) throws {
+  private struct Reply: Sendable {
+    var data = Data()
+    var deltas: [String] = []
+  }
+
+  private func request(
+    profile: GatewayProfile, messages: [OpenAIChatMessage]?, origin: ActionOrigin,
+    evidence: GatewayEndpointEvidence?, stream: Bool,
+    onDelta: (@Sendable (String) async -> Void)? = nil
+  ) async throws -> Reply {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(profile.timeoutSeconds))
+    var origins: Set<ActionOrigin> = [origin]
+    for message in messages ?? [] { origins.formUnion(message.origins) }
     guard !origins.contains(where: \.localOnly) else {
       throw GatewayChatError.blockedSensitiveOrigin
     }
-    guard let evidence else { throw GatewayChatError.endpointNotVerified }
+    guard let evidence, transport.accepts(evidence) else {
+      throw GatewayChatError.endpointNotVerified
+    }
     do {
       try GatewayConnectionPolicy.validate(profile: profile, evidence: evidence, origins: origins)
-    } catch { throw GatewayChatError.endpointNotVerified }
-  }
-
-  private func credential(for profile: GatewayProfile) async throws -> String {
-    try await credentials.credential(for: GatewayCredentialKey(profile: profile))
-  }
-
-  private func endpoint(profile: GatewayProfile, path: String) throws -> URL {
-    let base = try GatewayURLPolicy.normalizedBaseURL(
-      profile.baseURL, trustClass: profile.trustClass)
-    return base.appendingPathComponent(path)
-  }
-
-  private func encode(_ request: OpenAIChatRequest) throws -> Data {
-    let data = try JSONEncoder().encode(request)
-    guard data.count <= GatewayLimits.maxRequestBytes else {
-      throw GatewayChatError.requestTooLarge
+    } catch is EgressGateError { throw GatewayChatError.blockedSensitiveOrigin } catch {
+      throw GatewayChatError.endpointNotVerified
     }
-    return data
-  }
 
-  private func acquire(
-    profile: GatewayProfile, url: URL, method: String, body: Data, origins: Set<ActionOrigin>
-  ) async throws -> EgressLease {
+    let method = messages == nil ? "GET" : "POST"
+    let path = messages == nil ? "models" : "chat/completions"
+    let url = evidence.baseURL.appendingPathComponent(path)
+    var body = Data()
+    if let messages {
+      let request = try OpenAIChatRequest(
+        model: profile.modelID, messages: messages, stream: stream)
+      body = try JSONEncoder().encode(request)
+    }
+    let lease: EgressLease
     do {
-      return try await gate.acquire(
+      lease = try await gate.acquire(
         profile: profile, url: url, method: method, body: body, origins: origins)
     } catch EgressGateError.busy { throw GatewayChatError.busy } catch EgressGateError
       .requestTooLarge
-    { throw GatewayChatError.requestTooLarge } catch EgressGateError.fileSearchOriginBlocked,
-      EgressGateError.strictDataRequiresOnDevice
-    {
+    { throw GatewayChatError.requestTooLarge } catch {
       throw GatewayChatError.blockedSensitiveOrigin
-    } catch { throw GatewayChatError.endpointNotVerified }
-  }
+    }
 
-  private func sendWithBudget(
-    _ request: GatewayHTTPRequest, timeout: TimeInterval
-  ) async throws -> GatewayHTTPResponse {
     do {
-      return try await withThrowingTaskGroup(of: GatewayHTTPResponse.self) { group in
-        group.addTask { try await self.transport.send(request) }
-        group.addTask {
-          let nanoseconds = UInt64(max(0, timeout) * 1_000_000_000)
-          try await Task.sleep(nanoseconds: nanoseconds)
-          throw GatewayTransportError.timedOut
-        }
-        defer { group.cancelAll() }
-        guard let result = try await group.next() else {
-          throw GatewayTransportError.transport
-        }
-        return result
+      let token = try await Self.withDeadline(deadline) { [credentials] in
+        try await credentials.credential(for: GatewayCredentialKey(profile: profile))
       }
-    } catch is CancellationError {
-      throw GatewayTransportError.cancelled
-    }
-  }
-
-  private func validateStatus(_ statusCode: Int) throws {
-    guard !(300...399).contains(statusCode) else { throw GatewayChatError.redirectRejected }
-    switch statusCode {
-    case 200...299: return
-    case 401, 403: throw GatewayChatError.unauthorized
-    case 429: throw GatewayChatError.rateLimited
-    case 500...599: throw GatewayChatError.serverFailure
-    default: throw GatewayChatError.unsupportedStatus(statusCode)
-    }
-  }
-
-  private func decodeModels(_ data: Data) throws -> [OpenAIModel] {
-    struct Envelope: Codable { let data: [OpenAIModel] }
-    do { return try JSONDecoder().decode(Envelope.self, from: data).data } catch {
-      throw GatewayChatError.invalidResponse
-    }
-  }
-
-  private func authorizationHeaders(token: String, contentType: String? = nil, stream: Bool = false)
-    -> [String: String]
-  {
-    var headers = [
-      "Authorization": "Bearer \(token)",
-      "Accept": stream ? "text/event-stream" : "application/json",
-    ]
-    if let contentType { headers["Content-Type"] = contentType }
-    return headers
-  }
-
-  private func mapTransportError(_ error: GatewayTransportError) -> GatewayChatError {
-    switch error {
-    case .cancelled: .cancelled
-    case .timedOut: .timedOut
-    case .transport, .endpointNotBound: .endpointNotVerified
-    }
-  }
-}
-
-private struct OpenAIStreamChunk: Decodable {
-  struct Choice: Decodable {
-    struct Delta: Decodable {
-      let content: String?
-
-      private enum CodingKeys: String, CodingKey {
-        case content
-        case toolCalls = "tool_calls"
-        case functionCall = "function_call"
-      }
-
-      init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        guard !container.contains(.toolCalls), !container.contains(.functionCall) else {
-          throw GatewayChatError.invalidResponse
-        }
-        content = try container.decodeIfPresent(String.self, forKey: .content)
+      guard !token.isEmpty, token.utf8.count <= GatewayLimits.maxRequestBytes,
+        token.utf8.allSatisfy({ (33...126).contains($0) })
+      else { throw GatewayChatError.unauthorized }
+      var headers = [
+        "Authorization": "Bearer \(token)",
+        "Accept": stream ? "text/event-stream" : "application/json",
+      ]
+      if messages != nil { headers["Content-Type"] = "application/json" }
+      let approved = try await gate.consume(
+        lease, profile: profile, url: url, method: method, body: body, origins: origins)
+      let request = GatewayHTTPRequest(method: method, url: url, headers: headers, body: approved)
+      let result = try await exchange(
+        request, evidence: evidence, deadline: deadline, stream: stream, onDelta: onDelta)
+      await gate.release(lease)
+      return result
+    } catch {
+      await gate.release(lease)
+      switch error {
+      case let known as GatewayChatError: throw known
+      case is CancellationError, GatewayTransportError.cancelled: throw GatewayChatError.cancelled
+      case GatewayTransportError.timedOut: throw GatewayChatError.timedOut
+      case GatewayTransportError.endpointNotBound: throw GatewayChatError.endpointNotVerified
+      case is GatewayCredentialError: throw GatewayChatError.unauthorized
+      case SSEDecoderError.missingDone: throw GatewayChatError.streamMissingDone
+      case SSEDecoderError.responseTooLarge, SSEDecoderError.frameTooLarge,
+        SSEDecoderError.tooManyEvents:
+        throw GatewayChatError.responseTooLarge
+      case is SSEDecoderError: throw GatewayChatError.protocolFailure
+      default: throw GatewayChatError.serverFailure
       }
     }
-
-    let delta: Delta
   }
 
-  let choices: [Choice]
+  private func exchange(
+    _ request: GatewayHTTPRequest, evidence: GatewayEndpointEvidence,
+    deadline: ContinuousClock.Instant,
+    stream: Bool, onDelta: (@Sendable (String) async -> Void)?
+  ) async throws -> Reply {
+    var attempt = 0
+    while true {
+      guard transport.accepts(evidence) else { throw GatewayChatError.endpointNotVerified }
+      let response = try await Self.withDeadline(deadline) { [transport] in
+        try await transport.send(request)
+      }
+      let status = response.statusCode
+      guard (200...299).contains(status) else {
+        await response.body.cancel()
+        if request.method == "GET", [500, 502, 503, 504].contains(status),
+          attempt < GatewayLimits.maxRetryCount
+        {
+          attempt += 1
+          continue
+        }
+        switch status {
+        case 300...399: throw GatewayChatError.redirectRejected
+        case 401, 403: throw GatewayChatError.unauthorized
+        case 429: throw GatewayChatError.rateLimited
+        case 500...599: throw GatewayChatError.serverFailure
+        default: throw GatewayChatError.unsupportedStatus(status)
+        }
+      }
+      do {
+        let reply = try await Self.read(
+          response.body, deadline: deadline, stream: stream, onDelta: onDelta)
+        await response.body.cancel()
+        return reply
+      } catch {
+        await response.body.cancel()
+        throw error
+      }
+    }
+  }
+
+  private static func read(
+    _ reader: any GatewayResponseBody, deadline: ContinuousClock.Instant,
+    stream: Bool, onDelta: (@Sendable (String) async -> Void)?
+  ) async throws -> Reply {
+    struct Chunk: Decodable {
+      struct Usage: Decodable {}
+      let choices: [OpenAIChoice]
+      let usage: Usage?
+    }
+    var result = Reply()
+    var decoder = SSEDecoder()
+    var sanitizer = GatewayOutputFilter()
+    while true {
+      let chunk = try await withDeadline(deadline) { try await reader.nextChunk() }
+      if !stream {
+        guard let chunk else { break }
+        guard chunk.count <= GatewayLimits.maxResponseBytes - result.data.count else {
+          throw GatewayChatError.responseTooLarge
+        }
+        result.data.append(chunk)
+        continue
+      }
+      let events: [ServerSentEvent]
+      if let chunk { events = try decoder.append(chunk) } else { events = try decoder.finish() }
+      for event in events where event.data != "[DONE]" {
+        try Task.checkCancellation()
+        let payload = try decode(Chunk.self, from: Data(event.data.utf8))
+        if payload.choices.isEmpty, payload.usage != nil { continue }
+        guard let delta = payload.choices.first?.delta else {
+          throw GatewayChatError.protocolFailure
+        }
+        if let text = delta.content {
+          let value = sanitizer.append(text)
+          result.deltas.append(value)
+          if let onDelta { try await withDeadline(deadline) { await onDelta(value) } }
+        }
+      }
+      // [DONE] ends SSE events. The HTTP reader must still verify the final chunk and length.
+      if chunk == nil {
+        guard decoder.hasDone else { throw SSEDecoderError.missingDone }
+        break
+      }
+    }
+    try Task.checkCancellation()
+    guard ContinuousClock.now < deadline else { throw GatewayChatError.timedOut }
+    return result
+  }
+
+  private static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    do { return try JSONDecoder().decode(type, from: data) } catch let error as GatewayChatError {
+      throw error
+    } catch { throw GatewayChatError.invalidResponse }
+  }
+
+  /// Each pull gets an idle deadline, capped by the same absolute deadline across retries.
+  private static func withDeadline<T: Sendable>(
+    _ deadline: ContinuousClock.Instant, operation: @escaping @Sendable () async throws -> T
+  ) async throws -> T {
+    try Task.checkCancellation()
+    let now = ContinuousClock.now
+    guard now < deadline else { throw GatewayChatError.timedOut }
+    let end = min(deadline, now.advanced(by: .seconds(GatewayLimits.idleTimeout)))
+    return try await withThrowingTaskGroup(of: T.self) { group in
+      group.addTask { try await operation() }
+      group.addTask {
+        try await Task.sleep(until: end, clock: .continuous)
+        throw GatewayChatError.timedOut
+      }
+      defer { group.cancelAll() }
+      guard let result = try await group.next() else { throw GatewayChatError.cancelled }
+      try Task.checkCancellation()
+      guard ContinuousClock.now < end else { throw GatewayChatError.timedOut }
+      return result
+    }
+  }
 }

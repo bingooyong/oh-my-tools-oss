@@ -364,6 +364,17 @@ public struct ClipboardSecretScanner: Sendable {
         return
       }
       let name = compiled.nameGroup.flatMap { Self.substring(scan.text, match, group: $0) } ?? ""
+      // The assignment expression stops before parentheses. Only exempt a scoring
+      // function call in a score field, never an identically named literal value.
+      if compiled.rule == .credentialAssignment, name.lowercased().hasSuffix("_score"),
+        value.hasPrefix("score"), value.allSatisfy(\.isLetter),
+        let range = Range(match.range(at: valueGroup), in: scan.text),
+        scan.text[range.upperBound...].first == "(",
+        let delimiter = Self.precedingCharacter(scan.text, matchRange: match.range(at: valueGroup)),
+        delimiter != "\"", delimiter != "'"
+      {
+        return
+      }
       let preceding = Self.precedingCharacter(scan.text, matchRange: match.range(at: 0))
       guard validate(name, value, preceding) else { return }
       matched = true
@@ -465,7 +476,7 @@ public struct ClipboardSecretScanner: Sendable {
     // A metadata-shaped name (`token_expiry`, `secret_backend`, `password_min_length`) is
     // configuration when the value is obviously configuration; a passphrase under such a name is
     // still a credential.
-    if isMetadataName(name) { return !isConfigurationValue(value) }
+    if isMetadataName(name) { return !isConfigurationValue(value, for: name) }
     return true
   }
 
@@ -509,9 +520,9 @@ public struct ClipboardSecretScanner: Sendable {
   }
 
   /// A metadata-shaped credential name is only exempt when its value is obviously configuration:
-  /// a number, a duration, a boolean, or a short enum-like identifier. Passphrases such as
+  /// a number, a duration, a boolean, or a known configuration value. Passphrases such as
   /// `hunter2hunter2`, `correcthorsebatterystaple` and `Zx9!longsecretvalue` stay sensitive.
-  static func isConfigurationValue(_ rawValue: String) -> Bool {
+  static func isConfigurationValue(_ rawValue: String, for name: String) -> Bool {
     let value = rawValue.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
     guard (1...32).contains(value.count) else { return false }
     let lowered = value.lowercased()
@@ -524,43 +535,19 @@ public struct ClipboardSecretScanner: Sendable {
       return true
     }
     if isDurationValue(lowered) { return true }
-    var hasSeparator = false
-    var hasLetter = false
-    var hasDigit = false
-    for character in value {
-      if character == "-" || character == "_" {
-        hasSeparator = true
-      } else if character.isLetter {
-        hasLetter = true
-      } else if character.isNumber {
-        hasDigit = true
-      } else {
-        return false
-      }
+    // Match reference names to the field they describe. An arbitrary word or
+    // hyphenated phrase in a mode field can still be a passphrase.
+    let field = name.lowercased()
+    if field.hasSuffix("_name") {
+      let suffixes = ["_token", "_api_key", "_password", "-secret"]
+      return suffixes.contains { field.hasPrefix($0.dropFirst()) && lowered.hasSuffix($0) }
+        && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
     }
-    if hasDigit && hasLetter && !hasSeparator { return false }
-    if !hasSeparator {
-      // Single unseparated words under a metadata name must be known configuration terms
-      // or camelCase code identifiers (e.g. scorePassword), not arbitrary passphrases
-      // such as `token_mode=supersecretpass`.
-      let knownConfigWords: Set<String> = [
-        "development", "production", "staging", "automatic", "keychain", "vault",
-        "strict", "relaxed", "local", "remote", "memory", "disk", "default",
-        "bearer", "basic", "oauth", "jwt", "manual", "auto", "daily", "weekly", "monthly",
-      ]
-      if knownConfigWords.contains(lowered) { return true }
-      // Allow camelCase function/symbol names (internal uppercase after lowercase, e.g. scorePassword)
-      // when pure ASCII letters of modest length.
-      if value.count <= 24, !hasDigit,
-        let first = value.first, first.isLowercase,
-        value.dropFirst().contains(where: { $0.isUppercase }),
-        value.allSatisfy({ $0.isLetter })
-      {
-        return true
-      }
-      return false
+    if field.hasSuffix("_mode") {
+      return ["development", "production", "staging", "automatic"].contains(lowered)
     }
-    return hasLetter || hasDigit
+    return ["_provider", "_backend", "_store"].contains { field.hasSuffix($0) }
+      && ["keychain", "vault", "aws_secrets_manager", "azure_key_vault"].contains(lowered)
   }
 
   private static func isDurationValue(_ value: String) -> Bool {

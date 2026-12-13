@@ -177,8 +177,7 @@ final class MaintenanceApplicationCoordinator {
     let commandCoordinator = AlfredCommandCoordinator(
       hotKeyController: hotKeyRegistry.makeQuickCommandAdapter())
     self.commandCoordinator = commandCoordinator
-    // Owner approved /find, /wf, /tool, translation, and @bot command surface.
-    let quickCommandPanel = QuickCommandPanelController(extensionsApproved: true)
+    let quickCommandPanel = QuickCommandPanelController()
     self.quickCommandPanel = quickCommandPanel
     let petStageBox = PetStageBox()
     self.petStageBox = petStageBox
@@ -235,6 +234,13 @@ final class MaintenanceApplicationCoordinator {
     } else {
       self.ports = nil
     }
+    commandCoordinator.$commandFlags.sink { [weak quickCommandPanel] in
+      quickCommandPanel?.updateFeatureFlags($0)
+    }.store(in: &clipboardPresentationObservers)
+    quickCommandPanel.onClose = { [weak commandCoordinator] in commandCoordinator?.closePanel() }
+    quickCommandPanel.isChoosingDirectory = { [weak commandCoordinator] in
+      commandCoordinator?.isChoosingFileSearchRoot == true
+    }
     quickCommandPanel.onSearch = { [weak self] query in self?.clipboardPanel.show(query: query) }
     quickCommandPanel.onLiveQueryChange = { [weak commandCoordinator] mode, text, locked in
       commandCoordinator?.updateLiveInput(mode: mode, text: text, clipboardLocked: locked)
@@ -250,6 +256,12 @@ final class MaintenanceApplicationCoordinator {
     }
     quickCommandPanel.onCancelStream = { [weak commandCoordinator] in
       commandCoordinator?.cancelActiveStream()
+    }
+    quickCommandPanel.hudState.onCopyStream = { [weak commandCoordinator] output in
+      commandCoordinator?.copyToPasteboard(output, secretTransient: false)
+    }
+    quickCommandPanel.hudState.onClearStream = { [weak commandCoordinator] in
+      commandCoordinator?.clearStreamDrawer()
     }
     quickCommandPanel.onTargetSubmit = { [weak self] route in
       guard let self else { return }
@@ -306,6 +318,18 @@ final class MaintenanceApplicationCoordinator {
   }
 
   private func observeClipboardPresentationPriority() {
+    let workspaceCenter = NSWorkspace.shared.notificationCenter
+    for name in [
+      NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+      NSWorkspace.sessionDidResignActiveNotification,
+    ] {
+      workspaceCenter.publisher(for: name)
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+          self?.quickCommandPanel.close()
+          self?.commandCoordinator.clearSession()
+        }.store(in: &clipboardPresentationObservers)
+    }
     let breakIsShowing = smartBreak.$snapshot
       .map { $0.phase == .warning || $0.phase == .breakActive }
     let confirmationIsShowing = confirmationArbiter.$state.map {
