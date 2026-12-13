@@ -19,10 +19,13 @@ public final class ServiceCatalogModel: ObservableObject {
   @Published public private(set) var operationMessages: [String: String] = [:]
   public let uiPreferences: ServiceCatalogPreferencesStore
   public var services: [ServiceDefinition] { configuration?.services ?? [] }
+  /// The shared confirmation store used by App surfaces when one is supplied.
+  public var confirmationStoreForUI: ConfirmationArbiterStore? { confirmationStore }
   public private(set) var activeSnapshot: ConfigSnapshot?
 
   private let repository: ConfigRepository?
   private let runtime: any ServiceCatalogControlling
+  private let confirmationStore: ConfirmationArbiterStore?
   private let legacy: MaintenancePreferences?
   private var operations: [String: Task<Void, Never>] = [:]
   private var refreshes: [String: UUID] = [:]
@@ -38,11 +41,13 @@ public final class ServiceCatalogModel: ObservableObject {
   public init(
     repository: ConfigRepository?, preferences: ServiceCatalogPreferencesStore,
     runtime: any ServiceCatalogControlling = UnavailableServiceCatalogRuntime(),
+    confirmationStore: ConfirmationArbiterStore? = nil,
     legacy: MaintenancePreferences? = nil
   ) {
     self.repository = repository
     self.uiPreferences = preferences
     self.runtime = runtime
+    self.confirmationStore = confirmationStore
     self.legacy = legacy
     preferenceSubscription = preferences.objectWillChange.sink { [weak self] _ in
       self?.objectWillChange.send()
@@ -199,6 +204,7 @@ public final class ServiceCatalogModel: ObservableObject {
       service.enabled, !busyServiceIDs.contains(serviceID)
     else { return nil }
     busyServiceIDs.insert(serviceID)
+    generation &+= 1
     let expected = revision
     let task = Task {
       defer { release(serviceID) }
@@ -220,6 +226,7 @@ public final class ServiceCatalogModel: ObservableObject {
     Void, Never
   >? {
     guard let snapshot = activeSnapshot, pendingStop == nil, stopPreparation == nil,
+      confirmationStore.map({ $0.activeProposal == nil }) ?? true,
       let service = snapshot.configuration.services.first(where: { $0.id == serviceID }),
       service.enabled, !busyServiceIDs.contains(serviceID)
     else { return nil }
@@ -227,6 +234,7 @@ public final class ServiceCatalogModel: ObservableObject {
     stopPreparation = (requestID, serviceID)
     stopConfirmationOwner = owner
     busyServiceIDs.insert(serviceID)
+    generation &+= 1
     let task = Task {
       do {
         let proposal = try await runtime.prepareStop(service: service, snapshot: snapshot)
@@ -236,6 +244,19 @@ public final class ServiceCatalogModel: ObservableObject {
           await runtime.cancelStop(proposal)
           release(serviceID)
           return
+        }
+        if let confirmationStore {
+          do {
+            _ = try confirmationStore.present(
+              owner: "service", proposal: proposal.message, at: Date(), id: proposal.id)
+          } catch {
+            await runtime.cancelStop(proposal)
+            release(serviceID)
+            operationMessages[serviceID] = "已有确认正在处理，请完成或取消后重试。"
+            stopPreparation = nil
+            stopConfirmationOwner = nil
+            return
+          }
         }
         stopPreparation = nil
         pendingSnapshot = snapshot
@@ -258,9 +279,16 @@ public final class ServiceCatalogModel: ObservableObject {
     guard let proposal = pendingStop, let snapshot = pendingSnapshot,
       let service = snapshot.configuration.services.first(where: { $0.id == proposal.serviceID })
     else { return nil }
+    if let confirmationStore {
+      guard confirmationStore.activeProposal?.id == proposal.id,
+        confirmationStore.activeProposal?.owner == "service",
+        (try? confirmationStore.approve(proposalID: proposal.id, input: .button)) != nil
+      else { return nil }
+    }
     pendingStop = nil
     pendingSnapshot = nil
     stopConfirmationOwner = nil
+    generation &+= 1
     let expected = revision
     let task = Task {
       defer { release(service.id) }
@@ -299,6 +327,11 @@ public final class ServiceCatalogModel: ObservableObject {
     stopPreparation = nil
     stopConfirmationOwner = nil
     guard let proposal = pendingStop else { return }
+    if let confirmationStore, confirmationStore.activeProposal?.id == proposal.id,
+      confirmationStore.activeProposal?.owner == "service"
+    {
+      try? confirmationStore.cancel(proposalID: proposal.id)
+    }
     pendingStop = nil
     pendingSnapshot = nil
     release(proposal.serviceID)

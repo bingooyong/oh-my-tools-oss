@@ -1,0 +1,28 @@
+{
+  "id": "alfred-file-search",
+  "name": "alfred-file-search",
+  "title": "Alfred file search replication",
+  "description": "Plan Alfred-like file search using morluto/rea references and native macOS constraints",
+  "status": "planning",
+  "dev_type": "native",
+  "scope": "MacDevPilot file-search planning",
+  "package": "mac-devpilot",
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-12-12",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "apps/mac-devpilot"
+  ],
+  "notes": "",
+  "meta": {}
+}

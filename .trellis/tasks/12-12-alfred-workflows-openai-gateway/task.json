@@ -1,0 +1,28 @@
+{
+  "id": "alfred-workflows-openai-gateway",
+  "name": "alfred-workflows-openai-gateway",
+  "title": "Alfred workflows and OpenAI gateway",
+  "description": "Plan Alfred-like workflows with OpenAI-compatible bot gateway, model selection, keys, common and automated tasks",
+  "status": "in_progress",
+  "dev_type": "native",
+  "scope": "MacDevPilot workflow and gateway planning",
+  "package": "mac-devpilot",
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-12-12",
+  "completedAt": null,
+  "branch": "codex/alfred-w0",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "apps/mac-devpilot"
+  ],
+  "notes": "",
+  "meta": {}
+}
