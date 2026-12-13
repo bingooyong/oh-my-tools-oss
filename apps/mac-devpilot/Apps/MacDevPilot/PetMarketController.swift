@@ -127,8 +127,31 @@ final class URLSessionPetMarketFetcher: PetMarketFetching, @unchecked Sendable {
       throw PetMarketFetchError.networkUnavailable
     }
 
-    try delegate.verifyCollectedPeerMetrics()
+    try await delegate.awaitAndVerifyCollectedPeerMetrics()
     return buffer
+  }
+
+  /// Pure, unit-testable peer-metrics verifier (`PET-MKT-C1`).
+  /// Fails closed when `metrics` is empty, when any policy violation was recorded, or when any
+  /// direct (non-proxied) transaction lacks a verified public `remoteAddress`.
+  static func verifyPeerMetrics(
+    _ metrics: [(isProxy: Bool, remoteAddress: String?)],
+    policyFailure: PetMarketURLError?
+  ) throws {
+    if let policyFailure {
+      throw PetMarketFetchError.policyViolation(policyFailure)
+    }
+    guard !metrics.isEmpty else {
+      throw PetMarketFetchError.missingPeerMetrics
+    }
+    for metric in metrics where !metric.isProxy {
+      guard let remote = metric.remoteAddress, !remote.isEmpty else {
+        throw PetMarketFetchError.missingPeerMetrics
+      }
+      guard PetMarketURLPolicy.isPublicIPAddress(remote) else {
+        throw PetMarketFetchError.nonPublicPeerAddress
+      }
+    }
   }
 }
 
@@ -138,6 +161,8 @@ private final class MarketSessionDelegate: NSObject, URLSessionTaskDelegate, @un
   private var redirectCount = 0
   private var recordedFailure: PetMarketURLError?
   private var collectedMetrics: [(isProxy: Bool, remoteAddress: String?)] = []
+  private var didReceiveMetricsCallback = false
+  private var metricsWaiter: CheckedContinuation<Void, Never>?
 
   init(allowedHosts: [String]) {
     self.allowedHosts = allowedHosts
@@ -186,26 +211,52 @@ private final class MarketSessionDelegate: NSObject, URLSessionTaskDelegate, @un
     let entries = metrics.transactionMetrics.map { tm in
       (isProxy: tm.isProxyConnection, remoteAddress: tm.remoteAddress)
     }
-    lock.withLock {
+    let waiter: CheckedContinuation<Void, Never>? = lock.withLock {
       collectedMetrics.append(contentsOf: entries)
+      didReceiveMetricsCallback = true
+      let pending = metricsWaiter
+      metricsWaiter = nil
+      return pending
     }
+    waiter?.resume()
   }
 
-  func verifyCollectedPeerMetrics() throws {
+  func awaitAndVerifyCollectedPeerMetrics(timeoutNanoseconds: UInt64 = 1_500_000_000) async throws {
+    let alreadyReceived = lock.withLock { didReceiveMetricsCallback }
+    if !alreadyReceived {
+      await withTaskGroup(of: Void.self) { group in
+        group.addTask {
+          await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResumeImmediately: Bool = self.lock.withLock {
+              if self.didReceiveMetricsCallback {
+                return true
+              }
+              self.metricsWaiter = continuation
+              return false
+            }
+            if shouldResumeImmediately {
+              continuation.resume()
+            }
+          }
+        }
+        group.addTask {
+          try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+          let waiter: CheckedContinuation<Void, Never>? = self.lock.withLock {
+            let pending = self.metricsWaiter
+            self.metricsWaiter = nil
+            return pending
+          }
+          waiter?.resume()
+        }
+        await group.next()
+        group.cancelAll()
+      }
+    }
     let snapshot = lock.withLock { (failure: recordedFailure, metrics: collectedMetrics) }
-    if let failure = snapshot.failure {
-      throw PetMarketFetchError.policyViolation(failure)
-    }
-    // Fail closed if direct connections lack a verified public peer IP.
-    // When `metrics` has been collected, inspect every transaction.
-    for metric in snapshot.metrics where !metric.isProxy {
-      guard let remote = metric.remoteAddress, !remote.isEmpty else {
-        throw PetMarketFetchError.missingPeerMetrics
-      }
-      guard PetMarketURLPolicy.isPublicIPAddress(remote) else {
-        throw PetMarketFetchError.nonPublicPeerAddress
-      }
-    }
+    try URLSessionPetMarketFetcher.verifyPeerMetrics(
+      snapshot.metrics,
+      policyFailure: snapshot.failure
+    )
   }
 }
 
@@ -435,6 +486,7 @@ final class PetMarketController: ObservableObject {
     let source = sources.first(where: { $0.id == entry.sourceID }) ?? activeSource
     let allowedHosts = source.map(PetMarketCatalogParser.resolvedAllowedHosts(for:)) ?? []
     let alreadyInstalled = isInstalled(entry)
+    let existingDigest = alreadyInstalled ? stage.installedPackDigest(id: entry.id) : nil
     let fetcher = self.fetcher
 
     installingIDs.insert(entry.id)
@@ -475,7 +527,11 @@ final class PetMarketController: ObservableObject {
         }.value
         guard !Task.isCancelled, let self else { return }
         let ok = self.stage.importTranscodedPack(
-          transcoded, allowReplace: alreadyInstalled, activate: true)
+          transcoded,
+          allowReplace: alreadyInstalled,
+          expectedExistingDigest: existingDigest,
+          activate: true
+        )
         self.installingIDs.remove(entry.id)
         self.installTasks.removeValue(forKey: entry.id)
         if ok {
@@ -572,9 +628,13 @@ final class PetMarketController: ObservableObject {
 
   func importLocalCodexPet(_ discovered: DiscoveredLocalCodexPet) {
     let alreadyInstalled = stage.availablePacks.contains(where: { $0.id == discovered.id })
+    let existingDigest = alreadyInstalled ? stage.installedPackDigest(id: discovered.id) : nil
     if stage.importLocalCodexPet(
-      folderName: discovered.folderName, allowReplace: alreadyInstalled, activate: true)
-    {
+      folderName: discovered.folderName,
+      allowReplace: alreadyInstalled,
+      expectedExistingDigest: existingDigest,
+      activate: true
+    ) {
       installMessage = "已从本机 Codex 目录只读导入「\(discovered.displayName)」"
       installError = nil
     } else {

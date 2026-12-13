@@ -160,15 +160,22 @@ struct PetMarketTests {
       _ = try importer.importTranscodedPack(validPack, allowReplace: false)
     }
 
+    // Missing digest on allowReplace: true MUST fail closed (PET-MKT-C3-REPLACE-IDENTITY-TOCTOU).
+    #expect(throws: PetPackImportError.replaceDigestMismatch) {
+      _ = try importer.importTranscodedPack(
+        validPack, allowReplace: true, expectedExistingDigest: nil)
+    }
     // Wrong digest guard fails; matching digest + allowReplace succeeds atomically.
     #expect(throws: PetPackImportError.replaceDigestMismatch) {
       _ = try importer.importTranscodedPack(
         validPack, allowReplace: true, expectedExistingDigest: "deadbeef")
     }
+    let currentDigest = importer.installedPackDigest(id: "codex.demo-pet")
+    #expect(currentDigest == validPack.manifest.contentDigestSHA256)
     let replaced = try importer.importTranscodedPack(
       validPack,
       allowReplace: true,
-      expectedExistingDigest: validPack.manifest.contentDigestSHA256
+      expectedExistingDigest: currentDigest
     )
     #expect(replaced.id == "codex.demo-pet")
 

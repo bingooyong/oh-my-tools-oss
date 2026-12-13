@@ -129,7 +129,30 @@ enum NativePetMarketHarness {
     try sourcesPNG.write(to: outputDir.appendingPathComponent("pet-tab-sources.png"))
     assertions.append("customTapSSRFRejectedAndValidTapPersisted")
 
-    // 6. Clean synchronous shutdown leaves zero active tasks or requests.
+    // 6. Fail-closed peer metrics verifier regression (PET-MKT-C1-EMPTY-PEER-METRICS).
+    do {
+      try URLSessionPetMarketFetcher.verifyPeerMetrics([], policyFailure: nil)
+      throw NSError(domain: "PetMarketHarness", code: 3, userInfo: [NSLocalizedDescriptionKey: "Empty metrics must fail closed"])
+    } catch let err as PetMarketFetchError {
+      try require(err == .missingPeerMetrics, "Empty metrics must throw missingPeerMetrics")
+    }
+    do {
+      try URLSessionPetMarketFetcher.verifyPeerMetrics([(isProxy: false, remoteAddress: nil)], policyFailure: nil)
+      throw NSError(domain: "PetMarketHarness", code: 4, userInfo: [NSLocalizedDescriptionKey: "Direct nil remoteAddress must fail closed"])
+    } catch let err as PetMarketFetchError {
+      try require(err == .missingPeerMetrics, "Direct nil remoteAddress must throw missingPeerMetrics")
+    }
+    do {
+      try URLSessionPetMarketFetcher.verifyPeerMetrics([(isProxy: false, remoteAddress: "127.0.0.1")], policyFailure: nil)
+      throw NSError(domain: "PetMarketHarness", code: 5, userInfo: [NSLocalizedDescriptionKey: "Direct loopback must fail closed"])
+    } catch let err as PetMarketFetchError {
+      try require(err == .nonPublicPeerAddress, "Direct loopback must throw nonPublicPeerAddress")
+    }
+    try URLSessionPetMarketFetcher.verifyPeerMetrics([(isProxy: false, remoteAddress: "185.199.108.133")], policyFailure: nil)
+    try URLSessionPetMarketFetcher.verifyPeerMetrics([(isProxy: true, remoteAddress: "127.0.0.1")], policyFailure: nil)
+    assertions.append("peerMetricsFailsClosedOnEmptyNilAndPrivateDirect")
+
+    // 7. Clean synchronous shutdown leaves zero active tasks or requests.
     let countBeforeShutdown = await fetcher.requestCount()
     market.shutdown()
     stage.shutdown()

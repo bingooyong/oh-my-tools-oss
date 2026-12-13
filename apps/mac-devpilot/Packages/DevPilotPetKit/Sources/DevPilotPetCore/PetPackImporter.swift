@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -85,9 +86,26 @@ public struct PetPackImporter: Sendable {
       .sorted { $0.id < $1.id }
   }
 
+  /// Returns the SHA-256 hex digest of an installed pack's `sprites.png` (read descriptor-safely)
+  /// so callers replacing an existing pack can bind replacement explicitly to its verified content.
+  public func installedPackDigest(id: String) -> String? {
+    guard id.range(of: "^[a-z0-9][a-z0-9._-]{2,63}$", options: .regularExpression) != nil else {
+      return nil
+    }
+    guard let parentFD = try? openSafeDirectoryFD(petsDirectory, createIfMissing: false) else {
+      return nil
+    }
+    defer { close(parentFD) }
+    let destName = "\(id).petpack"
+    let existingFD = openat(parentFD, destName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard existingFD >= 0 else { return nil }
+    defer { close(existingFD) }
+    return try? computeSpritesDigestAt(dirFD: existingFD)
+  }
+
   /// Imports either a native `.petpack` v1 directory or a Codex pet directory (`pet.json` +
   /// `spritesheet.webp`/`.png`). Built-in IDs are always rejected; replacing an existing imported
-  /// pack requires `allowReplace == true`.
+  /// pack requires `allowReplace == true` AND a matching `expectedExistingDigest`.
   @discardableResult
   public func importPack(
     from sourceDirectory: URL,
@@ -106,8 +124,12 @@ public struct PetPackImporter: Sendable {
 
     let payload = try PetPackValidator.validatePayload(
       directory: sourceDirectory, isBuiltIn: false, stripAncillaryChunks: true)
+    var manifest = payload.pack.manifest
+    let spritesDigest = SHA256.hash(data: payload.sanitizedSpritesPNG)
+      .map { String(format: "%02x", $0) }.joined()
+    manifest.contentDigestSHA256 = spritesDigest
     return try commitValidatedFiles(
-      manifest: payload.pack.manifest,
+      manifest: manifest,
       spritesPNG: payload.sanitizedSpritesPNG,
       previewPNG: payload.sanitizedPreviewPNG,
       licenseData: payload.licenseData,
@@ -215,7 +237,8 @@ public struct PetPackImporter: Sendable {
   public func importLocalCodexPet(
     folderName: String,
     from codexPetsDirectory: URL = PetPackImporter.defaultCodexPetsDirectory(),
-    allowReplace: Bool = false
+    allowReplace: Bool = false,
+    expectedExistingDigest: String? = nil
   ) throws -> PetPack {
     guard !folderName.isEmpty, !folderName.contains("/"), !folderName.contains("\\"),
       folderName != ".", folderName != ".."
@@ -232,7 +255,11 @@ public struct PetPackImporter: Sendable {
     defer { close(entryFD) }
 
     let transcoded = try transcodeFromOpenCodexFD(entryFD, fallbackSlug: folderName)
-    return try importTranscodedPack(transcoded, allowReplace: allowReplace)
+    return try importTranscodedPack(
+      transcoded,
+      allowReplace: allowReplace,
+      expectedExistingDigest: expectedExistingDigest
+    )
   }
 
   public func removeImportedPack(id: String) throws {
@@ -278,6 +305,7 @@ public struct PetPackImporter: Sendable {
 
     let destName = "\(manifest.id).petpack"
     var existingStat = stat()
+    var expectedIdentity: (dev: dev_t, ino: ino_t, uid: uid_t)?
     let destinationExists = fstatat(parentFD, destName, &existingStat, AT_SYMLINK_NOFOLLOW) == 0
     if destinationExists {
       guard (existingStat.st_mode & S_IFMT) == S_IFDIR, existingStat.st_uid == getuid() else {
@@ -286,17 +314,31 @@ public struct PetPackImporter: Sendable {
       guard allowReplace else {
         throw PetPackImportError.packAlreadyExists(manifest.id)
       }
-      if let expectedExistingDigest {
-        let existingFD = openat(parentFD, destName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-        guard existingFD >= 0 else { throw PetPackImportError.unsafeDestination }
-        defer { close(existingFD) }
-        let existingJSON = try readRegularFileAt(
-          dirFD: existingFD, name: "pet.json", maxBytes: PetPackValidator.maxManifestBytes)
-        let existingManifest = try? JSONDecoder().decode(PetPackManifest.self, from: existingJSON)
-        guard existingManifest?.contentDigestSHA256 == expectedExistingDigest else {
-          throw PetPackImportError.replaceDigestMismatch
-        }
+      // PET-MKT-C3: every replacement MUST supply a non-empty expected existing digest.
+      guard let requiredDigest = expectedExistingDigest, !requiredDigest.isEmpty else {
+        throw PetPackImportError.replaceDigestMismatch
       }
+      let existingFD = openat(parentFD, destName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      guard existingFD >= 0 else { throw PetPackImportError.unsafeDestination }
+      defer { close(existingFD) }
+      var openedExistingStat = stat()
+      guard fstat(existingFD, &openedExistingStat) == 0,
+        (openedExistingStat.st_mode & S_IFMT) == S_IFDIR,
+        openedExistingStat.st_uid == getuid(),
+        openedExistingStat.st_dev == existingStat.st_dev,
+        openedExistingStat.st_ino == existingStat.st_ino
+      else {
+        throw PetPackImportError.unsafeDestination
+      }
+      let actualDigest = try computeSpritesDigestAt(dirFD: existingFD)
+      guard actualDigest == requiredDigest else {
+        throw PetPackImportError.replaceDigestMismatch
+      }
+      expectedIdentity = (
+        dev: openedExistingStat.st_dev,
+        ino: openedExistingStat.st_ino,
+        uid: openedExistingStat.st_uid
+      )
     }
 
     let stagingName = ".staging-\(UUID().uuidString)"
@@ -341,11 +383,32 @@ public struct PetPackImporter: Sendable {
     close(stagingFD)
 
     if destinationExists {
-      // Atomic descriptor-relative swap: stagingName <-> destName, then remove swapped-out old dir.
+      guard let expectedIdentity else { throw PetPackImportError.unsafeDestination }
+      // Re-verify destination identity immediately before atomic swap.
+      var preSwapStat = stat()
+      guard fstatat(parentFD, destName, &preSwapStat, AT_SYMLINK_NOFOLLOW) == 0,
+        (preSwapStat.st_mode & S_IFMT) == S_IFDIR,
+        preSwapStat.st_uid == expectedIdentity.uid,
+        preSwapStat.st_dev == expectedIdentity.dev,
+        preSwapStat.st_ino == expectedIdentity.ino
+      else {
+        throw PetPackImportError.unsafeDestination
+      }
+      // Atomic descriptor-relative swap: stagingName <-> destName.
       guard renameatx_np(parentFD, stagingName, parentFD, destName, UInt32(RENAME_SWAP)) == 0 else {
         throw PetPackImportError.unsafeDestination
       }
-      // `stagingName` now holds the old directory; defer cleans it up cleanly.
+      // Post-swap check: verify the swapped-out directory now at `stagingName` matches the exact
+      // inode/device we validated. If a concurrent swap occurred, roll back and fail closed.
+      var swappedOldStat = stat()
+      guard fstatat(parentFD, stagingName, &swappedOldStat, AT_SYMLINK_NOFOLLOW) == 0,
+        swappedOldStat.st_dev == expectedIdentity.dev,
+        swappedOldStat.st_ino == expectedIdentity.ino
+      else {
+        _ = renameatx_np(parentFD, stagingName, parentFD, destName, UInt32(RENAME_SWAP))
+        throw PetPackImportError.unsafeDestination
+      }
+      // `stagingName` now holds the verified old directory; defer cleans it up cleanly.
     } else {
       guard renameatx_np(parentFD, stagingName, parentFD, destName, UInt32(RENAME_EXCL)) == 0 else {
         if errno == EEXIST {
@@ -482,6 +545,12 @@ public struct PetPackImporter: Sendable {
       throw PetPackImportError.unsafeDestination
     }
     return fd
+  }
+
+  private func computeSpritesDigestAt(dirFD: Int32) throws -> String {
+    let spritesBytes = try readRegularFileAt(
+      dirFD: dirFD, name: "sprites.png", maxBytes: PetPackValidator.maxSpritesBytes)
+    return SHA256.hash(data: spritesBytes).map { String(format: "%02x", $0) }.joined()
   }
 
   private func readRegularFileAt(dirFD: Int32, name: String, maxBytes: Int) throws -> Data {

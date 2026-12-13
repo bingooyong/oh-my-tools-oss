@@ -660,8 +660,12 @@ struct PetSettingsView: View {
     if stage.importPack(from: url, allowReplace: false) {
       importErrorMessage = nil
     } else if stage.lastImportError?.contains("已安装") == true {
-      // Explicit user re-import of the same directory replaces cleanly.
-      if stage.importPack(from: url, allowReplace: true) {
+      // Explicit user re-import: bind replacement to the currently installed pack's SHA-256 digest (`PET-MKT-C3`).
+      let candidateID = inferExistingPackID(for: url)
+      let digest = candidateID.flatMap { stage.installedPackDigest(id: $0) }
+      if let digest,
+        stage.importPack(from: url, allowReplace: true, expectedExistingDigest: digest)
+      {
         importErrorMessage = nil
       } else {
         importErrorMessage = stage.lastImportError ?? "导入皮肤包失败。"
@@ -669,6 +673,21 @@ struct PetSettingsView: View {
     } else {
       importErrorMessage = stage.lastImportError ?? "导入皮肤包失败。"
     }
+  }
+
+  private func inferExistingPackID(for directory: URL) -> String? {
+    let petJSONURL = directory.appendingPathComponent("pet.json")
+    guard let data = try? Data(contentsOf: petJSONURL),
+      data.count <= PetMarketURLPolicy.maxPetJSONBytes
+    else { return nil }
+    if let native = try? JSONDecoder().decode(PetPackManifest.self, from: data) {
+      return native.id
+    }
+    if let codex = try? JSONDecoder().decode(CodexPetMetadata.self, from: data) {
+      let slug = (codex.id?.isEmpty == false ? codex.id! : directory.lastPathComponent)
+      return PetMarketCatalogParser.canonicalPackID(sourceID: "local-codex", slug: slug)
+    }
+    return nil
   }
 
   private func handleDroppedProviders(_ providers: [NSItemProvider]) -> Bool {
