@@ -923,3 +923,30 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 - **跨家族审计**：[pet-market-review-01-codex.md](file:///Users/example/orca/workspaces/oh-my-tools/langouste/docs/mac-devpilot/desktop-assistant-audit/pet-market-review-01-codex.md) Round 1 发现的 2 项 High（空对端指标 fail-open、替换摘要/inode TOCTOU）已在 `06c8c56` 修复并通过 Codex Round 2 复核；Round 2 遗留的 1 项 Med（提交后路径重开校验）已在 `a58e6fd` 通过 `validateCommittedDescriptor` 闭环。
 - **实测与回归**：`DevPilotPetKit` 17/17、`verify-pet-companion.py` 12/12（含 0-TCC 静态门禁）、`verify-pet-market.py` 7/7（含 3 张设置页截图视觉核对）、实网端到端拉取 388 条 Awesome Codex Pet + 5,477 条 Petdex 目录并成功将 `firefly--lingxiaotian` `2.21 MB WebP` 转码为 `261 KB` 纯 PNG、`verify-settings-window.py`（800pt 完整）、`verify-alfred-assistant.py` 12/12 全绿。
 - **Universal Release 与安装（合并后统一 `main`）**：基于 clean commit `d2cfaeb` 构建通用发布包（`MacDevPilot` SHA-256 `88f119471746ca80e28662fb752769b23b67f19875124577be5cbde524fa9c09`，`DevPilotRunner` SHA-256 `5df3ac915056840e4c0e3b90fe0f68f348248388308c36cc2dc660b2189706f8`，DMG `dd504a3733d00026430b62e052b8ea2ec725909b246a6bddb37f25d75c089d8c`），回滚备份至 `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-pet-market-main-20261213T105858Z.app`，原子替换 `/Applications/MacDevPilot.app` 并启动（PID `37507`，现有偏好零改动）。
+
+
+## Session 27: Alfred file search scope, Full Disk Access handoff, and main installation
+<!-- trellis-session: v=2 fp=0390ebafba19d6a5 -->
+
+**Date**: 2026-12-13
+**Task**: Alfred file search scope, Full Disk Access handoff, and main installation
+**Branch**: `main`
+
+### Summary
+
+Clarified the Alfred file-search boundary as an application allowlist with in-memory metadata indexes and mandatory identity checks. Added a user-operated Full Disk Access System Settings handoff without widening search scope, corrected research and verification records, merged and pushed the changes to main, rebuilt and installed the ad-hoc Release app, and recorded matching source and installed hashes. Core 652 tests, 41 Alfred synthetic assertions, strict formatting, diff checks, and arm64 build passed. Physical GUI, TCC grant, Spotlight, VoiceOver, Intel, and external gateway acceptance remain NOT_RUN.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d411db9` | fix(macdevpilot): clarify file search scope and FDA handoff |
+| `62e1927` | Merge commit 'd411db9' |
+| `fc45106` | docs(macdevpilot): record FDA handoff installation |
+| `0aed950` | docs(macdevpilot): bind install evidence to main HEAD |
+| `0521e59` | docs(macdevpilot): record main installation verification |
+| `c292cdb` | docs(macdevpilot): align installed build with main HEAD |
+
+### Status
+
+[OK] **Completed**

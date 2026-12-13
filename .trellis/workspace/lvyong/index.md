@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 26
+- **Total Sessions**: 27
 - **Last Active**: 2026-12-13
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~904 | Active |
+| `journal-1.md` | ~952 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 27 | 2026-12-13 | Alfred file search scope, Full Disk Access handoff, and main installation | `d411db9`, `62e1927`, `fc45106`, `0aed950`, `0521e59`, `c292cdb` | `main` |
 | 26 | 2026-12-13 | 开源桌宠市场（Awesome Codex Pet + Petdex + 自定义源）、Codex v1/v2 转码器与 `/pet` 快捷切换交付安装 | `32c868c`, `06c8c56`, `a58e6fd` | `main` |
 | 25 | 2026-12-13 | 工作台会话、目录导航与网关集成复验 | `c1ae554` | `main` |
 | 24 | 2026-12-13 | Alfred 风格快捷工作台（⌥Space）、文件搜索、微工具、三级翻译与 OpenAI 网关交付安装 | `770089e`, `aaf5f0e`, `62dca21` | `main` |
