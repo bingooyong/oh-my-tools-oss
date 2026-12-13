@@ -138,19 +138,38 @@ extension ClipboardPasteboard {
   }
 }
 
+/// Outcome of clipboard image normalization.
+///
+/// The one-time-password QR case is kept apart from a generic rejection so a host can
+/// report a *rule label* (for example `otpauth-qr`) without ever touching the image bytes.
+enum ClipboardImageNormalizationResult: Sendable {
+  case normalized(ClipboardImage)
+  case rejectedOneTimePasswordQR
+  case rejected
+}
+
 /// Turns raw clipboard image bytes into canonical PNG.
 ///
 /// Decoding and PNG re-encoding cost 30-130 ms for a 5K screenshot, so the work runs on a
 /// background executor and only the finished bytes cross back to the main thread.
 enum ClipboardImageNormalizer {
   static func normalize(_ payload: ClipboardImagePayload) -> ClipboardImage? {
+    switch normalizeResult(payload) {
+    case .normalized(let image): return image
+    case .rejectedOneTimePasswordQR, .rejected: return nil
+    }
+  }
+
+  /// Same acceptance rules as `normalize(_:)`, but keeps the one-time-password QR rejection
+  /// distinguishable so a host can surface a rule label only.
+  static func normalizeResult(_ payload: ClipboardImagePayload) -> ClipboardImageNormalizationResult {
     switch payload {
     case .canonical(let image): return decode(image.pngData)
     case .raw(let rawData): return decode(rawData)
     }
   }
 
-  private static func decode(_ rawData: Data) -> ClipboardImage? {
+  private static func decode(_ rawData: Data) -> ClipboardImageNormalizationResult {
     let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
     guard
       let source = CGImageSourceCreateWithData(rawData as CFData, sourceOptions as CFDictionary),
@@ -161,26 +180,29 @@ enum ClipboardImageNormalizer {
       (1...ClipboardCapturePolicy.maximumImageDimension).contains(width),
       (1...ClipboardCapturePolicy.maximumImageDimension).contains(height),
       Int64(width) * Int64(height) <= ClipboardCapturePolicy.maximumImagePixels
-    else { return nil }
+    else { return .rejected }
 
     // A QR code can carry a TOTP seed, so every accepted image is decoded and scanned before it
     // is stored. The decode costs a few milliseconds and already runs off the main actor.
-    guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, sourceOptions as CFDictionary),
-      !ClipboardImageSanitizer.containsOneTimePasswordQRCode(in: cgImage)
-    else { return nil }
+    guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, sourceOptions as CFDictionary)
+    else { return .rejected }
+    if ClipboardImageSanitizer.containsOneTimePasswordQRCode(in: cgImage) {
+      return .rejectedOneTimePasswordQR
+    }
     let pixelWidth = cgImage.width
     let pixelHeight = cgImage.height
     guard (1...ClipboardCapturePolicy.maximumImageDimension).contains(pixelWidth),
       (1...ClipboardCapturePolicy.maximumImageDimension).contains(pixelHeight),
       Int64(pixelWidth) * Int64(pixelHeight) <= ClipboardCapturePolicy.maximumImagePixels
-    else { return nil }
+    else { return .rejected }
 
     // PNG fast path: keep the source bytes, minus the chunks that can carry arbitrary text.
     if ClipboardCapturePolicy.permitsImage(
       pngData: rawData, pixelWidth: pixelWidth, pixelHeight: pixelHeight),
       let stripped = ClipboardImageSanitizer.strippingTextChunks(rawData)
     {
-      return ClipboardImage(pngData: stripped, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
+      return .normalized(
+        ClipboardImage(pngData: stripped, pixelWidth: pixelWidth, pixelHeight: pixelHeight))
     }
 
     // Re-encode path: canonical PNG, stripped the same way.
@@ -189,8 +211,9 @@ enum ClipboardImageNormalizer {
       let stripped = ClipboardImageSanitizer.strippingTextChunks(pngData),
       ClipboardCapturePolicy.permitsImage(
         pngData: stripped, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
-    else { return nil }
+    else { return .rejected }
 
-    return ClipboardImage(pngData: stripped, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
+    return .normalized(
+      ClipboardImage(pngData: stripped, pixelWidth: pixelWidth, pixelHeight: pixelHeight))
   }
 }
