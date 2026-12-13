@@ -21,6 +21,7 @@ public struct PetPreferences: Codable, Equatable, Sendable {
   public var anchorCorner: PetAnchorCorner
   public var customOrigin: PetPoint?
   public var miniEdgePeek: Bool
+  public var autoHideAtEdge: Bool
   public var clickThroughWhenIdle: Bool
   public var hideInFullscreen: Bool
   public var muted: Bool
@@ -35,6 +36,7 @@ public struct PetPreferences: Codable, Equatable, Sendable {
     anchorCorner: PetAnchorCorner = .bottomRight,
     customOrigin: PetPoint? = nil,
     miniEdgePeek: Bool = false,
+    autoHideAtEdge: Bool = true,
     clickThroughWhenIdle: Bool = false,
     hideInFullscreen: Bool = true,
     muted: Bool = false,
@@ -48,11 +50,46 @@ public struct PetPreferences: Codable, Equatable, Sendable {
     self.anchorCorner = anchorCorner
     self.customOrigin = customOrigin
     self.miniEdgePeek = miniEdgePeek
+    self.autoHideAtEdge = autoHideAtEdge
     self.clickThroughWhenIdle = clickThroughWhenIdle
     self.hideInFullscreen = hideInFullscreen
     self.muted = muted
     self.radarBridgeEnabled = radarBridgeEnabled
     self.reducedMotion = reducedMotion
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case schemaVersion
+    case enabled
+    case selectedPackID
+    case scale
+    case anchorCorner
+    case customOrigin
+    case miniEdgePeek
+    case autoHideAtEdge
+    case clickThroughWhenIdle
+    case hideInFullscreen
+    case muted
+    case radarBridgeEnabled
+    case reducedMotion
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+    self.enabled = try container.decode(Bool.self, forKey: .enabled)
+    self.selectedPackID = try container.decode(String.self, forKey: .selectedPackID)
+    self.scale = min(4, max(2, try container.decode(Int.self, forKey: .scale)))
+    self.anchorCorner = try container.decode(PetAnchorCorner.self, forKey: .anchorCorner)
+    self.customOrigin = try container.decodeIfPresent(PetPoint.self, forKey: .customOrigin)
+    self.miniEdgePeek = try container.decode(Bool.self, forKey: .miniEdgePeek)
+    // Backward-compatible additive preference: older v1 payloads without this key default to true.
+    self.autoHideAtEdge = try container.decodeIfPresent(Bool.self, forKey: .autoHideAtEdge) ?? true
+    self.clickThroughWhenIdle = try container.decode(Bool.self, forKey: .clickThroughWhenIdle)
+    self.hideInFullscreen = try container.decode(Bool.self, forKey: .hideInFullscreen)
+    self.muted = try container.decode(Bool.self, forKey: .muted)
+    self.radarBridgeEnabled = try container.decode(Bool.self, forKey: .radarBridgeEnabled)
+    self.reducedMotion = try container.decode(Bool.self, forKey: .reducedMotion)
   }
 
   public func normalized() -> PetPreferences {

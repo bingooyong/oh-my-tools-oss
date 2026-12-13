@@ -857,11 +857,11 @@ PIP_PAINTERS = {
 _IDLE_POSE = {"arm_l": "down", "arm_r": "down", "eyes": "open", "brow": "calm", "mouth": "smile"}
 
 PIP_POSES = [
-    # Row 0 -- idle.
+    # Row 0 -- idle (subtle 2 fps breathing bounce, blink, and gentle hand sway).
     dict(_IDLE_POSE),
-    dict(_IDLE_POSE),
+    dict(_IDLE_POSE, y_off=-1, brow="raise"),
     dict(_IDLE_POSE, eyes="blink"),
-    dict(_IDLE_POSE),
+    dict(_IDLE_POSE, arm_r="wave_low", y_off=-1),
     # Row 1 -- working (typing, blinking, alternating code sparks).
     dict(_IDLE_POSE, arm_l="type_up", arm_r="type_low", mouth="flat", sparks=True),
     dict(_IDLE_POSE, arm_l="type_low", arm_r="type_up", mouth="flat", sparks=True),
@@ -872,11 +872,11 @@ PIP_POSES = [
     dict(_IDLE_POSE, arm_r="wave_mid", brow="raise", mouth="open", badge="question"),
     dict(_IDLE_POSE, arm_r="wave_high", eyes="blink", brow="raise", mouth="open", badge="question"),
     dict(_IDLE_POSE, arm_r="wave_low", brow="worried", mouth="open", badge="question"),
-    # Row 3 -- error / unhealthy (startled eyes plus a coral alert badge).
+    # Row 3 -- error / unhealthy (startled eyes, alert bounce, plus a coral alert badge).
     dict(_IDLE_POSE, arm_l="down_out", arm_r="down_out", eyes="startled", brow="worried", mouth="open", badge="bang"),
-    dict(_IDLE_POSE, eyes="wide", brow="worried", mouth="open", badge="bang"),
+    dict(_IDLE_POSE, eyes="wide", brow="worried", mouth="open", badge="bang", y_off=-1),
     dict(_IDLE_POSE, arm_l="down_out", arm_r="down_out", eyes="wide", brow="worried", mouth="flat", badge="bang"),
-    dict(_IDLE_POSE, eyes="wide", brow="worried", mouth="open", badge="bang"),
+    dict(_IDLE_POSE, eyes="startled", brow="worried", mouth="open", badge="bang", y_off=-1),
     # Row 4 -- secret blocked (emerald guard shield).
     dict(_IDLE_POSE, arm_l="front", arm_r="front", eyes="squint", mouth="flat", shield=True),
     dict(_IDLE_POSE, arm_l="front", arm_r="front", eyes="squint", mouth="flat", shield=True, glint=True),
@@ -900,9 +900,9 @@ PIP_POSES = [
 ]
 
 CAT_POSES = [
-    # Row 0 -- idle.
+    # Row 0 -- idle (subtle 2 fps breathing bounce, tail wag, and cute blink).
     {"eyes": "open", "tail": "still"},
-    {"eyes": "open", "tail": "up"},
+    {"eyes": "open", "tail": "up", "y_off": -1},
     {"eyes": "blink", "tail": "still"},
     {"eyes": "open", "tail": "left"},
     # Row 1 -- working (pawing at the keyboard with code sparks).
@@ -915,11 +915,11 @@ CAT_POSES = [
     {"eyes": "open", "tail": "still", "paw": "wave", "badge": "question"},
     {"eyes": "blink", "tail": "up", "paw": "wave", "badge": "question"},
     {"eyes": "open", "tail": "left", "paw": "wave", "badge": "question"},
-    # Row 3 -- error / unhealthy.
+    # Row 3 -- error / unhealthy (alert bounce + tail flick + coral bang badge).
     {"eyes": "wide", "tail": "up", "badge": "bang"},
-    {"eyes": "wide", "tail": "still", "badge": "bang"},
-    {"eyes": "wide", "tail": "up", "badge": "bang"},
-    {"eyes": "wide", "tail": "still", "badge": "bang"},
+    {"eyes": "wide", "tail": "still", "badge": "bang", "y_off": -1},
+    {"eyes": "wide", "tail": "left", "badge": "bang"},
+    {"eyes": "wide", "tail": "up", "badge": "bang", "y_off": -1},
     # Row 4 -- secret blocked.
     {"eyes": "open", "tail": "still", "paw": "shield", "shield": True},
     {"eyes": "open", "tail": "up", "paw": "shield", "shield": True, "glint": True},
@@ -1090,10 +1090,10 @@ def build_mini_frames():
 # --------------------------------------------------------------------------------------
 
 BUILTIN_STATES = {
-    "idle": {"frames": [0], "fps": 0},
+    "idle": {"frames": [0, 1, 2, 3], "fps": 2},
     "working": {"frames": [4, 5, 6, 7], "fps": 6},
     "needsApproval": {"frames": [8, 9, 10, 11], "fps": 6},
-    "errorUnhealthy": {"frames": [12, 13], "fps": 6},
+    "errorUnhealthy": {"frames": [12, 13, 14, 15], "fps": 6},
     "secretBlocked": {"frames": [16, 17, 18, 19], "fps": 8},
     "breakWarning": {"frames": [20, 21, 22, 23], "fps": 6},
     "celebrating": {"frames": [24, 25, 26, 27], "fps": 8},

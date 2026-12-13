@@ -32,7 +32,8 @@ public enum PetPhase: String, Codable, Equatable, Hashable, Sendable, CaseIterab
   /// Target discrete animation frame rate. Zero means a static single frame with zero timers.
   public var targetFPS: Int {
     switch self {
-    case .disabled, .sleeping, .idle, .resting: 0
+    case .disabled, .sleeping, .resting: 0
+    case .idle: 2
     case .working, .needsApproval, .errorUnhealthy, .breakWarning: 6
     case .secretBlocked, .celebrating: 8
     }

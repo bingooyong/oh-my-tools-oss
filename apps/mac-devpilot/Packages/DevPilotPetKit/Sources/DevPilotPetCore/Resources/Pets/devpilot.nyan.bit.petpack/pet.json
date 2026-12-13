@@ -17,9 +17,12 @@
   "states": {
     "idle": {
       "frames": [
-        0
+        0,
+        1,
+        2,
+        3
       ],
-      "fps": 0
+      "fps": 2
     },
     "working": {
       "frames": [
@@ -42,7 +45,9 @@
     "errorUnhealthy": {
       "frames": [
         12,
-        13
+        13,
+        14,
+        15
       ],
       "fps": 6
     },
