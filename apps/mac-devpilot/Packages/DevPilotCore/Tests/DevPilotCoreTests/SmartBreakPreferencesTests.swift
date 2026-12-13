@@ -411,9 +411,11 @@ struct SmartBreakPreferencesTests {
       #expect(defaults.data(forKey: SmartBreakPreferencesStore.storageKey) == legacyV2)
     }
 
-    // Unknown overlayTheme raw value or wrong JSON type must fail closed without touching bytes.
+    // Unknown overlayTheme raw value, explicit JSON null, or wrong JSON type must fail closed without touching bytes.
     for invalid in [
       Data(#"{"schemaVersion":1,"settings":{"enabled":true,"overlayTheme":"unknownFutureTheme","v2DefaultsApplied":true}}"#.utf8),
+      Data(#"{"schemaVersion":1,"settings":{"enabled":true,"overlayTheme":null,"v2DefaultsApplied":true}}"#.utf8),
+      Data(#"{"schemaVersion":1,"settings":{"enabled":true,"ambientAnimationEnabled":null,"v2DefaultsApplied":true}}"#.utf8),
       Data(#"{"schemaVersion":1,"settings":{"enabled":true,"ambientAnimationEnabled":"yes","v2DefaultsApplied":true}}"#.utf8),
       Data(#"{"schemaVersion":1,"settings":{"enabled":true,"overlayTheme":42,"v2DefaultsApplied":true}}"#.utf8),
     ] {

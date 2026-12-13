@@ -253,12 +253,12 @@ public struct SmartBreakSettings: Codable, Equatable, Sendable {
     screensaverCoversAllDisplays =
       try c.decodeIfPresent(Bool.self, forKey: .screensaverCoversAllDisplays)
       ?? screensaverCoversAllDisplays
-    overlayTheme =
-      try c.decodeIfPresent(SmartBreakOverlayTheme.self, forKey: .overlayTheme)
-      ?? overlayTheme
-    ambientAnimationEnabled =
-      try c.decodeIfPresent(Bool.self, forKey: .ambientAnimationEnabled)
-      ?? ambientAnimationEnabled
+    if c.contains(.overlayTheme) {
+      overlayTheme = try c.decode(SmartBreakOverlayTheme.self, forKey: .overlayTheme)
+    }
+    if c.contains(.ambientAnimationEnabled) {
+      ambientAnimationEnabled = try c.decode(Bool.self, forKey: .ambientAnimationEnabled)
+    }
     v2DefaultsApplied = true
     try validate()
   }
