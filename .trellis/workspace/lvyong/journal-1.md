@@ -733,3 +733,51 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 
 - 任务12-12-devpilot-clipboard-acceptance保持in_progress，实际全局按键、跨App、IME/VoiceOver、睡眠锁屏和macOS14/Intel仍需对应会话。
 - 实际面板仍有冷初始化与233-359ms重复打开间隔，不能声明整面板零卡顿。
+
+
+## Session 22: 独立可复用的桌面像素宠物模块 DevPilotPetKit 与 Release 安装交付
+<!-- trellis-session: v=2 fp=6c92d8f014a3e517 -->
+
+**Date**: 2026-12-13
+**Task**: MacDevPilot standalone pixel desktop pet module (DevPilotPetKit) & integration
+**Package**: mac-devpilot
+**Branch**: `feat/macdevpilot-desktop-pet` → `main`
+
+### Summary
+
+采用 `agent-design-patterns`（Parallel + Cross-Family Review & Critique），基于第一性原理与 JEV 决策模型自主规划并交付了独立可复用零依赖 Swift Package `DevPilotPetKit`、4 套原创像素宠物包 + 开放格式兼容导入器、多 Agent 只读 `radar.v1.json` 桥接与发射器 CLI，以及零耦合 MacDevPilot 原生集成。Codex GPT 两轮交叉审计最终 APPROVE（0 未决问题），Universal Release 已原子替换 `/Applications/MacDevPilot.app` 并启动验收（PID 52645），合并 `main` 并推送远程。
+
+### Main Changes
+
+- 新增独立 Swift Package `apps/mac-devpilot/Packages/DevPilotPetKit/`（`DevPilotPetCore` + `DevPilotPetUI`，Swift 6 严格并发，0 外部依赖，0 `DevPilotCore` 依赖），仅链接至 `MacDevPilot` 目标（不进入 `DevPilotRunner`）。
+- 新增 4 套原创内置 `.petpack`（`pip.aloha` / `pip.hoodie` / `pip.astro` / `nyan.bit`）及 `8x9` 开放格式兼容夹具、确定性 PNG 生成器 `generate-pet-packs.py`、多 Agent 发射器 `devpilot-pet-emit.py` 与双语文档 `apps/mac-devpilot/docs/PETS.md`。
+- 完成零耦合 App 集成（`PetCompanionBridge.swift`、`PetSettingsView.swift`、菜单栏快捷条、Settings → 桌宠面板、无额外 TCC/传感器/定时器）与原生验证 harness `verify-pet-companion.py`。
+- 沉淀 Trellis 规范 `.trellis/spec/mac-devpilot/native/desktop-pet.md`、更新 `index.md`、`HANDOFF.md` 及完成任务 `12-13-macdevpilot-desktop-pet`。
+- 打包 Universal Release（`sourceCommit: 3dadcbe`，App SHA-256 `bbc247e4e339137f...`，DMG SHA-256 `39dbb5a8de0ee5a5...`），优雅退出旧进程 PID 75915、备份回滚包至 `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-pet-20261213T031727Z.app`、原子替换 `/Applications/MacDevPilot.app` 并启动新进程 PID 52645。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a18cec7` | docs(mac-devpilot): add desktop pet companion plan and Trellis task |
+| `def6794` | feat(mac-devpilot): add standalone DevPilotPetKit Swift package |
+| `3111847` | feat(mac-devpilot): add 4 built-in pixel pet packs, radar emitter CLI, and PETS.md |
+| `22112c5` | feat(mac-devpilot): harden DevPilotPetKit runtime, validator, and tests |
+| `46baf87` | fix(mac-devpilot): resolve PET-001..009 cross-family audit findings |
+| `7b908e2` | merge(mac-devpilot): integrate Lane C DevPilotPetKit into MacDevPilot App |
+| `3dadcbe` | docs(mac-devpilot): record Codex Round 2 APPROVE audit for DevPilotPetKit and Lane C |
+
+### Testing
+
+- [OK] `DevPilotPetKit` 11/11、`DevPilotCore` 595/595（`-warnings-as-errors --no-parallel`）、`test_devpilot_pet_emit.py` 27/27、`test_package_release_signing.py` 39/39。
+- [OK] 原生 harness 全绿：`verify-pet-companion.py` 11/11（含静态 0-TCC 扫描）、`verify-clipboard-sampler.py`、`verify-settings-window.py`（22 previews）、`verify-smart-break.py`、`verify-ports-ui.py`、`verify-clipboard-preview.py`。
+- [OK] Codex GPT 第 2 轮交叉审计 **APPROVE（0 findings）**。
+- [OK] Universal Release（`arm64 + x86_64`）构建、`codesign --verify --deep --strict`、`smoke.py`、`package-release.py`（`SHA256SUMS.txt` 7/7 OK）及 `/Applications/MacDevPilot.app` 原子替换与启动验证（PID 52645，偏好与 tmux 零变更）。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户可在菜单栏快捷条或「设置 → 桌宠」中开启桌面像素宠物，切换 4 款皮肤或导入外部 `.petpack`，并可选用 `devpilot-pet-emit.py` 接入 Orca / Claude Code / Codex hooks 体验实时多 Agent 状态联动。
