@@ -3,7 +3,7 @@
   "name": "macdevpilot-desktop-pet",
   "title": "MacDevPilot standalone pixel desktop pet module (DevPilotPetKit) & integration",
   "description": "Build reusable standalone Swift Package DevPilotPetKit (DevPilotPetCore + DevPilotPetUI), 4 original built-in pixel pet packs, safe open-format .petpack importer, read-only radar.v1.json multi-agent bridge + emitter CLI, native MacDevPilot integration, cross-family review, Universal Release install, and Trellis specs.",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "feature",
   "scope": "mac-devpilot",
   "package": "mac-devpilot",
@@ -11,20 +11,21 @@
   "creator": "lvyong",
   "assignee": "lvyong",
   "createdAt": "2026-12-13",
-  "completedAt": null,
+  "completedAt": "2026-12-13",
   "branch": "feat/macdevpilot-desktop-pet",
   "base_branch": "main",
   "worktree_path": null,
-  "commit": null,
+  "commit": "3dadcbe6fbda5ce7657227cfe341b9f77ef486de",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": null,
   "relatedFiles": [
     "docs/mac-devpilot/DESKTOP-PET-COMPANION-PLAN.md",
+    "docs/mac-devpilot/desktop-assistant-audit/pet-review-01-codex.md",
     "apps/mac-devpilot/Packages/DevPilotPetKit/Package.swift",
     "apps/mac-devpilot/docs/PETS.md",
     ".trellis/spec/mac-devpilot/native/desktop-pet.md"
   ],
-  "notes": "Autonomous /goal execution using agent-design-patterns (Parallel + Cross-Family Review & Critique)."
+  "notes": "Autonomous /goal execution using agent-design-patterns (Parallel + Cross-Family Review & Critique). Codex Round 2 APPROVE (0 open findings); Universal Release installed to /Applications/MacDevPilot.app (PID 52645) and merged to main."
 }
