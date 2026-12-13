@@ -1,5 +1,25 @@
 # ToolDock Handoff
 
+## 2026-12-13 - Smart Break 4 Eye-Care Ambient Visual Themes delivered and installed
+
+- Upgraded MacDevPilot Smart Break fullscreen rest overlay and `⌘⇧P` foreground screensaver (`.trellis/tasks/11-12-smart-break/`) with 4 procedural, low-luminance eye-care visual themes using **Pattern 03 (Parallel Design: Gemini + Codex GPT)** and **Pattern 05 (Cross-Family Read-Only Critique: Codex GPT, 2 rounds → APPROVE)**.
+- **Implemented Features & Contracts**:
+  - Added `SmartBreakOverlayTheme` (`.breathingHalo` 呼吸光环 [default], `.auroraDrift` 极光流光, `.quietStarfield` 静谧星空, `.zenRipples` 禅意水波) and `ambientAnimationEnabled: Bool = true` to `SmartBreakSettings` under existing `schemaVersion: 1`. Missing keys in legacy v1/v2 payloads migrate cleanly to defaults without writing `UserDefaults` on init; unknown enum strings, explicit JSON `null`, or wrong JSON types throw `DecodingError` and enter fail-closed recovery preserving exact original bytes.
+  - Built pure deterministic SwiftUI `Canvas` renderer `SmartBreakAmbientCanvas` inside `BreakOverlayCoordinator.swift` (zero external assets, zero `.blur()` passes, static LCG star/firefly tables with zero per-frame heap allocations, `.allowsHitTesting(false)`, `.accessibilityHidden(true)`). Driven by a single `24 Hz` `TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !shouldAnimate))` sharing one `BreakOverlayState.sessionAnchorDate` across multi-display overlays; `dismiss()` synchronously marks `isVisible = false` before clearing `contentView` and closing windows.
+  - Scheduled break (`breathingHalo`) displays a calm 4-7-8 guided breathing cue (`吸气 / 屏息 / 呼气`) + progress-linked aura; manual screensaver shifts to endless slow-flow rhythms with OLED anti-burn-in drift. Disabling animations or enabling macOS Reduce Motion cleanly switches to a static eye-care frame.
+  - Added a 2×2 static visual theme picker + `启用界面柔和动效` toggle in `SmartBreakSettingsView` (zero `TimelineView` / zero timers because Settings window is retained when hidden). Preserved all 6 overlay accessibility IDs, buttonless overlay/warning panels, double-`Esc` / Carbon `⌘⇧P` / `⌘Q` exit contracts, and 0 TCC permissions.
+- **Cross-Family Audit (`docs/mac-devpilot/desktop-assistant-audit/smart-break-anim-review-01-codex.md`)**: Codex GPT Round 1 found 1 Medium (`SB-ANIM-001`: `decodeIfPresent` treated explicit JSON `null` as missing instead of fail-closed recovery); fixed in `baab4cf` via `c.contains(...)` + `try c.decode(...)` with explicit-null regression tests; Codex GPT Round 2 returned **APPROVE (0 findings)**.
+- **Verification**: `DevPilotCore` `607/607` tests (`55` suites, `-warnings-as-errors --no-parallel`), `verify-smart-break.py` `69/69` assertions (plus visual PNG inspection of all 4 themes, manual screensaver, static fallback, and Settings theme cards), `verify-settings-window.py` (`22` previews), `verify-pet-companion.py` (`11/11`), `verify-ports-ui.py` all PASS.
+- **Universal Release & Production Install**:
+  - Built clean Release from `sourceCommit: cbe772035ddb45f7d34d9094b991ce015ee141e0` (`sourceDirty: false`):
+    - `Contents/MacOS/MacDevPilot` SHA-256: `c4f94b8f4b7aae8dd4006a8d04f718eae8f216718d6ccf4eb4230b5d85fa9f3f` (`arm64 + x86_64`)
+    - `Contents/Helpers/DevPilotRunner` SHA-256: `b2ce4e881aeea2cc93d22f36b8e7c82a8fed55e3b4914f3bb21b865dc29a4c4f` (`arm64 + x86_64`)
+    - Local DMG: `apps/mac-devpilot/build/SmartBreakAnimRelease-20261213/MacDevPilot-0.1.1-macos-universal.dmg` (SHA-256 `e0b25e1abe655b5c5139bdf936fa47c020f1d057d0561818821f6ed432c382b8`, `SHA256SUMS.txt` 7/7 OK).
+  - Gracefully quit prior `/Applications/MacDevPilot.app` (PID `26047`), backed up to `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-smartbreak-anim-20261213T065807Z.app`, atomically swapped via `renamex_np`, refreshed LaunchServices, verified digests/`codesign`/`smoke.py --bundle-only`, and launched latest `/Applications/MacDevPilot.app` (**PID `41308`**; user preferences untouched).
+- **Updated Docs**: `.trellis/spec/mac-devpilot/native/smart-break.md`, `apps/mac-devpilot/docs/SMART-BREAK.md`, `docs/mac-devpilot/desktop-assistant-audit/smart-break-anim-review-01-codex.md`.
+
+---
+
 ## 2026-12-13 - Standalone `DevPilotPetKit` & Desktop Pet Companion delivered and installed
 
 - Implemented standalone, reusable, zero-dependency Swift Package `apps/mac-devpilot/Packages/DevPilotPetKit/` (`DevPilotPetCore` + `DevPilotPetUI`, Swift 6.0, macOS 14+, zero dependency on `DevPilotCore`) and integrated it into `MacDevPilot.app` (never linked into `DevPilotRunner`). Plan: `docs/mac-devpilot/DESKTOP-PET-COMPANION-PLAN.md`; user/integrator guide: `apps/mac-devpilot/docs/PETS.md`; Trellis spec: `.trellis/spec/mac-devpilot/native/desktop-pet.md`; task `.trellis/tasks/12-13-macdevpilot-desktop-pet/` marked `completed`.
