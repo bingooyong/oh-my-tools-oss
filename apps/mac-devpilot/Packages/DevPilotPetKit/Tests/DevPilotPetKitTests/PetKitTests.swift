@@ -525,4 +525,69 @@ struct PetKitCoreTests {
         .utf8)
     #expect(PetRadarSnapshot.decodeValidated(data: hugeTotals, now: t0) == nil)
   }
+
+  @Test @MainActor func badgeBubbleConsistencyAndMiniEdgePeekSupersetInvariant() {
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    let prefs = PetPreferences(enabled: true)
+
+    // Single port conflict (no unhealthy service) -> badge 1, port conflict bubble, .ports target.
+    var s = PetState(phase: .idle, now: t0)
+    s = PetReducer.reduce(
+      state: s,
+      signal: .portStatus(conflictCount: 1, pendingConfirmationCount: 0),
+      at: t0.addingTimeInterval(1),
+      preferences: prefs)
+    s = PetReducer.reduce(
+      state: s,
+      signal: .userInteraction(kind: .hovered(true)),
+      at: t0.addingTimeInterval(2),
+      preferences: prefs)
+    #expect(s.phase == .errorUnhealthy)
+    #expect(s.badgeCount == 1)
+    #expect(s.navigationTarget == .ports)
+    #expect(s.bubble?.content.text == "发现 1 个端口占用冲突")
+
+    // Combined 1 unhealthy service + 1 port conflict -> badge 2 AND bubble reports total 2.
+    s = PetReducer.reduce(
+      state: s,
+      signal: .serviceHealth(unhealthyCount: 1, startingCount: 0, pendingConfirmationCount: 0),
+      at: t0.addingTimeInterval(3),
+      preferences: prefs)
+    #expect(s.phase == .errorUnhealthy)
+    #expect(s.badgeCount == 2)
+    #expect(s.bubble?.content.tag == "多项异常")
+    #expect(s.bubble?.content.text == "共 2 项异常（1 个服务异常 · 1 个端口冲突）")
+
+    // Approval + error together -> badge 3 AND bubble accounts for both counts.
+    s = PetReducer.reduce(
+      state: s,
+      signal: .serviceHealth(unhealthyCount: 1, startingCount: 0, pendingConfirmationCount: 1),
+      at: t0.addingTimeInterval(4),
+      preferences: prefs)
+    #expect(s.phase == .needsApproval)
+    #expect(s.badgeCount == 3)
+    #expect(s.bubble?.content.text == "有 1 项待确认 · 2 项异常（请在面板核验）")
+
+    // Mini edge-peek anti-flicker invariant: expanded frame MUST strictly contain the entire
+    // collapsed on-screen sliver for every corner so expanding on hover never pushes the panel
+    // away from the cursor.
+    let visible = NSRect(x: 0, y: 40, width: 1440, height: 860)
+    let panelSize = NSSize(width: 104, height: 104)
+    for corner in PetAnchorCorner.allCases {
+      let peekPrefs = PetPreferences(
+        enabled: true, anchorCorner: corner, customOrigin: nil, miniEdgePeek: true)
+      let collapsedOrigin = PetPanelController.originForState(
+        preferences: peekPrefs, isHovered: false, forceExpanded: false, panelSize: panelSize,
+        in: visible)
+      let expandedOrigin = PetPanelController.originForState(
+        preferences: peekPrefs, isHovered: true, forceExpanded: false, panelSize: panelSize,
+        in: visible)
+      let collapsedFrame = NSRect(origin: collapsedOrigin, size: panelSize)
+      let expandedFrame = NSRect(origin: expandedOrigin, size: panelSize)
+      let collapsedVisibleSliver = collapsedFrame.intersection(visible)
+      #expect(!collapsedVisibleSliver.isEmpty)
+      #expect(expandedFrame.contains(collapsedVisibleSliver))
+      #expect(collapsedOrigin.y == expandedOrigin.y)
+    }
+  }
 }

@@ -48,10 +48,13 @@ public final class PetStageView: NSView {
   private var dragStartScreenPoint: NSPoint?
   private var dragStartWindowOrigin: NSPoint?
   private var didMoveDuringDrag = false
+  private var hoverExitTask: Task<Void, Never>?
+  private var isContextMenuOpen = false
 
   public var actions = PetPanelActions()
   public var isMutedForMenu = false
   public var isMiniEdgePeekForMenu = false
+  public var miniHoverExitDelayNanoseconds: UInt64 = 180_000_000
   public var onDragStateChanged: ((Bool) -> Void)?
 
   public override init(frame frameRect: NSRect) {
@@ -103,8 +106,10 @@ public final class PetStageView: NSView {
     let inset: CGFloat = 4
     spriteLayer.frame = bounds.insetBy(dx: inset, dy: inset)
     let badgeWidth: CGFloat = max(18, CGFloat((badgeTextLayer.string as? String)?.count ?? 1) * 7 + 10)
+    // Place the numeric count badge at top-left so it never overlaps the sprite's top-right
+    // pixel status prop (!, ?, Zzz, sun) and remains visible on the peeking sliver on the right edge.
     badgeContainer.frame = CGRect(
-      x: bounds.maxX - badgeWidth - 2,
+      x: 2,
       y: bounds.maxY - 20,
       width: badgeWidth,
       height: 18
@@ -140,16 +145,55 @@ public final class PetStageView: NSView {
     super.updateTrackingAreas()
   }
 
+  public func cancelPendingHoverExit() {
+    hoverExitTask?.cancel()
+    hoverExitTask = nil
+  }
+
+  public override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil {
+      cancelPendingHoverExit()
+    }
+  }
+
   public override func mouseEntered(with event: NSEvent) {
+    cancelPendingHoverExit()
     actions.onHoverChanged(true)
   }
 
   public override func mouseExited(with event: NSEvent) {
-    actions.onHoverChanged(false)
+    guard !isContextMenuOpen, dragStartScreenPoint == nil else { return }
+    if isMiniEdgePeekForMenu {
+      scheduleMiniHoverExitCheck()
+    } else {
+      cancelPendingHoverExit()
+      actions.onHoverChanged(false)
+    }
+  }
+
+  private func scheduleMiniHoverExitCheck() {
+    cancelPendingHoverExit()
+    let delay = miniHoverExitDelayNanoseconds
+    hoverExitTask = Task { @MainActor [weak self] in
+      if delay > 0 {
+        try? await Task.sleep(nanoseconds: delay)
+      }
+      guard !Task.isCancelled, let self else { return }
+      self.hoverExitTask = nil
+      guard !self.isContextMenuOpen, self.dragStartScreenPoint == nil else { return }
+      if let window = self.window,
+        window.frame.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
+      {
+        return
+      }
+      self.actions.onHoverChanged(false)
+    }
   }
 
   public override func mouseDown(with event: NSEvent) {
     guard let window else { return }
+    cancelPendingHoverExit()
     dragStartScreenPoint = NSEvent.mouseLocation
     dragStartWindowOrigin = window.frame.origin
     didMoveDuringDrag = false
@@ -237,7 +281,15 @@ public final class PetStageView: NSView {
     disableItem.target = self
     menu.addItem(disableItem)
 
+    isContextMenuOpen = true
+    cancelPendingHoverExit()
     NSMenu.popUpContextMenu(menu, with: event, for: self)
+    isContextMenuOpen = false
+    if isMiniEdgePeekForMenu, let window,
+      !window.frame.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
+    {
+      scheduleMiniHoverExitCheck()
+    }
   }
 
   @objc private func handleToggleMute() { actions.onToggleMute() }
@@ -439,6 +491,7 @@ public final class PetPanelController: NSPanel {
   }
 
   public func closeAll() {
+    stageView.cancelPendingHoverExit()
     screenCancellable?.cancel()
     screenCancellable = nil
     bubblePanel?.orderOut(nil)
@@ -453,26 +506,54 @@ public final class PetPanelController: NSPanel {
   public func reposition(animated: Bool) {
     let targetScreen = screen ?? NSScreen.main
     let visible = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-    let baseOrigin = Self.resolvedOrigin(
+    let finalOrigin = Self.originForState(
       preferences: currentPreferences,
+      isHovered: isHovered,
+      forceExpanded: forceExpanded,
       panelSize: frame.size,
       in: visible
     )
-
-    var finalOrigin = baseOrigin
-    if currentPreferences.miniEdgePeek && !isHovered && !forceExpanded {
-      if currentPreferences.anchorCorner.isRightEdge {
-        finalOrigin.x = visible.maxX - Self.miniPeekVisibleSliver
-      } else {
-        finalOrigin.x = visible.minX - frame.width + Self.miniPeekVisibleSliver
-      }
-    }
 
     if animated {
       animator().setFrameOrigin(finalOrigin)
     } else {
       setFrameOrigin(finalOrigin)
     }
+  }
+
+  /// Computes the window origin for normal and mini edge-peek states.
+  ///
+  /// In mini edge-peek mode, the expanded frame docks flush against the screen edge (0pt gap)
+  /// so it is a strict geometric superset of the collapsed visible sliver. Expanding on hover
+  /// therefore never pulls the window away from a cursor resting near the screen edge.
+  public static func originForState(
+    preferences: PetPreferences,
+    isHovered: Bool,
+    forceExpanded: Bool,
+    panelSize: NSSize,
+    in visible: NSRect
+  ) -> NSPoint {
+    let baseOrigin = resolvedOrigin(
+      preferences: preferences,
+      panelSize: panelSize,
+      in: visible
+    )
+    guard preferences.miniEdgePeek else { return baseOrigin }
+
+    var finalOrigin = baseOrigin
+    let expanded = isHovered || forceExpanded
+    if expanded {
+      finalOrigin.x =
+        preferences.anchorCorner.isRightEdge
+        ? visible.maxX - panelSize.width
+        : visible.minX
+    } else {
+      finalOrigin.x =
+        preferences.anchorCorner.isRightEdge
+        ? visible.maxX - miniPeekVisibleSliver
+        : visible.minX - panelSize.width + miniPeekVisibleSliver
+    }
+    return finalOrigin
   }
 
   public static func resolvedOrigin(

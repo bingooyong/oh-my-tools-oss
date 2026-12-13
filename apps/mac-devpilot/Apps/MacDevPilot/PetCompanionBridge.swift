@@ -154,9 +154,11 @@ final class PetCompanionBridge {
     pendingStop: CatalogStopProposal?,
     busyServiceIDs: Set<String>
   ) -> PetSignal {
+    // `.portConflict` is counted exclusively by `portConflictCount` so a single conflicting
+    // service never inflates `totalErrors` to 2 or masks port conflicts behind service errors.
     let unhealthy = observations.values.filter { observation in
       switch observation.status {
-      case .unhealthy, .failed, .broken, .portConflict: return true
+      case .unhealthy, .failed, .broken: return true
       default: return false
       }
     }.count
