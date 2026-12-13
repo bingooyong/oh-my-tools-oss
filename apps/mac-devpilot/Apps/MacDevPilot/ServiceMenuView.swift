@@ -9,6 +9,7 @@ struct ServiceMenuView: View {
   let onOpenSettings: @MainActor () -> Void
   let onConfigureService: @MainActor (String) -> Void
   let onOpenClipboard: (@MainActor () -> Void)?
+  let onOpenQuickCommand: (@MainActor () -> Void)?
   let ports: PortsViewModel?
   let smartBreak: SmartBreakController?
   @ObservedObject private var confirmationStore: ConfirmationArbiterStore
@@ -27,6 +28,7 @@ struct ServiceMenuView: View {
     ports: PortsViewModel? = nil, smartBreak: SmartBreakController? = nil,
     onConfigureService: (@MainActor (String) -> Void)? = nil,
     browser: ServiceBrowserController? = nil, onOpenClipboard: (@MainActor () -> Void)? = nil,
+    onOpenQuickCommand: (@MainActor () -> Void)? = nil,
     confirmationStore: ConfirmationArbiterStore? = nil, petQuickBar: (() -> AnyView)? = nil
   ) {
     let resolvedStore = confirmationStore ?? model.confirmationStoreForUI
@@ -38,6 +40,7 @@ struct ServiceMenuView: View {
     _confirmationStore = ObservedObject(wrappedValue: resolvedStore ?? ConfirmationArbiterStore())
     usesLegacyConfirmation = resolvedStore == nil
     self.onOpenClipboard = onOpenClipboard
+    self.onOpenQuickCommand = onOpenQuickCommand
     self.petQuickBar = petQuickBar
     _browser = StateObject(wrappedValue: browser ?? ServiceBrowserController())
   }
@@ -140,6 +143,16 @@ struct ServiceMenuView: View {
     HStack {
       Text("DevPilot").font(.system(size: 14, weight: .semibold))
       Spacer()
+      if let onOpenQuickCommand {
+        Button(action: onOpenQuickCommand) {
+          Image(systemName: "magnifyingglass").font(.system(size: 13))
+            .frame(width: 26, height: 26)
+        }
+        .buttonStyle(.borderless).foregroundStyle(.secondary)
+        .help("命令面板（文件搜索 / 编码 / 密码 / 翻译 / @bot）")
+        .accessibilityLabel("命令面板")
+        .accessibilityIdentifier("devpilot.openQuickCommand")
+      }
       if let onOpenClipboard {
         Button(action: onOpenClipboard) {
           Image(systemName: "list.clipboard").font(.system(size: 13))
