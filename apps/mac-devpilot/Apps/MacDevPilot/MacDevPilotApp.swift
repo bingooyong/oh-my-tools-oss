@@ -174,7 +174,8 @@ final class MaintenanceApplicationCoordinator {
     clipboardPanel = ClipboardPanelController(model: clipboard)
     self.confirmationArbiter = confirmationArbiter
     self.hotKeyRegistry = hotKeyRegistry
-    let commandCoordinator = AlfredCommandCoordinator()
+    let commandCoordinator = AlfredCommandCoordinator(
+      hotKeyController: hotKeyRegistry.makeQuickCommandAdapter())
     self.commandCoordinator = commandCoordinator
     // Owner approved /find, /wf, /tool, translation, and @bot command surface.
     let quickCommandPanel = QuickCommandPanelController(extensionsApproved: true)
@@ -266,6 +267,9 @@ final class MaintenanceApplicationCoordinator {
     commandCoordinator.onDismissPanel = { [weak self] in
       self?.quickCommandPanel.close()
     }
+    commandCoordinator.onToggleQuickCommand = { [weak self] in
+      self?.toggleQuickCommand()
+    }
     commandCoordinator.onCommandActivity = { [weak self] active, _ in
       self?.pet.reportCommandActivity(active: active)
     }
@@ -291,6 +295,14 @@ final class MaintenanceApplicationCoordinator {
       !settings.hasRecoveryConfirmation
     else { return }
     quickCommandPanel.show()
+  }
+
+  func toggleQuickCommand() {
+    if quickCommandPanel.isPanelVisible {
+      quickCommandPanel.close()
+    } else {
+      showQuickCommand()
+    }
   }
 
   private func observeClipboardPresentationPriority() {

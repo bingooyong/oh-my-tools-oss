@@ -366,3 +366,95 @@ public final class GatewayPreferencesStore: ObservableObject {
     requiresRecovery = false
   }
 }
+
+// MARK: - Fail-Closed Quick Command Workbench Global Hotkey Store (Default: ⌥Space)
+
+extension SmartBreakShortcut {
+  /// Default Spotlight/Alfred-style global hotkey for the DevPilot Quick Command Workbench:
+  /// Option + Space (`⌥Space`), avoiding macOS Spotlight (`⌘Space`) and Smart Break (`⇧⌘P`).
+  public static let defaultQuickCommand = SmartBreakShortcut(
+    keyCode: 49, command: false, shift: false, option: true, control: false)
+}
+
+public struct QuickCommandHotKeySettings: Codable, Equatable, Sendable {
+  public var enabled: Bool
+  public var shortcut: SmartBreakShortcut
+
+  public init(enabled: Bool = true, shortcut: SmartBreakShortcut = .defaultQuickCommand) {
+    self.enabled = enabled
+    self.shortcut = shortcut
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case enabled, shortcut
+  }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    enabled = try c.decode(Bool.self, forKey: .enabled)
+    shortcut = try c.decode(SmartBreakShortcut.self, forKey: .shortcut)
+    try shortcut.validate()
+  }
+}
+
+@MainActor
+public final class QuickCommandHotKeyPreferencesStore: ObservableObject {
+  public static let storageKey = "devpilot.quickCommand.hotkey.v1"
+  public static let maxStoredBytes = 4_096
+
+  private struct Envelope: Codable, Equatable {
+    let schemaVersion: Int
+    let settings: QuickCommandHotKeySettings
+  }
+
+  @Published public private(set) var values = QuickCommandHotKeySettings()
+  @Published public private(set) var requiresRecovery = false
+
+  private let defaults: UserDefaults
+
+  public init(preferences: UserDefaults = .standard) {
+    self.defaults = preferences
+    reload()
+  }
+
+  public func reload() {
+    guard let rawObject = defaults.object(forKey: Self.storageKey) else {
+      values = QuickCommandHotKeySettings()
+      requiresRecovery = false
+      return
+    }
+    guard let data = rawObject as? Data, data.count <= Self.maxStoredBytes else {
+      values = QuickCommandHotKeySettings(enabled: false)
+      requiresRecovery = true
+      return
+    }
+    do {
+      let decoded = try JSONDecoder().decode(Envelope.self, from: data)
+      guard decoded.schemaVersion == 1 else {
+        values = QuickCommandHotKeySettings(enabled: false)
+        requiresRecovery = true
+        return
+      }
+      values = decoded.settings
+      requiresRecovery = false
+    } catch {
+      values = QuickCommandHotKeySettings(enabled: false)
+      requiresRecovery = true
+    }
+  }
+
+  public func save(_ updated: QuickCommandHotKeySettings) throws {
+    guard !requiresRecovery else { throw SmartBreakSettingsError.recoveryRequired }
+    try updated.shortcut.validate()
+    let data = try JSONEncoder().encode(Envelope(schemaVersion: 1, settings: updated))
+    guard data.count <= Self.maxStoredBytes else { throw SmartBreakSettingsError.invalidSettings }
+    defaults.set(data, forKey: Self.storageKey)
+    values = updated
+  }
+
+  public func resetCorruptStorage() {
+    defaults.removeObject(forKey: Self.storageKey)
+    values = QuickCommandHotKeySettings()
+    requiresRecovery = false
+  }
+}

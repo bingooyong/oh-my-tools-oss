@@ -27,3 +27,5 @@ For GitHub tags, packaging and publication, read [release contracts](release.md)
 For Smart Break scheduling, versioned preference payloads/recovery, public system signals, fullscreen windows and synchronous shutdown, read [Smart Break contracts](smart-break.md). Its validation section separates real timer/active-resource exit evidence from injected signals and physical hardware acceptance.
 
 For the standalone desktop pet companion (`DevPilotPetKit`), `.petpack` open-format validation, `radar.v1.json` multi-agent integration, 0-TCC invariants and zero-coupling host hooks, read [Desktop Pet contracts](desktop-pet.md).
+
+For the Alfred-style Quick Command Workbench (`⌥Space` default Carbon hotkey), authorized-directory File Search, built-in zero-network micro-tools, 3-tier Translation, deterministic Workflows, and OpenAI-compatible Gateway contracts, read [Alfred Assistant contracts](alfred-assistant.md).
