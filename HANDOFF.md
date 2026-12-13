@@ -11,11 +11,12 @@
 - **Cross-Family Audit (`docs/mac-devpilot/desktop-assistant-audit/pet-review-01-codex.md`)**: Codex GPT Round 1 found 0 High / 7 Med / 2 Low (`PET-001..PET-009`), all fixed and regression-tested in `46baf87`; Codex GPT Round 2 returned **APPROVE (0 findings)** across both `DevPilotPetKit` and Lane C (`8010eb2`).
 - **Verification**: `DevPilotPetKit` `11/11`, `DevPilotCore` `595/595` (`-warnings-as-errors --no-parallel`), `test_devpilot_pet_emit.py` `27/27`, `test_package_release_signing.py` `39/39`, `verify-pet-companion.py` `11/11` (including static 0-TCC gate), plus `verify-clipboard-sampler.py`, `verify-settings-window.py`, `verify-smart-break.py`, `verify-ports-ui.py`, `verify-clipboard-preview.py` all PASS.
 - **Universal Release & Production Install**:
-  - Built and packaged Universal Release (`arm64 + x86_64`, ad-hoc signed, `sourceCommit: 3dadcbe6fbda5ce7657227cfe341b9f77ef486de`, `sourceDirty: false`; later commit updates specs/handoff only):
-    - `Contents/MacOS/MacDevPilot` SHA-256: `bbc247e4e339137f4a5cfae8167060fa0545aec82661375afbe61b315565054e`
-    - `Contents/Helpers/DevPilotRunner` SHA-256: `84b12497b3a1a2ee77922bb9c248259c487eec9fc72319143eca70155109a369`
-    - Local DMG: `apps/mac-devpilot/build/DesktopPetRelease-20261213/MacDevPilot-0.1.1-macos-universal.dmg` (SHA-256 `39dbb5a8de0ee5a5204269483aa7bdd5a4e1332a5a74b4461ee8d4c9d553d9ca`, `SHA256SUMS.txt` 7/7 OK).
-  - Gracefully quit prior `/Applications/MacDevPilot.app` (PID `75915`), backed up to `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-pet-20261213T031727Z.app`, atomically swapped via `renamex_np`, refreshed LaunchServices, verified digests/`codesign`/`lipo`/`smoke.py` + 4 embedded `.petpack` bundles, and launched latest `/Applications/MacDevPilot.app` (**PID `52645`**; preferences & tmux sessions untouched).
+  - Latest installed fix build (`sourceCommit: 6a142916622d8a275401cbf2598077a33dc35867`, `sourceDirty: false`; fixes `.portConflict` double-counting, multi-source badge/bubble count consistency, mini edge-peek hover flicker via flush-docking + 180ms cursor-guarded exit, and top-left badge placement):
+    - `Contents/MacOS/MacDevPilot` SHA-256: `88d6181ff0336309660440154e84ce20648ae869f267f852a49acddb707632ad` (`arm64 + x86_64`)
+    - `Contents/Helpers/DevPilotRunner` SHA-256: `84b12497b3a1a2ee77922bb9c248259c487eec9fc72319143eca70155109a369` (`arm64 + x86_64`)
+    - Local DMG: `apps/mac-devpilot/build/DesktopPetRelease-20261213-fix1/MacDevPilot-0.1.1-macos-universal.dmg` (SHA-256 `bf93484126a731e15f0e7bf532f2e8ca6f4f44870024649f619714fd791b51d2`, `SHA256SUMS.txt` 7/7 OK).
+  - Gracefully quit prior `/Applications/MacDevPilot.app` (PID `41439`), backed up to `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-pet-fix1-20261213T034319Z.app`, atomically swapped via `renamex_np`, refreshed LaunchServices, verified digests/`codesign`/`smoke.py`, and launched latest `/Applications/MacDevPilot.app` (**PID `57291`**; preferences & tmux sessions untouched).
+  - Regression coverage: `DevPilotPetKit` `12/12` + `verify-pet-companion.py` `11/11` (including mini edge-peek superset invariant & multi-error badge/bubble consistency).
 - **Open / Physical Acceptance**: Real interactive GUI visual check of the floating desktop pet (enable via Menu Bar quick bar or Settings → 桌宠) and optional external agent hook smoke (`python3 apps/mac-devpilot/scripts/devpilot-pet-emit.py --agent orca --state working`) are ready for user acceptance.
 
 ---
