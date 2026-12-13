@@ -1,5 +1,11 @@
 # 2026-12-13 规划裁决
 
+## 最新复核
+
+技术规划 **APPROVE**。[Gemini 4 Neon](rounds/11-gemini-4-neon.md) 通过规划复核，[Codex](rounds/19-codex-w0-routing-fix.md) 通过 W0 路由复核，[MiniMax-M4](rounds/20-minimax-planning-recheck.md) 在补审中确认 H1 至 H5 无 High。三次审阅各自对应报告中的版本。网关预算、文件缓冲区排期和送审文件摘要见补审记录。范围审批表沿用 PENDING。首批原生实现默认关闭 `/find ` 和 `/wf `，独立 AppKit 测试已覆盖六行路由表。
+
+## 历次裁决
+
 协调方裁决为 APPROVE（技术规划），范围审批 PENDING。09-final-codex.md 为 MiniMax-M4 经 Codex 通道提出的反例。10-final-codex.md 给出 REVISE，11-gemini-4-neon.md 给出 APPROVE。MiniMax-M4 复核三次 providerResponseFailed，未出具本版意见。以下是协调方依据修订文档的复核，未获得三方一致批准。
 
 |09 风险|最终处理及后续验证|

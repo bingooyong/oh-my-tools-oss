@@ -867,3 +867,38 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 ### Next Steps
 
 - 用户可在任意应用中直接按 **`⌥Space`（Option + 空格）** 呼出快捷工作台，体验 `/find` 文件搜索、`b64`/`pwd`/`=`/`ts`/`uuid`/`hash`/`jwt` 微工具、`tr`/`yd` 翻译、`/wf` 工作流及 `@bot` 助手，或在「设置 → 工作流 / 文件 / 网关」自定义热键、授权目录与接口密钥。
+
+
+## Session 25: 工作台会话、目录导航与网关集成复验
+<!-- trellis-session: v=2 fp=d71d5d9423cdefc6 -->
+
+**Date**: 2026-12-13
+**Task**: 工作台会话、目录导航与网关集成复验
+**Package**: mac-devpilot
+**Branch**: `main`
+
+### Summary
+
+文件和工作流独立启用，目录恢复保留身份，面板关闭时终止旧操作。会话凭据驻留内存，网关发送前核对 TLS 对端。已从干净主线构建、备份、替换并启动 Universal 版本。
+
+### Main Changes
+
+- MiniMax-M4 补审技术规划通过，补入请求和节点限额的优先顺序，文件缓冲区与最近文档另立任务。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c1ae554` | fix(mac-devpilot): isolate workbench sessions and verify file and gateway actions |
+
+### Testing
+
+- [OK] Core 独立复测 652 项通过。原生工作台 41 项通过，覆盖六行路由表。设置、护眼、桌宠、端口、双架构四组构建以及 DMG 七项校验通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 后续实测冷建、Finder、真实网关、Keychain、VoiceOver 与 macOS 14/Intel 环境，详见两任务 verification.md。

@@ -1,5 +1,18 @@
 # ToolDock Handoff
 
+## 2026-12-13 - Quick Command session, file navigation and gateway release
+
+- Built the Universal ad-hoc app from clean `main` commit `c1ae554aa01bc87f9916e255d62b2f1618a25e05`. The installed `/Applications/MacDevPilot.app` passed strict signature, executable digest and bundle smoke checks. LaunchServices reported one ready instance at verification time. Managed session count was zero before and after the swap.
+- `⌥Space` opens the workbench. Settings → 文件 enables `/find ` and directory selection. Settings → 工作流 enables `/wf ` and grants each preset separately. Settings → 网关 accepts an HTTPS endpoint, trust class, model and session key for `@bot `. Sleep, session deactivation and quit clear credentials. The six built-in workflows run locally after a manual trigger.
+- Core passed 652 tests across 60 suites in isolation. AppKit passed 41 workbench assertions plus settings, Smart Break, pet and ports checks. The file query p95 results were 88.50 ms for 20 items and 55.96 ms incremental. A single empty-index build took 18.06 s against the 15 s target. Hardware, real account, accessibility and scheduling gaps are tracked in the [file](.trellis/tasks/12-12-alfred-file-search/verification.md) and [workflow](.trellis/tasks/12-12-alfred-workflows-openai-gateway/verification.md) records. See the [planning audit](.trellis/tasks/12-12-alfred-audit/12-planning-decision.md) for the independent review history.
+- The local package is `apps/mac-devpilot/build/AlfredPhase1Release-20261213-final/MacDevPilot-0.1.1-macos-universal.dmg`. All seven checksum entries passed. The previous app is in `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-alfred-phase1-20261213T100939Z.app`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| App executable | `234344b414293ff14364bd2fbe048eafc7a6dda234f5f2ad11dde5ba7e7d2acb` |
+| DevPilotRunner | `ce49dfdfeb0d69848a7abf402b0a34ea8b0b301915fe05b8c42e31eb94dcd94b` |
+| DMG | `c0b20bd65d658127eed6b7f4b48dd0cac383d707000fd51eeb919923d0357286` |
+
 ## 2026-12-13 - Alfred-Style Quick Command Workbench (`⌥Space`), File Search, Micro-Tools, 3-Tier Translation, Workflows & OpenAI Gateway delivered and installed
 
 - Delivered MacDevPilot's unified Spotlight/Alfred-style desktop workbench (tasks `.trellis/tasks/12-12-alfred-file-search/` and `.trellis/tasks/12-12-alfred-workflows-openai-gateway/` marked `completed`) using **Pattern 11 (Cross-Family Expert Adversarial Design: Codex GPT Red Team + Gemini Blue Team → Referee)** and **Pattern 05 (Cross-Family Read-Only Critique: Codex GPT, 2 rounds → APPROVE)**.
