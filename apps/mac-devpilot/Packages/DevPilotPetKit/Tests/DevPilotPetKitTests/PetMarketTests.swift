@@ -329,6 +329,42 @@ struct PetMarketTests {
     }
   }
 
+  @MainActor
+  @Test func idleAndEdgePeekSettleToZeroFPSAfterBurstWindowToSaveHostCPU() {
+    let suite = "devpilot.pet.idle.perf.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
+    let stage = PetStageCoordinator(
+      store: PetPreferencesStore(defaults: defaults),
+      repository: PetPackRepository(builtIn: BuiltInPetPacks.load(), imported: []),
+      importer: PetPackImporter(
+        petsDirectory: FileManager.default.temporaryDirectory
+          .appendingPathComponent("devpilot-pet-idle-\(UUID().uuidString)", isDirectory: true)),
+      radarDirectory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("devpilot-radar-idle-\(UUID().uuidString)", isDirectory: true),
+      clock: { now }
+    )
+    defer { stage.shutdown() }
+
+    // 1. Enabling pet starts idle breathing burst.
+    stage.setPreferences(PetPreferences(enabled: true, miniEdgePeek: false))
+    #expect(stage.isAnimationTaskRunning)
+
+    // 2. After idleAnimationBurstSeconds (15s), idle settles to static 0 fps (zero WindowServer IPC).
+    now = now.addingTimeInterval(PetStageCoordinator.idleAnimationBurstSeconds + 1)
+    stage.send(.tick(now: now), at: now)
+    #expect(!stage.isAnimationTaskRunning)
+
+    // 3. Entering collapsed Mini edge-peek starts a 4s waving burst, then settles to static 0 fps.
+    stage.setPreferences(PetPreferences(enabled: true, miniEdgePeek: true))
+    #expect(stage.isAnimationTaskRunning)
+    now = now.addingTimeInterval(PetStageCoordinator.edgePeekWaveBurstSeconds + 1)
+    stage.send(.tick(now: now), at: now)
+    #expect(!stage.isAnimationTaskRunning)
+  }
+
   // MARK: - Synthetic Test Fixtures
 
   private func makeSyntheticRGBAImagePNG(width: Int, height: Int) throws -> Data {

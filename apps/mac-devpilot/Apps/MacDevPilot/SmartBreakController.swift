@@ -509,11 +509,30 @@ final class SmartBreakController: ObservableObject {
 
   private func updateSignals(now: TimeInterval) {
     signals = monitor.sample(settings: settings, now: now)
-    // Equality-gated publication: the published mirror must not wake observers when the
-    // sampled system state is unchanged.
-    if latestSystemSignals != signals { latestSystemSignals = signals }
+    // Equality-gated publication ignoring volatile timestamps (`observedAt`, `idleSeconds`) so
+    // downstream observers (PetCompanionBridge, Settings) are not woken every 5 seconds when the
+    // semantic system state is unchanged.
+    if !Self.sameSemanticSystemSignals(latestSystemSignals, signals) {
+      latestSystemSignals = signals
+    }
     lastSampleAt = now
-    capabilityNotes = monitor.capabilityNotes
+    let notes = monitor.capabilityNotes
+    if capabilityNotes != notes { capabilityNotes = notes }
+  }
+
+  private static func sameSemanticSystemSignals(
+    _ lhs: SmartPauseSnapshot,
+    _ rhs: SmartPauseSnapshot
+  ) -> Bool {
+    lhs.cameraInUse == rhs.cameraInUse
+      && lhs.displayMirroring == rhs.displayMirroring
+      && lhs.externalDisplayConnected == rhs.externalDisplayConnected
+      && lhs.fullScreen == rhs.fullScreen
+      && lhs.frontmostBundleIdentifier == rhs.frontmostBundleIdentifier
+      && lhs.runningBundleIdentifiers == rhs.runningBundleIdentifiers
+      && lhs.systemSleeping == rhs.systemSleeping
+      && lhs.sessionActive == rhs.sessionActive
+      && lhs.presentationBlocked == rhs.presentationBlocked
   }
 
   private func publishAndPresent(now: TimeInterval) {

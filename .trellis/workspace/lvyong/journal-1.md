@@ -950,3 +950,48 @@ Clarified the Alfred file-search boundary as an application allowlist with in-me
 ### Status
 
 [OK] **Completed**
+
+
+---
+
+## Session 28: MacDevPilot 静默态 CPU / 唤醒 / 内存热点排查、五项性能优化与实机对比交付
+
+**Date**: 2026-12-13
+**Task**: 审查 MacDevPilot 全量代码与宿主机运行态 CPU 占用，修复 5 项后台轮询/动画泄漏/重复 IO 热点并交付实机对比验证
+
+### Summary
+
+1. **实机性能基线采样（旧版 PID `37507`，运行 `59m34s`）**：
+   - `ps`/`top`：`~0.85%` 稳态平均 CPU（瞬时 `0.3%–0.9%` 持续跳动），`115–135 CSW/s`，`105M` footprint / `7` 线程；
+   - `sample 37507 3` 定位到全部 11/1923 活跃主线程样本来自 5 处：`ClipboardController.pollNow()` 每 500ms 调 LaunchServices（4/11）、`ServiceCatalogModel.watchConfiguration()` 每 2s 重读配置与 Plist/SHA256（2/11）、`SmartBreakController`/`SystemSmartBreakMonitor` 每 5s 扫全量进程并重建 `AVCaptureDevice.DiscoverySession`（2/11）、`PetStageCoordinator` 静默与边栏隐藏期无限重绘（2/11）、以及隐藏态 `SettingsWindowController` 内 `PetPreviewNSView` 动画循环泄漏（1/11）。
+2. **五项代码优化（commit `008ddff`）**：
+   - `ClipboardController.swift`：自动监听且 `pasteboard.changeCount` 未变化时走零 LaunchServices IPC 快速路径，直接复用 workspace 激活监听维护的 `previousApp`；
+   - `PetStageCoordinator.swift` + `PetMarketTests.swift`：`PetPreviewNSView` 监听窗口关闭/遮挡/最小化及视图隐藏事件立即取消预览动画 `Task`；主桌宠 `.idle` 呼吸 15s 后落稳 `0 FPS`，Mini 贴边招手 4s 后落稳静态帧 `0 FPS`，新增回归单测；
+   - `SmartBreakDetectors.swift` + `SmartBreakController.swift`：缓存 `AVCaptureDevice.DiscoverySession`（按设备插拔通知失效）与运行中应用列表（按 `NSWorkspace` 通知失效），对 `latestSystemSignals`（忽略 `observedAt`/`idleSeconds`）和 `capabilityNotes` 增加语义去重门控；
+   - `ServiceCatalogPreferences.swift` + `ConfigRepositoryStorage.swift` + `ConfigRepository.swift`：`reload()` 增加原始 `Data` 字节比对短路并消除 `String(format: "%02x")` 格式化开销；`ConfigRepository.load()` 与 `trustedServiceIDs` 基于 `fstatat` 元数据签名缓存实现静默 0 文件读取。
+3. **验证与实机对比**：
+   - 单元测试：`DevPilotCore` **652/652**、`DevPilotPetKit` **18/18** 全部 `-warnings-as-errors` 通过；
+   - 原生回归：`verify-pet-companion.py` 12/12、`verify-pet-market.py` 7/7、`verify-clipboard-sampler.py` 53/53、`verify-smart-break.py` 69/69、`verify-settings-window.py`（28 预览）、`verify-alfred-assistant.py` 41/41 全部通过；
+   - Release 构建与安装：Universal Release (`008ddff`, `sourceDirty: false`) 原子替换 `/Applications/MacDevPilot.app`（备份 `MacDevPilot-pre-perf-idle-20261213T124604Z.app`，新 PID `64155`，`PREFS_UNCHANGED: True`）；
+   - 新版稳态实机对比：**%CPU `~0.85% → 0.1%`（-88%）**、**CSW/s `115–135 → ~37`（-70%）**、**主线程活跃样本 `11/1923 → 2/2405`（-86%，5 处热点全部归零）**、**内存 footprint `105M → 36M`（-66%）**。
+
+### Main Changes
+
+| File | Description |
+|------|-------------|
+| `apps/mac-devpilot/Apps/MacDevPilot/ClipboardController.swift` | 剪贴板无变化快速路径跳过 LaunchServices 查询 |
+| `apps/mac-devpilot/Packages/DevPilotPetKit/Sources/DevPilotPetUI/PetStageCoordinator.swift` | 修复隐藏设置窗预览动画泄漏 + 静默/贴边有限时长动效落稳 0 FPS |
+| `apps/mac-devpilot/Packages/DevPilotPetKit/Tests/DevPilotPetKitTests/PetMarketTests.swift` | 新增 `idleAndEdgePeekSettleToZeroFPSAfterBurstWindowToSaveHostCPU` 回归测试 |
+| `apps/mac-devpilot/Apps/MacDevPilot/SmartBreakDetectors.swift` | 复用摄像头 `DiscoverySession` + 事件驱动缓存运行中应用列表 |
+| `apps/mac-devpilot/Apps/MacDevPilot/SmartBreakController.swift` | 语义级去重 `latestSystemSignals` 与 `capabilityNotes` 发布 |
+| `apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceCatalogPreferences.swift` | `reload()` 原始字节短路 + 查表法零开销 hex 编码 |
+| `apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigRepositoryStorage.swift` | 新增 `FileStatSignature` (`fstatat`) 轻量元数据签名 |
+| `apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ConfigRepository.swift` | 基于 stat 签名缓存 `load()` / `trustedServiceIDs` 并严格在写入/错误时失效 |
+
+### Commits
+
+- `008ddff`: `perf(mac-devpilot): eliminate idle CPU polling, preview leak, and redundant IO`
+
+### Status
+
+[OK] **Completed**

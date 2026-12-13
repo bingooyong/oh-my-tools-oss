@@ -53,6 +53,37 @@ final class CatalogPrivateDirectory: Sendable {
     else { throw ConfigRepositoryError.unsafeStorage }
   }
 
+  struct FileStatSignature: Equatable, Sendable {
+    let device: dev_t
+    let inode: ino_t
+    let size: off_t
+    let mtimeSec: Int
+    let mtimeNsec: Int
+    let ctimeSec: Int
+    let ctimeNsec: Int
+    let mode: mode_t
+    let uid: uid_t
+    let nlink: nlink_t
+  }
+
+  /// Fast descriptor-relative `fstatat` metadata signature (zero file opens, zero reads).
+  /// Throws `.unsafeStorage` if the directory or target entry violates private file invariants.
+  func statSignature(_ name: String) throws -> FileStatSignature? {
+    guard let status = try fileRecord(name) else { return nil }
+    return FileStatSignature(
+      device: status.st_dev,
+      inode: status.st_ino,
+      size: status.st_size,
+      mtimeSec: status.st_mtimespec.tv_sec,
+      mtimeNsec: status.st_mtimespec.tv_nsec,
+      ctimeSec: status.st_ctimespec.tv_sec,
+      ctimeNsec: status.st_ctimespec.tv_nsec,
+      mode: status.st_mode,
+      uid: status.st_uid,
+      nlink: status.st_nlink
+    )
+  }
+
   func read(_ name: String) throws -> Data? {
     try validateIdentity()
     guard let pathRecord = try fileRecord(name) else { return nil }

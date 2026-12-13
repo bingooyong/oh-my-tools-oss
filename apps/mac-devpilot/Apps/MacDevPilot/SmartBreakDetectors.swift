@@ -36,15 +36,28 @@ struct MeetingDetector {
 }
 
 @MainActor
-struct CameraActivityDetector {
+final class CameraActivityDetector {
+  private var cachedDiscovery: AVCaptureDevice.DiscoverySession?
+
   /// Discovery and this status property do not open the device or request capture access.
   /// An empty discovery result is unknown, not evidence that no camera is being used.
   func read() -> Bool? {
-    let discovery = AVCaptureDevice.DiscoverySession(
-      deviceTypes: [.builtInWideAngleCamera, .external], mediaType: .video, position: .unspecified)
+    let discovery: AVCaptureDevice.DiscoverySession
+    if let existing = cachedDiscovery {
+      discovery = existing
+    } else {
+      let created = AVCaptureDevice.DiscoverySession(
+        deviceTypes: [.builtInWideAngleCamera, .external], mediaType: .video, position: .unspecified)
+      cachedDiscovery = created
+      discovery = created
+    }
     let devices = discovery.devices
     guard !devices.isEmpty else { return nil }
     return devices.contains { $0.isInUseByAnotherApplication }
+  }
+
+  func invalidate() {
+    cachedDiscovery = nil
   }
 }
 
@@ -109,6 +122,10 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
   private var systemSleeping = false
   private var screensSleeping = false
   private var sessionActive = true
+  private var cachedFrontmostBundleID: String?
+  private var frontmostCacheValid = false
+  private var cachedRunningBundleIDs: Set<String>?
+  private var runningAppsCacheValid = false
 
   private(set) var capabilityNotes = [
     "仅查询摄像头使用状态，不采集画面，也不申请摄像头权限。",
@@ -129,6 +146,10 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
     systemSleeping = false
     screensSleeping = false
     sessionActive = true
+    cachedFrontmostBundleID = nil
+    frontmostCacheValid = false
+    cachedRunningBundleIDs = nil
+    runningAppsCacheValid = false
     let workspace = NSWorkspace.shared.notificationCenter
     observe(workspace, NSWorkspace.didActivateApplicationNotification, event: .refresh)
     observe(workspace, NSWorkspace.didLaunchApplicationNotification, event: .refresh)
@@ -140,8 +161,8 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
     observe(workspace, NSWorkspace.sessionDidResignActiveNotification, event: .sessionInactive)
     observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification, event: .sessionActive)
     observe(.default, NSApplication.didChangeScreenParametersNotification, event: .safety)
-    observe(.default, AVCaptureDevice.wasConnectedNotification, event: .refresh)
-    observe(.default, AVCaptureDevice.wasDisconnectedNotification, event: .refresh)
+    observe(.default, AVCaptureDevice.wasConnectedNotification, event: .cameraTopology)
+    observe(.default, AVCaptureDevice.wasDisconnectedNotification, event: .cameraTopology)
     let currentGeneration = generation
     presentationObservation = NSApplication.shared.observe(
       \.currentSystemPresentationOptions, options: [.new]
@@ -155,8 +176,23 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
 
   func sample(settings: SmartBreakSettings, now: TimeInterval) -> SmartPauseSnapshot {
     guard active else { return SmartPauseSnapshot() }
-    let apps = meeting.read(
-      includeRunningApplications: settings.applicationRules.contains { $0.scope == .running })
+    let includeRunning = settings.applicationRules.contains { $0.scope == .running }
+    let frontmost: String?
+    let running: Set<String>
+    if frontmostCacheValid && (!includeRunning || runningAppsCacheValid) {
+      frontmost = cachedFrontmostBundleID
+      running = includeRunning ? (cachedRunningBundleIDs ?? []) : []
+    } else {
+      let apps = meeting.read(includeRunningApplications: includeRunning)
+      cachedFrontmostBundleID = apps.frontmost
+      frontmostCacheValid = true
+      if includeRunning {
+        cachedRunningBundleIDs = apps.running
+        runningAppsCacheValid = true
+      }
+      frontmost = apps.frontmost
+      running = apps.running
+    }
     let displays = display.read()
     let cameraState = settings.suppressDuringCameraUse ? camera.read() : nil
     let idleSeconds = settings.pauseWhenIdle ? idle.read() : nil
@@ -166,8 +202,8 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
     sample.displayMirroring = displays.mirroring
     sample.externalDisplayConnected = displays.externalDisplay
     sample.fullScreen = NSApplication.shared.currentSystemPresentationOptions.contains(.fullScreen)
-    sample.frontmostBundleIdentifier = apps.frontmost
-    sample.runningBundleIdentifiers = apps.running
+    sample.frontmostBundleIdentifier = frontmost
+    sample.runningBundleIdentifiers = running
     sample.idleSeconds = idleSeconds
     sample.systemSleeping = systemSleeping || screensSleeping || displays.asleep
     sample.sessionActive = sessionActive
@@ -182,7 +218,7 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
     if displays.mirroring == nil {
       capabilityNotes.append("显示器状态暂不可用，已停止全屏展示，等待下一次有效检测。")
     }
-    if apps.frontmost == nil {
+    if frontmost == nil {
       capabilityNotes.append("当前前台应用不可识别，暂不自动弹窗。")
     }
     if settings.pauseWhenIdle && idleSeconds == nil {
@@ -195,6 +231,11 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
     generation += 1
     active = false
     callback = nil
+    cachedFrontmostBundleID = nil
+    frontmostCacheValid = false
+    cachedRunningBundleIDs = nil
+    runningAppsCacheValid = false
+    camera.invalidate()
     presentationObservation?.invalidate()
     presentationObservation = nil
     for (center, subscription) in subscriptions { center.removeObserver(subscription) }
@@ -202,7 +243,7 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
   }
 
   private enum Event: Sendable {
-    case refresh, safety, sleep, wake, screensSleep, screensWake, sessionInactive, sessionActive
+    case refresh, cameraTopology, safety, sleep, wake, screensSleep, screensWake, sessionInactive, sessionActive
   }
 
   private func observe(_ center: NotificationCenter, _ name: Notification.Name, event: Event) {
@@ -213,6 +254,12 @@ final class SystemSmartBreakMonitor: SmartBreakMonitoring {
         guard let self, self.active, self.generation == currentGeneration else { return }
         switch event {
         case .refresh:
+          self.frontmostCacheValid = false
+          self.runningAppsCacheValid = false
+          self.callback?(.refresh)
+          return
+        case .cameraTopology:
+          self.camera.invalidate()
           self.callback?(.refresh)
           return
         case .sleep: self.systemSleeping = true
