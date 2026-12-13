@@ -9,6 +9,7 @@ public final class PetSpriteLayer: CALayer {
   public private(set) var hasLoadedImage: Bool = false
   public private(set) var currentFrameIndex: Int = 0
   public private(set) var isHorizontallyFlipped: Bool = false
+  public private(set) var usesLinearFiltering: Bool = false
 
   public override init() {
     super.init()
@@ -42,6 +43,18 @@ public final class PetSpriteLayer: CALayer {
     ]
   }
 
+  /// Selects crisp nearest-neighbor filtering for classic pixel packs (`<= 32px` cells)
+  /// and smooth linear filtering for higher-resolution transcoded packs (`> 32px`, e.g. `48x52` Codex pets).
+  public func configureRendering(forCellSize cellSize: PetSize) {
+    let linear = max(cellSize.width, cellSize.height) > 32
+    usesLinearFiltering = linear
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    magnificationFilter = linear ? .linear : .nearest
+    minificationFilter = linear ? .linear : .nearest
+    CATransaction.commit()
+  }
+
   /// Mirrors the sprite horizontally (used when `edgePeek` docks on the left screen edge so the
   /// character faces and waves rightward toward the desktop).
   public func setHorizontalFlip(_ flipped: Bool) {
@@ -61,12 +74,32 @@ public final class PetSpriteLayer: CALayer {
 
   @discardableResult
   public func loadSpritesheet(data: Data) -> Bool {
-    let options: [CFString: Any] = [
+    guard !data.isEmpty, data.count <= PetPackValidator.maxSpritesBytes else {
+      releaseImage()
+      return false
+    }
+    let preflightOptions: [CFString: Any] = [
+      kCGImageSourceShouldCache: false,
+      kCGImageSourceShouldCacheImmediately: false,
+    ]
+    guard
+      let source = CGImageSourceCreateWithData(data as CFData, preflightOptions as CFDictionary),
+      CGImageSourceGetCount(source) == 1,
+      let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = props[kCGImagePropertyPixelWidth] as? Int,
+      let height = props[kCGImagePropertyPixelHeight] as? Int,
+      width > 0, height > 0,
+      width <= PetPackValidator.maxPNGDimension,
+      height <= PetPackValidator.maxPNGDimension
+    else {
+      releaseImage()
+      return false
+    }
+    let decodeOptions: [CFString: Any] = [
       kCGImageSourceShouldCache: true,
       kCGImageSourceShouldCacheImmediately: true,
     ]
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-      let image = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+    guard let image = CGImageSourceCreateImageAtIndex(source, 0, decodeOptions as CFDictionary)
     else {
       releaseImage()
       return false

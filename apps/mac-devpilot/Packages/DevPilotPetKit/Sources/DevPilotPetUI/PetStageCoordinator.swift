@@ -124,15 +124,89 @@ public final class PetStageCoordinator: ObservableObject {
     syncRuntime()
   }
 
+  public func installedPackDigest(id: String) -> String? {
+    importer.installedPackDigest(id: id)
+  }
+
   @discardableResult
-  public func importPack(from sourceDirectory: URL) -> Bool {
+  public func importPack(
+    from sourceDirectory: URL,
+    allowReplace: Bool = false,
+    expectedExistingDigest: String? = nil
+  ) -> Bool {
     do {
-      let imported = try importer.importPack(from: sourceDirectory)
+      let imported = try importer.importPack(
+        from: sourceDirectory,
+        allowReplace: allowReplace,
+        expectedExistingDigest: expectedExistingDigest
+      )
       lastImportError = nil
       reloadPacks()
       var updated = preferences
       updated.selectedPackID = imported.id
       setPreferences(updated)
+      return true
+    } catch {
+      lastImportError = describeImportError(error)
+      return false
+    }
+  }
+
+  @discardableResult
+  public func importTranscodedPack(
+    _ transcoded: TranscodedPetPack,
+    allowReplace: Bool = false,
+    expectedExistingDigest: String? = nil,
+    activate: Bool = true
+  ) -> Bool {
+    do {
+      let imported = try importer.importTranscodedPack(
+        transcoded,
+        allowReplace: allowReplace,
+        expectedExistingDigest: expectedExistingDigest
+      )
+      lastImportError = nil
+      reloadPacks()
+      if activate {
+        var updated = preferences
+        updated.selectedPackID = imported.id
+        setPreferences(updated)
+      }
+      return true
+    } catch {
+      lastImportError = describeImportError(error)
+      return false
+    }
+  }
+
+  public func scanLocalCodexPets(
+    in directory: URL = PetPackImporter.defaultCodexPetsDirectory()
+  ) -> [DiscoveredLocalCodexPet] {
+    importer.scanLocalCodexPets(in: directory)
+  }
+
+  @discardableResult
+  public func importLocalCodexPet(
+    folderName: String,
+    from directory: URL = PetPackImporter.defaultCodexPetsDirectory(),
+    allowReplace: Bool = false,
+    expectedExistingDigest: String? = nil,
+    activate: Bool = true
+  ) -> Bool {
+    do {
+      let imported = try importer.importLocalCodexPet(
+        folderName: folderName,
+        from: directory,
+        allowReplace: allowReplace,
+        expectedExistingDigest: expectedExistingDigest
+      )
+      lastImportError = nil
+      reloadPacks()
+      if activate {
+        var updated = preferences
+        updated.selectedPackID = imported.id
+        setPreferences(updated)
+      }
       return true
     } catch {
       lastImportError = describeImportError(error)
@@ -269,6 +343,7 @@ public final class PetStageCoordinator: ObservableObject {
     guard let panel else { return }
 
     if let pack = activePack, loadedPackID != pack.id || !panel.stageView.spriteLayer.hasLoadedImage {
+      panel.stageView.spriteLayer.configureRendering(forCellSize: pack.manifest.sourceSize)
       if panel.stageView.spriteLayer.loadSpritesheet(from: pack.spritesheetURL) {
         loadedPackID = pack.id
       }
@@ -369,6 +444,28 @@ public final class PetStageCoordinator: ObservableObject {
   }
 
   private func describeImportError(_ error: Error) -> String {
+    if let importErr = error as? PetPackImportError {
+      switch importErr {
+      case .builtInIDCollision: return "拒绝导入：包 ID 与内置角色冲突"
+      case .packAlreadyExists: return "该宠物已安装，如需覆盖请使用“重新安装”"
+      case .replaceDigestMismatch: return "覆盖校验失败：现有包摘要不匹配"
+      case .codexSourceUnsafe: return "拒绝导入：Codex 宠物目录包含不安全路径或符号链接"
+      case .codexManifestInvalid: return "拒绝导入：Codex pet.json 格式不合法"
+      case .unsafeDestination: return "拒绝导入：目标安装目录权限或链接状态不安全"
+      case .cannotRemoveBuiltIn: return "内置角色不可移除"
+      }
+    }
+    if let adapterErr = error as? CodexPetAdapterError {
+      switch adapterErr {
+      case .payloadTooLarge: return "拒绝导入：精灵表体积超过 12 MiB 上限"
+      case .invalidImageHeader: return "拒绝导入：无法识别精灵表图像头"
+      case .decompressionBombBlocked: return "拒绝导入：图像尺寸或像素预算超过安全上限"
+      case .unsupportedGridGeometry(let w, let h):
+        return "拒绝导入：不支持的 Codex 网格尺寸（\(w)×\(h)）"
+      case .transcodeFailed: return "转码精灵表失败"
+      case .invalidCodexManifest: return "Codex 清单格式无效"
+      }
+    }
     if let validation = error as? PetPackValidationError {
       switch validation {
       case .symlink: return "拒绝导入：检测到符号链接"
@@ -381,7 +478,7 @@ public final class PetStageCoordinator: ObservableObject {
       case .invalidFrameIndex: return "拒绝导入：帧索引超出精灵表网格范围"
       }
     }
-    return "导入皮肤包失败，请检查 pet.json 与 PNG 格式"
+    return "导入皮肤包失败，请检查 pet.json 与精灵表格式"
   }
 }
 
@@ -458,6 +555,7 @@ public final class PetPreviewNSView: NSView {
     self.phase = phase
     self.animated = animated
     if packChanged {
+      spriteLayer.configureRendering(forCellSize: pack.manifest.sourceSize)
       _ = spriteLayer.loadSpritesheet(from: pack.spritesheetURL)
       loadedPackID = pack.id
       step = 0

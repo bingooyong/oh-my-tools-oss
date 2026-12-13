@@ -410,6 +410,14 @@ public struct PetBubbleView: View {
   }
 }
 
+public struct PetStageGeometry: Equatable, Sendable {
+  public let panelSize: NSSize
+  public let expandedFrame: NSRect
+  public let collapsedFrame: NSRect
+  public let visibleSliverWidth: CGFloat
+  public let badgeFrame: NSRect
+}
+
 /// Borderless, transparent, non-activating floating `NSPanel` for the desktop pet + attached
 /// click-through bubble overlay panel.
 @MainActor
@@ -418,9 +426,59 @@ public final class PetPanelController: NSPanel {
   /// Default visible sliver width at 3x scale exposing the full peeking head + waving hand (`x=0..16`).
   public static let miniPeekVisibleSliver: CGFloat = 55
 
+  /// Computes the desktop panel size for a pack's cell dimensions and scale factor.
+  /// Classic pixel packs (`<= 32px`) keep exact integer scaling; higher-resolution transcoded packs
+  /// (e.g. `48x52` Codex pets) normalize against a 32pt base height preserving aspect ratio.
+  public static func panelSize(for sourceSize: PetSize, scale: Int) -> NSSize {
+    let clampedScale = CGFloat(max(2, min(4, scale)))
+    let w = CGFloat(max(1, sourceSize.width))
+    let h = CGFloat(max(1, sourceSize.height))
+    let maxDim = max(w, h)
+    if maxDim > 32 {
+      let unit = 32.0 / maxDim
+      return NSSize(
+        width: (w * unit * clampedScale).rounded() + 8,
+        height: (h * unit * clampedScale).rounded() + 8
+      )
+    }
+    return NSSize(width: w * clampedScale + 8, height: h * clampedScale + 8)
+  }
+
   /// Scale-proportional sliver width exposing the peeking head and waving hand (`x=0..16` + 4pt inset).
-  public static func miniPeekSliverWidth(scale: Int) -> CGFloat {
-    CGFloat(17 * max(2, min(4, scale))) + 4
+  public static func miniPeekSliverWidth(scale: Int, panelWidth: CGFloat? = nil) -> CGFloat {
+    let clampedScale = max(2, min(4, scale))
+    if let panelWidth {
+      let contentWidth = max(16, panelWidth - 8)
+      return min(panelWidth, max(20, (contentWidth * (17.0 / 32.0)).rounded() + 4))
+    }
+    return CGFloat(17 * clampedScale) + 4
+  }
+
+  /// Single source of truth for expanded/collapsed frames, visible sliver, and badge rect (`PET-MKT-V2`).
+  public static func stageGeometry(
+    preferences: PetPreferences,
+    sourceSize: PetSize,
+    in visible: NSRect
+  ) -> PetStageGeometry {
+    let size = panelSize(for: sourceSize, scale: preferences.scale)
+    let sliver = miniPeekSliverWidth(scale: preferences.scale, panelWidth: size.width)
+    let expandedOrigin = originForState(
+      preferences: preferences, isHovered: true, forceExpanded: false, panelSize: size, in: visible)
+    let collapsedOrigin = originForState(
+      preferences: preferences, isHovered: false, forceExpanded: false, panelSize: size, in: visible)
+    let badgeWidth: CGFloat = 18
+    let badgeX: CGFloat =
+      (preferences.miniEdgePeek && !preferences.anchorCorner.isRightEdge)
+      ? (size.width - badgeWidth - 2)
+      : 2
+    let badgeRect = NSRect(x: badgeX, y: size.height - 20, width: badgeWidth, height: 18)
+    return PetStageGeometry(
+      panelSize: size,
+      expandedFrame: NSRect(origin: expandedOrigin, size: size),
+      collapsedFrame: NSRect(origin: collapsedOrigin, size: size),
+      visibleSliverWidth: sliver,
+      badgeFrame: badgeRect
+    )
   }
 
   public let stageView: PetStageView
@@ -488,10 +546,8 @@ public final class PetPanelController: NSPanel {
     }
     stageView.setBadgeCount(state.badgeCount)
 
-    let cellWidth = CGFloat(pack?.manifest.sourceSize.width ?? 32)
-    let cellHeight = CGFloat(pack?.manifest.sourceSize.height ?? 32)
-    let scale = CGFloat(preferences.scale)
-    let targetSize = NSSize(width: cellWidth * scale + 8, height: cellHeight * scale + 8)
+    let sourceSize = pack?.manifest.sourceSize ?? PetSize(width: 32, height: 32)
+    let targetSize = Self.panelSize(for: sourceSize, scale: preferences.scale)
     if frame.size != targetSize {
       setContentSize(targetSize)
     }
@@ -644,7 +700,7 @@ public final class PetPanelController: NSPanel {
         ? visible.maxX - panelSize.width
         : visible.minX
     } else {
-      let sliver = min(panelSize.width, miniPeekSliverWidth(scale: preferences.scale))
+      let sliver = miniPeekSliverWidth(scale: preferences.scale, panelWidth: panelSize.width)
       finalOrigin.x =
         preferences.anchorCorner.isRightEdge
         ? visible.maxX - sliver
