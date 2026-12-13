@@ -1,7 +1,15 @@
 import AppKit
 import Combine
 import DevPilotCore
+import DevPilotPetCore
+import DevPilotPetUI
 import SwiftUI
+
+/// Late-binding holder so the Settings pane builder can reach the pet stage that is
+/// created after the settings window controller.
+final class PetStageBox {
+  var stage: PetStageCoordinator?
+}
 
 @main
 struct MacDevPilotApp: App {
@@ -15,7 +23,13 @@ struct MacDevPilotApp: App {
         ports: delegate.coordinator.ports,
         smartBreak: delegate.coordinator.smartBreak,
         onConfigureService: delegate.coordinator.settings.showService,
-        onOpenClipboard: delegate.coordinator.showClipboard)
+        onOpenClipboard: delegate.coordinator.showClipboard,
+        petQuickBar: {
+          AnyView(
+            PetMenuQuickBarView(
+              stage: delegate.coordinator.pet.stage,
+              onOpenPetSettings: { delegate.coordinator.settings.showPet() }))
+        })
     } label: {
       DevPilotStatusItemLabel(smartBreak: delegate.coordinator.smartBreak)
     }
@@ -95,6 +109,20 @@ final class MaintenanceApplicationCoordinator {
   let smartBreak: SmartBreakController
   let clipboard: ClipboardController
   let clipboardPanel: ClipboardPanelController
+  /// Standalone desktop pet. Disabled by default: no panel, no task and no watcher.
+  ///
+  /// The bridge needs the settings controller, while the settings controller needs a way
+  /// to reach the pet stage. The lazy binding resolves that cycle without capturing an
+  /// uninitialized `self`.
+  lazy var pet: PetCompanionBridge = {
+    let bridge = PetCompanionBridge(
+      settings: settings, catalog: catalog, ports: ports, clipboard: clipboard,
+      smartBreak: smartBreak,
+      openClipboardPanel: { [weak self] in self?.showClipboard() })
+    petStageBox.stage = bridge.stage
+    return bridge
+  }()
+  private let petStageBox: PetStageBox
   private var startupTask: Task<Void, Never>?
   private var watcherTask: Task<Void, Never>?
   private var clipboardPresentationObservers = Set<AnyCancellable>()
@@ -134,9 +162,15 @@ final class MaintenanceApplicationCoordinator {
       directory: supportDirectory.appendingPathComponent("Clipboard", isDirectory: true))
     self.clipboard = clipboard
     clipboardPanel = ClipboardPanelController(model: clipboard)
+    let petStageBox = PetStageBox()
+    self.petStageBox = petStageBox
     self.settings = SettingsWindowController(
       preferences: preferences, login: login, portsPreferences: portsPreferences, catalog: catalog,
-      smartBreak: smartBreak, clipboard: clipboard)
+      smartBreak: smartBreak, clipboard: clipboard,
+      petSettingsBuilder: {
+        guard let stage = petStageBox.stage else { return AnyView(EmptyView()) }
+        return AnyView(PetSettingsView(stage: stage))
+      })
     if let ports = services.ports {
       let configuration: @Sendable () async -> DshLaunchConfiguration? = { @MainActor in
         LocalServiceCatalogRuntime.legacyConfiguration(in: catalog.activeSnapshot)
@@ -210,12 +244,14 @@ final class MaintenanceApplicationCoordinator {
     guard startupTask == nil else { return }
     smartBreak.start()
     clipboard.start()
+    pet.start()
     startupTask = Task { await catalog.startup() }
     watcherTask = Task { await catalog.watchConfiguration() }
   }
 
   func shutdown() {
     // Termination must close windows synchronously, without another run-loop turn.
+    pet.shutdown()
     clipboardPanel.close()
     clipboard.shutdown()
     clipboardPresentationObservers.removeAll()
