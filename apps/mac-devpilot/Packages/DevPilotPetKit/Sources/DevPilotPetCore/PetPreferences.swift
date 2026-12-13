@@ -35,7 +35,7 @@ public struct PetPreferences: Codable, Equatable, Sendable {
     anchorCorner: PetAnchorCorner = .bottomRight,
     customOrigin: PetPoint? = nil,
     miniEdgePeek: Bool = false,
-    clickThroughWhenIdle: Bool = true,
+    clickThroughWhenIdle: Bool = false,
     hideInFullscreen: Bool = true,
     muted: Bool = false,
     radarBridgeEnabled: Bool = true,

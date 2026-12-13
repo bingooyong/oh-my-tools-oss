@@ -639,5 +639,25 @@ struct PetKitCoreTests {
       #expect(expandedFrame.contains(collapsedVisibleSliver))
       #expect(collapsedOrigin.y == expandedOrigin.y)
     }
+
+    // Drag ergonomics: first-mouse enabled for inactive LSUIElement panel, idle click-through
+    // defaults off, normal-mode drop preserves free desktop placement, mini-mode drop docks to edge.
+    #expect(PetPreferences().clickThroughWhenIdle == false)
+    let dragPanel = PetPanelController()
+    #expect(dragPanel.stageView.acceptsFirstMouse(for: nil) == true)
+    #expect(dragPanel.stageView.mouseDownCanMoveWindow == false)
+    dragPanel.closeAll()
+
+    let midDrop = PetPanelController.dropOrigin(
+      NSPoint(x: 520, y: 310), panelSize: panelSize, in: visible, miniEdgePeek: false)
+    #expect(midDrop.origin.x == 520)
+    #expect(midDrop.origin.y == 310)
+    #expect(midDrop.corner == .bottomLeft)
+
+    let miniDropRight = PetPanelController.dropOrigin(
+      NSPoint(x: 920, y: 500), panelSize: panelSize, in: visible, miniEdgePeek: true)
+    #expect(miniDropRight.corner == .topRight)
+    #expect(miniDropRight.origin.x == visible.maxX - panelSize.width)
+    #expect(miniDropRight.origin.y == 500)
   }
 }
