@@ -1,5 +1,31 @@
 # ToolDock Handoff
 
+## 2026-12-13 - MacDevPilot Idle CPU & Host Resource Optimization delivered and installed
+
+- Profiled live `/Applications/MacDevPilot.app` (PID `37507`, running `59m34s`) using `ps`, `top`, and `sample 37507 3` plus full codebase review, identifying 5 steady-state idle CPU / wakeup hotspots (`~0.85%` average idle CPU, `115–135 CSW/s`, `105M` footprint, `11/1923` active main-thread samples).
+- **Implemented 5 Targeted Performance Fixes (`008ddff`)**:
+  1. **ClipboardController idle fast-path (`ClipboardController.swift`)**: Skip `NSWorkspace.shared.frontmostApplication` (`_LSCopyApplicationInformation` + `std::__introsort`) every 500ms when `automaticMonitoring == true && pasteboard.changeCount == baseline`, reusing workspace activation observer state (`previousApp`); still resolves live source on pasteboard changes and non-automatic test harnesses.
+  2. **Hidden `PetPreviewNSView` animation leak (`PetStageCoordinator.swift`)**: Observe `NSWindow.willCloseNotification`, `didChangeOcclusionStateNotification`, `didMiniaturizeNotification`, `didDeminiaturizeNotification`, and `viewDidHide()`/`viewDidUnhide()`, gating preview animation tasks on `win.isVisible && !win.isMiniaturized && win.occlusionState.contains(.visible)` so closing retained Settings stops all 4–8 FPS Core Animation commits immediately.
+  3. **SmartBreak detector caching & semantic signal gating (`SmartBreakDetectors.swift`, `SmartBreakController.swift`)**: Cache `AVCaptureDevice.DiscoverySession` (invalidated only on camera connect/disconnect or `stop()`), cache running/frontmost app bundle IDs via `NSWorkspace` launch/terminate/activate notifications, and equality-gate `latestSystemSignals` (ignoring volatile `observedAt`/`idleSeconds`) and `capabilityNotes`.
+  4. **ServiceCatalog & ConfigRepository zero-IO idle cache (`ServiceCatalogPreferences.swift`, `ConfigRepositoryStorage.swift`, `ConfigRepository.swift`)**: Short-circuit `ServiceCatalogPreferencesStore.reload()` when raw `UserDefaults` bytes are unchanged, replace `String(format: "%02x")` digest loops with a lookup-table hex encoder, and cache `ConfigRepository.load()` / `trustedServiceIDs(expectedRevision:)` against `fstatat` metadata signatures (`dev`, `ino`, `size`, `mtime`, `ctime`, `mode`, `uid`, `nlink`), eliminating 10 redundant file reads + YAML/JSON decodes + SHA-256 passes every 2s.
+  5. **Desktop Pet bounded idle & edge-peek burst timers (`PetStageCoordinator.swift`, `PetMarketTests.swift`)**: Quiet `.idle` breathes for 15s then settles to static frame 0 (`0 FPS`); collapsed Mini edge-peek waves for 4s then settles to static peeking frame (`0 FPS`) until hovered/interacted/phase-changed; active phases (`working`, `needsApproval`, `errorUnhealthy`, `secretBlocked`, `break*`, `celebrating`) keep full FPS.
+- **Verification (100% PASS)**:
+  - `DevPilotCore` **652 / 652** tests (`60` suites, `-warnings-as-errors --no-parallel`), `DevPilotPetKit` **18 / 18** tests (`2` suites, `-warnings-as-errors`, including new `idleAndEdgePeekSettleToZeroFPSAfterBurstWindowToSaveHostCPU`).
+  - Native harnesses: `verify-pet-companion.py` **12/12**, `verify-pet-market.py` **7/7**, `verify-clipboard-sampler.py` **53/53**, `verify-smart-break.py` **69/69**, `verify-settings-window.py` (`28` previews), `verify-alfred-assistant.py` **41/41** all PASS.
+- **Live Before vs After Host Benchmark (this Mac)**:
+  - Steady-state `%CPU`: **`~0.85%` → `0.1%`** (**~88% reduction**); instantaneous `top` `%CPU`: `0.3%–0.9%` continuous → `0.0%–0.3%` (mostly `0.0%`).
+  - Context switches (`CSW/s`): **`115–135/s` → `~37/s`** (**~70% reduction**).
+  - Active main-thread samples (`sample 3s`): **`11 / 1923 (0.57%)` → `2 / 2405 (0.08%)`** (**-86%**; all 5 targeted hotspot stacks dropped to **0**).
+  - Memory footprint (`top MEM`) / threads: **`105M` / `7` threads → `36M` / `5` threads** (**-66%**).
+- **Universal Release & Production Install**:
+  - Clean Release from `sourceCommit: 008ddff65a6bf4360c2e52b694647d1ffcc07e72` (`sourceDirty: false`):
+    - `Contents/MacOS/MacDevPilot` SHA-256: `76b6c17ffc84dd578ccb4f0206541816e594f60e46c7fc862da6bbc16019dcf5` (`arm64 + x86_64`)
+    - `Contents/Helpers/DevPilotRunner` SHA-256: `ae29f43076b1caa4b995a80f891808108fcb19e689a13b1177cb2e2933f3eba6` (`arm64 + x86_64`)
+    - Local DMG: `apps/mac-devpilot/build/PerfIdleRelease-20261213/MacDevPilot-0.1.1-macos-universal.dmg` (SHA-256 `c74a0278d993661f49f5dd8df52e5a37d2b180b7335520ff21dd9b8a68851f06`, `SHA256SUMS.txt` 7/7 OK).
+  - Gracefully quit PID `37507`, backed up to `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-perf-idle-20261213T124604Z.app`, atomically swapped `/Applications/MacDevPilot.app` via `renamex_np`, refreshed LaunchServices, verified `codesign`/digests/`smoke.py --bundle-only`/`PREFS_UNCHANGED: True`, and launched latest `/Applications/MacDevPilot.app` (**PID `64155`**).
+
+---
+
 ## 2026-12-13 - Open-Source Desktop Pet Market (Awesome Codex Pet + Petdex + Custom Taps), Codex v1/v2 Adapter & `/pet` Switcher delivered and installed
 
 - Delivered open-source Desktop Pet extensibility and built-in Pet Marketplace for MacDevPilot using **Pattern 11 (Cross-Family Red-Team Design Audit: Codex GPT, 3 Critical + 9 Medium design gates)** and **Pattern 05 (Cross-Family Read-Only Code Audit: Codex GPT, 2 rounds + final descriptor post-commit closure)** with autonomous First-Principles + JEV decision-making.
