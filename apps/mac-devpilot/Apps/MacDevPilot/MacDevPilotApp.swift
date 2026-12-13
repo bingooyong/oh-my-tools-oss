@@ -23,7 +23,8 @@ struct MacDevPilotApp: App {
         ports: delegate.coordinator.ports,
         smartBreak: delegate.coordinator.smartBreak,
         onConfigureService: delegate.coordinator.settings.showService,
-        onOpenClipboard: delegate.coordinator.showQuickCommand,
+        onOpenClipboard: delegate.coordinator.showClipboard,
+        onOpenQuickCommand: delegate.coordinator.showQuickCommand,
         confirmationStore: delegate.coordinator.confirmationArbiter,
         petQuickBar: {
           AnyView(
@@ -111,6 +112,7 @@ final class MaintenanceApplicationCoordinator {
   let clipboard: ClipboardController
   let clipboardPanel: ClipboardPanelController
   let quickCommandPanel: QuickCommandPanelController
+  let commandCoordinator: AlfredCommandCoordinator
   let confirmationArbiter: ConfirmationArbiterStore
   let hotKeyRegistry: GlobalHotKeyRegistry
   /// Standalone desktop pet. Disabled by default: no panel, no task and no watcher.
@@ -172,7 +174,10 @@ final class MaintenanceApplicationCoordinator {
     clipboardPanel = ClipboardPanelController(model: clipboard)
     self.confirmationArbiter = confirmationArbiter
     self.hotKeyRegistry = hotKeyRegistry
-    let quickCommandPanel = QuickCommandPanelController()
+    let commandCoordinator = AlfredCommandCoordinator()
+    self.commandCoordinator = commandCoordinator
+    // Owner approved /find, /wf, /tool, translation, and @bot command surface.
+    let quickCommandPanel = QuickCommandPanelController(extensionsApproved: true)
     self.quickCommandPanel = quickCommandPanel
     let petStageBox = PetStageBox()
     self.petStageBox = petStageBox
@@ -182,6 +187,15 @@ final class MaintenanceApplicationCoordinator {
       petSettingsBuilder: {
         guard let stage = petStageBox.stage else { return AnyView(EmptyView()) }
         return AnyView(PetSettingsView(stage: stage))
+      },
+      fileSearchSettingsBuilder: {
+        AnyView(FileSearchSettingsView(coordinator: commandCoordinator))
+      },
+      workflowSettingsBuilder: {
+        AnyView(WorkflowSettingsView(coordinator: commandCoordinator))
+      },
+      gatewaySettingsBuilder: {
+        AnyView(GatewaySettingsView(coordinator: commandCoordinator))
       })
     if let ports = services.ports {
       let configuration: @Sendable () async -> DshLaunchConfiguration? = { @MainActor in
@@ -221,16 +235,41 @@ final class MaintenanceApplicationCoordinator {
       self.ports = nil
     }
     quickCommandPanel.onSearch = { [weak self] query in self?.clipboardPanel.show(query: query) }
+    quickCommandPanel.onLiveQueryChange = { [weak commandCoordinator] mode, text, locked in
+      commandCoordinator?.updateLiveInput(mode: mode, text: text, clipboardLocked: locked)
+    }
+    quickCommandPanel.onExecutePrimary = { [weak commandCoordinator] idx, mode, rawText in
+      commandCoordinator?.executePrimary(at: idx, mode: mode, rawText: rawText)
+    }
+    quickCommandPanel.onExecuteSecondary = { [weak commandCoordinator] idx in
+      commandCoordinator?.executeSecondary(at: idx)
+    }
+    quickCommandPanel.onCopySelected = { [weak commandCoordinator] idx in
+      commandCoordinator?.copySelected(at: idx)
+    }
+    quickCommandPanel.onCancelStream = { [weak commandCoordinator] in
+      commandCoordinator?.cancelActiveStream()
+    }
     quickCommandPanel.onTargetSubmit = { [weak self] route in
       guard let self else { return }
-      switch route.mode {
-      case .service, .port, .tool, .bot, .fileSearch, .workflow:
-        // W0 only establishes the route. Target actions are owned by their later feature slices.
-        self.quickCommandPanel.close()
-      case .clipboardSearch:
-        break
-      }
+      _ = self.commandCoordinator.executePrimary(mode: route.mode, rawText: route.remainder)
     }
+    commandCoordinator.onOpenSettingsPane = { [weak self] pane in
+      self?.settings.showPane(pane)
+    }
+    commandCoordinator.onOpenServices = { [weak self] in
+      self?.settings.showPane(.services)
+    }
+    commandCoordinator.onOpenPorts = { [weak self] in
+      self?.settings.showPane(.ports)
+    }
+    commandCoordinator.onDismissPanel = { [weak self] in
+      self?.quickCommandPanel.close()
+    }
+    commandCoordinator.onCommandActivity = { [weak self] active, _ in
+      self?.pet.reportCommandActivity(active: active)
+    }
+    bindCommandHUDState()
     clipboard.onOpenPanel = { [weak self] in self?.showQuickCommand() }
     clipboardPanel.onOpenSettings = { [weak self] in self?.settings.showClipboard() }
     observeClipboardPresentationPriority()
@@ -265,7 +304,35 @@ final class MaintenanceApplicationCoordinator {
       .map { $0 || $1 }
       .removeDuplicates()
       .filter { $0 }
-      .sink { [weak self] _ in self?.clipboardPanel.close() }
+      .sink { [weak self] _ in
+        self?.clipboardPanel.close()
+        self?.quickCommandPanel.close()
+      }
+      .store(in: &clipboardPresentationObservers)
+  }
+
+  private func bindCommandHUDState() {
+    let hud = quickCommandPanel.hudState
+    commandCoordinator.$candidates
+      .sink { [weak hud] in hud?.candidates = $0 }
+      .store(in: &clipboardPresentationObservers)
+    commandCoordinator.$selectedIndex
+      .sink { [weak hud] in hud?.selectedIndex = $0 }
+      .store(in: &clipboardPresentationObservers)
+    commandCoordinator.$statusBanner
+      .sink { [weak hud] in hud?.statusBanner = $0 }
+      .store(in: &clipboardPresentationObservers)
+    commandCoordinator.$streamTitle
+      .sink { [weak hud] in hud?.streamTitle = $0 }
+      .store(in: &clipboardPresentationObservers)
+    commandCoordinator.$streamOutput
+      .sink { [weak hud] in hud?.streamOutput = $0 }
+      .store(in: &clipboardPresentationObservers)
+    commandCoordinator.$isStreaming
+      .sink { [weak hud] in hud?.isStreaming = $0 }
+      .store(in: &clipboardPresentationObservers)
+    commandCoordinator.$streamError
+      .sink { [weak hud] in hud?.streamError = $0 }
       .store(in: &clipboardPresentationObservers)
   }
 
@@ -273,6 +340,7 @@ final class MaintenanceApplicationCoordinator {
     guard startupTask == nil else { return }
     smartBreak.start()
     clipboard.start()
+    commandCoordinator.start()
     pet.start()
     startupTask = Task { await catalog.startup() }
     watcherTask = Task { await catalog.watchConfiguration() }
@@ -281,6 +349,7 @@ final class MaintenanceApplicationCoordinator {
   func shutdown() {
     // Termination must close windows synchronously, without another run-loop turn.
     pet.shutdown()
+    commandCoordinator.shutdown()
     clipboardPanel.close()
     quickCommandPanel.close()
     confirmationArbiter.reset()

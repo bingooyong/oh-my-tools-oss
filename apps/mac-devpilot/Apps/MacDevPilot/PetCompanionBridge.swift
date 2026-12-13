@@ -36,6 +36,7 @@ final class PetCompanionBridge {
   private let workspaceCenter: NotificationCenter
   private var subscriptions: Set<AnyCancellable> = []
   private var workspaceObservers: [NSObjectProtocol] = []
+  private let commandBusySubject = CurrentValueSubject<Bool, Never>(false)
   private var isRunning = false
 
   init(
@@ -74,6 +75,10 @@ final class PetCompanionBridge {
     stage.start()
   }
 
+  func reportCommandActivity(active: Bool) {
+    commandBusySubject.send(active)
+  }
+
   /// Synchronous teardown. Termination must not wait for another run-loop turn, so every
   /// subscription, every workspace observer and the pet panel are released immediately.
   func shutdown() {
@@ -90,12 +95,17 @@ final class PetCompanionBridge {
 
   private func installSignalSubscriptions() {
     subscriptions.insert(
-      Publishers.CombineLatest3(
+      Publishers.CombineLatest4(
         catalog.$observations,
         catalog.$pendingStop,
-        catalog.$busyServiceIDs
+        catalog.$busyServiceIDs,
+        commandBusySubject
       )
-      .map(Self.serviceHealthSignal)
+      .map { observations, pendingStop, busyIDs, commandBusy in
+        Self.serviceHealthSignal(
+          observations: observations, pendingStop: pendingStop,
+          busyServiceIDs: busyIDs, commandBusy: commandBusy)
+      }
       .removeDuplicates()
       .sink { [weak self] signal in self?.stage.send(signal) }
     )
@@ -152,7 +162,8 @@ final class PetCompanionBridge {
   private static func serviceHealthSignal(
     observations: [String: CatalogServiceObservation],
     pendingStop: CatalogStopProposal?,
-    busyServiceIDs: Set<String>
+    busyServiceIDs: Set<String>,
+    commandBusy: Bool = false
   ) -> PetSignal {
     // `.portConflict` is counted exclusively by `portConflictCount` so a single conflicting
     // service never inflates `totalErrors` to 2 or masks port conflicts behind service errors.
@@ -162,7 +173,7 @@ final class PetCompanionBridge {
       default: return false
       }
     }.count
-    let starting = observations.values.filter { $0.status == .starting }.count
+    let starting = observations.values.filter { $0.status == .starting }.count + (commandBusy ? 1 : 0)
     return .serviceHealth(
       unhealthyCount: unhealthy,
       startingCount: starting,

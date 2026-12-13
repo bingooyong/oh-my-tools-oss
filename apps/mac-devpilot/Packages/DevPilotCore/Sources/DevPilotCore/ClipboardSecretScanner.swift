@@ -230,13 +230,11 @@ public struct ClipboardSecretScanner: Sendable {
       compiled(
         .openAIKey,
         #"(?<![A-Za-z0-9_-])sk-(?:[A-Za-z0-9]{32,200}+|(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,300}+)"#,
-        literal: "sk-", valueGroup: 0,
-        validate: { _, value, _ in containsDigit(value) }),
+        literal: "sk-"),
       compiled(
         .anthropicKey,
         #"(?<![A-Za-z0-9_-])sk-ant-(?:api[0-9]{2}-|admin[0-9]{2}-)?[A-Za-z0-9_-]{20,300}+"#,
-        literal: "sk-ant-", valueGroup: 0,
-        validate: { _, value, _ in containsDigit(value) }),
+        literal: "sk-ant-"),
       compiled(
         .stripeKey,
         #"(?<![A-Za-z0-9_])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,200}+"#,
@@ -541,7 +539,27 @@ public struct ClipboardSecretScanner: Sendable {
       }
     }
     if hasDigit && hasLetter && !hasSeparator { return false }
-    if !hasSeparator && value.count > 16 { return false }
+    if !hasSeparator {
+      // Single unseparated words under a metadata name must be known configuration terms
+      // or camelCase code identifiers (e.g. scorePassword), not arbitrary passphrases
+      // such as `token_mode=supersecretpass`.
+      let knownConfigWords: Set<String> = [
+        "development", "production", "staging", "automatic", "keychain", "vault",
+        "strict", "relaxed", "local", "remote", "memory", "disk", "default",
+        "bearer", "basic", "oauth", "jwt", "manual", "auto", "daily", "weekly", "monthly",
+      ]
+      if knownConfigWords.contains(lowered) { return true }
+      // Allow camelCase function/symbol names (internal uppercase after lowercase, e.g. scorePassword)
+      // when pure ASCII letters of modest length.
+      if value.count <= 24, !hasDigit,
+        let first = value.first, first.isLowercase,
+        value.dropFirst().contains(where: { $0.isUppercase }),
+        value.allSatisfy({ $0.isLetter })
+      {
+        return true
+      }
+      return false
+    }
     return hasLetter || hasDigit
   }
 

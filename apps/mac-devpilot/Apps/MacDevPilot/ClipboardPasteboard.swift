@@ -54,7 +54,28 @@ extension ClipboardPasteboard {
 
 @MainActor struct SystemClipboardPasteboard: ClipboardPasteboard {
   static let restoreMarkerType = NSPasteboard.PasteboardType("com.macdevpilot.clipboard.restore")
+  static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+  static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
   private let pasteboard: @MainActor () -> NSPasteboard
+
+  /// Writes tool/secret output to the system pasteboard with transient (and optionally concealed)
+  /// markers plus a self-write marker so MacDevPilot's clipboard watcher never persists it.
+  @discardableResult
+  static func writeTransient(
+    _ text: String, concealed: Bool = false, board: NSPasteboard = .general
+  ) -> Bool {
+    let item = NSPasteboardItem()
+    let marker = Data(UUID().uuidString.utf8)
+    guard item.setData(Data(text.utf8), forType: .string),
+      item.setData(Data(), forType: transientType),
+      item.setData(marker, forType: restoreMarkerType)
+    else { return false }
+    if concealed {
+      _ = item.setData(Data(), forType: concealedType)
+    }
+    let count = board.prepareForNewContents(with: .currentHostOnly)
+    return board.writeObjects([item]) && board.changeCount == count
+  }
 
   init(pasteboard: @escaping @MainActor () -> NSPasteboard = { .general }) {
     self.pasteboard = pasteboard

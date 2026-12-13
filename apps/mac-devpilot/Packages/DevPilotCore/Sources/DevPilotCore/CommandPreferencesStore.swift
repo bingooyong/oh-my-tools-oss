@@ -1,0 +1,336 @@
+import CryptoKit
+import Foundation
+
+// MARK: - Built-in Deterministic Workflow Catalog
+
+public struct BuiltInWorkflowPreset: Identifiable, Equatable, Sendable {
+  public let id: String
+  public let commandAlias: String
+  public let name: String
+  public let subtitle: String
+  public let manifest: WorkflowManifest
+  public let requiresGateway: Bool
+
+  public init(
+    id: String, commandAlias: String, name: String, subtitle: String,
+    manifest: WorkflowManifest, requiresGateway: Bool = false
+  ) {
+    self.id = id
+    self.commandAlias = commandAlias
+    self.name = name
+    self.subtitle = subtitle
+    self.manifest = manifest
+    self.requiresGateway = requiresGateway
+  }
+}
+
+public enum BuiltInWorkflowCatalog {
+  public static func deterministicPresets() -> [BuiltInWorkflowPreset] {
+    var list: [BuiltInWorkflowPreset] = []
+    if let m = makeLinearManifest(
+      id: UUID(uuidString: "A1000001-0000-4000-8000-000000000001")!,
+      name: "JSON 清洗并美化",
+      actions: [.input, .trimLines, .parseJSON, .formatJSON, .output])
+    {
+      list.append(
+        BuiltInWorkflowPreset(
+          id: "wf.json.pretty", commandAlias: "json", name: "JSON 清洗并美化",
+          subtitle: "去行尾空白 → 校验 JSON → 排序键美化输出", manifest: m))
+    }
+    if let m = makeLinearManifest(
+      id: UUID(uuidString: "A1000001-0000-4000-8000-000000000002")!,
+      name: "JSON 压缩",
+      actions: [.input, .trimLines, .parseJSON, .minifyJSON, .output])
+    {
+      list.append(
+        BuiltInWorkflowPreset(
+          id: "wf.json.minify", commandAlias: "minify", name: "JSON 压缩",
+          subtitle: "去行尾空白 → 校验 JSON → 单行紧凑输出", manifest: m))
+    }
+    if let m = makeLinearManifest(
+      id: UUID(uuidString: "A1000001-0000-4000-8000-000000000003")!,
+      name: "文本去空并 Base64 编码",
+      actions: [.input, .trimLines, .base64Encode, .output])
+    {
+      list.append(
+        BuiltInWorkflowPreset(
+          id: "wf.b64.encode", commandAlias: "b64", name: "文本去空并 Base64 编码",
+          subtitle: "规范换行去尾空 → UTF-8 Base64 编码", manifest: m))
+    }
+    if let m = makeLinearManifest(
+      id: UUID(uuidString: "A1000001-0000-4000-8000-000000000004")!,
+      name: "Base64 解码并格式化 JSON",
+      actions: [.input, .trimLines, .base64Decode, .formatJSON, .output])
+    {
+      list.append(
+        BuiltInWorkflowPreset(
+          id: "wf.b64.json", commandAlias: "b64json", name: "Base64 解码并美化 JSON",
+          subtitle: "Base64 解码 → 自动校验并美化 JSON（排查编码载荷）", manifest: m))
+    }
+    if let m = makeLinearManifest(
+      id: UUID(uuidString: "A1000001-0000-4000-8000-000000000005")!,
+      name: "URL 编码管道",
+      actions: [.input, .trimLines, .urlEncode, .output])
+    {
+      list.append(
+        BuiltInWorkflowPreset(
+          id: "wf.url.encode", commandAlias: "url", name: "URL 编码管道",
+          subtitle: "规范文本 → RFC 3986 百分号编码", manifest: m))
+    }
+    if let m = makeLinearManifest(
+      id: UUID(uuidString: "A1000001-0000-4000-8000-000000000006")!,
+      name: "文本 SHA-256 摘要",
+      actions: [.input, .trimLines, .hashSHA256, .output])
+    {
+      list.append(
+        BuiltInWorkflowPreset(
+          id: "wf.hash.sha256", commandAlias: "sha256", name: "文本 SHA-256 摘要",
+          subtitle: "规范文本 → 计算 SHA-256 十六进制指纹", manifest: m))
+    }
+    return list
+  }
+
+  private static func makeLinearManifest(
+    id: UUID, name: String, actions: [WorkflowAction]
+  ) -> WorkflowManifest? {
+    do {
+      var nodes: [WorkflowNode] = []
+      for (idx, action) in actions.enumerated() {
+        let nodeID = UUID(
+          uuidString: String(format: "B2000001-0000-4000-8000-%012d", idx + 1))!
+        nodes.append(try WorkflowNode(id: nodeID, name: "step_\(idx)", action: action))
+      }
+      var edges: [WorkflowEdge] = []
+      for idx in 0..<(nodes.count - 1) {
+        edges.append(try WorkflowEdge(from: nodes[idx].id, to: nodes[idx + 1].id))
+      }
+      return try WorkflowManifest(
+        id: id, name: name, trigger: .manual,
+        nodes: nodes, edges: edges,
+        permissions: [.localReadOnly], timeoutSeconds: 15)
+    } catch {
+      return nil
+    }
+  }
+}
+
+// MARK: - Fail-Closed Authorized File Search Roots Store (Metadata Only, Never Persists Index)
+
+public struct SavedFileSearchRoot: Codable, Equatable, Identifiable, Sendable {
+  public let id: UUID
+  public let normalizedPath: String
+  public let identitySnapshot: FileIdentitySnapshot
+
+  public init(id: UUID, normalizedPath: String, identitySnapshot: FileIdentitySnapshot) {
+    self.id = id
+    self.normalizedPath = normalizedPath
+    self.identitySnapshot = identitySnapshot
+  }
+}
+
+@MainActor
+public final class FileSearchPreferencesStore: ObservableObject {
+  public static let storageKey = "devpilot.fileSearch.roots.v1"
+  public static let maxStoredBytes = 65_536
+  public static let maxRoots = 16
+
+  private struct Envelope: Codable, Equatable {
+    let schemaVersion: Int
+    let roots: [SavedFileSearchRoot]
+  }
+
+  @Published public private(set) var roots: [SavedFileSearchRoot] = []
+  @Published public private(set) var requiresRecovery = false
+
+  private let defaults: UserDefaults
+
+  public init(preferences: UserDefaults = .standard) {
+    self.defaults = preferences
+    reload()
+  }
+
+  public func reload() {
+    guard let rawObject = defaults.object(forKey: Self.storageKey) else {
+      roots = []
+      requiresRecovery = false
+      return
+    }
+    guard let data = rawObject as? Data, data.count <= Self.maxStoredBytes else {
+      roots = []
+      requiresRecovery = true
+      return
+    }
+    do {
+      let decoded = try JSONDecoder().decode(Envelope.self, from: data)
+      guard decoded.schemaVersion == 1, decoded.roots.count <= Self.maxRoots else {
+        roots = []
+        requiresRecovery = true
+        return
+      }
+      roots = decoded.roots
+      requiresRecovery = false
+    } catch {
+      roots = []
+      requiresRecovery = true
+    }
+  }
+
+  public func save(_ updated: [SavedFileSearchRoot]) throws {
+    guard !requiresRecovery else { throw SmartBreakSettingsError.recoveryRequired }
+    guard updated.count <= Self.maxRoots else { throw FileIdentityError.invalidRoot }
+    let data = try JSONEncoder().encode(Envelope(schemaVersion: 1, roots: updated))
+    guard data.count <= Self.maxStoredBytes else { throw FileIdentityError.invalidRoot }
+    defaults.set(data, forKey: Self.storageKey)
+    roots = updated
+  }
+
+  public func resetCorruptStorage() {
+    defaults.removeObject(forKey: Self.storageKey)
+    roots = []
+    requiresRecovery = false
+  }
+}
+
+// MARK: - Fail-Closed Non-Secret Gateway & Translation Preferences Store
+
+/// Non-secret metadata persisted in UserDefaults. API keys and Youdao secrets are NEVER stored
+/// here; they live exclusively in macOS Keychain (`KeychainGatewayCredentialStore`).
+public struct StoredGatewaySettings: Codable, Equatable, Sendable {
+  public var profileID: UUID
+  public var name: String
+  public var baseURL: String
+  public var modelID: String
+  public var trustClass: GatewayTrustClass
+  public var streamEnabled: Bool
+  public var endpointRevision: UInt64
+  public var authorizedHosts: [String]
+  public var youdaoEnabled: Bool
+  public var youdaoCredentialID: UUID
+
+  public init(
+    profileID: UUID = UUID(uuidString: "C3000001-0000-4000-8000-000000000001")!,
+    name: String = "默认 OpenAI 兼容网关",
+    baseURL: String = "",
+    modelID: String = "",
+    trustClass: GatewayTrustClass = .unclassified,
+    streamEnabled: Bool = true,
+    endpointRevision: UInt64 = 1,
+    authorizedHosts: [String] = [],
+    youdaoEnabled: Bool = false,
+    youdaoCredentialID: UUID = UUID(uuidString: "C3000001-0000-4000-8000-000000000002")!
+  ) {
+    self.profileID = profileID
+    self.name = name
+    self.baseURL = baseURL
+    self.modelID = modelID
+    self.trustClass = trustClass
+    self.streamEnabled = streamEnabled
+    self.endpointRevision = endpointRevision
+    self.authorizedHosts = authorizedHosts
+    self.youdaoEnabled = youdaoEnabled
+    self.youdaoCredentialID = youdaoCredentialID
+  }
+
+  public var isConfigured: Bool {
+    !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && !modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && trustClass != .unclassified
+  }
+
+  public func makeProfile() throws -> GatewayProfile {
+    let hosts = Set(authorizedHosts.map { $0.lowercased() })
+    return try GatewayProfile(
+      id: profileID,
+      name: name.isEmpty ? "默认网关" : name,
+      baseURL: baseURL,
+      modelID: modelID,
+      credentialReference: "api-key",
+      trustClass: trustClass,
+      streamMode: streamEnabled ? .enabled : .disabled,
+      endpointRevision: endpointRevision,
+      authorizedHosts: hosts
+    )
+  }
+
+  public var youdaoAppKeyCredentialKey: GatewayCredentialKey {
+    let digest = SHA256.hash(data: Data(YoudaoTranslateClient.endpointURL.absoluteString.utf8))
+      .map { String(format: "%02x", $0) }.joined()
+    return GatewayCredentialKey(
+      profileID: youdaoCredentialID, endpointDigest: digest, reference: "youdao-app-key")
+  }
+
+  public var youdaoAppSecretCredentialKey: GatewayCredentialKey {
+    let digest = SHA256.hash(data: Data(YoudaoTranslateClient.endpointURL.absoluteString.utf8))
+      .map { String(format: "%02x", $0) }.joined()
+    return GatewayCredentialKey(
+      profileID: youdaoCredentialID, endpointDigest: digest, reference: "youdao-app-secret")
+  }
+}
+
+@MainActor
+public final class GatewayPreferencesStore: ObservableObject {
+  public static let storageKey = "devpilot.gateway.preferences.v1"
+  public static let maxStoredBytes = 32_768
+
+  private struct Envelope: Codable, Equatable {
+    let schemaVersion: Int
+    let settings: StoredGatewaySettings
+  }
+
+  @Published public private(set) var values = StoredGatewaySettings()
+  @Published public private(set) var requiresRecovery = false
+
+  private let defaults: UserDefaults
+
+  public init(preferences: UserDefaults = .standard) {
+    self.defaults = preferences
+    reload()
+  }
+
+  public func reload() {
+    guard let rawObject = defaults.object(forKey: Self.storageKey) else {
+      values = StoredGatewaySettings()
+      requiresRecovery = false
+      return
+    }
+    guard let data = rawObject as? Data, data.count <= Self.maxStoredBytes else {
+      values = StoredGatewaySettings()
+      requiresRecovery = true
+      return
+    }
+    do {
+      let decoded = try JSONDecoder().decode(Envelope.self, from: data)
+      guard decoded.schemaVersion == 1 else {
+        values = StoredGatewaySettings()
+        requiresRecovery = true
+        return
+      }
+      values = decoded.settings
+      requiresRecovery = false
+    } catch {
+      values = StoredGatewaySettings()
+      requiresRecovery = true
+    }
+  }
+
+  public func save(_ updated: StoredGatewaySettings) throws {
+    guard !requiresRecovery else { throw SmartBreakSettingsError.recoveryRequired }
+    // Ensure no API key or secret accidentally slipped into non-secret fields.
+    if !updated.baseURL.isEmpty, ClipboardSecretScanner.shared.firstMatch(in: updated.baseURL) != nil {
+      throw GatewayURLPolicyError.credentialsInURL
+    }
+    if !updated.modelID.isEmpty, ClipboardSecretScanner.shared.firstMatch(in: updated.modelID) != nil {
+      throw GatewayURLPolicyError.invalidURL
+    }
+    let data = try JSONEncoder().encode(Envelope(schemaVersion: 1, settings: updated))
+    guard data.count <= Self.maxStoredBytes else { throw GatewayURLPolicyError.invalidURL }
+    defaults.set(data, forKey: Self.storageKey)
+    values = updated
+  }
+
+  public func resetCorruptStorage() {
+    defaults.removeObject(forKey: Self.storageKey)
+    values = StoredGatewaySettings()
+    requiresRecovery = false
+  }
+}
