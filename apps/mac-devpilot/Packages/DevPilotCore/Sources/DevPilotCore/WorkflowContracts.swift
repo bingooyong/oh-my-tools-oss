@@ -1,0 +1,119 @@
+import Foundation
+
+/// The mode currently owning input in the shared command panel.
+public enum PanelMode: String, CaseIterable, Codable, Hashable, Sendable {
+  case clipboard
+  case service
+  case port
+  case tool
+  case bot
+  case fileSearch
+  case workflow
+}
+
+/// Explicit scope gates for planned modes. New modes remain unavailable by default.
+public struct PanelFeatureFlags: Equatable, Codable, Sendable {
+  public var fileSearchEnabled: Bool
+  public var workflowEnabled: Bool
+
+  public init(fileSearchEnabled: Bool = false, workflowEnabled: Bool = false) {
+    self.fileSearchEnabled = fileSearchEnabled
+    self.workflowEnabled = workflowEnabled
+  }
+
+  public var findEnabled: Bool {
+    get { fileSearchEnabled }
+    set { fileSearchEnabled = newValue }
+  }
+
+  public var wfEnabled: Bool {
+    get { workflowEnabled }
+    set { workflowEnabled = newValue }
+  }
+}
+
+/// The result of routing one submitted input value.
+public struct PanelRoutingResult: Equatable, Sendable {
+  public let mode: PanelMode
+  public let text: String
+  public let matchedPrefix: String?
+  public let deferredForMarkedText: Bool
+
+  public init(
+    mode: PanelMode, text: String, matchedPrefix: String? = nil,
+    deferredForMarkedText: Bool = false
+  ) {
+    self.mode = mode
+    self.text = text
+    self.matchedPrefix = matchedPrefix
+    self.deferredForMarkedText = deferredForMarkedText
+  }
+
+  public var didSwitchMode: Bool {
+    matchedPrefix != nil
+  }
+}
+
+/// Pure routing for the shared panel. It performs no side effects or execution.
+public enum PanelRouter {
+  private static let prefixes: [(String, PanelMode)] = [
+    ("/svc ", .service), ("/port ", .port), ("/tool ", .tool), ("@bot ", .bot),
+  ]
+
+  public static func route(
+    input: String, currentMode: PanelMode = .clipboard,
+    featureFlags: PanelFeatureFlags = PanelFeatureFlags(),
+    hasMarkedText: Bool = false, clipboardSearchLocked: Bool = false
+  ) -> PanelRoutingResult {
+    if hasMarkedText {
+      return PanelRoutingResult(
+        mode: currentMode, text: input, deferredForMarkedText: true)
+    }
+
+    if clipboardSearchLocked || currentMode != .clipboard {
+      return PanelRoutingResult(mode: currentMode, text: input)
+    }
+
+    var available = prefixes
+    if featureFlags.fileSearchEnabled {
+      available.append(("/find ", .fileSearch))
+    }
+    if featureFlags.workflowEnabled {
+      available.append(("/wf ", .workflow))
+    }
+
+    for (prefix, mode) in available where input.hasPrefix(prefix) {
+      return PanelRoutingResult(
+        mode: mode, text: String(input.dropFirst(prefix.count)), matchedPrefix: prefix)
+    }
+
+    return PanelRoutingResult(mode: .clipboard, text: input)
+  }
+}
+
+public enum SensitiveClass: String, Codable, Hashable, Sendable {
+  case standard
+  case strict
+}
+
+/// The controller-assigned provenance of one action. Model text cannot assign this value.
+public enum ActionOrigin: String, Codable, Hashable, Sendable {
+  case userLiteral
+  case localReadOnlyTool
+  case clipboardFiltered
+  case modelProposal
+  case fileSearch
+
+  public var sensitiveClass: SensitiveClass {
+    switch self {
+    case .clipboardFiltered, .fileSearch, .modelProposal:
+      .strict
+    case .userLiteral, .localReadOnlyTool:
+      .standard
+    }
+  }
+
+  public var localOnly: Bool {
+    self == .fileSearch
+  }
+}

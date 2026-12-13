@@ -12,6 +12,7 @@ final class PortsViewModel: ObservableObject {
   private let serviceTerminator: (any PortTerminating)?
   private let configuration: @MainActor () -> DshLaunchConfiguration?
   private let pause: @Sendable (Duration) async throws -> Void
+  private let confirmationStore: ConfirmationArbiterStore?
 
   @Published private(set) var settings: PortsPreferences
   @Published private(set) var policyIsValid: Bool
@@ -67,7 +68,8 @@ final class PortsViewModel: ObservableObject {
     services: LocalPortsServices, preferences: PortsPreferencesStore,
     generalTerminator: (any PortTerminating)?, serviceTerminator: (any PortTerminating)?,
     configuration: @escaping @MainActor () -> DshLaunchConfiguration?,
-    pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+    confirmationStore: ConfirmationArbiterStore? = nil
   ) {
     self.services = services
     self.preferences = preferences
@@ -75,6 +77,7 @@ final class PortsViewModel: ObservableObject {
     self.serviceTerminator = serviceTerminator
     self.configuration = configuration
     self.pause = pause
+    self.confirmationStore = confirmationStore
     settings = preferences.values
     policyIsValid = !preferences.requiresRecovery
     filter = preferences.values.defaultFilter
@@ -175,7 +178,6 @@ final class PortsViewModel: ObservableObject {
       pollingTask = nil
       cancelRefresh()
       cancelOccupantNavigation()
-      cancel()
       closeDetails()
     }
   }
@@ -309,10 +311,22 @@ final class PortsViewModel: ObservableObject {
       do {
         let confirmation = try await handler.prepare(pid: row.pid)
         guard !Task.isCancelled, self.preparationID == id, self.isVisible,
-          self.settings.enabled, self.pendingConfirmation == nil
+          self.settings.enabled, self.pendingConfirmation == nil,
+          self.confirmationStore.map({ $0.activeProposal == nil }) ?? true
         else {
           await handler.cancel(confirmation)
           return
+        }
+        if let confirmationStore {
+          do {
+            _ = try confirmationStore.present(
+              owner: "port", proposal: "\(confirmation.processName) · PID \(confirmation.pid)",
+              at: Date(), id: confirmation.id)
+          } catch {
+            await handler.cancel(confirmation)
+            self.actionMessage = "已有确认正在处理，请完成或取消后重试。"
+            return
+          }
         }
         self.pendingHandler = handler
         self.pendingConfirmation = confirmation
@@ -342,6 +356,12 @@ final class PortsViewModel: ObservableObject {
     guard !isActing, let confirmation = pendingConfirmation, let handler = pendingHandler else {
       return
     }
+    if let confirmationStore {
+      guard confirmationStore.activeProposal?.id == confirmation.id,
+        confirmationStore.activeProposal?.owner == "port",
+        (try? confirmationStore.approve(proposalID: confirmation.id, input: .button)) != nil
+      else { return }
+    }
     pendingConfirmation = nil
     pendingHandler = nil
     confirmationExpiryTask?.cancel()
@@ -365,6 +385,11 @@ final class PortsViewModel: ObservableObject {
     confirmationExpiryTask?.cancel()
     confirmationExpiryTask = nil
     guard let confirmation = pendingConfirmation, let handler = pendingHandler else { return }
+    if let confirmationStore, confirmationStore.activeProposal?.id == confirmation.id,
+      confirmationStore.activeProposal?.owner == "port"
+    {
+      try? confirmationStore.cancel(proposalID: confirmation.id)
+    }
     pendingConfirmation = nil
     pendingHandler = nil
     let previous = releaseTask
@@ -554,6 +579,7 @@ final class PortsViewModel: ObservableObject {
 struct PortsView: View {
   @ObservedObject var model: PortsViewModel
   var presentsConfirmation = true
+  var confirmationStore: ConfirmationArbiterStore?
   @State private var scrollTarget: ScrollTarget?
 
   private enum ScrollTarget: Hashable {
@@ -569,7 +595,11 @@ struct PortsView: View {
       .padding(14)
       .frame(width: 400)
       .overlay {
-        if presentsConfirmation, let confirmation = model.pendingConfirmation {
+        if presentsConfirmation, let confirmation = model.pendingConfirmation,
+          confirmationStore.map({
+            $0.activeProposal?.id == confirmation.id && $0.activeProposal?.owner == "port"
+          }) ?? true
+        {
           PortConfirmationOverlay(
             confirmation: confirmation, onCancel: model.cancel, onConfirm: model.confirm)
         }

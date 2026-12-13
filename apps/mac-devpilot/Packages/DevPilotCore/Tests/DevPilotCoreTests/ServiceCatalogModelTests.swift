@@ -23,7 +23,10 @@ private actor CatalogModelRuntimeSpy: ServiceCatalogControlling {
   private var heldStarts: Set<String> = []
   private var heldStops: Set<String> = []
   private var heldPreparations: Set<String> = []
+  private var heldObservations: Set<String> = []
   private var preparationGates: [String: CheckedContinuation<Void, Never>] = [:]
+  private var observationGates: [String: CheckedContinuation<Void, Never>] = [:]
+  private var observationCounts: [String: Int] = [:]
   private var startGates: [String: CheckedContinuation<Void, Never>] = [:]
   private var stopGates: [String: CheckedContinuation<Void, Never>] = [:]
   private var updateGate: CheckedContinuation<Void, Never>?
@@ -34,6 +37,12 @@ private actor CatalogModelRuntimeSpy: ServiceCatalogControlling {
   func holdStart(_ id: String) { heldStarts.insert(id) }
   func holdStop(_ id: String) { heldStops.insert(id) }
   func holdPreparation(_ id: String) { heldPreparations.insert(id) }
+  func holdNextObservation(_ id: String) { heldObservations.insert(id) }
+  func releaseObservation(_ id: String) {
+    heldObservations.remove(id)
+    observationGates.removeValue(forKey: id)?.resume()
+  }
+  func observationCount(_ id: String) -> Int { observationCounts[id, default: 0] }
   func releasePreparation(_ id: String) {
     heldPreparations.remove(id)
     preparationGates.removeValue(forKey: id)?.resume()
@@ -74,7 +83,13 @@ private actor CatalogModelRuntimeSpy: ServiceCatalogControlling {
     -> CatalogServiceObservation
   {
     record(.observed(service.id))
-    return CatalogServiceObservation(status: .running, message: "Synthetic observation")
+    observationCounts[service.id, default: 0] += 1
+    let count = observationCounts[service.id, default: 0]
+    if heldObservations.remove(service.id) != nil {
+      await withCheckedContinuation { observationGates[service.id] = $0 }
+    }
+    return CatalogServiceObservation(
+      status: .running, message: "Synthetic observation \(count)")
   }
 
   func start(service: ServiceDefinition, snapshot: ConfigSnapshot) async -> CatalogOperationOutcome
@@ -294,6 +309,28 @@ struct ServiceCatalogModelTests {
     #expect(!model.preference(for: fixture.first.id).visible)
     #expect(model.visibleServices.map(\.id) == [fixture.second.id])
     #expect((await fixture.runtime.calls()).allSatisfy(\.isConfigurationUpdate))
+  }
+
+  @Test("a stale observation cannot overwrite a completed stop")
+  func staleObservationCannotOverwriteCompletedStop() async throws {
+    let fixture = try await CatalogModelFixture()
+    defer { fixture.cleanup() }
+    let model = fixture.model
+    await model.load()
+    let owner = UUID()
+    await fixture.runtime.holdNextObservation(fixture.first.id)
+    model.refresh(serviceID: fixture.first.id)
+    await fixture.runtime.wait(for: .observed(fixture.first.id))
+    let preparation = try #require(model.prepareStop(serviceID: fixture.first.id, owner: owner))
+    await preparation.value
+    let proposal = try #require(model.pendingStop)
+    let operation = try #require(model.confirmStop(owner: owner, proposalID: proposal.id))
+    await operation.value
+    #expect(await fixture.runtime.observationCount(fixture.first.id) == 2)
+    #expect(model.observations[fixture.first.id]?.message == "Synthetic observation 2")
+    await fixture.runtime.releaseObservation(fixture.first.id)
+    await Task.yield()
+    #expect(model.observations[fixture.first.id]?.message == "Synthetic observation 2")
   }
 
   @Test("an untrusted start is refused before the runtime sees an action or probe")

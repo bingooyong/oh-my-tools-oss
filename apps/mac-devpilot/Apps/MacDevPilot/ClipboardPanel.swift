@@ -25,8 +25,24 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
   required init?(coder: NSCoder) { nil }
 
   func show() {
+    present(query: nil)
+  }
+
+  func show(query: String) {
+    present(query: query)
+  }
+
+  private func present(query: String?) {
     if let window, window.isVisible {
+      guard let query else {
+        orderFront(window)
+        return
+      }
+      selection.query = query
+      searchField?.stringValue = query
+      selectFirstResult()
       orderFront(window)
+      reloadHistoryAndSelect(panel: window)
       return
     }
 
@@ -38,11 +54,21 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
       previousApplication = foreground
     }
     selection.reset(selecting: model.entries.first?.id)
+    if let query {
+      selection.query = query
+    }
 
     let panel = makePanel()
+    if let query {
+      searchField?.stringValue = query
+    }
     window = panel
     panel.center()
     orderFront(panel)
+    reloadHistoryAndSelect(panel: panel)
+  }
+
+  private func reloadHistoryAndSelect(panel: NSWindow) {
     Task { [weak self, weak panel] in
       await self?.model.reloadHistory()
       guard let self, let panel, self.window === panel else { return }

@@ -150,3 +150,58 @@ Applies whenever a locally built `MacDevPilot.app` replaces `/Applications/MacDe
 Wrong: Accept "the feature is broken" as a code defect and start changing the capture logic while `/Applications/MacDevPilot.app` still holds an older binary.
 
 Correct: Compare the installed executable digest with the candidate digest first, reinstall the current build, then reproduce against the production install with synthetic probes.
+
+## 11. QuickCommand W0 routing and confirmation contract
+
+### 11.1 Scope / Trigger
+
+Applies to the shared QuickCommand panel, `PanelRouter`, `ConfirmationArbiterStore`, service stop confirmation, port process confirmation, and settings recovery confirmation. The contract is required because these App and Core layers share one input surface and one confirmation slot.
+
+### 11.2 Signatures
+
+- `PanelRouter.route(input:currentMode:featureFlags:hasMarkedText:clipboardSearchLocked:) -> PanelRoutingResult` is pure and preserves the complete input for a selected target mode.
+- `QuickCommandRouter.route(submittedText:currentMode:extensionsApproved:hasMarkedText:clipboardSearchLocked:) -> QuickCommandRoute` mirrors the W0 panel behavior at the App boundary. The last two arguments default to `false` and preserve IME deferral and explicit clipboard-search locking.
+- `ConfirmationArbiterStore.present(owner:proposal:at:id:)`, `approve(proposalID:input:at:)`, and `cancel(proposalID:)` are the only shared-slot mutations.
+- `ServiceCatalogModel`, `PortsViewModel`, and `PortsSettingsDraft` accept the same optional `ConfirmationArbiterStore` instance.
+
+### 11.3 Contracts
+
+- `/svc `, `/port `, `/tool `, and `@bot ` are exact prefix matches. `/find ` and `/wf ` require explicit feature flags and remain disabled by default.
+- Once a target mode is selected, all subsequent text stays in that mode. A normal text submission in file, workflow, service, port, tool, or Bot mode never falls back to clipboard search.
+- Marked IME text defers routing. `⌃Tab`, `⌘K`, and the mode chip return to clipboard mode without consuming the marked composition.
+- One `ConfirmationArbiterStore` instance is created by the App composition root and passed to every confirmation owner. The proposal ID and owner must match on approval or cancellation.
+- The shared arbiter accepts at most one proposal, enforces a 400 ms cooldown, and requires button approval for destructive or trust-changing actions. Menu dismissal only hides the surface and does not cancel a prepared operation.
+- A compatibility view without a shared store may use its model's legacy confirmation state for isolated harnesses. The production composition root must always inject the shared store.
+- Closing the retained settings window cancels pending port recovery and service-stop confirmations at the AppKit window delegate boundary. SwiftUI `onDisappear` is not the only lifecycle signal.
+- Service operation start, stop preparation, and accepted stop confirmation advance the catalog observation generation. An observation that began before an operation cannot publish after the operation's newer status observation.
+
+### 11.4 Validation & Error Matrix
+
+| Condition | Required handling |
+| --- | --- |
+| `/find ` or `/wf ` with its flag disabled | Treat the complete input as clipboard text |
+| Ordinary text submitted in a selected target mode | Deliver the complete text to that target mode |
+| Text marked by the IME | Return a deferred routing result and wait for composition completion |
+| Second confirmation while a proposal is active | Reject with an occupied result and leave the existing proposal unchanged |
+| Unknown proposal ID or owner mismatch | Reject as stale and perform no action |
+| Return key used for a destructive or trust-changing proposal | Reject with `returnKeyNotAllowed` |
+| Confirmation store unavailable in an isolated legacy harness | Use the harness model's existing local pending state and keep production injection mandatory |
+
+### 11.5 Good / Base / Bad Cases
+
+- Good: file mode receives `invoice.pdf` unchanged, while default mode receives `/etc/hosts` as a clipboard query.
+- Base: a service stop proposal is visible only to its owner and is approved once by the explicit button.
+- Bad: a normal file-mode query is routed to clipboard search, or a second owner approves the first owner's proposal.
+
+### 11.6 Tests Required
+
+- Core tests cover default feature flags, exact prefixes, selected-mode ownership, IME deferral, DTO provenance, single-slot occupancy, stale IDs, button-only approval and cooldown.
+- Service catalog tests hold an in-flight observation across a confirmed stop and assert that the stale result cannot overwrite the post-operation observation.
+- App/build checks cover the shared store passed through `MacDevPilotApp`, `ServiceMenuView`, `SettingsWindowController`, `PortsViewModel`, and `ServiceCatalogModel`.
+- Native GUI acceptance must exercise the four W0 routing cases in `verification.md`, real menu entry, physical global hotkeys, Chinese IME composition, VoiceOver, and focus loss. Unrun cases remain `NOT_RUN`.
+
+### 11.7 Wrong vs Correct
+
+Wrong: create a confirmation object in the coordinator while service, port, and settings views keep separate stores, or route ordinary text from an active file mode back to clipboard search.
+
+Correct: inject one `ConfirmationArbiterStore` from the composition root and preserve every submitted character in the selected mode, with routing and approval tests asserting the exact mode, remainder, owner, proposal ID, and side-effect count.

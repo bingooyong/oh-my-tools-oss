@@ -1,5 +1,7 @@
 {
-  "bundleID" : "com.bingooyong.devpilot.ports-harness.8c10baedb0c242888c195e8d2033e61d",
+  "bundleID" : "com.bingooyong.devpilot.ports-harness.7d82bba47f454386b803a791d0307d66",
+  "catalogConflictNavigationVerified" : true,
+  "catalogConflictProjectionVerified" : true,
   "keyboardVerified" : false,
   "menuHitTest" : false,
   "modelChecks" : [

@@ -1,0 +1,14 @@
+{"file": ".trellis/tasks/12-12-alfred-workflows-openai-gateway/research/codex-repo-architecture.md", "reason": "现有模块和测试入口证据"}
+{"file": ".trellis/tasks/12-12-alfred-workflows-openai-gateway/research/local-bot-plan-summary.md", "reason": "W0 唯一入口、DTO、来源、分阶段预算与授权"}
+{"file": ".trellis/spec/mac-devpilot/native/processes.md", "reason": "执行边界和失败门禁"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard.md", "reason": "敏感上下文和 UI 回归门禁"}
+{"file": ".trellis/spec/mac-devpilot/native/release.md", "reason": "签名与沙箱边界"}
+{"file": "docs/mac-devpilot/PHASE0-HANDOFF.md", "reason": "未运行门禁和残余风险"}
+{"file": "docs/mac-devpilot/planning/SECURITY.md", "reason": "上游安全基线，文件描述符细则见文件搜索设计"}
+{"file": ".trellis/tasks/12-12-alfred-file-search/design.md", "reason": "跨任务集成边界"}
+{"file": "docs/oh-my-tools-v2/RESOURCE-ACCEPTANCE.md", "reason": "R-01..07 资源证据"}
+{"file": ".trellis/tasks/12-12-alfred-audit/08-referee-verdict.md", "reason": "历史反例，按当前设计回归"}
+{"file": ".trellis/tasks/12-12-alfred-audit/adversarial-audit-ledger.md", "reason": "历史风险索引"}
+{"file": ".trellis/tasks/12-12-alfred-audit/rounds/10-final-codex.md", "reason": "复核反例，以 W0 共享合同及当前设计为准"}
+{"file": ".trellis/tasks/12-12-alfred-audit/rounds/11-gemini-4-neon.md", "reason": "复核反例，以 W0 共享合同及当前设计为准"}
+{"file": ".trellis/tasks/12-12-alfred-workflows-openai-gateway/research/upstream-evidence.md", "reason": "上游固定提交、架构取舍与端点隔离回归"}

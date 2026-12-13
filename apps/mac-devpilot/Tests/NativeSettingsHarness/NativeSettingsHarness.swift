@@ -437,6 +437,7 @@ private enum HarnessFailure: Error { case assertion(String) }
     guard clipboard.entries.count == 2, clipboard.entries.first?.text == "新条目" else {
       throw HarnessFailure.assertion("Named clipboard did not populate panel history")
     }
+    NSApplication.shared.activate(ignoringOtherApps: true)
     returnFocusWindow.makeKeyAndOrderFront(nil)
     try await waitUntil("owned settings window is key before opening clipboard") {
       returnFocusWindow.isKeyWindow
@@ -1053,6 +1054,7 @@ private enum HarnessFailure: Error { case assertion(String) }
     window.center()
     window.makeKeyAndOrderFront(nil)
     defer { window.close() }
+    let initialStopCalls = await runtime.stopCalls
     guard let prepare = catalog.prepareStop(serviceID: "dsh.web") else {
       throw HarnessFailure.assertion("Could not prepare generic Stop")
     }
@@ -1065,7 +1067,8 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     stop.performClick(nil)
     try await waitUntil("Stop completes exactly once") {
-      await runtime.stopCalls == 1 && catalog.pendingStop == nil && catalog.busyServiceIDs.isEmpty
+      await runtime.stopCalls == initialStopCalls + 1
+        && catalog.pendingStop == nil && catalog.busyServiceIDs.isEmpty
     }
     try await waitUntil("Stop panel dismisses") { self.alertButton("停止服务", window: window) == nil }
     guard let secondPreparation = catalog.prepareStop(serviceID: "dsh.web") else {
@@ -1078,7 +1081,7 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     try key("\r", code: 36, to: window)
     try await Task.sleep(for: .milliseconds(50))
-    guard await runtime.stopCalls == 1 else {
+    guard await runtime.stopCalls == initialStopCalls + 1 else {
       throw HarnessFailure.assertion("Return implicitly confirmed destructive Stop")
     }
     if catalog.pendingStop == nil {
@@ -1092,7 +1095,7 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     try key("\u{1b}", code: 53, to: window)
     try await waitUntil("Escape cancels pending confirmation") { catalog.pendingStop == nil }
-    guard await runtime.stopCalls == 1 else {
+    guard await runtime.stopCalls == initialStopCalls + 1 else {
       throw HarnessFailure.assertion("Cancelling stopped a service")
     }
   }

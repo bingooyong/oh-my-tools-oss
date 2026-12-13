@@ -52,6 +52,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private let catalog: ServiceCatalogModel?
   private let smartBreak: SmartBreakController?
   private let clipboard: ClipboardController?
+  private let confirmationStore: ConfirmationArbiterStore?
   private let portsDraft: PortsSettingsDraft
   private let petSettingsBuilder: (() -> AnyView)?
   var hasRecoveryConfirmation: Bool { portsDraft.recoveryConfirmation != nil }
@@ -63,7 +64,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     preferences: MaintenancePreferencesStore, login: LoginItemModel,
     portsPreferences: PortsPreferencesStore = PortsPreferencesStore(),
     catalog: ServiceCatalogModel? = nil, smartBreak: SmartBreakController? = nil,
-    clipboard: ClipboardController? = nil,
+    clipboard: ClipboardController? = nil, confirmationStore: ConfirmationArbiterStore? = nil,
     petSettingsBuilder: (() -> AnyView)? = nil
   ) {
     self.preferences = preferences
@@ -73,15 +74,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     self.servicesEditor = catalog.map(ServicesSettingsEditor.init)
     self.smartBreak = smartBreak
     self.clipboard = clipboard
+    self.confirmationStore = confirmationStore
     self.petSettingsBuilder = petSettingsBuilder
-    portsDraft = PortsSettingsDraft(store: portsPreferences)
+    portsDraft = PortsSettingsDraft(store: portsPreferences, confirmationStore: confirmationStore)
     super.init(window: nil)
   }
 
   required init?(coder: NSCoder) { return nil }
 
   func showService(_ serviceID: String) {
-    catalog?.cancelStop(owner: navigation.stopOwner)
     servicesEditor?.reveal(serviceID)
     navigation.pane = .services
     showSettings()
@@ -100,6 +101,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   }
 
   func windowWillClose(_ notification: Notification) {
+    portsDraft.cancelRecovery()
     catalog?.cancelStop(owner: navigation.stopOwner)
   }
 
@@ -119,8 +121,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         rootView: SettingsView(
           preferences: preferences, login: login, portsPreferences: portsPreferences,
           catalog: catalog, servicesEditor: servicesEditor, smartBreak: smartBreak,
-          navigation: navigation, clipboard: clipboard, portsDraft: portsDraft,
-          petSettingsBuilder: petSettingsBuilder))
+          navigation: navigation, clipboard: clipboard, confirmationStore: confirmationStore,
+          portsDraft: portsDraft, petSettingsBuilder: petSettingsBuilder))
       settingsWindow.center()
       window = settingsWindow
     }
@@ -158,6 +160,7 @@ struct SettingsView: View {
   let servicesEditor: ServicesSettingsEditor?
   let smartBreak: SmartBreakController?
   let clipboard: ClipboardController?
+  let confirmationStore: ConfirmationArbiterStore?
   let petSettingsBuilder: (() -> AnyView)?
   @StateObject private var portsDraft: PortsSettingsDraft
   @StateObject private var navigation: SettingsNavigation
@@ -169,7 +172,8 @@ struct SettingsView: View {
     catalog: ServiceCatalogModel? = nil, initialPane: SettingsPane = .services,
     servicesEditor: ServicesSettingsEditor? = nil, smartBreak: SmartBreakController? = nil,
     navigation: SettingsNavigation? = nil, clipboard: ClipboardController? = nil,
-    portsDraft: PortsSettingsDraft? = nil, petSettingsBuilder: (() -> AnyView)? = nil
+    confirmationStore: ConfirmationArbiterStore? = nil, portsDraft: PortsSettingsDraft? = nil,
+    petSettingsBuilder: (() -> AnyView)? = nil
   ) {
     self.login = login
     self.portsPreferences = portsPreferences
@@ -177,9 +181,12 @@ struct SettingsView: View {
     self.servicesEditor = servicesEditor ?? catalog.map(ServicesSettingsEditor.init)
     self.smartBreak = smartBreak
     self.clipboard = clipboard
+    self.confirmationStore = confirmationStore
     self.petSettingsBuilder = petSettingsBuilder
     _portsDraft = StateObject(
-      wrappedValue: portsDraft ?? PortsSettingsDraft(store: portsPreferences))
+      wrappedValue: portsDraft
+        ?? PortsSettingsDraft(
+          store: portsPreferences, confirmationStore: confirmationStore))
     _navigation = StateObject(wrappedValue: navigation ?? SettingsNavigation(pane: initialPane))
   }
 
@@ -214,7 +221,8 @@ struct SettingsView: View {
         if navigation.pane == .services {
           if let catalog {
             ServicesSettingsView(
-              catalog: catalog, editor: servicesEditor, stopOwner: navigation.stopOwner)
+              catalog: catalog, editor: servicesEditor, stopOwner: navigation.stopOwner,
+              confirmationStore: confirmationStore)
           } else {
             VStack(spacing: 10) {
               Image(systemName: "square.stack.3d.up").font(.largeTitle)
@@ -281,11 +289,14 @@ struct SettingsView: View {
     .background {
       MenuWindowVisibility { isWindowVisible = $0 }.frame(width: 0, height: 0)
     }
+    .onChange(of: navigation.pane) { _, _ in
+      portsDraft.cancelRecovery()
+      catalog?.cancelStop(owner: navigation.stopOwner)
+    }
     .onDisappear {
       portsDraft.cancelRecovery()
       catalog?.cancelStop(owner: navigation.stopOwner)
     }
-    .onChange(of: navigation.pane) { _, _ in catalog?.cancelStop(owner: navigation.stopOwner) }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
     {
       _ in login.refresh()
@@ -372,12 +383,14 @@ final class PortsSettingsDraft: ObservableObject {
   @Published private(set) var message: String?
   @Published private(set) var hasConflict = false
   @Published private(set) var recoveryConfirmation: PortsPreferencesResetConfirmation?
+  private let confirmationStore: ConfirmationArbiterStore?
   private var baseline: PortsPreferences
   private var baselineRevision: String
   private var subscription: AnyCancellable?
 
-  init(store: PortsPreferencesStore) {
+  init(store: PortsPreferencesStore, confirmationStore: ConfirmationArbiterStore? = nil) {
     self.store = store
+    self.confirmationStore = confirmationStore
     values = store.values
     baseline = store.values
     baselineRevision = store.revision
@@ -440,10 +453,38 @@ final class PortsSettingsDraft: ObservableObject {
     }
   }
 
-  func prepareRecovery() { recoveryConfirmation = store.prepareReset() }
-  func cancelRecovery() { recoveryConfirmation = nil }
+  func prepareRecovery() {
+    guard recoveryConfirmation == nil, confirmationStore.map({ $0.activeProposal == nil }) ?? true
+    else { return }
+    let confirmation = store.prepareReset()
+    if let confirmationStore {
+      do {
+        _ = try confirmationStore.present(
+          owner: "settings", proposal: "恢复端口默认设置", at: Date(), id: confirmation.id)
+      } catch {
+        store.reload()
+        return
+      }
+    }
+    recoveryConfirmation = confirmation
+  }
+  func cancelRecovery() {
+    guard let confirmation = recoveryConfirmation else { return }
+    if let confirmationStore, confirmationStore.activeProposal?.id == confirmation.id,
+      confirmationStore.activeProposal?.owner == "settings"
+    {
+      try? confirmationStore.cancel(proposalID: confirmation.id)
+    }
+    recoveryConfirmation = nil
+  }
   func confirmRecovery() {
     guard let confirmation = recoveryConfirmation else { return }
+    if let confirmationStore {
+      guard confirmationStore.activeProposal?.id == confirmation.id,
+        confirmationStore.activeProposal?.owner == "settings",
+        (try? confirmationStore.approve(proposalID: confirmation.id, input: .button)) != nil
+      else { return }
+    }
     recoveryConfirmation = nil
     do {
       try store.resetToDefaults(confirming: confirmation)
