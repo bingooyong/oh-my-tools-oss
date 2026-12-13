@@ -305,4 +305,41 @@ struct BuiltInToolsAndTranslationTests {
     try GatewayConnectionPolicy.validate(
       profile: authProfile, evidence: authEvidence, origins: [.userLiteral])
   }
+
+  @Test @MainActor func quickCommandHotKeyDefaultsPersistAndFailClosed() throws {
+    let suite = "devpilot.quickcommand.hotkey.tests.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let store = QuickCommandHotKeyPreferencesStore(preferences: defaults)
+    #expect(!store.requiresRecovery)
+    #expect(store.values.enabled)
+    #expect(store.values.shortcut == .defaultQuickCommand)
+    #expect(store.values.shortcut.displayTitle == "⌥Space")
+    try store.values.shortcut.validate()
+
+    // Save custom Ctrl+Space shortcut and round-trip
+    var custom = store.values
+    custom.shortcut = SmartBreakShortcut(
+      keyCode: 49, command: false, shift: false, option: false, control: true)
+    try store.save(custom)
+    let reloaded = QuickCommandHotKeyPreferencesStore(preferences: defaults)
+    #expect(reloaded.values.shortcut.displayTitle == "⌃Space")
+
+    // Single Command+Space is reserved by macOS Spotlight and rejected
+    var reserved = reloaded.values
+    reserved.shortcut = SmartBreakShortcut(
+      keyCode: 49, command: true, shift: false, option: false, control: false)
+    #expect(throws: SmartBreakSettingsError.invalidSettings) {
+      try reloaded.save(reserved)
+    }
+
+    // Corrupt stored bytes fail closed with disabled state while preserving original bytes
+    let corrupt = Data("corrupt-hotkey".utf8)
+    defaults.set(corrupt, forKey: QuickCommandHotKeyPreferencesStore.storageKey)
+    let broken = QuickCommandHotKeyPreferencesStore(preferences: defaults)
+    #expect(broken.requiresRecovery)
+    #expect(!broken.values.enabled)
+    #expect(defaults.data(forKey: QuickCommandHotKeyPreferencesStore.storageKey) == corrupt)
+  }
 }

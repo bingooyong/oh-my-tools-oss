@@ -81,6 +81,36 @@ struct WorkflowSettingsView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
+      VStack(alignment: .leading, spacing: 10) {
+        Label("全局快捷工作台唤起（类似 Spotlight / Alfred）", systemImage: "command")
+          .font(.system(size: 13, weight: .semibold))
+        Toggle(
+          "启用全局工作台快捷键",
+          isOn: Binding(
+            get: { coordinator.hotKeySettings.enabled },
+            set: { enabled in
+              var next = coordinator.hotKeySettings
+              next.enabled = enabled
+              coordinator.saveHotKeySettings(next)
+            })
+        )
+        .accessibilityIdentifier("devpilot.quickCommand.hotKeyEnabled")
+        QuickCommandShortcutRecorderRow(coordinator: coordinator)
+        if let err = coordinator.hotKeyErrorMessage {
+          Label(err, systemImage: "exclamationmark.triangle")
+            .font(.caption).foregroundStyle(.orange)
+        }
+        if coordinator.hotKeyStore.requiresRecovery {
+          Button("恢复默认快捷键（⌥Space）") { coordinator.resetCorruptHotKeyStorage() }
+            .font(.caption)
+        }
+        Text("在任意应用中按下快捷键即可弹出单输入框工作台，输入 /find、b64、pwd、tr、=、/wf、@bot 或剪贴板关键词快速执行；再次按下或按 Esc 立即收起并归还焦点。")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      .padding(14)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+
       VStack(alignment: .leading, spacing: 8) {
         Label("开箱内置微工具（零出网，命令面板即时生效）", systemImage: "wrench.and.screwdriver")
           .font(.system(size: 13, weight: .semibold))
@@ -361,5 +391,128 @@ struct GatewaySettingsView: View {
     apiKeyInput = ""
     youdaoAppKeyInput = ""
     youdaoAppSecretInput = ""
+  }
+}
+
+// MARK: - Quick Command Workbench Global Hotkey Recorder
+
+private struct QuickCommandShortcutRecorderRow: View {
+  @ObservedObject var coordinator: AlfredCommandCoordinator
+  @StateObject private var recorder = QuickCommandShortcutRecorderMonitor()
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 10) {
+        Text("唤起快捷键").font(.caption)
+        Text(coordinator.hotKeySettings.shortcut.displayTitle)
+          .font(.system(.callout, design: .monospaced))
+          .padding(.horizontal, 10).padding(.vertical, 4)
+          .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+          .accessibilityIdentifier("devpilot.quickCommand.shortcutBadge")
+        Button(coordinator.isRecordingHotKey ? "按 Esc 取消" : "录制快捷键") {
+          if coordinator.isRecordingHotKey {
+            recorder.stop()
+          } else {
+            recorder.start(coordinator: coordinator)
+          }
+        }
+        .buttonStyle(.bordered).controlSize(.small)
+        .disabled(!coordinator.hotKeySettings.enabled)
+        .accessibilityIdentifier("devpilot.quickCommand.recordShortcut")
+        Button("恢复默认") {
+          recorder.stop()
+          var next = coordinator.hotKeySettings
+          next.shortcut = .defaultQuickCommand
+          recorder.validationError = nil
+          coordinator.saveHotKeySettings(next)
+        }
+        .buttonStyle(.borderless).font(.caption)
+        .disabled(
+          !coordinator.hotKeySettings.enabled
+            || coordinator.hotKeySettings.shortcut == .defaultQuickCommand)
+        Spacer(minLength: 8)
+        Button("立即唤起工作台") {
+          recorder.stop()
+          coordinator.onToggleQuickCommand?()
+        }
+        .buttonStyle(.bordered).controlSize(.small)
+      }
+      if let validationError = recorder.validationError {
+        Text(validationError).font(.caption).foregroundStyle(.orange)
+      }
+    }
+    .onChange(of: coordinator.hotKeySettings.enabled) { _, enabled in
+      if !enabled { recorder.stop() }
+    }
+    .onDisappear { recorder.stop() }
+  }
+}
+
+@MainActor
+private final class QuickCommandShortcutRecorderMonitor: ObservableObject {
+  @Published var validationError: String?
+  private weak var coordinator: AlfredCommandCoordinator?
+  private nonisolated(unsafe) var monitor: Any?
+
+  deinit {
+    if Thread.isMainThread, let monitor {
+      NSEvent.removeMonitor(monitor)
+    }
+  }
+
+  func start(coordinator: AlfredCommandCoordinator) {
+    stop()
+    self.coordinator = coordinator
+    validationError = nil
+    coordinator.setHotKeyRecording(true)
+    monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      guard Thread.isMainThread else { return event }
+      let keyCode = event.keyCode
+      let rawFlags = event.modifierFlags.rawValue
+      let consumed = MainActor.assumeIsolated {
+        self?.handle(keyCode: keyCode, modifierFlagsRaw: rawFlags) ?? false
+      }
+      return consumed ? nil : event
+    }
+  }
+
+  func stop() {
+    if let monitor {
+      NSEvent.removeMonitor(monitor)
+      self.monitor = nil
+    }
+    coordinator?.setHotKeyRecording(false)
+    coordinator = nil
+  }
+
+  private func handle(keyCode: UInt16, modifierFlagsRaw: UInt) -> Bool {
+    if keyCode == 53 {
+      validationError = nil
+      stop()
+      return true
+    }
+    let flags = NSEvent.ModifierFlags(rawValue: modifierFlagsRaw)
+    let shortcut = SmartBreakShortcut(
+      keyCode: keyCode,
+      command: flags.contains(.command),
+      shift: flags.contains(.shift),
+      option: flags.contains(.option),
+      control: flags.contains(.control))
+    do {
+      try shortcut.validate()
+    } catch {
+      validationError = "快捷键需包含 ⌘ / ⌃ / ⌥ 修饰键，且不能是系统保留组合（如单独 ⌘Space / ⌘Q）。"
+      return true
+    }
+    guard let coordinator else {
+      stop()
+      return true
+    }
+    var next = coordinator.hotKeySettings
+    next.shortcut = shortcut
+    validationError = nil
+    stop()
+    coordinator.saveHotKeySettings(next)
+    return true
   }
 }

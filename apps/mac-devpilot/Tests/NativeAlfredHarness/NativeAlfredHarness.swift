@@ -62,9 +62,15 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
 
     let fsStore = FileSearchPreferencesStore(preferences: defaults)
     let gwStore = GatewayPreferencesStore(preferences: defaults)
+    let hkStore = QuickCommandHotKeyPreferencesStore(preferences: defaults)
     let credStore = KeychainGatewayCredentialStore(service: "com.bingooyong.MacDevPilot.test.\(UUID().uuidString)")
     let coordinator = AlfredCommandCoordinator(
-      fileSearchStore: fsStore, gatewayStore: gwStore, credentialStore: credStore)
+      fileSearchStore: fsStore, gatewayStore: gwStore, hotKeyStore: hkStore, credentialStore: credStore)
+    try check(
+      coordinator.hotKeySettings.enabled
+        && coordinator.hotKeySettings.shortcut == .defaultQuickCommand
+        && coordinator.hotKeySettings.shortcut.displayTitle == "⌥Space",
+      "Quick Command Workbench defaults to enabled Option+Space (⌥Space) global hotkey")
     let panel = QuickCommandPanelController(extensionsApproved: true)
 
     // Bind HUD state exactly as MacDevPilotApp does

@@ -12,6 +12,7 @@ final class GlobalHotKeyRegistry {
   private enum Owner: Hashable {
     case clipboard
     case smartBreak
+    case quickCommand
   }
 
   private struct Shortcut: Hashable {
@@ -59,14 +60,18 @@ final class GlobalHotKeyRegistry {
 
   private lazy var clipboardAdapter = GlobalClipboardHotKeyAdapter(registry: self)
   private lazy var smartBreakAdapter = GlobalSmartBreakHotKeyAdapter(registry: self)
+  private lazy var quickCommandAdapter = GlobalQuickCommandHotKeyAdapter(registry: self)
 
   func makeClipboardAdapter() -> any ClipboardHotKeyRegistering { clipboardAdapter }
 
   func makeSmartBreakAdapter() -> any SmartBreakHotKeyControlling { smartBreakAdapter }
 
+  func makeQuickCommandAdapter() -> any SmartBreakHotKeyControlling { quickCommandAdapter }
+
   func shutdown() {
     unregister(owner: .clipboard)
     unregister(owner: .smartBreak)
+    unregister(owner: .quickCommand)
     removeHandler()
   }
 
@@ -108,6 +113,27 @@ final class GlobalHotKeyRegistry {
   }
 
   fileprivate func unregisterSmartBreak() { unregister(owner: .smartBreak) }
+
+  fileprivate func registerQuickCommand(
+    shortcut: SmartBreakShortcut, onTrigger: @escaping @MainActor () -> Void
+  ) -> (registered: Bool, error: String?) {
+    guard (try? shortcut.validate()) != nil else {
+      return (false, "工作台快捷键无效。")
+    }
+    let candidate = Shortcut(shortcut)
+    guard canUse(candidate, for: .quickCommand) else {
+      return (false, "全局快捷键 \(shortcut.displayTitle) 已被 DevPilot 的其他功能使用。")
+    }
+    let result = replace(candidate, owner: .quickCommand, callback: onTrigger)
+    return (
+      result.status == ReplacementStatus.registered,
+      result.status == ReplacementStatus.registered
+        ? nil
+        : "全局快捷键 \(shortcut.displayTitle) 已被其他应用占用，请在设置中更换组合键。"
+    )
+  }
+
+  fileprivate func unregisterQuickCommand() { unregister(owner: .quickCommand) }
 
   private func canUse(_ candidate: Shortcut, for owner: Owner) -> Bool {
     registrations.values.allSatisfy { registration in
@@ -262,6 +288,30 @@ private final class GlobalSmartBreakHotKeyAdapter: SmartBreakHotKeyControlling {
 
   func unregister() {
     registry?.unregisterSmartBreak()
+    isRegistered = false
+    registrationError = nil
+  }
+}
+
+@MainActor
+private final class GlobalQuickCommandHotKeyAdapter: SmartBreakHotKeyControlling {
+  weak var registry: GlobalHotKeyRegistry?
+  private(set) var isRegistered = false
+  private(set) var registrationError: String?
+
+  init(registry: GlobalHotKeyRegistry) { self.registry = registry }
+
+  func register(shortcut: SmartBreakShortcut, onTrigger: @escaping @MainActor () -> Void) -> Bool {
+    let result =
+      registry?.registerQuickCommand(shortcut: shortcut, onTrigger: onTrigger)
+      ?? (false, "全局快捷键注册器不可用。")
+    isRegistered = result.registered
+    registrationError = result.error
+    return result.registered
+  }
+
+  func unregister() {
+    registry?.unregisterQuickCommand()
     isRegistered = false
     registrationError = nil
   }

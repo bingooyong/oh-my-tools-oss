@@ -47,9 +47,17 @@ final class AlfredCommandCoordinator: ObservableObject {
   @Published var hasStoredGatewayKey: Bool = false
   @Published var hasStoredYoudaoKeys: Bool = false
 
+  // MARK: - Published Quick Command Workbench Hotkey State (Default: ⌥Space)
+  @Published private(set) var hotKeySettings: QuickCommandHotKeySettings
+  @Published private(set) var isHotKeyRegistered: Bool = false
+  @Published private(set) var hotKeyErrorMessage: String?
+  @Published private(set) var isRecordingHotKey: Bool = false
+
   // MARK: - Dependencies & Callbacks
   let fileSearchStore: FileSearchPreferencesStore
   let gatewayStore: GatewayPreferencesStore
+  let hotKeyStore: QuickCommandHotKeyPreferencesStore
+  private let hotKeyController: (any SmartBreakHotKeyControlling)?
   private let credentialStore: KeychainGatewayCredentialStore
   private let workflowRuntime = WorkflowRuntime()
   private var authorizedRoots: [UUID: FileSearchRoot] = [:]
@@ -59,6 +67,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   private var streamTask: Task<Void, Never>?
   private var searchGeneration: UInt64 = 0
   private var conversation = GatewayConversation()
+  private var isTerminated = false
 
   var onOpenSettingsPane: (@MainActor (SettingsPane) -> Void)?
   var onOpenServices: (@MainActor () -> Void)?
@@ -66,24 +75,37 @@ final class AlfredCommandCoordinator: ObservableObject {
   var onCopyToast: (@MainActor (String) -> Void)?
   var onCommandActivity: (@MainActor (Bool, String?) -> Void)?
   var onDismissPanel: (@MainActor () -> Void)?
+  var onToggleQuickCommand: (@MainActor () -> Void)?
 
   init(
     fileSearchStore: FileSearchPreferencesStore = FileSearchPreferencesStore(),
     gatewayStore: GatewayPreferencesStore = GatewayPreferencesStore(),
+    hotKeyStore: QuickCommandHotKeyPreferencesStore = QuickCommandHotKeyPreferencesStore(),
+    hotKeyController: (any SmartBreakHotKeyControlling)? = nil,
     credentialStore: KeychainGatewayCredentialStore = KeychainGatewayCredentialStore()
   ) {
     self.fileSearchStore = fileSearchStore
     self.gatewayStore = gatewayStore
+    self.hotKeyStore = hotKeyStore
+    self.hotKeyController = hotKeyController
     self.credentialStore = credentialStore
     self.gatewaySettings = gatewayStore.values
+    self.hotKeySettings = hotKeyStore.values
   }
 
   func start() {
+    guard !isTerminated else { return }
     restoreSavedRoots()
     refreshCredentialIndicators()
+    syncQuickCommandHotKey()
   }
 
   func shutdown() {
+    isTerminated = true
+    isRecordingHotKey = false
+    hotKeyController?.unregister()
+    isHotKeyRegistered = false
+    hotKeyErrorMessage = nil
     searchTask?.cancel()
     searchTask = nil
     streamTask?.cancel()
@@ -99,6 +121,46 @@ final class AlfredCommandCoordinator: ObservableObject {
       for index in indexes { await index.close() }
       await workflowRuntime.shutdown()
     }
+  }
+
+  func setHotKeyRecording(_ recording: Bool) {
+    guard !isTerminated, isRecordingHotKey != recording else { return }
+    isRecordingHotKey = recording
+    syncQuickCommandHotKey()
+  }
+
+  func saveHotKeySettings(_ updated: QuickCommandHotKeySettings) {
+    guard !isTerminated else { return }
+    do {
+      try hotKeyStore.save(updated)
+      hotKeySettings = hotKeyStore.values
+      syncQuickCommandHotKey()
+    } catch {
+      hotKeyErrorMessage = "快捷键无效，需包含 ⌘ / ⌃ / ⌥ 修饰键且不得占用系统保留快捷键。"
+    }
+  }
+
+  func resetCorruptHotKeyStorage() {
+    hotKeyStore.resetCorruptStorage()
+    hotKeySettings = hotKeyStore.values
+    syncQuickCommandHotKey()
+  }
+
+  func syncQuickCommandHotKey() {
+    guard let hotKeyController else { return }
+    guard !isTerminated, !hotKeyStore.requiresRecovery, !isRecordingHotKey, hotKeySettings.enabled
+    else {
+      hotKeyController.unregister()
+      isHotKeyRegistered = false
+      hotKeyErrorMessage =
+        hotKeyStore.requiresRecovery ? "工作台快捷键配置损坏，已暂停注册（可点击恢复默认）。" : nil
+      return
+    }
+    let ok = hotKeyController.register(shortcut: hotKeySettings.shortcut) { [weak self] in
+      self?.onToggleQuickCommand?()
+    }
+    isHotKeyRegistered = ok
+    hotKeyErrorMessage = ok ? nil : hotKeyController.registrationError
   }
 
   // MARK: - HUD Query & Candidate Evaluation

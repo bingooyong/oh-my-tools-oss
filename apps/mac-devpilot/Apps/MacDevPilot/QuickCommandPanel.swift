@@ -169,6 +169,8 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
 
   required init?(coder: NSCoder) { nil }
 
+  var isPanelVisible: Bool { window?.isVisible == true }
+
   func show() {
     if let front = NSWorkspace.shared.frontmostApplication,
       front.processIdentifier != ProcessInfo.processInfo.processIdentifier
