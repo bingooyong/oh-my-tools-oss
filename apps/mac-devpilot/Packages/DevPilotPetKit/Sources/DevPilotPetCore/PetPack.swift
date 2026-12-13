@@ -43,6 +43,8 @@ public struct PetPackManifest: Codable, Equatable, Sendable {
   public var defaultScale: Int
   public var spritesheet: PetSpritesheet
   public var states: [String: PetPackState]
+  public var sourceURL: String?
+  public var contentDigestSHA256: String?
 
   public init(
     schemaVersion: Int = 1,
@@ -53,7 +55,9 @@ public struct PetPackManifest: Codable, Equatable, Sendable {
     sourceSize: PetSize,
     defaultScale: Int = 3,
     spritesheet: PetSpritesheet,
-    states: [String: PetPackState]
+    states: [String: PetPackState],
+    sourceURL: String? = nil,
+    contentDigestSHA256: String? = nil
   ) {
     self.schemaVersion = schemaVersion
     self.id = id
@@ -64,6 +68,8 @@ public struct PetPackManifest: Codable, Equatable, Sendable {
     self.defaultScale = defaultScale
     self.spritesheet = spritesheet
     self.states = states
+    self.sourceURL = sourceURL
+    self.contentDigestSHA256 = contentDigestSHA256
   }
 }
 

@@ -260,7 +260,28 @@ struct NativePetHarness {
     try require(!stage.isRadarWatcherRunning, "Shutdown left the radar watcher alive")
     assertions.append("synchronousShutdownLeavesNoPanelTaskOrWatcher")
 
-    // 9. Static zero-TCC gate over the pet sources.
+    // 9. Normalized high-res Codex (48x52) geometry & filter selection (PET-MKT-V1 / V2).
+    let codexSize = PetSize(width: 48, height: 52)
+    let codexPanelSize = PetPanelController.panelSize(for: codexSize, scale: 3)
+    try require(codexPanelSize == NSSize(width: 97, height: 104), "48x52 @ 3x must normalize to 97x104")
+    let filterLayer = PetSpriteLayer()
+    filterLayer.configureRendering(forCellSize: PetSize(width: 32, height: 32))
+    try require(!filterLayer.usesLinearFiltering, "32x32 pack must use nearest-neighbor filtering")
+    filterLayer.configureRendering(forCellSize: codexSize)
+    try require(filterLayer.usesLinearFiltering, "48x52 transcoded pack must use linear filtering")
+    let screenBounds = NSRect(x: 0, y: 0, width: 1440, height: 900)
+    for corner in [PetAnchorCorner.bottomRight, .bottomLeft] {
+      let geo = PetPanelController.stageGeometry(
+        preferences: PetPreferences(enabled: true, scale: 3, anchorCorner: corner, miniEdgePeek: true),
+        sourceSize: codexSize,
+        in: screenBounds
+      )
+      let sliver = geo.collapsedFrame.intersection(screenBounds)
+      try require(!sliver.isEmpty && geo.expandedFrame.contains(sliver), "Expanded frame must contain collapsed sliver")
+    }
+    assertions.append("codexNormalizedGeometryAndFilteringVerified")
+
+    // 10. Static zero-TCC gate over the pet sources (DevPilotPetKit + bridge/settings forbid URLSession too).
     let scan = try staticScan(appRoot: appRoot)
     try require(scan["violations"] as? [String] == [], "Static zero-TCC gate found violations")
     assertions.append("staticZeroTCCGateHasNoViolation")
@@ -340,16 +361,19 @@ struct NativePetHarness {
     try await Task.sleep(for: .milliseconds(20))
   }
 
-  /// Static zero-TCC gate. The pet sources must not reach for any privileged API.
+  /// Static zero-TCC gate. All pet sources forbid privileged TCC APIs; only the explicitly isolated
+  /// opt-in `PetMarketController.swift` (in the App layer, verified 0-network on startup/disabled)
+  /// may reference `URLSession`. `DevPilotPetKit` itself stays 100% zero-network.
   static func staticScan(appRoot: URL) throws -> [String: Any] {
-    let forbidden = [
+    let tccForbidden = [
       "CGEvent.tapCreate",
       "AXUIElement",
       "CGWindowListCreateImage",
       "addGlobalMonitorForEvents",
       "NSAppleScript",
-      "URLSession",
     ]
+    let forbidden = tccForbidden + ["URLSession"]
+    let networkAllowlistedAppFiles: Set<String> = ["PetMarketController.swift"]
     let packageSources = appRoot.appendingPathComponent(
       "Packages/DevPilotPetKit/Sources", isDirectory: true)
     let appSources = appRoot.appendingPathComponent("Apps/MacDevPilot", isDirectory: true)
@@ -374,7 +398,10 @@ struct NativePetHarness {
     for file in files.sorted(by: { $0.path < $1.path }) {
       let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
       scanned.append(file.path)
-      for needle in forbidden where text.contains(needle) {
+      let isAllowlistedMarketFile =
+        file.path.hasPrefix(appSources.path) && networkAllowlistedAppFiles.contains(file.lastPathComponent)
+      let rules = isAllowlistedMarketFile ? tccForbidden : forbidden
+      for needle in rules where text.contains(needle) {
         violations.append("\(file.lastPathComponent) uses \(needle)")
       }
     }
