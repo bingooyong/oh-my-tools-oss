@@ -1,5 +1,22 @@
 # 文件搜索验收记录
 
+## 2026-12-13 安装版实机复验
+
+macOS 27.3 arm64，Xcode 27.2。临时 XCUITest 连接 `/Applications/MacDevPilot.app` 0.1.1（2），进程 64155。`codesign --verify --strict --deep` 通过。主程序 SHA-256 `76b6c17ffc84dd578ccb4f0206541816e594f60e46c7fc862da6bbc16019dcf5` 和 helper 摘要均匹配 `PerfIdleRelease-20261213/release-provenance.json`。构建提交 `008ddff` 与验收时 `main` 的 `a6d2fa6` 在 `apps/mac-devpilot` 下无差异。
+
+| 操作 | 安装版实测结果 | 判定 |
+| --- | --- | --- |
+| 设置 → 文件 → 启用 /find 文件搜索 → 添加搜索目录 | 通过系统目录选择器选中用户主目录内的单个测试文件夹 `~/alfred-live-search-fixture`。界面显示 1 个目录、4 项元数据，包含 3 个普通文件和 1 个子目录 | PASS |
+| 菜单栏放大镜、XCUITest 发送 `⌥Space` | 两种入口均打开命令面板。输入 `/find invoice` 后模式显示「文件」，输入框保留 `invoice`，列表显示 `invoice.pdf` 与 `nested/invoice-notes.md` | PASS |
+| 在文件模式更新查询 | `invoice.pdf` 和 `readme.txt` 各命中 1 项。相邻目录的 `invoice-out-of-scope.txt` 和根内的 `invoice-excluded.pem` 各为 0 项 | PASS |
+| 点击「打开“完全磁盘访问”设置」 | 系统设置从「键盘」切换到「隐私与安全」。等待 5 秒后仍显示「完全磁盘访问权限」导航行，需再点该行才进入同名详情页 | PARTIAL |
+| 返回后复查 | 同一测试目录仍为 4 项。`invoice` 再次命中上述 2 项，范围外文件和排除文件仍为 0 项 | PASS |
+| 撤销唯一目录，再关闭开关 | 启用但无目录时提示「尚未添加搜索目录 — 按 ↩ 选择目录」。关闭后输入 `/find invoice.pdf` 显示「在剪贴板历史中搜索」提示，两种状态均无旧文件结果 | PASS |
+
+以上观察来自安装版的原生控件、窗口标题和结果行。先前隔离测试 App 用直接调用补过部分操作，且撤销断言失败。安装版复测以重新打开面板后的查询结果验证撤销。自动输入期间临时切换到已有英文键盘，结束后恢复原输入法。清除临时排除样本和范围外样本，核对原测试文件摘要，恢复验收前的默认关闭、零目录配置。
+
+本轮没有更改 macOS 权限。完全磁盘访问授权、受保护目录、物理按键、中文输入法组合、Finder 打开或定位、Spotlight 仍为 `NOT_RUN`。下文记录早期合成测试及静态检查当时的覆盖范围。
+
 ## 2026-12-13 合成目录与证据范围
 
 P0 校验授权根、目录导航、元数据和文件动作。Core 用临时目录及注入的动作闭包，原生 Harness 用独立配置和临时目录。真实用户目录、Finder 交接、物理热键、中文输入法、VoiceOver、macOS 14 和 Intel 实机均为 `NOT_RUN`。
