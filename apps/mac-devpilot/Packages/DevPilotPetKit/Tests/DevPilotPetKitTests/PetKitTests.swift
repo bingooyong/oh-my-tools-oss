@@ -568,6 +568,56 @@ struct PetKitCoreTests {
     #expect(s.badgeCount == 3)
     #expect(s.bubble?.content.text == "有 1 项待确认 · 2 项异常（请在面板核验）")
 
+    // Leaving hover on a non-idle phase (e.g. .errorUnhealthy) MUST clear hover-created bubble.
+    var hoverState = PetState(phase: .idle, now: t0)
+    hoverState = PetReducer.reduce(
+      state: hoverState,
+      signal: .serviceHealth(unhealthyCount: 1, startingCount: 0, pendingConfirmationCount: 0),
+      at: t0.addingTimeInterval(1),
+      preferences: prefs)
+    #expect(hoverState.bubble == nil)
+    hoverState = PetReducer.reduce(
+      state: hoverState,
+      signal: .userInteraction(kind: .hovered(true)),
+      at: t0.addingTimeInterval(2),
+      preferences: prefs)
+    #expect(hoverState.bubble != nil)
+    hoverState = PetReducer.reduce(
+      state: hoverState,
+      signal: .userInteraction(kind: .hovered(false)),
+      at: t0.addingTimeInterval(3),
+      preferences: prefs)
+    #expect(hoverState.phase == .errorUnhealthy)
+    #expect(hoverState.bubble == nil)
+
+    // Mini edge-peek collapsed state MUST suppress even timed auto-show bubbles until hovered.
+    let panel = PetPanelController()
+    let miniPrefs = PetPreferences(enabled: true, anchorCorner: .bottomRight, miniEdgePeek: true)
+    var warnState = PetState(phase: .idle, now: t0)
+    warnState = PetReducer.reduce(
+      state: warnState,
+      signal: .breakState(phase: .warning),
+      at: t0.addingTimeInterval(1),
+      preferences: miniPrefs)
+    #expect(warnState.bubble != nil)
+    panel.apply(preferences: miniPrefs, pack: nil, state: warnState)
+    #expect(!panel.isBubbleVisible)
+    warnState = PetReducer.reduce(
+      state: warnState,
+      signal: .userInteraction(kind: .hovered(true)),
+      at: t0.addingTimeInterval(2),
+      preferences: miniPrefs)
+    panel.apply(preferences: miniPrefs, pack: nil, state: warnState)
+    #expect(panel.isBubbleVisible)
+    warnState = PetReducer.reduce(
+      state: warnState,
+      signal: .userInteraction(kind: .hovered(false)),
+      at: t0.addingTimeInterval(3),
+      preferences: miniPrefs)
+    panel.apply(preferences: miniPrefs, pack: nil, state: warnState)
+    #expect(!panel.isBubbleVisible)
+    panel.closeAll()
+
     // Mini edge-peek anti-flicker invariant: expanded frame MUST strictly contain the entire
     // collapsed on-screen sliver for every corner so expanding on hover never pushes the panel
     // away from the cursor.

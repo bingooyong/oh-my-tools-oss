@@ -428,11 +428,16 @@ public final class PetPanelController: NSPanel {
       && !preferences.miniEdgePeek
     setClickThrough(shouldClickThrough)
 
-    if let bubble = state.bubble, !state.shouldHidePanel, !state.isMuted {
+    let isCollapsedMini = preferences.miniEdgePeek && !isHovered && !forceExpanded
+    if let bubble = state.bubble, !state.shouldHidePanel, !state.isMuted, !isCollapsedMini {
       showBubble(bubble.content)
     } else {
       hideBubble()
     }
+  }
+
+  public var isBubbleVisible: Bool {
+    bubblePanel?.isVisible == true
   }
 
   public func setClickThrough(_ enabled: Bool) {

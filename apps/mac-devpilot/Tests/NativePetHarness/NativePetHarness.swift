@@ -228,13 +228,17 @@ struct NativePetHarness {
       "Mini edge-peek did not leave a bounded sliver on screen (\(visibleSliver)pt)")
 
     // Hovering in mini edge-peek must expand flush to the edge so the expanded frame strictly
-    // contains the entire collapsed sliver (preventing hover-enter/exit flicker oscillation).
+    // contains the entire collapsed sliver (preventing hover-enter/exit flicker oscillation),
+    // and the speech bubble must hide again once collapsed.
+    try require(!peekPanel.isBubbleVisible, "Collapsed mini edge-peek should not show a floating bubble")
     stage.send(.userInteraction(kind: .hovered(true)), at: clock.now)
     peekPanel.reposition(animated: false)
     try require(
       peekPanel.frame.contains(collapsedSliver),
       "Expanded mini edge-peek frame \(peekPanel.frame) does not contain collapsed sliver \(collapsedSliver)")
+    try require(peekPanel.isBubbleVisible, "Hovered expanded mini edge-peek did not show bubble")
     stage.send(.userInteraction(kind: .hovered(false)), at: clock.now)
+    try require(!peekPanel.isBubbleVisible, "Un-hovered collapsed mini edge-peek left bubble visible")
     assertions.append("miniEdgePeekAndSnapOriginStayInsideScreenBounds")
 
     // 7. An active Smart Break hides the panel and stops every animation task.
