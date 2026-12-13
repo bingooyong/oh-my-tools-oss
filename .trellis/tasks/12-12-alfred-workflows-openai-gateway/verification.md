@@ -56,7 +56,7 @@
 
 ## 2026-12-13 main 安装复核
 
-- PASS — `main` 已推送到 `origin/main`，当前提交为 `0aed950`。从该提交重新运行 `apps/mac-devpilot/scripts/build-app.sh --configuration Release --signing-profile adhoc --local`，构建包位于 `apps/mac-devpilot/build/MacDevPilot.app`。
+- PASS — `main` 已推送到 `origin/main`，当前提交为 `0521e59`。从该提交重新运行 `apps/mac-devpilot/scripts/build-app.sh --configuration Release --signing-profile adhoc --local`，构建包位于 `apps/mac-devpilot/build/MacDevPilot.app`。
 - PASS — `/Applications/MacDevPilot.app` 已替换为该构建包，`codesign --verify --deep --strict` 通过。构建包与安装包的主程序 SHA-256 均为 `ba9d7df68904b696ff8509d83677832cbcdc09cd2f490bba159da35b1118bad8`，当前安装进程为 PID 30646。
 - PASS — 安装证据已写入 `install-evidence.json`，包含源提交、主程序和 Runner 哈希、rollback 路径及进程记录。
 - NOT_RUN — 完全磁盘访问真实授予、Spotlight、真实用户目录搜索、物理热键、菜单栏、VoiceOver、macOS 14、Intel、Keychain ACL 和外部网关传输。
