@@ -11,6 +11,8 @@ struct ServiceMenuView: View {
   let onOpenClipboard: (@MainActor () -> Void)?
   let ports: PortsViewModel?
   let smartBreak: SmartBreakController?
+  @ObservedObject private var confirmationStore: ConfirmationArbiterStore
+  private let usesLegacyConfirmation: Bool
   /// Optional compact desktop-pet bar rendered right above the footer.
   /// `nil` keeps the menu exactly as it was before the pet integration.
   let petQuickBar: (() -> AnyView)?
@@ -25,13 +27,16 @@ struct ServiceMenuView: View {
     ports: PortsViewModel? = nil, smartBreak: SmartBreakController? = nil,
     onConfigureService: (@MainActor (String) -> Void)? = nil,
     browser: ServiceBrowserController? = nil, onOpenClipboard: (@MainActor () -> Void)? = nil,
-    petQuickBar: (() -> AnyView)? = nil
+    confirmationStore: ConfirmationArbiterStore? = nil, petQuickBar: (() -> AnyView)? = nil
   ) {
+    let resolvedStore = confirmationStore ?? model.confirmationStoreForUI
     self.model = model
     self.onOpenSettings = onOpenSettings
     self.onConfigureService = onConfigureService ?? { _ in onOpenSettings() }
     self.ports = ports
     self.smartBreak = smartBreak
+    _confirmationStore = ObservedObject(wrappedValue: resolvedStore ?? ConfirmationArbiterStore())
+    usesLegacyConfirmation = resolvedStore == nil
     self.onOpenClipboard = onOpenClipboard
     self.petQuickBar = petQuickBar
     _browser = StateObject(wrappedValue: browser ?? ServiceBrowserController())
@@ -49,7 +54,7 @@ struct ServiceMenuView: View {
       .accessibilityIdentifier("devpilot.menu.tabs")
       if selectedTab == .ports {
         if let ports {
-          PortsView(model: ports, presentsConfirmation: false)
+          PortsView(model: ports, presentsConfirmation: false, confirmationStore: confirmationStore)
         } else {
           Text("端口扫描不可用").font(.caption).foregroundStyle(.secondary).padding(16)
         }
@@ -71,13 +76,7 @@ struct ServiceMenuView: View {
           name: model.services.first(where: { $0.id == proposal.serviceID })?.name ?? "服务",
           message: proposal.message,
           onCancel: cancelOwnStop,
-          onConfirm: {
-            if model.stopConfirmationOwner == nil {
-              if model.pendingStop?.id == proposal.id { model.confirmStop() }
-            } else {
-              model.confirmStop(owner: stopOwner, proposalID: proposal.id)
-            }
-          })
+          onConfirm: { confirmOwnStop(proposalID: proposal.id) })
       } else if let ports, let portsConfirmation {
         PortConfirmationOverlay(
           confirmation: portsConfirmation,
@@ -100,18 +99,20 @@ struct ServiceMenuView: View {
     }
     .onChange(of: isMenuVisible) { _, visible in
       ports?.setVisible(visible && selectedTab == .ports)
-      if !visible { cancelOwnStop() }
     }
     .onChange(of: selectedTab) { _, tab in
       ports?.setVisible(isMenuVisible && tab == .ports)
-      if tab != .services { cancelOwnStop() }
     }
     .onDisappear { ports?.setVisible(false) }
   }
 
   private var ownsStopConfirmation: Bool {
-    model.stopConfirmationOwner == stopOwner
-      || (model.stopConfirmationOwner == nil && model.pendingStop != nil)
+    guard let proposal = model.pendingStop,
+      model.stopConfirmationOwner == stopOwner || model.stopConfirmationOwner == nil
+    else { return false }
+    if usesLegacyConfirmation { return true }
+    return confirmationStore.activeProposal?.id == proposal.id
+      && confirmationStore.activeProposal?.owner == "service"
   }
 
   private func cancelOwnStop() {
@@ -122,8 +123,17 @@ struct ServiceMenuView: View {
     }
   }
 
+  private func confirmOwnStop(proposalID: UUID) {
+    if model.stopConfirmationOwner == stopOwner {
+      model.confirmStop(owner: stopOwner, proposalID: proposalID)
+    } else if model.stopConfirmationOwner == nil, model.pendingStop?.id == proposalID {
+      model.confirmStop()
+    }
+  }
+
   private var hasConfirmation: Bool {
-    (ownsStopConfirmation && model.pendingStop != nil) || portsConfirmation != nil
+    confirmationStore.activeProposal != nil
+      || (usesLegacyConfirmation && (model.pendingStop != nil || ports?.pendingConfirmation != nil))
   }
 
   private var header: some View {

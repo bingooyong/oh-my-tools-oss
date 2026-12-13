@@ -23,7 +23,8 @@ struct MacDevPilotApp: App {
         ports: delegate.coordinator.ports,
         smartBreak: delegate.coordinator.smartBreak,
         onConfigureService: delegate.coordinator.settings.showService,
-        onOpenClipboard: delegate.coordinator.showClipboard,
+        onOpenClipboard: delegate.coordinator.showQuickCommand,
+        confirmationStore: delegate.coordinator.confirmationArbiter,
         petQuickBar: {
           AnyView(
             PetMenuQuickBarView(
@@ -109,6 +110,9 @@ final class MaintenanceApplicationCoordinator {
   let smartBreak: SmartBreakController
   let clipboard: ClipboardController
   let clipboardPanel: ClipboardPanelController
+  let quickCommandPanel: QuickCommandPanelController
+  let confirmationArbiter: ConfirmationArbiterStore
+  let hotKeyRegistry: GlobalHotKeyRegistry
   /// Standalone desktop pet. Disabled by default: no panel, no task and no watcher.
   ///
   /// The bridge needs the settings controller, while the settings controller needs a way
@@ -147,26 +151,34 @@ final class MaintenanceApplicationCoordinator {
         stateDirectory: supportDirectory.appendingPathComponent(
           "ManagedServices", isDirectory: true))
     }
+    let confirmationArbiter = ConfirmationArbiterStore()
     let catalog = ServiceCatalogModel(
       repository: repository, preferences: ServiceCatalogPreferencesStore(),
       runtime: (runtime as (any ServiceCatalogControlling)?) ?? UnavailableServiceCatalogRuntime(),
-      legacy: preferences.values)
+      confirmationStore: confirmationArbiter, legacy: preferences.values)
+    let hotKeyRegistry = GlobalHotKeyRegistry()
     self.preferences = preferences
     self.portsPreferences = portsPreferences
     self.dashboard = dashboard
     self.catalog = catalog
     self.login = login
-    let smartBreak = SmartBreakController(presenter: BreakOverlayCoordinator())
+    let smartBreak = SmartBreakController(
+      presenter: BreakOverlayCoordinator(), hotKey: hotKeyRegistry.makeSmartBreakAdapter())
     self.smartBreak = smartBreak
     let clipboard = ClipboardController(
-      directory: supportDirectory.appendingPathComponent("Clipboard", isDirectory: true))
+      directory: supportDirectory.appendingPathComponent("Clipboard", isDirectory: true),
+      hotKey: hotKeyRegistry.makeClipboardAdapter())
     self.clipboard = clipboard
     clipboardPanel = ClipboardPanelController(model: clipboard)
+    self.confirmationArbiter = confirmationArbiter
+    self.hotKeyRegistry = hotKeyRegistry
+    let quickCommandPanel = QuickCommandPanelController()
+    self.quickCommandPanel = quickCommandPanel
     let petStageBox = PetStageBox()
     self.petStageBox = petStageBox
     self.settings = SettingsWindowController(
       preferences: preferences, login: login, portsPreferences: portsPreferences, catalog: catalog,
-      smartBreak: smartBreak, clipboard: clipboard,
+      smartBreak: smartBreak, clipboard: clipboard, confirmationStore: confirmationArbiter,
       petSettingsBuilder: {
         guard let stage = petStageBox.stage else { return AnyView(EmptyView()) }
         return AnyView(PetSettingsView(stage: stage))
@@ -204,11 +216,22 @@ final class MaintenanceApplicationCoordinator {
         serviceTerminator: service,
         configuration: { @MainActor in
           LocalServiceCatalogRuntime.legacyConfiguration(in: catalog.activeSnapshot)
-        })
+        }, confirmationStore: confirmationArbiter)
     } else {
       self.ports = nil
     }
-    clipboard.onOpenPanel = { [weak self] in self?.showClipboard() }
+    quickCommandPanel.onSearch = { [weak self] query in self?.clipboardPanel.show(query: query) }
+    quickCommandPanel.onTargetSubmit = { [weak self] route in
+      guard let self else { return }
+      switch route.mode {
+      case .service, .port, .tool, .bot, .fileSearch, .workflow:
+        // W0 only establishes the route. Target actions are owned by their later feature slices.
+        self.quickCommandPanel.close()
+      case .clipboardSearch:
+        break
+      }
+    }
+    clipboard.onOpenPanel = { [weak self] in self?.showQuickCommand() }
     clipboardPanel.onOpenSettings = { [weak self] in self?.settings.showClipboard() }
     observeClipboardPresentationPriority()
   }
@@ -217,27 +240,33 @@ final class MaintenanceApplicationCoordinator {
 
   func showClipboard() {
     guard smartBreak.snapshot.phase != .breakActive, smartBreak.snapshot.phase != .warning,
-      catalog.pendingStop == nil, ports?.pendingConfirmation == nil,
+      confirmationArbiter.activeProposal == nil,
       !settings.hasRecoveryConfirmation
     else { return }
     clipboardPanel.show()
   }
 
+  func showQuickCommand() {
+    guard smartBreak.snapshot.phase != .breakActive, smartBreak.snapshot.phase != .warning,
+      confirmationArbiter.activeProposal == nil,
+      !settings.hasRecoveryConfirmation
+    else { return }
+    quickCommandPanel.show()
+  }
+
   private func observeClipboardPresentationPriority() {
     let breakIsShowing = smartBreak.$snapshot
       .map { $0.phase == .warning || $0.phase == .breakActive }
-    let serviceIsConfirming = catalog.$pendingStop.map { $0 != nil }
-    let portIsConfirming =
-      ports?.$pendingConfirmation.map { $0 != nil }.eraseToAnyPublisher()
-      ?? Just(false).eraseToAnyPublisher()
-    Publishers.CombineLatest4(
-      breakIsShowing, serviceIsConfirming, portIsConfirming, settings.recoveryConfirmationPresented
-    )
-    .map { $0 || $1 || $2 || $3 }
-    .removeDuplicates()
-    .filter { $0 }
-    .sink { [weak self] _ in self?.clipboardPanel.close() }
-    .store(in: &clipboardPresentationObservers)
+    let confirmationIsShowing = confirmationArbiter.$state.map {
+      if case .awaiting = $0 { return true }
+      return false
+    }
+    Publishers.CombineLatest(breakIsShowing, confirmationIsShowing)
+      .map { $0 || $1 }
+      .removeDuplicates()
+      .filter { $0 }
+      .sink { [weak self] _ in self?.clipboardPanel.close() }
+      .store(in: &clipboardPresentationObservers)
   }
 
   func runStartupActions() {
@@ -253,9 +282,12 @@ final class MaintenanceApplicationCoordinator {
     // Termination must close windows synchronously, without another run-loop turn.
     pet.shutdown()
     clipboardPanel.close()
+    quickCommandPanel.close()
+    confirmationArbiter.reset()
     clipboard.shutdown()
     clipboardPresentationObservers.removeAll()
     smartBreak.shutdown()
+    hotKeyRegistry.shutdown()
     startupTask?.cancel()
     startupTask = nil
     watcherTask?.cancel()
