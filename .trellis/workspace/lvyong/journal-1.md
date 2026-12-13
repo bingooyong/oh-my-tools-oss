@@ -824,3 +824,46 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 ### Next Steps
 
 - 用户可直接按 `⌘⇧P` 唤起前台屏保或在「DevPilot 设置 → 智能休息 → 展示方式」中切换体验 4 套护眼主题与柔和动效开关。
+
+
+---
+
+## Session 24: Alfred 风格快捷工作台（⌥Space）、文件搜索、微工具、三级翻译与 OpenAI 网关交付安装
+
+**Date**: 2026-12-13
+**Task**: `.trellis/tasks/12-12-alfred-file-search/`, `.trellis/tasks/12-12-alfred-workflows-openai-gateway/`
+
+### Summary
+
+采用 `agent-design-patterns` **Pattern 11（跨模型专家对抗设计：Codex GPT 红方安全审计 + Gemini 蓝方交互架构 → 协调器仲裁）** 与 **Pattern 05（Codex GPT 跨模型只读审查，2 轮复核 APPROVE）**，审计并接管了 `alfred-phase1` 核心模块，补齐 Spotlight / Alfred 风格 **`⌥Space` 全局工作台唤起热键**、授权目录文件搜索、开箱零出网微工具（Base64/URL/CSPRNG 密码生成/计算器/JSON/时间戳/UUID/Hash/JWT）、三级翻译（本机词典 + OpenAI 兼容网关 + 可选有道智云 v3）、确定性多步工作流及 3 个新设置页，最终完成 Universal Release 打包与 `/Applications/MacDevPilot.app` 原子安装并推送 `origin/main`。
+
+### Main Changes
+
+- **全局工作台热键与悬浮面板**：`QuickCommandHotKeyPreferencesStore`（默认 `⌥Space`，零 TCC，通过 `GlobalHotKeyRegistry` 与剪贴板/Smart Break 统一防冲突）、设置页快捷键录制器、`QuickCommandPanel.swift` 升级为 680pt 自适应毛玻璃悬浮工作台（实时候选列表、流式输出抽屉、`↑↓`/`↩`/`⌘↩`/`⌘C`/`⌘1`–`⌘9`/`⌃Tab`/`Esc` 键盘流与焦点归还，并禁用 `NSScrollView` 标题栏自动 inset 避免输入裁剪）。
+- **Core 与安全加固**：导入并修复 `FileIdentity.swift`（仅词法前缀重写 `/var`、`/tmp` 别名，保留 `openat+O_NOFOLLOW`/`nlink==1`/硬排除）、`ClipboardSecretScanner.swift`（修复 `CR-L2-006/007` 且保持 EXP-03 召回 1.0 / 误报 0 / <35ms）；新增 `BuiltInToolsEngine`、`CommandCandidateItem`、`TranslationService`（含 `YoudaoTranslateClient` v3 SHA-256）、`CommandPreferencesStore`（fail-closed 目录授权、非密钥网关与热键存储）；修复 Codex 审查检出的 `ALF-001`（HTTPS 传输缺失 `remoteAddress` 时强制 fail-closed）与 `ALF-002`（私网网关 `authorizedAddresses` 持久化与 UI 输入）。
+- **设置页与零耦合联动**：通过可选闭包 DI 注入 `.fileSearch` / `.workflow` / `.gateway` 设置页（保持隔离测试 800pt 零回归，生产态 920×680 左侧导航栏），并在 `PetCompanionBridge` 接入零内容泄露的 `reportCommandActivity` 动画联动。
+- **规范与发版安装**：沉淀 `.trellis/spec/mac-devpilot/native/alfred-assistant.md`、更新 `index.md` 与 `HANDOFF.md`，从干净提交 `62dca21` 构建 Universal Release（`MacDevPilot` SHA-256 `d5da0e7cd43d7d9b...`，`DevPilotRunner` SHA-256 `83e969061bf70d5b...`，DMG SHA-256 `3a7e2ca601d08185...`），备份旧包至 `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-alfred-assistant-20261213T092159Z.app`，优雅退出 PID 41308，原子替换并启动最新 `/Applications/MacDevPilot.app`（**PID 70004**，用户偏好零变更）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `770089e` | feat(mac-devpilot): deliver Alfred-style Quick Command HUD, File Search, built-in micro-tools, 3-tier translation, workflows, and OpenAI gateway |
+| `aaf5f0e` | fix(mac-devpilot): fail closed on missing HTTPS peer metrics and persist private-gateway authorized addresses (ALF-001/002) |
+| `62dca21` | feat(mac-devpilot): add ⌥Space Spotlight/Alfred Workbench global hotkey, recorder, Trellis spec, and Codex Round 2 approval |
+
+### Testing
+
+- [OK] `DevPilotCore` 全量 **634 / 634** 测试（58 suites，`-warnings-as-errors --no-parallel`）。
+- [OK] `verify-alfred-assistant.py` **12 / 12** 原生断言全绿，且人工逐张核验 HUD 目录、`pwd`、`/find`、`/wf` 及 3 个新设置页 PNG 截图。
+- [OK] 全量回归绿灯：`verify-settings-window.py`（800pt 零破坏）、`verify-smart-break.py`（69 断言）、`verify-pet-companion.py`（11 断言 + 静态 0-TCC 门禁）、`verify-ports-ui.py`。
+- [OK] Codex GPT 第 2 轮交叉审计 **APPROVE（`[]`）**。
+- [OK] Universal Release 构建、`codesign --verify --deep --strict`、`smoke.py --bundle-only`、`package-release.py`（`SHA256SUMS.txt` 7/7 OK）与 `/Applications/MacDevPilot.app` 原子替换启动验证（PID 70004）。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户可在任意应用中直接按 **`⌥Space`（Option + 空格）** 呼出快捷工作台，体验 `/find` 文件搜索、`b64`/`pwd`/`=`/`ts`/`uuid`/`hash`/`jwt` 微工具、`tr`/`yd` 翻译、`/wf` 工作流及 `@bot` 助手，或在「设置 → 工作流 / 文件 / 网关」自定义热键、授权目录与接口密钥。
