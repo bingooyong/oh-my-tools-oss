@@ -537,6 +537,14 @@ struct ClipboardOperationStatus: Equatable {
       return
     }
     let count = pasteboard.changeCount
+    // Fast idle path: when automatic workspace activation observers are active and the pasteboard
+    // changeCount has not moved, avoid polling LaunchServices (`NSWorkspace.frontmostApplication`)
+    // twice a second. `didActivateApplicationNotification` already maintains `previousApp`.
+    if automaticMonitoring && count == baseline {
+      guard generation == sampleGeneration, running else { return }
+      resetSourceWindow(to: previousApp)
+      return
+    }
     let source = currentSource()
     recordSourceChange(to: source)
     guard generation == sampleGeneration, running else { return }

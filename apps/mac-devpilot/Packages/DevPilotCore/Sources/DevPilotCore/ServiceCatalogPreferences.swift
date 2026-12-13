@@ -47,6 +47,8 @@ public final class ServiceCatalogPreferencesStore: ObservableObject {
 
   private let defaults: UserDefaults
   private var legacyBackupBase64: String?
+  private var lastRawData: Data?
+  private var hasCachedMissing = false
 
   private static let legacyKeys: Set<String> = [
     "devpilot.maintenance.version", "devpilot.show.colima", "devpilot.show.dsh",
@@ -66,9 +68,17 @@ public final class ServiceCatalogPreferencesStore: ObservableObject {
 
   public func reload() {
     let object = defaults.object(forKey: Self.storageKey)
+    if error != .verificationFailed {
+      if object == nil && hasCachedMissing { return }
+      if let data = object as? Data, let cached = lastRawData, data == cached { return }
+    }
     let nextRevision = Self.fingerprint(object)
     // A failed write clears the in-memory values even if the persisted revision survives.
-    guard nextRevision != revision || error == .verificationFailed else { return }
+    if nextRevision == revision && error != .verificationFailed {
+      lastRawData = object as? Data
+      hasCachedMissing = (object == nil)
+      return
+    }
     var nextValues: [String: ServiceCatalogPreferences] = [:]
     var nextError: ServiceCatalogPreferencesError?
     var nextMigrationCompleted = false
@@ -88,6 +98,8 @@ public final class ServiceCatalogPreferencesStore: ObservableObject {
     }
     migrationCompleted = nextMigrationCompleted
     legacyBackupBase64 = nextLegacyBackupBase64
+    lastRawData = object as? Data
+    hasCachedMissing = (object == nil)
     // Decode before publishing: retained menu content must not see a cleared intermediate map.
     if revision != nextRevision { revision = nextRevision }
     if values != nextValues { values = nextValues }
@@ -212,7 +224,16 @@ enum CatalogStorageValidation {
       }
   }
 
+  private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+
   static func digest(_ data: Data) -> String {
-    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    let hash = SHA256.hash(data: data)
+    var out = [UInt8]()
+    out.reserveCapacity(64)
+    for byte in hash {
+      out.append(hexDigits[Int(byte >> 4)])
+      out.append(hexDigits[Int(byte & 0x0F)])
+    }
+    return String(decoding: out, as: UTF8.self)
   }
 }
