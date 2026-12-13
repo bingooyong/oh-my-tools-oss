@@ -298,9 +298,17 @@ public enum PetReducer {
           content: bubbleCandidate,
           expiresAt: now.addingTimeInterval(autoBubbleDurationSeconds))
         next.autoBubblePhaseKey = phaseKey
-      } else if let existing = next.bubble, let expiry = existing.expiresAt, now >= expiry {
-        next.bubble = nil
-      } else if resolvedPhase == .idle || resolvedPhase == .sleeping {
+      } else if let existing = next.bubble {
+        // Hover-created bubbles have `expiresAt == nil` and must dismiss as soon as hover ends.
+        if let expiry = existing.expiresAt {
+          if now >= expiry || resolvedPhase == .idle || resolvedPhase == .sleeping {
+            next.bubble = nil
+          }
+        } else {
+          next.bubble = nil
+        }
+      }
+      if resolvedPhase == .idle || resolvedPhase == .sleeping {
         next.bubble = nil
         next.autoBubblePhaseKey = nil
       }
