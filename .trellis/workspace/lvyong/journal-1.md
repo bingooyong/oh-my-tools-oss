@@ -781,3 +781,46 @@ Fixed no-op catalog/preference publication; installed universal Release and pass
 ### Next Steps
 
 - 用户可在菜单栏快捷条或「设置 → 桌宠」中开启桌面像素宠物，切换 4 款皮肤或导入外部 `.petpack`，并可选用 `devpilot-pet-emit.py` 接入 Orca / Claude Code / Codex hooks 体验实时多 Agent 状态联动。
+
+---
+
+## Session 23: Smart Break 4 套护眼全屏视觉主题与柔和动效交付安装
+
+**Date**: 2026-12-13
+**Task**: `.trellis/tasks/11-12-smart-break/` (Smart Break fullscreen rest & foreground screensaver ambient animations)
+
+### Summary
+
+针对 Smart Break 全屏休息/前台屏保画面单调的问题，加载 `agent-design-patterns` 并选用 **Pattern 03（并行设计：Gemini 视觉与护眼动效架构师 + Codex GPT 生命周期与能耗审计员）** + **Pattern 05（跨模型家族只读审查：Codex GPT，2 轮复核 APPROVE）**，完整交付了 4 套零外置素材、零额外权限的纯 SwiftUI `Canvas` 护眼视觉主题，并打包安装到 `/Applications/MacDevPilot.app` 合并推送到 `main`。
+
+### Main Changes
+
+- `SmartBreakSettings.swift`：在保持 `schemaVersion: 1` 不变前提下新增 `SmartBreakOverlayTheme`（`.breathingHalo` 呼吸光环[默认] / `.auroraDrift` 极光流光 / `.quietStarfield` 静谧星空 / `.zenRipples` 禅意水波）与 `ambientAnimationEnabled: Bool = true`；采用 `c.contains(...)` + `try c.decode(...)` 严格区分缺省旧配置（静默补默认值且不改写 `UserDefaults`）与显式 JSON `null`/未知枚举/错误类型（fail-closed 恢复并原样保留字节）。
+- `BreakOverlayCoordinator.swift`：新增纯确定性 `SmartBreakAmbientCanvas`（无 `.blur()`、静态 LCG 星尘/流萤表、零逐帧堆分配、`.allowsHitTesting(false)`、`.accessibilityHidden(true)`），由单条 24 Hz `TimelineView` 驱动并跨多屏共享 `BreakOverlayState.sessionAnchorDate`；`dismiss()` 同步置 `isVisible = false` 后立即清空 `contentView` 并关窗；支持定时休息 4-7-8 呼吸引导（`吸气 / 屏息 / 呼气`）、前台屏保慢节奏流光与 OLED 防烧屏微移，以及关闭动效或系统 Reduce Motion 时的静态护眼回退。
+- `SmartBreakViews.swift`：在「设置 → 智能休息 → 展示方式」新增 2×2 静态缩略图主题选择器（零 `TimelineView`、零计时器，适配常驻隐藏设置窗）与「启用界面柔和动效」开关。
+- 同步更新 `.trellis/spec/mac-devpilot/native/smart-break.md`、`apps/mac-devpilot/docs/SMART-BREAK.md`、`HANDOFF.md` 及审计报告 `docs/mac-devpilot/desktop-assistant-audit/smart-break-anim-review-01-codex.md`。
+- 从干净提交 `cbe7720` 打包 Universal Release（`arm64 + x86_64`，`MacDevPilot` SHA-256 `c4f94b8f4b7aae8d...`，`DevPilotRunner` SHA-256 `b2ce4e881aeea2cc...`，DMG SHA-256 `e0b25e1abe655b5c...`），备份旧包至 `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-smartbreak-anim-20261213T065807Z.app`，优雅退出 PID 26047，原子替换 `/Applications/MacDevPilot.app` 并启动新进程 **PID 41308**（用户偏好零变更）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ca41ead` | feat(mac-devpilot): add 4 eye-care ambient visual themes for Smart Break overlay and screensaver |
+| `baab4cf` | fix(mac-devpilot): fail closed on explicit JSON null for Smart Break theme and animation fields (SB-ANIM-001) |
+| `cbe7720` | docs(mac-devpilot): document Smart Break ambient themes, fail-closed spec, and Codex Round 2 approval |
+
+### Testing
+
+- [OK] `DevPilotCore` 全量 607/607 测试（55 suites，`-warnings-as-errors --no-parallel`）。
+- [OK] `verify-smart-break.py` 69/69 断言全绿，且人工逐张核验 4 套主题定时休息、前台屏保、静态回退与设置页缩略图 PNG 截图。
+- [OK] 回归套件全绿：`verify-settings-window.py`（22 previews）、`verify-pet-companion.py`（11/11）、`verify-ports-ui.py`。
+- [OK] Codex GPT 跨模型只读审计第 1 轮检出 `SB-ANIM-001`（显式 JSON `null` 解码），修复并补回归测试后第 2 轮 **APPROVE（0 findings）**。
+- [OK] Universal Release 构建、`codesign --verify --deep --strict`、`smoke.py --bundle-only`、`package-release.py`（`SHA256SUMS.txt` 7/7 OK）及 `/Applications/MacDevPilot.app` 原子替换与启动验证（PID 41308）。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户可直接按 `⌘⇧P` 唤起前台屏保或在「DevPilot 设置 → 智能休息 → 展示方式」中切换体验 4 套护眼主题与柔和动效开关。
