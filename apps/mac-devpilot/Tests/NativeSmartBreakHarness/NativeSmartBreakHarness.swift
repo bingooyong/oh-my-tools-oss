@@ -178,7 +178,8 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
       store.values.breakDurationMinutes == 3 && !store.values.allowEarlyFinish
         && store.values.forceBreakMode && store.values.shortcutEnabled
         && store.values.shortcut == .defaultToggle && store.values.screensaverCoversAllDisplays
-        && store.values.v2DefaultsApplied,
+        && store.values.v2DefaultsApplied && store.values.overlayTheme == .breathingHalo
+        && store.values.ambientAnimationEnabled,
       "v2 default smart-break settings applied")
 
     let migrationSuite = suite + ".v1migration"
@@ -196,6 +197,8 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
         && !migratedStore.values.allowEarlyFinish && migratedStore.values.forceBreakMode
         && migratedStore.values.shortcutEnabled && migratedStore.values.shortcut == .defaultToggle
         && migratedStore.values.v2DefaultsApplied
+        && migratedStore.values.overlayTheme == .breathingHalo
+        && migratedStore.values.ambientAnimationEnabled
         && migrationDefaults.data(forKey: SmartBreakPreferencesStore.storageKey) == legacyV1,
       "legacy v1 JSON upgrades to 3m and buttonless defaults without mutating storage")
 
@@ -335,6 +338,15 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
       buttonCount(in: screensaverContent) == 0,
       "manual screensaver overlay contains zero buttons")
     try captureBreak("screensaver-manual.png")
+    var auroraScreensaverSettings = model.settings
+    auroraScreensaverSettings.overlayTheme = .auroraDrift
+    model.save(auroraScreensaverSettings)
+    try await Task.sleep(for: .milliseconds(120))
+    try captureBreak("screensaver-auroraDrift.png")
+    var resetScreensaverSettings = model.settings
+    resetScreensaverSettings.overlayTheme = .breathingHalo
+    model.save(resetScreensaverSettings)
+    try await Task.sleep(for: .milliseconds(80))
     let screensaverEscape = try require(
       NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -387,6 +399,31 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
       model.snapshot.sessionID == session && overlay.windowCount == 1,
       "SB020 repeated request retains one native session")
     try captureBreak("break-primary.png")
+    for theme in SmartBreakOverlayTheme.allCases {
+      var themed = model.settings
+      themed.overlayTheme = theme
+      themed.ambientAnimationEnabled = true
+      model.save(themed)
+      try await Task.sleep(for: .milliseconds(120))
+      let themedWindow = try require(breakWindow(), "themed break window (\(theme.rawValue))")
+      let themedContent = try require(themedWindow.contentView, "themed break content")
+      themedContent.layoutSubtreeIfNeeded()
+      try check(
+        buttonCount(in: themedContent) == 0,
+        "scheduled break theme \(theme.rawValue) contains zero buttons")
+      try captureBreak("break-theme-\(theme.rawValue).png")
+    }
+    var staticAmbient = model.settings
+    staticAmbient.overlayTheme = .breathingHalo
+    staticAmbient.ambientAnimationEnabled = false
+    model.save(staticAmbient)
+    try await Task.sleep(for: .milliseconds(120))
+    try captureBreak("break-static-fallback.png")
+    var restoreAmbient = model.settings
+    restoreAmbient.overlayTheme = .breathingHalo
+    restoreAmbient.ambientAnimationEnabled = true
+    model.save(restoreAmbient)
+    try await Task.sleep(for: .milliseconds(80))
 
     // These topology cases are injected; they cannot prove physical monitor/mirror behavior.
     let geometry = HarnessGeometry(
@@ -414,6 +451,20 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
       phase: .breakActive, sessionID: UUID(), sessionKind: .manualScreensaver)
     var screensaverAll = model.settings
     screensaverAll.screensaverCoversAllDisplays = true
+    let tertiary = BreakOverlayScreen(id: primary.id + 2000, frame: primary.frame)
+    geometry.value = .init(
+      screens: [primary, secondary, tertiary], primaryDisplayID: primary.id, mirrored: false)
+    try check(
+      geometryOverlay.render(
+        snapshot: screensaverSnapshot, settings: screensaverAll, actions: noop)
+        && geometryOverlay.windowCount == 3,
+      "simulated topology: 3-display screensaver renders shared state across all displays")
+    geometryOverlay.dismiss()
+    try check(
+      geometryOverlay.windowCount == 0,
+      "simulated topology: dismiss synchronously closes all 3 overlay windows")
+    geometry.value = .init(
+      screens: [primary, secondary], primaryDisplayID: primary.id, mirrored: false)
     try check(
       geometryOverlay.render(
         snapshot: screensaverSnapshot, settings: screensaverAll, actions: noop)
@@ -620,7 +671,18 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
     }
     try showSettings()
     try await Task.sleep(for: .milliseconds(150))
-    if let settingsWindow { try capture(settingsWindow, name: "settings-smart-break.png") }
+    if let settingsWindow {
+      try capture(settingsWindow, name: "settings-smart-break.png")
+      if let content = settingsWindow.contentView, let scrollView = findScrollView(in: content),
+        let docView = scrollView.documentView
+      {
+        let midY = max(0, (docView.bounds.height - scrollView.contentView.bounds.height) * 0.48)
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: midY))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        try await Task.sleep(for: .milliseconds(120))
+        try capture(settingsWindow, name: "settings-smart-break-themes.png")
+      }
+    }
     let retainedSettingsWindow = try require(settingsWindow, "retained settings window")
     retainedSettingsWindow.orderOut(nil)
     try await Task.sleep(for: .milliseconds(100))
@@ -742,6 +804,13 @@ private final class HarnessDelegate: NSObject, NSApplicationDelegate {
   private func buttonCount(in view: NSView) -> Int {
     let current = view is NSButton ? 1 : 0
     return current + view.subviews.reduce(0) { $0 + buttonCount(in: $1) }
+  }
+  private func findScrollView(in view: NSView) -> NSScrollView? {
+    if let scroll = view as? NSScrollView { return scroll }
+    for sub in view.subviews {
+      if let found = findScrollView(in: sub) { return found }
+    }
+    return nil
   }
   private func captureBreak(_ name: String) throws {
     try capture(require(breakWindow(), "break screenshot"), name: name)

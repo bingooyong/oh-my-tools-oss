@@ -30,6 +30,8 @@ struct SmartBreakPreferencesTests {
       #expect(store.values.shortcut.displayTitle == "⇧⌘P")
       #expect(store.values.screensaverCoversAllDisplays)
       #expect(store.values.v2DefaultsApplied)
+      #expect(store.values.overlayTheme == .breathingHalo)
+      #expect(store.values.ambientAnimationEnabled)
       #expect(store.history.isEmpty && store.manualPause == nil)
       #expect(!store.requiresRecovery)
       #expect(NSDictionary(dictionary: defaults.dictionaryRepresentation()).isEqual(to: before))
@@ -75,6 +77,8 @@ struct SmartBreakPreferencesTests {
       #expect(store.values.shortcut == .defaultToggle)
       #expect(store.values.screensaverCoversAllDisplays)
       #expect(store.values.v2DefaultsApplied)
+      #expect(store.values.overlayTheme == .breathingHalo)
+      #expect(store.values.ambientAnimationEnabled)
       #expect(store.values.suppressDuringCameraUse)
       #expect(store.values.resumeGraceSeconds == 120)
     }
@@ -367,6 +371,61 @@ struct SmartBreakPreferencesTests {
       #expect(store.requiresRecovery)
       #expect(!store.values.enabled)
       #expect(defaults.data(forKey: SmartBreakPreferencesStore.storageKey) == badShortcut)
+    }
+  }
+
+  @Test func overlayThemeAndAmbientAnimationPersistMigrateAndFailClosed() throws {
+    // Metadata invariants across all supported themes.
+    #expect(SmartBreakOverlayTheme.allCases.count == 4)
+    for theme in SmartBreakOverlayTheme.allCases {
+      #expect(!theme.displayName.isEmpty)
+      #expect(!theme.subtitle.isEmpty)
+      #expect(theme.previewTime.isFinite && theme.previewTime > 0)
+    }
+
+    // Round-trip all themes and ambientAnimationEnabled toggle.
+    try withDefaults { defaults in
+      let store = SmartBreakPreferencesStore(preferences: defaults)
+      for theme in SmartBreakOverlayTheme.allCases {
+        var next = store.values
+        next.overlayTheme = theme
+        next.ambientAnimationEnabled = (theme != .zenRipples)
+        try store.save(next)
+        let reloaded = SmartBreakPreferencesStore(preferences: defaults)
+        #expect(!reloaded.requiresRecovery)
+        #expect(reloaded.values.overlayTheme == theme)
+        #expect(reloaded.values.ambientAnimationEnabled == (theme != .zenRipples))
+      }
+    }
+
+    // Legacy v2 payload omitting overlayTheme / ambientAnimationEnabled migrates cleanly without writing.
+    try withDefaults { defaults in
+      let legacyV2 = Data(
+        #"{"schemaVersion":1,"settings":{"enabled":true,"workIntervalMinutes":50,"breakDurationMinutes":3,"forceBreakMode":true,"allowEarlyFinish":false,"v2DefaultsApplied":true}}"#
+          .utf8)
+      defaults.set(legacyV2, forKey: SmartBreakPreferencesStore.storageKey)
+      let store = SmartBreakPreferencesStore(preferences: defaults)
+      #expect(!store.requiresRecovery)
+      #expect(store.values.overlayTheme == .breathingHalo)
+      #expect(store.values.ambientAnimationEnabled)
+      #expect(defaults.data(forKey: SmartBreakPreferencesStore.storageKey) == legacyV2)
+    }
+
+    // Unknown overlayTheme raw value or wrong JSON type must fail closed without touching bytes.
+    for invalid in [
+      Data(#"{"schemaVersion":1,"settings":{"enabled":true,"overlayTheme":"unknownFutureTheme","v2DefaultsApplied":true}}"#.utf8),
+      Data(#"{"schemaVersion":1,"settings":{"enabled":true,"ambientAnimationEnabled":"yes","v2DefaultsApplied":true}}"#.utf8),
+      Data(#"{"schemaVersion":1,"settings":{"enabled":true,"overlayTheme":42,"v2DefaultsApplied":true}}"#.utf8),
+    ] {
+      try withDefaults { defaults in
+        defaults.set(invalid, forKey: SmartBreakPreferencesStore.storageKey)
+        let store = SmartBreakPreferencesStore(preferences: defaults)
+        #expect(store.requiresRecovery)
+        #expect(!store.values.enabled)
+        #expect(store.values.overlayTheme == .breathingHalo)
+        #expect(store.values.ambientAnimationEnabled)
+        #expect(defaults.data(forKey: SmartBreakPreferencesStore.storageKey) == invalid)
+      }
     }
   }
 }
