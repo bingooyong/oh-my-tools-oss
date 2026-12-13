@@ -19,6 +19,8 @@ import SwiftUI
 final class PetCompanionBridge {
   /// The standalone pet stage. Disabled by default: no panel, no task, no watcher.
   let stage: PetStageCoordinator
+  /// Lazy, zero-startup-network marketplace controller (network only on explicit user action).
+  let market: PetMarketController
 
   /// Bundle identifiers of the external agent host. Presence is detected through the public
   /// `NSRunningApplication` API, so no AppleScript, accessibility or automation permission
@@ -61,6 +63,7 @@ final class PetCompanionBridge {
       importer: PetPackImporter(),
       radarDirectory: PetRadarFileWatcher.defaultDirectory()
     )
+    market = PetMarketController(stage: stage)
     stage.navigationDelegate = self
   }
 
@@ -88,6 +91,7 @@ final class PetCompanionBridge {
     for observer in workspaceObservers { workspaceCenter.removeObserver(observer) }
     workspaceObservers.removeAll()
     clipboard.onSecretBlockedRuleID = nil
+    market.shutdown()
     stage.shutdown()
   }
 

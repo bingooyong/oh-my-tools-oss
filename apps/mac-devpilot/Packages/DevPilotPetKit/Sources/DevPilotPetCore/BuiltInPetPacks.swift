@@ -8,6 +8,10 @@ public enum BuiltInPetPacks {
     "devpilot.nyan.bit",
   ]
 
+  public static var builtInIDs: Set<String> {
+    Set(preferredOrder).union(load().map(\.id))
+  }
+
   public static func load() -> [PetPack] {
     guard let root = Bundle.module.resourceURL?.appendingPathComponent("Pets", isDirectory: true),
       let urls = try? FileManager.default.contentsOfDirectory(

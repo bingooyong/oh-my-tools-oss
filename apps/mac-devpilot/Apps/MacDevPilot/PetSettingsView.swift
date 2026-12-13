@@ -2,20 +2,22 @@ import AppKit
 import DevPilotPetCore
 import DevPilotPetUI
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Native macOS Settings pane for the standalone desktop pet.
+/// Native macOS Settings pane for the standalone desktop pet & open-source pet marketplace.
 ///
-/// The pane is a pure projection of `PetStageCoordinator`: every control writes a
-/// `PetPreferences` value back through the coordinator, so the on-screen pet, the panel
-/// and the persisted preference never drift apart.
+/// The pane is a pure projection of `PetStageCoordinator` and `PetMarketController`:
+/// - Zero network activity until the user explicitly opens the "宠物市场" tab or clicks Refresh/Install.
+/// - Every preference edit writes back through `PetStageCoordinator`.
+/// - Every imported/downloaded pack is pixel-only (cannot alter speech templates or click behavior).
 struct PetSettingsView: View {
   @ObservedObject var stage: PetStageCoordinator
+  @ObservedObject var market: PetMarketController
   @State private var previewPhase: PetPhase = .idle
   @State private var importErrorMessage: String?
+  @State private var isDropTargeted = false
   @State private var didCopyRadarCommand = false
 
-  /// Preview states offered inside Settings so every animation can be checked without
-  /// waiting for a real signal.
   private static let previewPhases: [(String, PetPhase)] = [
     ("待机", .idle),
     ("工作中", .working),
@@ -32,7 +34,7 @@ struct PetSettingsView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
         headerCard
-        packCard
+        packAndMarketCard
         preferencesCard
         radarCard
         recoveryCard
@@ -56,13 +58,13 @@ struct PetSettingsView: View {
       Toggle("启用桌面宠物", isOn: preferenceBinding(\.enabled))
         .toggleStyle(.switch)
         .accessibilityIdentifier("devpilot.settings.pet.enabled")
-      Text("关闭时不保留任何窗口、定时器或文件监控。")
+      Text("关闭时不保留任何窗口、定时器或文件监控；不打开宠物市场时不发起任何网络请求。")
         .font(.caption).foregroundStyle(.secondary)
       HStack(alignment: .top, spacing: 16) {
         livePreview
         VStack(alignment: .leading, spacing: 8) {
           Text("状态预览").font(.system(size: 11, weight: .semibold))
-          Text("点击下方按钮即可预览每一种动画与气泡策略。")
+          Text("点击下方按钮即可预览当前角色的每一种动画与气泡策略。")
             .font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
           LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
@@ -138,34 +140,109 @@ struct PetSettingsView: View {
     }
   }
 
-  // MARK: - Packs
+  // MARK: - Packs & Open-Source Marketplace
 
-  private var packCard: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Label("角色与装扮", systemImage: "square.grid.2x2")
+  private var packAndMarketCard: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack(spacing: 10) {
+        Label("角色库与开源宠物市场", systemImage: "square.grid.2x2")
           .font(.system(size: 12, weight: .semibold))
         Spacer()
-        Button("导入 .petpack…") { importPack() }
-          .controlSize(.small)
-          .accessibilityIdentifier("devpilot.settings.pet.import")
-      }
-      LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 12)], spacing: 12) {
-        ForEach(stage.availablePacks) { pack in
-          packTile(pack)
+        Picker(
+          "",
+          selection: Binding(
+            get: { market.selectedTab },
+            set: { market.selectTab($0) }
+          )
+        ) {
+          ForEach(PetSettingsTab.allCases) { tab in
+            Text(tab.title).tag(tab)
+          }
         }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: 270)
+        .accessibilityIdentifier("devpilot.settings.pet.tabPicker")
       }
-      if let importErrorMessage {
-        Label(importErrorMessage, systemImage: "exclamationmark.triangle")
-          .font(.caption).foregroundStyle(.orange)
+
+      if let msg = market.installMessage {
+        Label(msg, systemImage: "checkmark.circle.fill")
+          .font(.caption)
+          .foregroundStyle(.green)
+          .accessibilityIdentifier("devpilot.settings.pet.installMessage")
+      }
+      if let err = market.installError ?? importErrorMessage {
+        Label(err, systemImage: "exclamationmark.triangle")
+          .font(.caption)
+          .foregroundStyle(.orange)
           .accessibilityIdentifier("devpilot.settings.pet.importError")
       }
-      Text("导入的 .petpack 只允许像素 PNG；桌宠不会用外部素材改写气泡文案或行为。")
-        .font(.caption).foregroundStyle(.secondary)
+
+      switch market.selectedTab {
+      case .installed:
+        installedPacksSection
+      case .market:
+        marketBrowseSection
+      case .sources:
+        sourcesAndImportSection
+      }
     }
     .padding(14)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+  }
+
+  // MARK: - Tab 1: Installed Packs
+
+  private var installedPacksSection: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text("已安装 \(stage.availablePacks.count) 个角色（含 4 个内置原创角色）")
+          .font(.caption).foregroundStyle(.secondary)
+        Spacer()
+        Button("逛宠物市场…") { market.openMarketTab() }
+          .controlSize(.small)
+          .buttonStyle(.borderedProminent)
+          .accessibilityIdentifier("devpilot.settings.pet.openMarket")
+        Button("本地导入…") { importPack() }
+          .controlSize(.small)
+          .accessibilityIdentifier("devpilot.settings.pet.import")
+      }
+
+      LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 12)], spacing: 12) {
+        ForEach(stage.availablePacks) { pack in
+          packTile(pack)
+        }
+      }
+
+      dropImportBanner
+
+      Text("支持原生 .petpack 与 Codex v1/v2 宠物目录；所有导入素材均会净化重编码为纯像素 PNG，永不改写气泡或点击行为。")
+        .font(.caption).foregroundStyle(.secondary)
+    }
+  }
+
+  private var dropImportBanner: some View {
+    HStack(spacing: 8) {
+      Image(systemName: "arrow.down.doc")
+        .foregroundStyle(isDropTargeted ? Color.accentColor : Color.secondary)
+      Text("可将 .petpack 或 Codex 宠物目录直接拖放到此处导入")
+        .font(.caption)
+        .foregroundStyle(isDropTargeted ? Color.primary : Color.secondary)
+      Spacer()
+    }
+    .padding(.horizontal, 10)
+    .padding(.vertical, 8)
+    .background(
+      RoundedRectangle(cornerRadius: 8)
+        .strokeBorder(
+          isDropTargeted ? Color.accentColor : Color.secondary.opacity(0.28),
+          style: StrokeStyle(lineWidth: 1, dash: [4, 3])
+        )
+    )
+    .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+      handleDroppedProviders(providers)
+    }
   }
 
   private func packTile(_ pack: PetPack) -> some View {
@@ -174,7 +251,12 @@ struct PetSettingsView: View {
       PetPackPreviewView(pack: pack, phase: .idle, animated: false)
         .frame(width: 72, height: 72)
       Text(pack.displayName)
-        .font(.system(size: 11)).lineLimit(1)
+        .font(.system(size: 11, weight: .medium))
+        .lineLimit(1)
+      Text(pack.manifest.author)
+        .font(.system(size: 9.5))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
       HStack(spacing: 6) {
         Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
           .foregroundStyle(isActive ? Color.green : Color.secondary)
@@ -201,6 +283,362 @@ struct PetSettingsView: View {
     }
   }
 
+  // MARK: - Tab 2: Open-Source Pet Market
+
+  private var marketBrowseSection: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      // Source selector + Refresh
+      HStack(spacing: 8) {
+        Picker(
+          "市场源",
+          selection: Binding(
+            get: { market.selectedSourceID },
+            set: { market.selectSource($0) }
+          )
+        ) {
+          ForEach(market.enabledSources) { source in
+            Text(source.name).tag(source.id)
+          }
+        }
+        .labelsHidden()
+        .frame(maxWidth: 210)
+        .accessibilityIdentifier("devpilot.settings.pet.marketSourcePicker")
+
+        TextField("搜索角色名 / 英文名 / 作者…", text: $market.searchText)
+          .textFieldStyle(.roundedBorder)
+          .controlSize(.small)
+          .accessibilityIdentifier("devpilot.settings.pet.marketSearch")
+
+        Button {
+          market.refreshActiveCatalog()
+        } label: {
+          if market.isLoadingCatalog {
+            ProgressView().controlSize(.small)
+          } else {
+            Label("刷新", systemImage: "arrow.clockwise")
+          }
+        }
+        .controlSize(.small)
+        .disabled(market.isLoadingCatalog)
+        .accessibilityIdentifier("devpilot.settings.pet.marketRefresh")
+      }
+
+      // Status / Error line
+      if let status = market.catalogStatusText {
+        Text(status)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .accessibilityIdentifier("devpilot.settings.pet.marketStatus")
+      }
+      if let error = market.catalogError {
+        HStack(spacing: 6) {
+          Image(systemName: "wifi.exclamationmark").foregroundStyle(.orange)
+          Text(error).font(.caption).foregroundStyle(.orange)
+        }
+        .accessibilityIdentifier("devpilot.settings.pet.marketError")
+      }
+
+      // Category chips
+      if !market.currentPageModel.categories.isEmpty {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 6) {
+            categoryChip(title: "全部", value: nil)
+            ForEach(market.currentPageModel.categories, id: \.self) { category in
+              categoryChip(title: category, value: category)
+            }
+          }
+          .padding(.vertical, 2)
+        }
+      }
+
+      // Market grid
+      if market.isLoadingCatalog && market.currentPageModel.items.isEmpty {
+        HStack(spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text("正在从开源市场拉取宠物目录…")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 140)
+      } else if market.currentPageModel.items.isEmpty {
+        VStack(spacing: 6) {
+          Image(systemName: "magnifyingglass")
+            .font(.system(size: 18))
+            .foregroundStyle(.secondary)
+          Text(market.searchText.isEmpty ? "当前市场源暂无可展示宠物" : "未找到匹配的宠物，请尝试其他关键词")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 120)
+      } else {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 10)], spacing: 10) {
+          ForEach(market.currentPageModel.items) { entry in
+            marketCard(entry)
+          }
+        }
+
+        // Pagination footer
+        HStack {
+          Button("上一页") { market.goToPage(market.currentPage - 1) }
+            .controlSize(.small)
+            .disabled(market.currentPage <= 0)
+          Spacer()
+          Text(
+            "第 \(market.currentPageModel.page + 1) / \(market.currentPageModel.totalPages) 页 · 共 \(market.currentPageModel.totalMatches) 个"
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .monospacedDigit()
+          Spacer()
+          Button("下一页") { market.goToPage(market.currentPage + 1) }
+            .controlSize(.small)
+            .disabled(market.currentPage + 1 >= market.currentPageModel.totalPages)
+        }
+        .padding(.top, 4)
+      }
+    }
+    .accessibilityIdentifier("devpilot.settings.pet.marketView")
+  }
+
+  private func categoryChip(title: String, value: String?) -> some View {
+    let selected = market.selectedCategory == value
+    return Button(title) {
+      market.selectedCategory = value
+    }
+    .controlSize(.small)
+    .buttonStyle(.bordered)
+    .background(
+      selected ? Color.accentColor.opacity(0.2) : Color.clear,
+      in: RoundedRectangle(cornerRadius: 6)
+    )
+  }
+
+  private func marketCard(_ entry: PetMarketEntry) -> some View {
+    let installed = market.isInstalled(entry)
+    let active = market.isActive(entry)
+    let installing = market.installingIDs.contains(entry.id)
+    let thumbKey = entry.previewURLString ?? entry.spritesheetURLString
+    let thumbImage = market.thumbnails[thumbKey]
+    let loadingThumb = market.loadingThumbnailURLs.contains(thumbKey)
+
+    return VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .center, spacing: 8) {
+        ZStack {
+          RoundedRectangle(cornerRadius: 8)
+            .fill(.quaternary.opacity(0.35))
+          if let thumbImage {
+            Image(nsImage: thumbImage)
+              .resizable()
+              .interpolation(.high)
+              .aspectRatio(contentMode: .fit)
+              .padding(4)
+          } else if loadingThumb {
+            ProgressView().controlSize(.small)
+          } else {
+            VStack(spacing: 2) {
+              Image(systemName: "pawprint")
+                .font(.system(size: 16))
+                .foregroundStyle(.secondary)
+              if entry.previewURLString == nil {
+                Button("预览") { market.loadOnDemandPreview(for: entry) }
+                  .font(.system(size: 9))
+                  .buttonStyle(.borderless)
+              }
+            }
+          }
+        }
+        .frame(width: 56, height: 60)
+
+        VStack(alignment: .leading, spacing: 3) {
+          Text(entry.displayName)
+            .font(.system(size: 11.5, weight: .semibold))
+            .lineLimit(2)
+          Text(entry.author)
+            .font(.system(size: 9.5))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+          HStack(spacing: 4) {
+            Text(entry.category)
+              .font(.system(size: 9))
+              .padding(.horizontal, 5)
+              .padding(.vertical, 1)
+              .background(.quaternary.opacity(0.6), in: Capsule())
+            Text("v\(entry.spriteVersion)")
+              .font(.system(size: 9, design: .monospaced))
+              .foregroundStyle(.secondary)
+          }
+        }
+      }
+
+      if !entry.summary.isEmpty {
+        Text(entry.summary)
+          .font(.system(size: 9.5))
+          .foregroundStyle(.secondary)
+          .lineLimit(2)
+      }
+
+      HStack(spacing: 6) {
+        Text(entry.license)
+          .font(.system(size: 9))
+          .foregroundStyle(.tertiary)
+          .lineLimit(1)
+        Spacer()
+        if installing {
+          ProgressView().controlSize(.small)
+        } else if active {
+          Button("使用中") {}
+            .controlSize(.small)
+            .disabled(true)
+        } else if installed {
+          Button("使用") { market.activateInstalled(entry) }
+            .controlSize(.small)
+            .buttonStyle(.borderedProminent)
+        } else {
+          Button("下载安装") { market.downloadAndInstall(entry) }
+            .controlSize(.small)
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("devpilot.settings.pet.market.install.\(entry.id)")
+        }
+      }
+    }
+    .padding(9)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 9))
+    .overlay {
+      if active {
+        RoundedRectangle(cornerRadius: 9)
+          .strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1)
+      }
+    }
+  }
+
+  // MARK: - Tab 3: Local ~/.codex/pets & Custom Registry Taps
+
+  private var sourcesAndImportSection: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      // 1. Read-only ~/.codex/pets scanner (Q-11 compliant)
+      VStack(alignment: .leading, spacing: 8) {
+        HStack {
+          Label("本机 Codex 宠物目录（只读导入）", systemImage: "folder.badge.gearshape")
+            .font(.system(size: 11.5, weight: .semibold))
+          Spacer()
+          Button("扫描本机目录") { market.scanLocalCodexPets() }
+            .controlSize(.small)
+            .accessibilityIdentifier("devpilot.settings.pet.scanLocalCodex")
+        }
+        Text(verbatim: "仅只读扫描 ~/.codex/pets 并将角色安全转码复制到 MacDevPilot 私有目录，绝不修改 ~/.codex。")
+          .font(.caption).foregroundStyle(.secondary)
+
+        if market.hasScannedLocalCodex {
+          if market.localCodexPets.isEmpty {
+            Text(verbatim: "未在 ~/.codex/pets 中发现可导入的 Codex 宠物包。")
+              .font(.caption).foregroundStyle(.secondary)
+          } else {
+            ForEach(market.localCodexPets) { pet in
+              HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(pet.displayName).font(.system(size: 11, weight: .medium))
+                  Text("\(pet.folderName) · v\(pet.spriteVersion)")
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("只读导入") { market.importLocalCodexPet(pet) }
+                  .controlSize(.small)
+              }
+              .padding(8)
+              .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+            }
+          }
+        }
+      }
+
+      Divider()
+
+      // 2. Local manual/drag import
+      VStack(alignment: .leading, spacing: 8) {
+        HStack {
+          Label("本地目录导入", systemImage: "tray.and.arrow.down")
+            .font(.system(size: 11.5, weight: .semibold))
+          Spacer()
+          Button("选择 .petpack 或 Codex 目录…") { importPack() }
+            .controlSize(.small)
+        }
+        dropImportBanner
+      }
+
+      Divider()
+
+      // 3. Registry Taps
+      VStack(alignment: .leading, spacing: 8) {
+        Label("开源市场源（Tap）管理", systemImage: "globe")
+          .font(.system(size: 11.5, weight: .semibold))
+        if market.registriesRequireRecovery {
+          HStack {
+            Text("市场源配置损坏，已保留原始数据。")
+              .font(.caption).foregroundStyle(.orange)
+            Spacer()
+            Button("重置市场源配置") { market.resetCorruptRegistries() }
+              .controlSize(.small)
+          }
+        }
+        ForEach(market.sources) { source in
+          HStack(spacing: 8) {
+            Toggle(
+              "",
+              isOn: Binding(
+                get: { source.enabled },
+                set: { market.toggleSourceEnabled(sourceID: source.id, enabled: $0) }
+              )
+            )
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            VStack(alignment: .leading, spacing: 2) {
+              HStack(spacing: 6) {
+                Text(source.name).font(.system(size: 11, weight: .medium))
+                if source.isBuiltIn {
+                  Text("内置").font(.system(size: 9))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(.quaternary.opacity(0.6), in: Capsule())
+                }
+              }
+              Text(source.catalogURLString)
+                .font(.system(size: 9.5, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            }
+            Spacer()
+            if !source.isBuiltIn {
+              Button("移除") { market.removeCustomTap(id: source.id) }
+                .controlSize(.small)
+            }
+          }
+          .padding(8)
+          .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+        }
+
+        // Add custom HTTPS tap
+        HStack(spacing: 6) {
+          TextField("名称（可选）", text: $market.customTapName)
+            .textFieldStyle(.roundedBorder)
+            .controlSize(.small)
+            .frame(width: 110)
+          TextField("https://example.org/pets.json", text: $market.customTapURL)
+            .textFieldStyle(.roundedBorder)
+            .controlSize(.small)
+          Button("添加源") { market.addCustomTap() }
+            .controlSize(.small)
+            .disabled(market.customTapURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        if let err = market.customTapError {
+          Text(err).font(.caption).foregroundStyle(.orange)
+        }
+        Text("仅允许公网 HTTPS JSON 源（兼容 Awesome Codex Pet、Petdex 与自定义 pets[] 清单）；自动阻断内网/本地 SSRF。")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+    }
+  }
+
   private func select(_ pack: PetPack) {
     var next = stage.preferences
     next.selectedPackID = pack.id
@@ -213,13 +651,37 @@ struct PetSettingsView: View {
     panel.canChooseFiles = false
     panel.allowsMultipleSelection = false
     panel.prompt = "导入"
-    panel.message = "请选择一个 .petpack 目录"
+    panel.message = "请选择一个 .petpack 目录或 Codex 宠物目录（含 pet.json 与 spritesheet.webp/png）"
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    if stage.importPack(from: url) {
+    importDirectoryURL(url)
+  }
+
+  private func importDirectoryURL(_ url: URL) {
+    if stage.importPack(from: url, allowReplace: false) {
       importErrorMessage = nil
+    } else if stage.lastImportError?.contains("已安装") == true {
+      // Explicit user re-import of the same directory replaces cleanly.
+      if stage.importPack(from: url, allowReplace: true) {
+        importErrorMessage = nil
+      } else {
+        importErrorMessage = stage.lastImportError ?? "导入皮肤包失败。"
+      }
     } else {
       importErrorMessage = stage.lastImportError ?? "导入皮肤包失败。"
     }
+  }
+
+  private func handleDroppedProviders(_ providers: [NSItemProvider]) -> Bool {
+    guard let provider = providers.first(where: { $0.canLoadObject(ofClass: URL.self) }) else {
+      return false
+    }
+    _ = provider.loadObject(ofClass: URL.self) { url, _ in
+      guard let url, url.isFileURL else { return }
+      Task { @MainActor in
+        importDirectoryURL(url)
+      }
+    }
+    return true
   }
 
   // MARK: - Preferences
@@ -278,7 +740,7 @@ struct PetSettingsView: View {
       Toggle("启用只读雷达桥", isOn: preferenceBinding(\.radarBridgeEnabled))
         .toggleStyle(.switch)
         .accessibilityIdentifier("devpilot.settings.pet.radarBridge")
-      Text("~/Library/Application Support/MacDevPilot/AgentStatus/radar.v1.json")
+      Text(verbatim: "~/Library/Application Support/MacDevPilot/AgentStatus/radar.v1.json")
         .font(.system(size: 10, design: .monospaced))
         .textSelection(.enabled)
         .accessibilityIdentifier("devpilot.settings.pet.radarPath")
@@ -299,8 +761,6 @@ struct PetSettingsView: View {
     .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
   }
 
-  /// Copies a synthetic emitter command. The payload carries no prompt, no path and no
-  /// credential, and the pasteboard entry is marked transient so it disappears on its own.
   private func copyRadarCommand() {
     let command = #"python3 "<MacDevPilot>/apps/mac-devpilot/scripts/devpilot-pet-emit.py" --agent codex --task demo --state working"#
     let pasteboard = NSPasteboard.general

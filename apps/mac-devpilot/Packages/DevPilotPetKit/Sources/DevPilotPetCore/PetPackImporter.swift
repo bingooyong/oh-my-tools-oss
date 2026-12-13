@@ -4,12 +4,53 @@ import Foundation
 public enum PetPackImportError: Error, Equatable, Sendable {
   case unsafeDestination
   case cannotRemoveBuiltIn
+  case builtInIDCollision(String)
+  case packAlreadyExists(String)
+  case replaceDigestMismatch
+  case codexSourceUnsafe
+  case codexManifestInvalid
 }
 
-/// Validates, strips PNG ancillary chunks, and atomically installs third-party `.petpack` directories
+/// Summary of a read-only Codex pet discovered under `~/.codex/pets/` (never mutated; Q-11).
+public struct DiscoveredLocalCodexPet: Equatable, Identifiable, Sendable {
+  public let id: String
+  public let folderName: String
+  public let displayName: String
+  public let description: String
+  public let spritesheetFileName: String
+  public let spriteVersion: Int
+  public let directoryURL: URL
+
+  public init(
+    id: String,
+    folderName: String,
+    displayName: String,
+    description: String,
+    spritesheetFileName: String,
+    spriteVersion: Int,
+    directoryURL: URL
+  ) {
+    self.id = id
+    self.folderName = folderName
+    self.displayName = displayName
+    self.description = description
+    self.spritesheetFileName = spritesheetFileName
+    self.spriteVersion = spriteVersion
+    self.directoryURL = directoryURL
+  }
+}
+
+/// Descriptor-anchored, TOCTOU-hardened installer for `.petpack` v1 and Codex v1/v2 packs
 /// into `~/Library/Application Support/MacDevPilot/Pets/` (`0700` dirs, `0600` files).
+///
+/// Enforces `PET-MKT-C3` (directory-FD staging & `renameatx_np` atomic commit, built-in ID
+/// collision rejection, explicit replace semantics) and `PET-MKT-H1` (read-only `~/.codex/pets`
+/// scanning via `openat(..., O_NOFOLLOW)` with zero writes under `~/.codex`).
 public struct PetPackImporter: Sendable {
   public let petsDirectory: URL
+  public static let allowedCodexSpriteNames: Set<String> = [
+    "spritesheet.webp", "spritesheet.png", "sprite.webp", "sprite.png",
+  ]
 
   public init(petsDirectory: URL = PetPackImporter.defaultPetsDirectory()) {
     self.petsDirectory = petsDirectory
@@ -20,102 +61,478 @@ public struct PetPackImporter: Sendable {
       .appendingPathComponent("Library/Application Support/MacDevPilot/Pets", isDirectory: true)
   }
 
+  public static func defaultCodexPetsDirectory() -> URL {
+    FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent(".codex/pets", isDirectory: true)
+  }
+
   public func listImportedPacks() -> [PetPack] {
     let fm = FileManager.default
     guard fm.fileExists(atPath: petsDirectory.path) else { return [] }
-    guard (try? ensureSafeDirectory(petsDirectory, createIfMissing: false)) != nil else { return [] }
+    guard let parentFD = try? openSafeDirectoryFD(petsDirectory, createIfMissing: false) else {
+      return []
+    }
+    close(parentFD)
     guard
       let urls = try? fm.contentsOfDirectory(
         at: petsDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
     else { return [] }
     return urls
       .filter { $0.pathExtension == "petpack" }
-      .compactMap { try? PetPackValidator.validate(directory: $0, isBuiltIn: false, stripAncillaryChunks: false) }
+      .compactMap {
+        try? PetPackValidator.validate(directory: $0, isBuiltIn: false, stripAncillaryChunks: false)
+      }
       .sorted { $0.id < $1.id }
   }
 
+  /// Imports either a native `.petpack` v1 directory or a Codex pet directory (`pet.json` +
+  /// `spritesheet.webp`/`.png`). Built-in IDs are always rejected; replacing an existing imported
+  /// pack requires `allowReplace == true`.
   @discardableResult
-  public func importPack(from sourceDirectory: URL) throws -> PetPack {
+  public func importPack(
+    from sourceDirectory: URL,
+    allowReplace: Bool = false,
+    expectedExistingDigest: String? = nil
+  ) throws -> PetPack {
+    // Auto-detect Codex pet directory when `sprites.png` is absent and `pet.json` declares `spritesheetPath`.
+    if looksLikeCodexDirectory(sourceDirectory) {
+      let transcoded = try loadAndTranscodeCodexDirectory(sourceDirectory)
+      return try importTranscodedPack(
+        transcoded,
+        allowReplace: allowReplace,
+        expectedExistingDigest: expectedExistingDigest
+      )
+    }
+
     let payload = try PetPackValidator.validatePayload(
       directory: sourceDirectory, isBuiltIn: false, stripAncillaryChunks: true)
-    try ensureSafeDirectory(petsDirectory, createIfMissing: true)
-
-    let fm = FileManager.default
-    let stagingURL = petsDirectory.appendingPathComponent(
-      ".staging-\(UUID().uuidString)", isDirectory: true)
-    try fm.createDirectory(
-      at: stagingURL,
-      withIntermediateDirectories: false,
-      attributes: [.posixPermissions: 0o700]
+    return try commitValidatedFiles(
+      manifest: payload.pack.manifest,
+      spritesPNG: payload.sanitizedSpritesPNG,
+      previewPNG: payload.sanitizedPreviewPNG,
+      licenseData: payload.licenseData,
+      allowReplace: allowReplace,
+      expectedExistingDigest: expectedExistingDigest
     )
-    defer { try? fm.removeItem(at: stagingURL) }
+  }
 
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    let manifestBytes = try encoder.encode(payload.pack.manifest)
-    try writePrivateFile(manifestBytes, to: stagingURL.appendingPathComponent("pet.json"))
-    try writePrivateFile(
-      payload.sanitizedSpritesPNG, to: stagingURL.appendingPathComponent("sprites.png"))
-    if let previewBytes = payload.sanitizedPreviewPNG {
-      try writePrivateFile(previewBytes, to: stagingURL.appendingPathComponent("preview.png"))
+  /// Atomically installs a pre-transcoded, chunk-sanitized `TranscodedPetPack` from memory.
+  @discardableResult
+  public func importTranscodedPack(
+    _ transcoded: TranscodedPetPack,
+    allowReplace: Bool = false,
+    expectedExistingDigest: String? = nil
+  ) throws -> PetPack {
+    return try commitValidatedFiles(
+      manifest: transcoded.manifest,
+      spritesPNG: transcoded.sanitizedSpritesPNG,
+      previewPNG: transcoded.sanitizedPreviewPNG,
+      licenseData: transcoded.licenseData,
+      allowReplace: allowReplace,
+      expectedExistingDigest: expectedExistingDigest
+    )
+  }
+
+  /// Read-only scan of `~/.codex/pets/` (or an isolated test directory) using `openat(..., O_NOFOLLOW)`.
+  /// Never writes or mutates anything inside the scanned directory (`Q-11` / `PET-MKT-H1`).
+  public func scanLocalCodexPets(
+    in codexPetsDirectory: URL = PetPackImporter.defaultCodexPetsDirectory()
+  ) -> [DiscoveredLocalCodexPet] {
+    guard let rootFD = try? openSafeReadOnlyCodexRootFD(codexPetsDirectory) else {
+      return []
     }
-    if let licenseBytes = payload.licenseData {
-      try writePrivateFile(licenseBytes, to: stagingURL.appendingPathComponent("LICENSE"))
+    // `fdopendir` takes ownership of `dupFD`, so close only `rootFD` or let `closedir` close `dirFD`.
+    let dupFD = dup(rootFD)
+    guard dupFD >= 0, let dir = fdopendir(dupFD) else {
+      if dupFD >= 0 { close(dupFD) }
+      close(rootFD)
+      return []
+    }
+    defer {
+      closedir(dir)
+      close(rootFD)
     }
 
-    let destinationURL = petsDirectory.appendingPathComponent(
-      "\(payload.pack.id).petpack", isDirectory: true)
-    if fm.fileExists(atPath: destinationURL.path) {
-      var st = stat()
-      guard lstat(destinationURL.path, &st) == 0, (st.st_mode & S_IFMT) != S_IFLNK else {
-        throw PetPackImportError.unsafeDestination
+    var results: [DiscoveredLocalCodexPet] = []
+    while let entryPtr = readdir(dir) {
+      let rawName = withUnsafePointer(to: &entryPtr.pointee.d_name) { ptr in
+        ptr.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN) + 1) {
+          String(cString: $0)
+        }
       }
-      _ = try fm.replaceItemAt(destinationURL, withItemAt: stagingURL)
-    } else {
-      try fm.moveItem(at: stagingURL, to: destinationURL)
+      if rawName == "." || rawName == ".." || rawName.hasPrefix(".") { continue }
+      guard !rawName.contains("/"), !rawName.contains("\\") else { continue }
+
+      let entryFD = openat(rootFD, rawName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      guard entryFD >= 0 else { continue }
+      defer { close(entryFD) }
+
+      var st = stat()
+      guard fstat(entryFD, &st) == 0,
+        (st.st_mode & S_IFMT) == S_IFDIR,
+        st.st_uid == getuid()
+      else { continue }
+
+      guard
+        let jsonData = try? readRegularFileAt(
+          dirFD: entryFD, name: "pet.json", maxBytes: PetMarketURLPolicy.maxPetJSONBytes),
+        let meta = try? JSONDecoder().decode(CodexPetMetadata.self, from: jsonData)
+      else { continue }
+
+      let spriteName = (meta.spritesheetPath ?? "spritesheet.webp")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      guard Self.allowedCodexSpriteNames.contains(spriteName) else { continue }
+      var spriteStat = stat()
+      guard fstatat(entryFD, spriteName, &spriteStat, AT_SYMLINK_NOFOLLOW) == 0,
+        (spriteStat.st_mode & S_IFMT) == S_IFREG,
+        spriteStat.st_nlink == 1,
+        spriteStat.st_size > 0,
+        spriteStat.st_size <= Int64(PetMarketURLPolicy.maxSpritesheetBytes)
+      else { continue }
+
+      let slug = (meta.id?.isEmpty == false ? meta.id! : rawName)
+      let packID = PetMarketCatalogParser.canonicalPackID(sourceID: "local-codex", slug: slug)
+      let display = PetBubbleCatalog.sanitizeDisplayLabel(meta.displayName ?? slug, maxLength: 40)
+      let desc = PetBubbleCatalog.sanitizeDisplayLabel(meta.description ?? "", maxLength: 96)
+      results.append(
+        DiscoveredLocalCodexPet(
+          id: packID,
+          folderName: rawName,
+          displayName: display.isEmpty ? slug : display,
+          description: desc,
+          spritesheetFileName: spriteName,
+          spriteVersion: meta.spriteVersionNumber == 2 ? 2 : 1,
+          directoryURL: codexPetsDirectory.appendingPathComponent(rawName, isDirectory: true)
+        )
+      )
+      if results.count >= 256 { break }
     }
-    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: destinationURL.path)
-    return try PetPackValidator.validate(
-      directory: destinationURL, isBuiltIn: false, stripAncillaryChunks: false)
+    return results.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+  }
+
+  /// Imports a single discovered Codex pet by opening it descriptor-relative to the verified root.
+  @discardableResult
+  public func importLocalCodexPet(
+    folderName: String,
+    from codexPetsDirectory: URL = PetPackImporter.defaultCodexPetsDirectory(),
+    allowReplace: Bool = false
+  ) throws -> PetPack {
+    guard !folderName.isEmpty, !folderName.contains("/"), !folderName.contains("\\"),
+      folderName != ".", folderName != ".."
+    else {
+      throw PetPackImportError.codexSourceUnsafe
+    }
+    let rootFD = try openSafeReadOnlyCodexRootFD(codexPetsDirectory)
+    defer { close(rootFD) }
+
+    let entryFD = openat(rootFD, folderName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard entryFD >= 0 else {
+      throw errno == ELOOP ? PetPackValidationError.symlink : PetPackImportError.codexSourceUnsafe
+    }
+    defer { close(entryFD) }
+
+    let transcoded = try transcodeFromOpenCodexFD(entryFD, fallbackSlug: folderName)
+    return try importTranscodedPack(transcoded, allowReplace: allowReplace)
   }
 
   public func removeImportedPack(id: String) throws {
     guard id.range(of: "^[a-z0-9][a-z0-9._-]{2,63}$", options: .regularExpression) != nil else {
       throw PetPackValidationError.invalidManifest("id")
     }
-    try ensureSafeDirectory(petsDirectory, createIfMissing: false)
-    let targetURL = petsDirectory.appendingPathComponent("\(id).petpack", isDirectory: true)
-    let resolvedRoot = petsDirectory.resolvingSymlinksInPath().standardizedFileURL
-    let resolvedTarget = targetURL.resolvingSymlinksInPath().standardizedFileURL
-    guard resolvedTarget.deletingLastPathComponent() == resolvedRoot else {
-      throw PetPackImportError.unsafeDestination
+    if BuiltInPetPacks.builtInIDs.contains(id) {
+      throw PetPackImportError.cannotRemoveBuiltIn
     }
+    let parentFD = try openSafeDirectoryFD(petsDirectory, createIfMissing: false)
+    defer { close(parentFD) }
+
+    let destName = "\(id).petpack"
     var st = stat()
-    guard lstat(targetURL.path, &st) == 0 else { return }
-    guard (st.st_mode & S_IFMT) != S_IFLNK else {
+    guard fstatat(parentFD, destName, &st, AT_SYMLINK_NOFOLLOW) == 0 else { return }
+    guard (st.st_mode & S_IFMT) == S_IFDIR, st.st_uid == getuid() else {
       throw PetPackImportError.unsafeDestination
     }
+    let targetURL = petsDirectory.appendingPathComponent(destName, isDirectory: true)
     try FileManager.default.removeItem(at: targetURL)
   }
 
-  private func ensureSafeDirectory(_ dir: URL, createIfMissing: Bool) throws {
-    let fm = FileManager.default
-    if !fm.fileExists(atPath: dir.path) {
-      guard createIfMissing else { return }
-      try fm.createDirectory(
-        at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+  // MARK: - Descriptor-Anchored Commit (PET-MKT-C3)
+
+  private func commitValidatedFiles(
+    manifest: PetPackManifest,
+    spritesPNG: Data,
+    previewPNG: Data?,
+    licenseData: Data?,
+    allowReplace: Bool,
+    expectedExistingDigest: String?
+  ) throws -> PetPack {
+    guard !BuiltInPetPacks.builtInIDs.contains(manifest.id) else {
+      throw PetPackImportError.builtInIDCollision(manifest.id)
     }
-    var st = stat()
-    guard lstat(dir.path, &st) == 0,
-      (st.st_mode & S_IFMT) == S_IFDIR,
-      st.st_uid == getuid()
+    guard manifest.id.range(of: "^[a-z0-9][a-z0-9._-]{2,63}$", options: .regularExpression) != nil
+    else {
+      throw PetPackValidationError.invalidManifest("id")
+    }
+
+    let parentFD = try openSafeDirectoryFD(petsDirectory, createIfMissing: true)
+    defer { close(parentFD) }
+
+    let destName = "\(manifest.id).petpack"
+    var existingStat = stat()
+    let destinationExists = fstatat(parentFD, destName, &existingStat, AT_SYMLINK_NOFOLLOW) == 0
+    if destinationExists {
+      guard (existingStat.st_mode & S_IFMT) == S_IFDIR, existingStat.st_uid == getuid() else {
+        throw PetPackImportError.unsafeDestination
+      }
+      guard allowReplace else {
+        throw PetPackImportError.packAlreadyExists(manifest.id)
+      }
+      if let expectedExistingDigest {
+        let existingFD = openat(parentFD, destName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard existingFD >= 0 else { throw PetPackImportError.unsafeDestination }
+        defer { close(existingFD) }
+        let existingJSON = try readRegularFileAt(
+          dirFD: existingFD, name: "pet.json", maxBytes: PetPackValidator.maxManifestBytes)
+        let existingManifest = try? JSONDecoder().decode(PetPackManifest.self, from: existingJSON)
+        guard existingManifest?.contentDigestSHA256 == expectedExistingDigest else {
+          throw PetPackImportError.replaceDigestMismatch
+        }
+      }
+    }
+
+    let stagingName = ".staging-\(UUID().uuidString)"
+    guard mkdirat(parentFD, stagingName, 0o700) == 0 else {
+      throw PetPackImportError.unsafeDestination
+    }
+    var cleanupStaging = true
+    defer {
+      if cleanupStaging {
+        try? FileManager.default.removeItem(
+          at: petsDirectory.appendingPathComponent(stagingName, isDirectory: true))
+      }
+    }
+
+    let stagingFD = openat(parentFD, stagingName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard stagingFD >= 0 else { throw PetPackImportError.unsafeDestination }
+    var stagingStat = stat()
+    guard fstat(stagingFD, &stagingStat) == 0,
+      (stagingStat.st_mode & S_IFMT) == S_IFDIR,
+      stagingStat.st_uid == getuid()
+    else {
+      close(stagingFD)
+      throw PetPackImportError.unsafeDestination
+    }
+
+    do {
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+      let manifestBytes = try encoder.encode(manifest)
+      try writePrivateFileAt(dirFD: stagingFD, name: "pet.json", data: manifestBytes)
+      try writePrivateFileAt(dirFD: stagingFD, name: "sprites.png", data: spritesPNG)
+      if let previewPNG {
+        try writePrivateFileAt(dirFD: stagingFD, name: "preview.png", data: previewPNG)
+      }
+      if let licenseData {
+        try writePrivateFileAt(dirFD: stagingFD, name: "LICENSE", data: licenseData)
+      }
+    } catch {
+      close(stagingFD)
+      throw error
+    }
+    close(stagingFD)
+
+    if destinationExists {
+      // Atomic descriptor-relative swap: stagingName <-> destName, then remove swapped-out old dir.
+      guard renameatx_np(parentFD, stagingName, parentFD, destName, UInt32(RENAME_SWAP)) == 0 else {
+        throw PetPackImportError.unsafeDestination
+      }
+      // `stagingName` now holds the old directory; defer cleans it up cleanly.
+    } else {
+      guard renameatx_np(parentFD, stagingName, parentFD, destName, UInt32(RENAME_EXCL)) == 0 else {
+        if errno == EEXIST {
+          throw PetPackImportError.packAlreadyExists(manifest.id)
+        }
+        throw PetPackImportError.unsafeDestination
+      }
+      cleanupStaging = false
+    }
+
+    // Post-commit inode & ownership check directly through `parentFD`.
+    let committedFD = openat(parentFD, destName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard committedFD >= 0 else { throw PetPackImportError.unsafeDestination }
+    defer { close(committedFD) }
+    var committedStat = stat()
+    guard fstat(committedFD, &committedStat) == 0,
+      (committedStat.st_mode & S_IFMT) == S_IFDIR,
+      committedStat.st_uid == getuid(),
+      committedStat.st_ino == stagingStat.st_ino
     else {
       throw PetPackImportError.unsafeDestination
     }
+
+    let destinationURL = petsDirectory.appendingPathComponent(destName, isDirectory: true)
+    return try PetPackValidator.validate(
+      directory: destinationURL, isBuiltIn: false, stripAncillaryChunks: false)
   }
 
-  private func writePrivateFile(_ data: Data, to url: URL) throws {
-    try data.write(to: url, options: .atomic)
-    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+  // MARK: - Codex Directory Helpers (PET-MKT-H1)
+
+  private func looksLikeCodexDirectory(_ directory: URL) -> Bool {
+    let dirFD = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard dirFD >= 0 else { return false }
+    defer { close(dirFD) }
+
+    var spritesPNGStat = stat()
+    if fstatat(dirFD, "sprites.png", &spritesPNGStat, AT_SYMLINK_NOFOLLOW) == 0 {
+      return false
+    }
+    guard
+      let jsonData = try? readRegularFileAt(
+        dirFD: dirFD, name: "pet.json", maxBytes: PetMarketURLPolicy.maxPetJSONBytes),
+      let meta = try? JSONDecoder().decode(CodexPetMetadata.self, from: jsonData)
+    else { return false }
+    let spritePath = meta.spritesheetPath ?? ""
+    return Self.allowedCodexSpriteNames.contains(spritePath)
+  }
+
+  private func loadAndTranscodeCodexDirectory(_ directory: URL) throws -> TranscodedPetPack {
+    let dirFD = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard dirFD >= 0 else {
+      throw errno == ELOOP ? PetPackValidationError.symlink : PetPackImportError.codexSourceUnsafe
+    }
+    defer { close(dirFD) }
+    return try transcodeFromOpenCodexFD(dirFD, fallbackSlug: directory.lastPathComponent)
+  }
+
+  private func transcodeFromOpenCodexFD(
+    _ entryFD: Int32,
+    fallbackSlug: String
+  ) throws -> TranscodedPetPack {
+    var st = stat()
+    guard fstat(entryFD, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else {
+      throw PetPackImportError.codexSourceUnsafe
+    }
+
+    let jsonData = try readRegularFileAt(
+      dirFD: entryFD, name: "pet.json", maxBytes: PetMarketURLPolicy.maxPetJSONBytes)
+    guard let meta = try? JSONDecoder().decode(CodexPetMetadata.self, from: jsonData) else {
+      throw PetPackImportError.codexManifestInvalid
+    }
+    let spriteName = (meta.spritesheetPath ?? "spritesheet.webp")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard Self.allowedCodexSpriteNames.contains(spriteName) else {
+      throw PetPackValidationError.invalidFile(spriteName)
+    }
+
+    let spriteData = try readRegularFileAt(
+      dirFD: entryFD, name: spriteName, maxBytes: PetMarketURLPolicy.maxSpritesheetBytes)
+
+    let slug = (meta.id?.isEmpty == false ? meta.id! : fallbackSlug)
+    let packID = PetMarketCatalogParser.canonicalPackID(sourceID: "local-codex", slug: slug)
+    return try CodexPetAdapter.transcode(
+      spritesheetData: spriteData,
+      packID: packID,
+      displayName: meta.displayName ?? slug,
+      author: meta.author ?? "Codex Pet",
+      license: meta.license ?? "Community",
+      spriteVersionHint: meta.spriteVersionNumber,
+      sourceURL: nil
+    )
+  }
+
+  private func openSafeReadOnlyCodexRootFD(_ dir: URL) throws -> Int32 {
+    let standardized = dir.standardizedFileURL
+    // Check immediate parent (e.g. `~/.codex`) and target (`~/.codex/pets`) are not symlinks.
+    let parent = standardized.deletingLastPathComponent()
+    var parentStat = stat()
+    guard lstat(parent.path, &parentStat) == 0,
+      (parentStat.st_mode & S_IFMT) == S_IFDIR
+    else {
+      throw PetPackImportError.codexSourceUnsafe
+    }
+    let fd = open(standardized.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard fd >= 0 else {
+      throw errno == ELOOP ? PetPackValidationError.symlink : PetPackImportError.codexSourceUnsafe
+    }
+    var st = stat()
+    guard fstat(fd, &st) == 0,
+      (st.st_mode & S_IFMT) == S_IFDIR,
+      st.st_uid == getuid()
+    else {
+      close(fd)
+      throw PetPackImportError.codexSourceUnsafe
+    }
+    return fd
+  }
+
+  private func openSafeDirectoryFD(_ dir: URL, createIfMissing: Bool) throws -> Int32 {
+    let fm = FileManager.default
+    if !fm.fileExists(atPath: dir.path) {
+      guard createIfMissing else { throw PetPackImportError.unsafeDestination }
+      try fm.createDirectory(
+        at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+    let fd = open(dir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard fd >= 0 else { throw PetPackImportError.unsafeDestination }
+    var st = stat()
+    guard fstat(fd, &st) == 0,
+      (st.st_mode & S_IFMT) == S_IFDIR,
+      st.st_uid == getuid()
+    else {
+      close(fd)
+      throw PetPackImportError.unsafeDestination
+    }
+    return fd
+  }
+
+  private func readRegularFileAt(dirFD: Int32, name: String, maxBytes: Int) throws -> Data {
+    let fd = openat(dirFD, name, O_RDONLY | O_NOFOLLOW)
+    guard fd >= 0 else {
+      if errno == ELOOP { throw PetPackValidationError.symlink }
+      throw PetPackValidationError.invalidFile(name)
+    }
+    defer { close(fd) }
+
+    var st = stat()
+    guard fstat(fd, &st) == 0 else { throw PetPackValidationError.invalidFile(name) }
+    guard (st.st_mode & S_IFMT) == S_IFREG else { throw PetPackValidationError.invalidFile(name) }
+    guard st.st_nlink == 1 else { throw PetPackValidationError.hardlink }
+    guard st.st_size >= 0, st.st_size <= Int64(maxBytes) else {
+      throw PetPackValidationError.sizeLimit
+    }
+
+    var data = Data()
+    data.reserveCapacity(Int(st.st_size))
+    var buf = [UInt8](repeating: 0, count: 16_384)
+    while true {
+      let n = read(fd, &buf, buf.count)
+      if n < 0 {
+        if errno == EINTR { continue }
+        throw PetPackValidationError.invalidFile(name)
+      }
+      if n == 0 { break }
+      data.append(contentsOf: buf[0..<n])
+      guard data.count <= maxBytes else { throw PetPackValidationError.sizeLimit }
+    }
+    return data
+  }
+
+  private func writePrivateFileAt(dirFD: Int32, name: String, data: Data) throws {
+    let fd = openat(dirFD, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+    guard fd >= 0 else { throw PetPackImportError.unsafeDestination }
+    defer { close(fd) }
+    try data.withUnsafeBytes { rawBuf in
+      guard let base = rawBuf.baseAddress else { return }
+      var remaining = rawBuf.count
+      var offset = 0
+      while remaining > 0 {
+        let written = write(fd, base.advanced(by: offset), remaining)
+        if written < 0 {
+          if errno == EINTR { continue }
+          throw PetPackImportError.unsafeDestination
+        }
+        offset += written
+        remaining -= written
+      }
+    }
   }
 }

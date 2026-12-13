@@ -9,6 +9,7 @@ import SwiftUI
 /// created after the settings window controller.
 final class PetStageBox {
   var stage: PetStageCoordinator?
+  var market: PetMarketController?
 }
 
 @main
@@ -126,6 +127,7 @@ final class MaintenanceApplicationCoordinator {
       smartBreak: smartBreak,
       openClipboardPanel: { [weak self] in self?.showClipboard() })
     petStageBox.stage = bridge.stage
+    petStageBox.market = bridge.market
     return bridge
   }()
   private let petStageBox: PetStageBox
@@ -186,8 +188,10 @@ final class MaintenanceApplicationCoordinator {
       preferences: preferences, login: login, portsPreferences: portsPreferences, catalog: catalog,
       smartBreak: smartBreak, clipboard: clipboard, confirmationStore: confirmationArbiter,
       petSettingsBuilder: {
-        guard let stage = petStageBox.stage else { return AnyView(EmptyView()) }
-        return AnyView(PetSettingsView(stage: stage))
+        guard let stage = petStageBox.stage, let market = petStageBox.market else {
+          return AnyView(EmptyView())
+        }
+        return AnyView(PetSettingsView(stage: stage, market: market))
       },
       fileSearchSettingsBuilder: {
         AnyView(FileSearchSettingsView(coordinator: commandCoordinator))
@@ -272,6 +276,25 @@ final class MaintenanceApplicationCoordinator {
     }
     commandCoordinator.onCommandActivity = { [weak self] active, _ in
       self?.pet.reportCommandActivity(active: active)
+    }
+    commandCoordinator.petCatalogProvider = { [weak self] in
+      guard let stage = self?.pet.stage else { return [] }
+      let selectedID = stage.preferences.selectedPackID
+      return stage.availablePacks.map { pack in
+        (id: pack.id, name: pack.displayName, author: pack.manifest.author, isActive: pack.id == selectedID)
+      }
+    }
+    commandCoordinator.onSelectPetPack = { [weak self] packID in
+      guard let stage = self?.pet.stage else { return }
+      var next = stage.preferences
+      next.selectedPackID = packID
+      next.enabled = true
+      stage.setPreferences(next)
+    }
+    commandCoordinator.onOpenPetMarket = { [weak self] in
+      guard let self else { return }
+      self.pet.market.openMarketTab()
+      self.settings.showPet()
     }
     bindCommandHUDState()
     clipboard.onOpenPanel = { [weak self] in self?.showQuickCommand() }
