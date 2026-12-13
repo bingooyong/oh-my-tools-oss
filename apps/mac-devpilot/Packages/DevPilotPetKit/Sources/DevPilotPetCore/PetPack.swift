@@ -97,6 +97,19 @@ public struct PetPack: Equatable, Identifiable, Sendable {
     return PetPackState(frames: [0], fps: 0)
   }
 
+  /// Resolves the dedicated sideways peeking + waving animation used when collapsed at the screen edge.
+  /// External packs that do not define `edgePeek` gracefully fall back to their waving (`needsApproval`)
+  /// or `idle` frames.
+  public func edgePeekAnimation() -> PetPackState {
+    if let peek = manifest.states["edgePeek"], !peek.frames.isEmpty {
+      return peek
+    }
+    if let wave = manifest.states["needsApproval"], !wave.frames.isEmpty {
+      return wave
+    }
+    return animation(for: .idle)
+  }
+
   /// Computes the atlas cell rectangle for a row-major frame index.
   public func atlasFrame(forIndex index: Int) -> PetSpriteAtlasFrame {
     let cols = max(1, manifest.spritesheet.columns)

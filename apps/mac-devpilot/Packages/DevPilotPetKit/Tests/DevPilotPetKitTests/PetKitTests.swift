@@ -69,7 +69,7 @@ struct PetKitCoreTests {
       #expect(pack.isBuiltIn)
       #expect(pack.manifest.sourceSize == PetSize(width: 32, height: 32))
       #expect(pack.manifest.spritesheet.columns == 4)
-      #expect(pack.manifest.spritesheet.rows == 8)
+      #expect(pack.manifest.spritesheet.rows == 9)
       #expect(FileManager.default.fileExists(atPath: pack.spritesheetURL.path))
       #expect(FileManager.default.fileExists(atPath: pack.previewURL.path))
       for phase in [
@@ -706,5 +706,44 @@ struct PetKitCoreTests {
     let decodedLegacy = try? JSONDecoder().decode(PetPreferences.self, from: legacyJSON)
     #expect(decodedLegacy?.autoHideAtEdge == true)
     #expect(decodedLegacy?.selectedPackID == "devpilot.nyan.bit")
+
+    // Built-in packs expose dedicated 4-frame waving `edgePeek` animations (frames 32..35).
+    for pack in BuiltInPetPacks.load() {
+      let peekAnim = pack.edgePeekAnimation()
+      #expect(peekAnim.frames == [32, 33, 34, 35])
+      #expect(peekAnim.fps == 3)
+    }
+
+    // Collapsed Mini edge-peek uses waving `edgePeek` frame (unflipped on right, horizontally flipped on left).
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("pet-peek-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+    let suite = "devpilot.pet.peek.\(UUID().uuidString)"
+    let defs = UserDefaults(suiteName: suite)!
+    defer { defs.removePersistentDomain(forName: suite) }
+    let peekStage = PetStageCoordinator(
+      store: PetPreferencesStore(defaults: defs),
+      repository: PetPackRepository(builtIn: BuiltInPetPacks.load(), imported: []),
+      importer: PetPackImporter(petsDirectory: tempDir.appendingPathComponent("Pets")),
+      radarDirectory: tempDir.appendingPathComponent("AgentStatus"),
+      clock: { t0 }
+    )
+    peekStage.setPreferences(PetPreferences(enabled: true, anchorCorner: .bottomRight, miniEdgePeek: true))
+    #expect(peekStage.isCollapsedMiniEdgePeek == true)
+    #expect(peekStage.panelController?.stageView.spriteLayer.currentFrameIndex == 32)
+    #expect(peekStage.panelController?.stageView.spriteLayer.isHorizontallyFlipped == false)
+
+    // Left edge collapsed flips horizontally so the character peeks & waves rightward.
+    peekStage.setPreferences(PetPreferences(enabled: true, anchorCorner: .bottomLeft, miniEdgePeek: true))
+    #expect(peekStage.isCollapsedMiniEdgePeek == true)
+    #expect(peekStage.panelController?.stageView.spriteLayer.isHorizontallyFlipped == true)
+    #expect(peekStage.panelController?.stageView.isCollapsedMiniOnLeftEdge == true)
+
+    // Hovering expands back to full front-facing character (unflipped, frame 0).
+    peekStage.send(.userInteraction(kind: .hovered(true)), at: t0.addingTimeInterval(1))
+    #expect(peekStage.isCollapsedMiniEdgePeek == false)
+    #expect(peekStage.panelController?.stageView.spriteLayer.isHorizontallyFlipped == false)
+    #expect(peekStage.panelController?.stageView.spriteLayer.currentFrameIndex == 0)
+    peekStage.shutdown()
   }
 }

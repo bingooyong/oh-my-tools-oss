@@ -12,6 +12,7 @@ public struct PetPanelActions {
   public var onDragFinished: (PetAnchorCorner, PetPoint, Bool?) -> Void
   public var onToggleMute: () -> Void
   public var onToggleMiniEdgePeek: () -> Void
+  public var onToggleAutoHideAtEdge: () -> Void
   public var onPresentationHide: () -> Void
   public var onOpenSettings: () -> Void
   public var onDisablePet: () -> Void
@@ -22,6 +23,7 @@ public struct PetPanelActions {
     onDragFinished: @escaping (PetAnchorCorner, PetPoint, Bool?) -> Void = { _, _, _ in },
     onToggleMute: @escaping () -> Void = {},
     onToggleMiniEdgePeek: @escaping () -> Void = {},
+    onToggleAutoHideAtEdge: @escaping () -> Void = {},
     onPresentationHide: @escaping () -> Void = {},
     onOpenSettings: @escaping () -> Void = {},
     onDisablePet: @escaping () -> Void = {}
@@ -31,6 +33,7 @@ public struct PetPanelActions {
     self.onDragFinished = onDragFinished
     self.onToggleMute = onToggleMute
     self.onToggleMiniEdgePeek = onToggleMiniEdgePeek
+    self.onToggleAutoHideAtEdge = onToggleAutoHideAtEdge
     self.onPresentationHide = onPresentationHide
     self.onOpenSettings = onOpenSettings
     self.onDisablePet = onDisablePet
@@ -55,6 +58,7 @@ public final class PetStageView: NSView {
   public var isMutedForMenu = false
   public var isMiniEdgePeekForMenu = false
   public var autoHideAtEdgeForDrag = true
+  public var isCollapsedMiniOnLeftEdge = false
   public var miniHoverExitDelayNanoseconds: UInt64 = 180_000_000
   public var onDragStateChanged: ((Bool) -> Void)?
 
@@ -111,10 +115,12 @@ public final class PetStageView: NSView {
     let inset: CGFloat = 4
     spriteLayer.frame = bounds.insetBy(dx: inset, dy: inset)
     let badgeWidth: CGFloat = max(18, CGFloat((badgeTextLayer.string as? String)?.count ?? 1) * 7 + 10)
-    // Place the numeric count badge at top-left so it never overlaps the sprite's top-right
-    // pixel status prop (!, ?, Zzz, sun) and remains visible on the peeking sliver on the right edge.
+    // Place the numeric count badge at top-left (never overlapping top-right pixel props and
+    // visible on the peeking sliver on the right edge), switching to top-right only while
+    // collapsed on the left screen edge so the badge stays on-screen there too.
+    let badgeX: CGFloat = isCollapsedMiniOnLeftEdge ? (bounds.maxX - badgeWidth - 2) : 2
     badgeContainer.frame = CGRect(
-      x: 2,
+      x: badgeX,
       y: bounds.maxY - 20,
       width: badgeWidth,
       height: 18
@@ -305,6 +311,15 @@ public final class PetStageView: NSView {
     miniItem.target = self
     menu.addItem(miniItem)
 
+    let autoHideItem = NSMenuItem(
+      title: "拖到屏幕边缘自动隐藏",
+      action: #selector(handleToggleAutoHideAtEdge),
+      keyEquivalent: ""
+    )
+    autoHideItem.state = autoHideAtEdgeForDrag ? .on : .off
+    autoHideItem.target = self
+    menu.addItem(autoHideItem)
+
     let hideItem = NSMenuItem(
       title: "演示模式隐藏 30 分钟",
       action: #selector(handlePresentationHide),
@@ -344,6 +359,7 @@ public final class PetStageView: NSView {
 
   @objc private func handleToggleMute() { actions.onToggleMute() }
   @objc private func handleToggleMini() { actions.onToggleMiniEdgePeek() }
+  @objc private func handleToggleAutoHideAtEdge() { actions.onToggleAutoHideAtEdge() }
   @objc private func handlePresentationHide() { actions.onPresentationHide() }
   @objc private func handleOpenSettings() { actions.onOpenSettings() }
   @objc private func handleDisablePet() { actions.onDisablePet() }
@@ -399,7 +415,13 @@ public struct PetBubbleView: View {
 @MainActor
 public final class PetPanelController: NSPanel {
   public static let screenMargin: CGFloat = 18
-  public static let miniPeekVisibleSliver: CGFloat = 20
+  /// Default visible sliver width at 3x scale exposing the full peeking head + waving hand (`x=0..16`).
+  public static let miniPeekVisibleSliver: CGFloat = 55
+
+  /// Scale-proportional sliver width exposing the peeking head and waving hand (`x=0..16` + 4pt inset).
+  public static func miniPeekSliverWidth(scale: Int) -> CGFloat {
+    CGFloat(17 * max(2, min(4, scale))) + 4
+  }
 
   public let stageView: PetStageView
   private var bubblePanel: NSPanel?
@@ -455,9 +477,15 @@ public final class PetPanelController: NSPanel {
     isHovered = state.isHovered
     forceExpanded = state.phase == .needsApproval
 
+    let isCollapsedMini = preferences.miniEdgePeek && !isHovered && !forceExpanded
     stageView.isMutedForMenu = state.isMuted
     stageView.isMiniEdgePeekForMenu = preferences.miniEdgePeek
     stageView.autoHideAtEdgeForDrag = preferences.autoHideAtEdge
+    let collapsedOnLeft = isCollapsedMini && !preferences.anchorCorner.isRightEdge
+    if stageView.isCollapsedMiniOnLeftEdge != collapsedOnLeft {
+      stageView.isCollapsedMiniOnLeftEdge = collapsedOnLeft
+      stageView.needsLayout = true
+    }
     stageView.setBadgeCount(state.badgeCount)
 
     let cellWidth = CGFloat(pack?.manifest.sourceSize.width ?? 32)
@@ -480,7 +508,6 @@ public final class PetPanelController: NSPanel {
       && !preferences.miniEdgePeek
     setClickThrough(shouldClickThrough)
 
-    let isCollapsedMini = preferences.miniEdgePeek && !isHovered && !forceExpanded
     if let bubble = state.bubble, !state.shouldHidePanel, !state.isMuted, !isCollapsedMini {
       showBubble(bubble.content)
     } else {
@@ -617,10 +644,11 @@ public final class PetPanelController: NSPanel {
         ? visible.maxX - panelSize.width
         : visible.minX
     } else {
+      let sliver = min(panelSize.width, miniPeekSliverWidth(scale: preferences.scale))
       finalOrigin.x =
         preferences.anchorCorner.isRightEdge
-        ? visible.maxX - miniPeekVisibleSliver
-        : visible.minX - panelSize.width + miniPeekVisibleSliver
+        ? visible.maxX - sliver
+        : visible.minX - panelSize.width + sliver
     }
     return finalOrigin
   }

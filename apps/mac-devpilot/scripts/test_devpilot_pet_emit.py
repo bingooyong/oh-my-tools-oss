@@ -61,17 +61,19 @@ EXPECTED_STATES = {
     "breakWarning",
     "celebrating",
     "sleeping",
+    "edgePeek",
 }
 COMPAT_STATES = {"idle", "running", "waiting", "failed", "success", "sleeping"}
 EXPECTED_FRAMES = {
-    "idle": [0],
+    "idle": [0, 1, 2, 3],
     "working": [4, 5, 6, 7],
     "needsApproval": [8, 9, 10, 11],
-    "errorUnhealthy": [12, 13],
+    "errorUnhealthy": [12, 13, 14, 15],
     "secretBlocked": [16, 17, 18, 19],
     "breakWarning": [20, 21, 22, 23],
     "celebrating": [24, 25, 26, 27],
     "sleeping": [28],
+    "edgePeek": [32, 33, 34, 35],
 }
 
 
@@ -421,7 +423,7 @@ class PetPackTests(unittest.TestCase):
                 manifest = json.loads(
                     (PACK_ROOT / f"{name}.petpack" / "pet.json").read_text(encoding="utf-8")
                 )
-                self.assertEqual(manifest["spritesheet"], {"file": "sprites.png", "columns": 4, "rows": 8})
+                self.assertEqual(manifest["spritesheet"], {"file": "sprites.png", "columns": 4, "rows": 9})
                 self.assertEqual(manifest["sourceSize"], {"width": 32, "height": 32})
                 self.assertEqual(manifest["defaultScale"], 3)
                 for state, frames in EXPECTED_FRAMES.items():

@@ -34,7 +34,17 @@ public final class PetStageCoordinator: ObservableObject {
   private var animationGeneration: UInt64 = 0
   private var loadedPackID: String?
   private var animationStepIndex: Int = 0
+  private var wasCollapsedMiniEdgePeek: Bool = false
   private var terminated: Bool = false
+
+  /// True while the pet is tucked on the screen edge in Mini peek mode (showing the waving `edgePeek` sprite).
+  public var isCollapsedMiniEdgePeek: Bool {
+    preferences.enabled
+      && preferences.miniEdgePeek
+      && !state.isHovered
+      && state.phase != .needsApproval
+      && !state.shouldHidePanel
+  }
 
   public init(
     store: PetPreferencesStore = PetPreferencesStore(),
@@ -186,6 +196,12 @@ public final class PetStageCoordinator: ObservableObject {
           updated.miniEdgePeek.toggle()
           self.setPreferences(updated)
         },
+        onToggleAutoHideAtEdge: { [weak self] in
+          guard let self else { return }
+          var updated = self.preferences
+          updated.autoHideAtEdge.toggle()
+          self.setPreferences(updated)
+        },
         onPresentationHide: { [weak self] in
           guard let self else { return }
           let until = self.clock().addingTimeInterval(30 * 60)
@@ -262,20 +278,44 @@ public final class PetStageCoordinator: ObservableObject {
 
     if state.shouldHidePanel {
       stopAnimation()
+      wasCollapsedMiniEdgePeek = false
       panel.hideBubble()
       panel.orderOut(nil)
       panel.stageView.spriteLayer.releaseImage()
       loadedPackID = nil
     } else {
+      let collapsedPeek = isCollapsedMiniEdgePeek
+      if collapsedPeek != wasCollapsedMiniEdgePeek {
+        wasCollapsedMiniEdgePeek = collapsedPeek
+        animationStepIndex = 0
+      }
+      panel.stageView.spriteLayer.setHorizontalFlip(collapsedPeek && !preferences.anchorCorner.isRightEdge)
       applyFrame(step: animationStepIndex)
       panel.orderFrontRegardless()
-      if state.targetFPS > 0, let pack = activePack, pack.animation(for: state.phase).frames.count > 1 {
+      let fps = effectiveAnimationFPS()
+      let frameCount = activeAnimationState()?.frames.count ?? 0
+      if fps > 0, frameCount > 1 {
         startAnimation()
       } else {
         stopAnimation()
       }
     }
     panelFrame = panel.frame
+  }
+
+  private func activeAnimationState() -> PetPackState? {
+    guard let pack = activePack else { return nil }
+    return isCollapsedMiniEdgePeek ? pack.edgePeekAnimation() : pack.animation(for: state.phase)
+  }
+
+  private func effectiveAnimationFPS() -> Int {
+    guard preferences.enabled, !preferences.reducedMotion, !state.shouldHidePanel else { return 0 }
+    if state.phase == .disabled || state.phase == .sleeping || state.phase == .resting { return 0 }
+    if isCollapsedMiniEdgePeek {
+      let packFPS = activePack?.edgePeekAnimation().fps ?? 3
+      return max(2, min(6, packFPS > 0 ? packFPS : 3))
+    }
+    return state.targetFPS
   }
 
   private func handleTap() {
@@ -286,8 +326,7 @@ public final class PetStageCoordinator: ObservableObject {
   }
 
   private func applyFrame(step: Int) {
-    guard let panel, let pack = activePack else { return }
-    let anim = pack.animation(for: state.phase)
+    guard let panel, let pack = activePack, let anim = activeAnimationState() else { return }
     guard !anim.frames.isEmpty else { return }
     let frameIndex = anim.frames[step % anim.frames.count]
     let atlas = pack.atlasFrame(forIndex: frameIndex)
@@ -302,7 +341,7 @@ public final class PetStageCoordinator: ObservableObject {
     animationTask = Task { [weak self] in
       while !Task.isCancelled {
         guard let self, self.animationGeneration == token else { break }
-        let fps = self.state.targetFPS
+        let fps = self.effectiveAnimationFPS()
         let hidden = self.state.shouldHidePanel || !self.preferences.enabled
         if hidden || fps <= 0 {
           break
