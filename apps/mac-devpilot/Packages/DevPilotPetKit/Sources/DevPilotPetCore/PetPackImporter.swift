@@ -419,7 +419,8 @@ public struct PetPackImporter: Sendable {
       cleanupStaging = false
     }
 
-    // Post-commit inode & ownership check directly through `parentFD`.
+    // Post-commit inode, ownership, and full tree validation directly through `committedFD`
+    // (zero path-based reopen; closes PET-MKT-C3-POSTCOMMIT-PATH-TOCTOU).
     let committedFD = openat(parentFD, destName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard committedFD >= 0 else { throw PetPackImportError.unsafeDestination }
     defer { close(committedFD) }
@@ -427,14 +428,89 @@ public struct PetPackImporter: Sendable {
     guard fstat(committedFD, &committedStat) == 0,
       (committedStat.st_mode & S_IFMT) == S_IFDIR,
       committedStat.st_uid == getuid(),
+      committedStat.st_dev == stagingStat.st_dev,
       committedStat.st_ino == stagingStat.st_ino
     else {
       throw PetPackImportError.unsafeDestination
     }
 
     let destinationURL = petsDirectory.appendingPathComponent(destName, isDirectory: true)
-    return try PetPackValidator.validate(
-      directory: destinationURL, isBuiltIn: false, stripAncillaryChunks: false)
+    return try validateCommittedDescriptor(
+      committedFD,
+      directoryURL: destinationURL,
+      expectedSpritesPNG: spritesPNG,
+      hasPreview: previewPNG != nil
+    )
+  }
+
+  /// Validates the committed `.petpack` directory strictly through its open directory descriptor
+  /// (`fdopendir` + `openat(..., O_NOFOLLOW)`) without ever reopening by path.
+  private func validateCommittedDescriptor(
+    _ dirFD: Int32,
+    directoryURL: URL,
+    expectedSpritesPNG: Data,
+    hasPreview: Bool
+  ) throws -> PetPack {
+    let allowedNames: Set<String> = ["pet.json", "sprites.png", "preview.png", "LICENSE"]
+    let dupFD = dup(dirFD)
+    guard dupFD >= 0, let dir = fdopendir(dupFD) else {
+      if dupFD >= 0 { close(dupFD) }
+      throw PetPackImportError.unsafeDestination
+    }
+    defer { closedir(dir) }
+
+    var entryCount = 0
+    while let entryPtr = readdir(dir) {
+      let name = withUnsafePointer(to: &entryPtr.pointee.d_name) { ptr in
+        ptr.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN) + 1) {
+          String(cString: $0)
+        }
+      }
+      if name == "." || name == ".." { continue }
+      guard allowedNames.contains(name) else {
+        throw PetPackValidationError.invalidFile(name)
+      }
+      entryCount += 1
+      guard entryCount <= PetPackValidator.maxFileCount else {
+        throw PetPackValidationError.sizeLimit
+      }
+    }
+
+    let manifestBytes = try readRegularFileAt(
+      dirFD: dirFD, name: "pet.json", maxBytes: PetPackValidator.maxManifestBytes)
+    guard let committedManifest = try? JSONDecoder().decode(PetPackManifest.self, from: manifestBytes),
+      committedManifest.schemaVersion == 1,
+      committedManifest.spritesheet.file == "sprites.png"
+    else {
+      throw PetPackValidationError.invalidManifest("committed")
+    }
+
+    let committedSprites = try readRegularFileAt(
+      dirFD: dirFD, name: "sprites.png", maxBytes: PetPackValidator.maxSpritesBytes)
+    guard committedSprites == expectedSpritesPNG else {
+      throw PetPackImportError.unsafeDestination
+    }
+    let (_, dims) = try PetPackValidator.inspectPNG(committedSprites, stripAncillaryChunks: false)
+    guard dims.width == committedManifest.spritesheet.columns * committedManifest.sourceSize.width,
+      dims.height == committedManifest.spritesheet.rows * committedManifest.sourceSize.height
+    else {
+      throw PetPackValidationError.malformedPNG
+    }
+
+    if hasPreview {
+      let committedPreview = try readRegularFileAt(
+        dirFD: dirFD, name: "preview.png", maxBytes: PetPackValidator.maxPreviewBytes)
+      let (_, previewDims) = try PetPackValidator.inspectPNG(
+        committedPreview, stripAncillaryChunks: false)
+      guard previewDims.width > 0, previewDims.height > 0,
+        previewDims.width <= PetPackValidator.maxPNGDimension,
+        previewDims.height <= PetPackValidator.maxPNGDimension
+      else {
+        throw PetPackValidationError.malformedPNG
+      }
+    }
+
+    return PetPack(manifest: committedManifest, directoryURL: directoryURL, isBuiltIn: false)
   }
 
   // MARK: - Codex Directory Helpers (PET-MKT-H1)
