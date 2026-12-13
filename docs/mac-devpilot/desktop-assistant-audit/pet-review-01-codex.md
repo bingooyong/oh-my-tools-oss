@@ -82,3 +82,15 @@ Verdict: **REVISE**
 Summary: Swift 6 package tests passed (10 tests) and the forbidden TCC API scan found no matches.
 Summary: The highest-risk gaps are malformed PNG acceptance, path-based TOCTOU checks, stale-agent resurrection, and the reducer mute latch.
 Summary: Fix those Med findings and add adversarial lifecycle/PNG/radar tests before approval; no source files were modified in this audit.
+
+## Round 2
+
+Verdict: **APPROVE**
+
+```json
+[]
+```
+
+Summary: Re-verified PET-001..009 in `46baf87`, including PNG CRC/IDAT/critical-chunk checks, descriptor-backed reads, stored TTL expiry, mute preference authority, animation lifecycle guards, ANSI/zero-width stripping, and bounded radar totals.
+Summary: Audited Lane C from `8010eb2`; found no TCC API use, no secret-byte forwarding, no new camera discovery or pet polling timer, no destructive pet-click action, no `DevPilotPetKit` linkage in `DevPilotRunner`, and correct synchronous cleanup and transient pasteboard marking.
+Summary: `test_devpilot_pet_emit.py` passed 27 tests, `swift test` passed 11 tests, the native companion verifier passed 11 assertions, and an explicit arm64 `xcodebuild` passed; no source files were modified.
