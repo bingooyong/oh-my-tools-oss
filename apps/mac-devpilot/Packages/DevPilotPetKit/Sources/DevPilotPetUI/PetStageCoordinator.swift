@@ -31,6 +31,7 @@ public final class PetStageCoordinator: ObservableObject {
   private var panel: PetPanelController?
   private var watcher: PetRadarFileWatcher?
   private var animationTask: Task<Void, Never>?
+  private var animationGeneration: UInt64 = 0
   private var loadedPackID: String?
   private var animationStepIndex: Int = 0
   private var terminated: Bool = false
@@ -297,10 +298,12 @@ public final class PetStageCoordinator: ObservableObject {
 
   private func startAnimation() {
     guard animationTask == nil else { return }
+    animationGeneration &+= 1
+    let token = animationGeneration
     isAnimationTaskRunning = true
     animationTask = Task { [weak self] in
       while !Task.isCancelled {
-        guard let self else { break }
+        guard let self, self.animationGeneration == token else { break }
         let fps = self.state.targetFPS
         let hidden = self.state.shouldHidePanel || !self.preferences.enabled
         if hidden || fps <= 0 {
@@ -309,15 +312,19 @@ public final class PetStageCoordinator: ObservableObject {
         let intervalMs = max(80, Int(1000 / max(1, min(12, fps))))
         try? await Task.sleep(for: .milliseconds(intervalMs))
         if Task.isCancelled { break }
+        guard self.animationGeneration == token else { break }
         self.animationStepIndex &+= 1
         self.applyFrame(step: self.animationStepIndex)
       }
-      self?.animationTask = nil
-      self?.isAnimationTaskRunning = false
+      if let self, self.animationGeneration == token {
+        self.animationTask = nil
+        self.isAnimationTaskRunning = false
+      }
     }
   }
 
   private func stopAnimation() {
+    animationGeneration &+= 1
     animationTask?.cancel()
     animationTask = nil
     isAnimationTaskRunning = false
@@ -398,6 +405,16 @@ public final class PetPreviewNSView: NSView {
     CATransaction.commit()
   }
 
+  public override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil {
+      task?.cancel()
+      task = nil
+    } else {
+      updateAnimation()
+    }
+  }
+
   public func configure(pack: PetPack, phase: PetPhase, animated: Bool) {
     let packChanged = loadedPackID != pack.id
     self.pack = pack
@@ -423,7 +440,7 @@ public final class PetPreviewNSView: NSView {
   private func updateAnimation() {
     task?.cancel()
     task = nil
-    guard animated, let pack else { return }
+    guard window != nil, animated, let pack else { return }
     let anim = pack.animation(for: phase)
     guard anim.frames.count > 1, anim.fps > 0 else { return }
     let intervalMs = max(100, Int(1000 / max(1, min(12, anim.fps))))

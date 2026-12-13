@@ -26,8 +26,11 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import errno
 import json
+import math
 import os
+import stat
 from pathlib import Path
 import re
 import sys
@@ -153,13 +156,23 @@ def clamp_ttl(value: int) -> int:
 
 
 def load_agents(target: Path, now: float, ttl: int):
-    """Load the currently published agents, dropping stale or malformed entries."""
+    """Load currently published agents using descriptor-based O_NOFOLLOW read and stored TTL."""
     try:
-        raw = target.read_bytes()
-    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
-        return []
+        fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except OSError:
         return []
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid():
+            return []
+        if st.st_size <= 0 or st.st_size > MAX_BYTES:
+            return []
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            raw = handle.read(MAX_BYTES + 1)
+    finally:
+        if fd != -1:
+            os.close(fd)
     if len(raw) > MAX_BYTES:
         return []
     try:
@@ -169,9 +182,18 @@ def load_agents(target: Path, now: float, ttl: int):
     if not isinstance(payload, dict) or payload.get("schemaVersion") != SCHEMA_VERSION:
         return []
     updated = payload.get("updatedAtUnix")
-    if not isinstance(updated, (int, float)) or isinstance(updated, bool):
+    if not isinstance(updated, (int, float)) or isinstance(updated, bool) or not math.isfinite(updated):
         return []
-    if now - float(updated) > ttl:
+    stored_ttl_raw = payload.get("ttlSeconds", ttl)
+    if (
+        not isinstance(stored_ttl_raw, (int, float))
+        or isinstance(stored_ttl_raw, bool)
+        or not math.isfinite(stored_ttl_raw)
+    ):
+        return []
+    effective_ttl = clamp_ttl(int(stored_ttl_raw))
+    age = now - float(updated)
+    if age < -30 or age > effective_ttl:
         return []
     entries = payload.get("agents")
     if not isinstance(entries, list):
@@ -221,42 +243,64 @@ def encode_payload(payload: dict) -> bytes:
 
 
 def write_snapshot(target: Path, data: bytes) -> None:
-    """Atomically publish the snapshot with a 0600 temporary file in the same directory."""
+    """Atomically publish the snapshot via a held parent directory descriptor (O_NOFOLLOW)."""
     parent = target.parent
     ensure_parent(parent)
     assert_safe_target(target)
 
-    temporary = parent / f".{target.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
-    descriptor = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        descriptor = -1
-    finally:
-        if descriptor != -1:
-            os.close(descriptor)
-            try:
-                os.unlink(temporary)
-            except FileNotFoundError:
-                pass
+        parent_fd = os.open(parent, dir_flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise Refusal(f"refusing to write through a symlinked parent directory: {parent}") from exc
+        raise Refusal(f"unable to open parent directory safely: {parent}") from exc
+
     try:
-        os.replace(temporary, target)
-    except OSError:
+        parent_stat = os.fstat(parent_fd)
+        if not stat.S_ISDIR(parent_stat.st_mode) or parent_stat.st_uid != os.getuid():
+            raise Refusal(f"refusing to write into unowned parent directory: {parent}")
+
         try:
-            os.unlink(temporary)
+            target_stat = os.lstat(target.name, dir_fd=parent_fd)
+            if stat.S_ISLNK(target_stat.st_mode):
+                raise Refusal(f"refusing to replace a symlinked target: {target}")
+            if not stat.S_ISREG(target_stat.st_mode):
+                raise Refusal(f"refusing to replace a non-regular file: {target}")
         except FileNotFoundError:
             pass
-        raise
-    directory = os.open(parent, os.O_RDONLY)
-    try:
-        os.fsync(directory)
-    except OSError:
-        pass
+
+        temp_name = f".{target.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
+        create_flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(temp_name, create_flags, 0o600, dir_fd=parent_fd)
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as handle:
+                descriptor = -1
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+        finally:
+            if descriptor != -1:
+                os.close(descriptor)
+                try:
+                    os.unlink(temp_name, dir_fd=parent_fd)
+                except FileNotFoundError:
+                    pass
+        try:
+            os.replace(temp_name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        except OSError:
+            try:
+                os.unlink(temp_name, dir_fd=parent_fd)
+            except FileNotFoundError:
+                pass
+            raise
+        try:
+            os.fsync(parent_fd)
+        except OSError:
+            pass
     finally:
-        os.close(directory)
+        os.close(parent_fd)
 
 
 # --------------------------------------------------------------------------------------

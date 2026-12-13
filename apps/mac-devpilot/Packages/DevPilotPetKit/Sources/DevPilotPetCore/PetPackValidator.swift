@@ -37,8 +37,9 @@ public enum PetPackValidator {
     "pet.json", "sprites.png", "preview.png", "LICENSE", "LICENSE.txt",
   ]
   private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+  private static let knownCriticalChunks: Set<String> = ["IHDR", "PLTE", "IDAT", "IEND"]
   private static let retainedAncillaryChunks: Set<String> = [
-    "PLTE", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "pHYs", "sBIT", "bKGD",
+    "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "pHYs", "sBIT", "bKGD",
   ]
   private static let rejectedAnimationChunks: Set<String> = ["acTL", "fcTL", "fdAT"]
   private static let rejectedTextChunks: Set<String> = ["tEXt", "iTXt", "zTXt", "eXIf", "tIME"]
@@ -108,8 +109,7 @@ public enum PetPackValidator {
       throw PetPackValidationError.invalidFile("sprites.png")
     }
 
-    let manifestData = try Data(contentsOf: manifestURL)
-    guard manifestData.count <= maxManifestBytes else { throw PetPackValidationError.sizeLimit }
+    let manifestData = try readSafeRegularFile(url: manifestURL, maxBytes: maxManifestBytes)
     var manifest: PetPackManifest
     do {
       manifest = try JSONDecoder().decode(PetPackManifest.self, from: manifestData)
@@ -151,8 +151,7 @@ public enum PetPackValidator {
 
     manifest.states = try normalizedAndValidatedStates(manifest.states, totalCells: totalCells)
 
-    let rawSprites = try Data(contentsOf: spritesURL)
-    guard rawSprites.count <= maxSpritesBytes else { throw PetPackValidationError.sizeLimit }
+    let rawSprites = try readSafeRegularFile(url: spritesURL, maxBytes: maxSpritesBytes)
     let (sanitizedSprites, dims) = try inspectPNG(
       rawSprites, stripAncillaryChunks: stripAncillaryChunks)
     guard
@@ -168,8 +167,7 @@ public enum PetPackValidator {
 
     var sanitizedPreview: Data?
     if let previewURL = fileMap["preview.png"] {
-      let rawPreview = try Data(contentsOf: previewURL)
-      guard rawPreview.count <= maxPreviewBytes else { throw PetPackValidationError.sizeLimit }
+      let rawPreview = try readSafeRegularFile(url: previewURL, maxBytes: maxPreviewBytes)
       let (cleanPreview, previewDims) = try inspectPNG(
         rawPreview, stripAncillaryChunks: stripAncillaryChunks)
       guard previewDims.width > 0, previewDims.height > 0,
@@ -182,8 +180,7 @@ public enum PetPackValidator {
 
     var licenseData: Data?
     if let licenseURL = fileMap["LICENSE"] ?? fileMap["LICENSE.txt"] {
-      let rawLicense = try Data(contentsOf: licenseURL)
-      guard rawLicense.count <= maxManifestBytes else { throw PetPackValidationError.sizeLimit }
+      let rawLicense = try readSafeRegularFile(url: licenseURL, maxBytes: maxManifestBytes)
       licenseData = rawLicense
     }
 
@@ -212,6 +209,7 @@ public enum PetPackValidator {
     var offset = pngSignature.count
     var chunkCount = 0
     var sawIHDR = false
+    var sawIDAT = false
     var sawIEND = false
     var width = 0
     var height = 0
@@ -231,6 +229,12 @@ public enum PetPackValidator {
       chunkCount += 1
       guard chunkCount <= maxPNGChunks else { throw PetPackValidationError.malformedPNG }
 
+      // Verify PNG CRC-32 across chunk type + data bytes.
+      let dataEnd = offset + 8 + length
+      let expectedCRC = readUInt32BE(bytes, at: dataEnd)
+      let computedCRC = pngCRC32(bytes[(offset + 4)..<dataEnd])
+      guard computedCRC == expectedCRC else { throw PetPackValidationError.malformedPNG }
+
       if !sawIHDR {
         guard type == "IHDR", length == 13 else { throw PetPackValidationError.malformedPNG }
         sawIHDR = true
@@ -239,6 +243,14 @@ public enum PetPackValidator {
       } else if type == "IHDR" {
         throw PetPackValidationError.malformedPNG
       }
+
+      // Reject unknown critical chunks (uppercase first byte not in IHDR/PLTE/IDAT/IEND).
+      if let first = type.utf8.first, first >= 0x41 && first <= 0x5A,
+        !knownCriticalChunks.contains(type)
+      {
+        throw PetPackValidationError.malformedPNG
+      }
+      if type == "IDAT" { sawIDAT = true }
 
       if rejectedAnimationChunks.contains(type) {
         throw PetPackValidationError.malformedPNG
@@ -262,7 +274,7 @@ public enum PetPackValidator {
       offset = end
     }
 
-    guard sawIHDR, sawIEND, width > 0, height > 0 else {
+    guard sawIHDR, sawIDAT, sawIEND, width > 0, height > 0 else {
       throw PetPackValidationError.malformedPNG
     }
     return (output, (width, height))
@@ -330,9 +342,61 @@ public enum PetPackValidator {
   }
 
   private static func retainsChunk(_ type: String) -> Bool {
-    guard let first = type.utf8.first else { return false }
-    if first >= 0x41 && first <= 0x5A { return true }
+    if knownCriticalChunks.contains(type) { return true }
     return retainedAncillaryChunks.contains(type)
+  }
+
+  /// Opens a file with `O_NOFOLLOW`, validates regular-file/link/size via `fstat` on the descriptor,
+  /// and reads bytes directly from the descriptor to eliminate path-swap TOCTOU.
+  private static func readSafeRegularFile(url: URL, maxBytes: Int) throws -> Data {
+    let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
+    guard fd >= 0 else {
+      if errno == ELOOP { throw PetPackValidationError.symlink }
+      throw PetPackValidationError.invalidFile(url.lastPathComponent)
+    }
+    defer { close(fd) }
+
+    var st = stat()
+    guard fstat(fd, &st) == 0 else {
+      throw PetPackValidationError.invalidFile(url.lastPathComponent)
+    }
+    guard (st.st_mode & S_IFMT) == S_IFREG else {
+      throw PetPackValidationError.invalidFile(url.lastPathComponent)
+    }
+    guard st.st_nlink == 1 else {
+      throw PetPackValidationError.hardlink
+    }
+    guard st.st_size >= 0, st.st_size <= Int64(maxBytes) else {
+      throw PetPackValidationError.sizeLimit
+    }
+
+    var result = Data()
+    result.reserveCapacity(Int(st.st_size))
+    var buffer = [UInt8](repeating: 0, count: 16_384)
+    while true {
+      let n = read(fd, &buffer, buffer.count)
+      if n < 0 {
+        if errno == EINTR { continue }
+        throw PetPackValidationError.invalidFile(url.lastPathComponent)
+      }
+      if n == 0 { break }
+      result.append(contentsOf: buffer[0..<n])
+      guard result.count <= maxBytes else {
+        throw PetPackValidationError.sizeLimit
+      }
+    }
+    return result
+  }
+
+  private static func pngCRC32(_ slice: ArraySlice<UInt8>) -> UInt32 {
+    var crc: UInt32 = 0xFFFF_FFFF
+    for byte in slice {
+      crc ^= UInt32(byte)
+      for _ in 0..<8 {
+        crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB8_8320 : (crc >> 1)
+      }
+    }
+    return crc ^ 0xFFFF_FFFF
   }
 
   private static func isASCIILetter(_ byte: UInt8) -> Bool {

@@ -79,10 +79,15 @@ public struct PetRadarSnapshot: Codable, Equatable, Sendable {
     return age >= -30 && age <= clampedTTL
   }
 
-  /// Fail-closed file loader: rejects symlinks, hardlinks, wrong UID, oversize files, and invalid schemas.
+  /// Fail-closed descriptor-based file loader (`O_NOFOLLOW` + `fstat` on the open FD):
+  /// rejects symlinks, hardlinks, wrong UID, oversize files, and invalid schemas without path TOCTOU.
   public static func loadValidated(from fileURL: URL, now: Date = Date()) -> PetRadarSnapshot? {
+    let fd = open(fileURL.path, O_RDONLY | O_NOFOLLOW)
+    guard fd >= 0 else { return nil }
+    defer { close(fd) }
+
     var st = stat()
-    guard lstat(fileURL.path, &st) == 0 else { return nil }
+    guard fstat(fd, &st) == 0 else { return nil }
     guard (st.st_mode & S_IFMT) == S_IFREG,
       st.st_nlink == 1,
       st.st_uid == getuid(),
@@ -90,8 +95,18 @@ public struct PetRadarSnapshot: Codable, Equatable, Sendable {
       st.st_size <= Int64(maximumPayloadBytes)
     else { return nil }
 
-    guard let data = try? Data(contentsOf: fileURL), data.count <= maximumPayloadBytes else {
-      return nil
+    var data = Data()
+    data.reserveCapacity(Int(st.st_size))
+    var buffer = [UInt8](repeating: 0, count: 8_192)
+    while true {
+      let n = read(fd, &buffer, buffer.count)
+      if n < 0 {
+        if errno == EINTR { continue }
+        return nil
+      }
+      if n == 0 { break }
+      data.append(contentsOf: buffer[0..<n])
+      guard data.count <= maximumPayloadBytes else { return nil }
     }
     return decodeValidated(data: data, now: now)
   }
@@ -102,7 +117,11 @@ public struct PetRadarSnapshot: Codable, Equatable, Sendable {
       decoded.schemaVersion == supportedSchemaVersion,
       decoded.updatedAtUnix.isFinite,
       decoded.ttlSeconds.isFinite,
-      decoded.agents.count <= 128
+      decoded.agents.count <= 128,
+      (0...999).contains(decoded.totals.working),
+      (0...999).contains(decoded.totals.waitingOnHuman),
+      (0...999).contains(decoded.totals.succeeded),
+      (0...999).contains(decoded.totals.failed)
     else { return nil }
 
     for agent in decoded.agents {

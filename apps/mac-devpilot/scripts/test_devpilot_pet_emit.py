@@ -355,6 +355,17 @@ class EmitterCommandTests(unittest.TestCase):
         self.assertEqual(len(agents), 1)
         self.assertEqual(agents[0]["id"], "b")
 
+    def test_stored_short_ttl_prevents_resurrection(self) -> None:
+        self.emit("--agent", "codex", "--task", "old", "--state", "working", "--ttl", "1")
+        payload = self.payload()
+        payload["updatedAtUnix"] = payload["updatedAtUnix"] - 10.0
+        payload["ttlSeconds"] = 1
+        self.target.write_text(json.dumps(payload), encoding="utf-8")
+        result = self.emit("--agent", "claude", "--task", "fresh", "--state", "working", "--ttl", "120")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        agents = self.payload()["agents"]
+        self.assertEqual([entry["id"] for entry in agents], ["fresh"])
+
 
 # --------------------------------------------------------------------------------------
 # Pet pack tests
