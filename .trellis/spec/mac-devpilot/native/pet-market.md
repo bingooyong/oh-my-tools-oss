@@ -42,7 +42,7 @@ Built-in read-only public sources:
 - **Bounded Market Browsing (`PET-MKT-V3` / `PET-MKT-V4`)**:
   - Filter before 24-item pagination; thumbnail downloads capped at 4 concurrent tasks, deduplicated by URL, LRU-capped at 48 images in memory with `0700`/`0600` disk cache, cancelled on tab/source/search/page change.
 - **Quick Command Workbench (`/pet`)**:
-  - Typing `/pet` or `/pet <query>` in `⌥Space` lists installed pets (hit `↩` to switch & enable immediately) plus a direct shortcut to open the Pet Market tab.
+  - Typing `/pet` or `/pet <query>` in the `⇧⌘Space` workbench lists installed pets (hit `↩` to switch & enable immediately) plus a direct shortcut to open the Pet Market tab.
 
 ## 5. Verification Gates
 

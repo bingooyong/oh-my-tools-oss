@@ -246,7 +246,7 @@ final class MaintenanceApplicationCoordinator {
     quickCommandPanel.isChoosingDirectory = { [weak commandCoordinator] in
       commandCoordinator?.isChoosingFileSearchRoot == true
     }
-    quickCommandPanel.onSearch = { [weak self] query in self?.clipboardPanel.show(query: query) }
+    quickCommandPanel.onSearch = { [weak self] query in self?.showClipboard(query: query) }
     quickCommandPanel.onLiveQueryChange = { [weak commandCoordinator] mode, text, locked in
       commandCoordinator?.updateLiveInput(mode: mode, text: text, clipboardLocked: locked)
     }
@@ -288,8 +288,8 @@ final class MaintenanceApplicationCoordinator {
       self?.toggleQuickCommand()
     }
     commandCoordinator.onToggleFileSearch = { [weak self] in
-      guard let self, self.canShowQuickCommand else { return }
-      self.quickCommandPanel.toggleFileSearch()
+      guard let self, self.canShowPanel else { return }
+      self.quickCommandPanel.toggleFileSearch(returningTo: self.prepareWorkbench())
     }
     commandCoordinator.currentFileSelection = { [weak quickCommandPanel] in
       guard let hud = quickCommandPanel?.hudState,
@@ -316,6 +316,7 @@ final class MaintenanceApplicationCoordinator {
       next.selectedPackID = packID
       next.enabled = true
       stage.setPreferences(next)
+      self?.quickCommandPanel.dismissReturningFocus()
     }
     commandCoordinator.onOpenPetMarket = { [weak self] in
       guard let self else { return }
@@ -323,36 +324,45 @@ final class MaintenanceApplicationCoordinator {
       self.settings.showPet()
     }
     bindCommandHUDState()
-    clipboard.onOpenPanel = { [weak self] in self?.showQuickCommand() }
+    clipboard.onOpenPanel = { [weak self] in
+      guard let self, self.canShowPanel else { return }
+      if !self.clipboardPanel.handleQuickCopyShortcut(self.clipboard.activeShortcut) {
+        self.showClipboard()
+      }
+    }
     clipboardPanel.onOpenSettings = { [weak self] in self?.settings.showClipboard() }
     observeClipboardPresentationPriority()
   }
 
   func showSettings() { settings.showSettings() }
 
-  func showClipboard() {
-    guard smartBreak.snapshot.phase != .breakActive, smartBreak.snapshot.phase != .warning,
-      confirmationArbiter.activeProposal == nil,
-      !settings.hasRecoveryConfirmation
-    else { return }
-    clipboardPanel.show()
+  func showClipboard() { showClipboard(query: nil) }
+
+  private func showClipboard(query: String?) {
+    guard canShowPanel else { return }
+    clipboardPanel.show(query: query, returningTo: quickCommandPanel.closeForPanelSwitch())
   }
 
-  private var canShowQuickCommand: Bool {
+  private var canShowPanel: Bool {
     smartBreak.snapshot.phase != .breakActive && smartBreak.snapshot.phase != .warning
       && confirmationArbiter.activeProposal == nil && !settings.hasRecoveryConfirmation
       && !commandCoordinator.isChoosingFileSearchRoot
   }
 
+  private func prepareWorkbench() -> PanelFocusTarget? {
+    quickCommandPanel.hudState.clipboardShortcutIndex = clipboard.activeShortcut?.quickCopyIndex
+    return clipboardPanel.closeForPanelSwitch()
+  }
+
   func showQuickCommand() {
-    guard canShowQuickCommand else { return }
-    quickCommandPanel.show()
+    guard canShowPanel else { return }
+    quickCommandPanel.show(returningTo: prepareWorkbench())
   }
 
   func toggleQuickCommand() {
     guard !commandCoordinator.isChoosingFileSearchRoot else { return }
     if quickCommandPanel.isPanelVisible {
-      quickCommandPanel.close()
+      quickCommandPanel.dismissReturningFocus()
     } else {
       showQuickCommand()
     }
@@ -416,8 +426,7 @@ final class MaintenanceApplicationCoordinator {
   func runStartupActions() {
     guard startupTask == nil else { return }
     smartBreak.start()
-    clipboard.start()
-    commandCoordinator.start()
+    startPanelControllers(clipboard: clipboard, commands: commandCoordinator)
     pet.start()
     startupTask = Task { await catalog.startup() }
     watcherTask = Task { await catalog.watchConfiguration() }

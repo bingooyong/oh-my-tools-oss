@@ -14,7 +14,7 @@ struct ClipboardSettings: Codable, Equatable {
     captureImages: Bool = true,
     storageMode: ClipboardStorageMode = .session,
     retention: ClipboardRetention = .week,
-    shortcut: ClipboardHotKey? = nil,
+    shortcut: ClipboardHotKey? = ClipboardHotKey.defaultClipboard,
     userExcludedBundleIDs: Set<String> = []
   ) {
     self.captureEnabled = captureEnabled
@@ -65,9 +65,10 @@ struct ClipboardSettings: Codable, Equatable {
 
   func load() -> (settings: ClipboardSettings, needsReset: Bool) {
     guard defaults.object(forKey: Self.key) != nil else { return (ClipboardSettings(), false) }
+    let recovery = (ClipboardSettings(shortcut: nil), true)
     guard let bytes = defaults.data(forKey: Self.key), bytes.count <= 64 * 1024,
       let payload = try? JSONDecoder().decode(Payload.self, from: bytes), payload.version == 1
-    else { return (ClipboardSettings(), true) }
+    else { return recovery }
 
     let settings = payload.settings
     guard
@@ -75,7 +76,7 @@ struct ClipboardSettings: Codable, Equatable {
         == ClipboardSettings.normalizedExclusions(
           settings.userExcludedBundleIDs),
       settings.shortcut?.isValid != false
-    else { return (ClipboardSettings(), true) }
+    else { return recovery }
     return (settings, false)
   }
 

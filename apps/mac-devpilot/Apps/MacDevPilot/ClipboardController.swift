@@ -236,7 +236,9 @@ struct ClipboardOperationStatus: Equatable {
   func resetPreferences() {
     guard preferencesNeedReset else { return }
     preferences.reset()
+    settings = ClipboardSettings()
     preferencesNeedReset = false
+    if running { updateHotKey(settings.shortcut) }
     reconcileCapture()
   }
 

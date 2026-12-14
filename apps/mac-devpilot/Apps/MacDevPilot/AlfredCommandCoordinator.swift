@@ -6,6 +6,18 @@ import DevPilotCore
 import Foundation
 import SwiftUI
 
+/// Give existing custom bindings priority over the new clipboard default on upgrade.
+@MainActor
+func startPanelControllers(clipboard: ClipboardController, commands: AlfredCommandCoordinator) {
+  if clipboard.settings.shortcut == .defaultClipboard {
+    commands.start()
+    clipboard.start()
+  } else {
+    clipboard.start()
+    commands.start()
+  }
+}
+
 /// Production owner for Alfred-style File Search, Built-in Micro-Tools, 3-Tier Translation,
 /// Deterministic Workflows, and OpenAI-Compatible `@bot` Gateway.
 @MainActor
@@ -49,7 +61,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   @Published var hasStoredYoudaoKeys: Bool = false
   let gatewayCredentialsCleared = PassthroughSubject<Void, Never>()
 
-  // MARK: - Published Quick Command Workbench Hotkey State (Default: ⌥Space)
+  // MARK: - Quick Command Workbench Hotkey State
   @Published private(set) var hotKeySettings: QuickCommandHotKeySettings
   @Published private(set) var isHotKeyRegistered: Bool = false
   @Published private(set) var hotKeyErrorMessage: String?
@@ -67,6 +79,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   private let hotKeyController: (any SmartBreakHotKeyControlling)?
   let fileSearchHotKeyStore: QuickCommandHotKeyPreferencesStore
   private let fileSearchHotKeyController: (any SmartBreakHotKeyControlling)?
+  private var registerFileSearchFirst = false
   private let workflowRuntime = WorkflowRuntime()
   @Published private(set) var runningWorkflowID: UUID?
   private var workflowTask: Task<Void, Never>?
@@ -124,8 +137,9 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   func start() {
     guard !isTerminated else { return }
-    syncQuickCommandHotKey()
-    syncFileSearchHotKey()
+    // A custom file shortcut can predate the new workbench default.
+    registerFileSearchFirst = hotKeySettings.shortcut == .defaultQuickCommand
+    syncPanelHotKeys()
     if commandFlags.fileSearchEnabled { restoreSavedRoots() }
   }
 
@@ -202,15 +216,13 @@ final class AlfredCommandCoordinator: ObservableObject {
   func setHotKeyRecording(_ recording: Bool) {
     guard !isTerminated, isRecordingHotKey != recording else { return }
     isRecordingHotKey = recording
-    syncQuickCommandHotKey()
-    syncFileSearchHotKey()
+    syncPanelHotKeys()
   }
 
   func setFileSearchHotKeyRecording(_ recording: Bool) {
     guard !isTerminated, isFileSearchHotKeyRecording != recording else { return }
     isFileSearchHotKeyRecording = recording
-    syncQuickCommandHotKey()
-    syncFileSearchHotKey()
+    syncPanelHotKeys()
   }
 
   func saveHotKeySettings(_ updated: QuickCommandHotKeySettings) {
@@ -261,6 +273,20 @@ final class AlfredCommandCoordinator: ObservableObject {
     fileSearchHotKeyStore.resetCorruptStorage()
     fileSearchHotKeySettings = fileSearchHotKeyStore.values
     syncFileSearchHotKey()
+  }
+
+  private func syncPanelHotKeys() {
+    // Recording suspends both keys. Give the current owner first chance to reclaim a collision.
+    if isHotKeyRegistered != isFileSearchHotKeyRegistered {
+      registerFileSearchFirst = isFileSearchHotKeyRegistered
+    }
+    if registerFileSearchFirst {
+      syncFileSearchHotKey()
+      syncQuickCommandHotKey()
+    } else {
+      syncQuickCommandHotKey()
+      syncFileSearchHotKey()
+    }
   }
 
   func syncQuickCommandHotKey() {
@@ -523,9 +549,8 @@ final class AlfredCommandCoordinator: ObservableObject {
     }
     if item.id.hasPrefix("pet.select.") {
       let packID = String(item.id.dropFirst("pet.select.".count))
-      onSelectPetPack?(packID)
       statusBanner = "已切换桌宠：\(item.title)"
-      onDismissPanel?()
+      onSelectPetPack?(packID)
       return nil
     }
     if item.id == "fs.chooseRoot" {

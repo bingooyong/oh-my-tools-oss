@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "MacDevPilot native pre-development and quality gates"}
+{"file": ".trellis/spec/mac-devpilot/native/alfred-assistant.md", "reason": "Existing Alfred routing and hotkey contracts"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard.md", "reason": "Clipboard shortcut and focus behavior contract"}
+{"file": ".trellis/tasks/archive/2026-12/12-13-file-search-live-shortcut/design.md", "reason": "Existing shortcut implementation boundary"}

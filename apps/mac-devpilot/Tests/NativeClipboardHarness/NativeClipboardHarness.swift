@@ -218,6 +218,10 @@ private struct AssertionFailure: Error {
 
     board.replace(with: Data("preexisting".utf8))
     controller.start()
+    try check(
+      controller.hotKeyStatus == .registered && controller.activeShortcut?.displayName == "⌘1"
+        && hotKey.shortcut == controller.settings.shortcut && hotKey.shortcut?.quickCopyIndex == 0,
+      "fresh settings register Command-1 for clipboard history independently of capture")
     await controller.pollNow()
     try check(
       board.versionReads == 0 && board.metadataReads == 0 && board.textReads == 0,
@@ -445,6 +449,17 @@ private struct AssertionFailure: Error {
     try check(
       ClipboardHotKey(keyCode: 8, modifiers: .command) == nil,
       "the common Command-C combination is reserved")
+    let preferences = ClipboardPreferences(defaults: defaults)
+    try check(
+      preferences.load().settings.shortcut == priorKey,
+      "custom clipboard shortcut survives reload and a conflicting edit")
+    hotKey.nextFailure = nil
+    controller.setHotKey(nil)
+    hotKey.press()
+    try check(
+      !preferences.load().needsReset && preferences.load().settings.shortcut == nil
+        && hotKey.shortcut == nil && controller.hotKeyStatus == .disabled && opened == 2,
+      "removing the shortcut survives reload without reapplying the fresh default")
     controller.shutdown()
     let stoppedReads = board.versionReads
     await controller.pollNow()
@@ -463,12 +478,16 @@ private struct AssertionFailure: Error {
     try check(
       rejected.preferencesNeedReset && rejected.captureStatus == .settingsUnavailable
         && defaults.data(forKey: ClipboardPreferences.key) == damaged
-        && !rejected.settings.captureEnabled,
+        && !rejected.settings.captureEnabled && rejected.hotKeyStatus == .disabled
+        && hotKey.shortcut == nil,
       "a damaged payload remains intact and capture stays unavailable")
     rejected.resetPreferences()
     try check(
-      defaults.object(forKey: ClipboardPreferences.key) == nil,
-      "explicit reset removes only the clipboard preferences key")
+      defaults.object(forKey: ClipboardPreferences.key) == nil
+        && rejected.activeShortcut?.displayName == "⌘1"
+        && hotKey.shortcut == rejected.activeShortcut
+        && !rejected.settings.captureEnabled,
+      "explicit reset restores the default shortcut immediately and leaves capture off")
     try check(
       !FileManager.default.fileExists(atPath: clipboardDirectory.path),
       "operation fixture never persisted history")

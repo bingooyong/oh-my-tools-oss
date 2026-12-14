@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Verify actual Carbon clipboard shortcut ownership with fixture-only keys.
+"""Verify standalone clipboard and shared Carbon registrations with fixture-only keys.
 
-Uses a temporary app identity without windows, Core, production preferences, or
+Uses a temporary app identity without windows, production preferences, or
 pasteboard access. Callback checks deliver synthetic Carbon events directly to
 the app event target and do not claim a physical global key press.
 """
@@ -24,8 +24,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path)
     args = parser.parse_args()
+    core = root / "Packages/DevPilotCore"
+    products = core / ".build/out/Products/Debug"
+    headers = core / ".build/checkouts/Yams/Sources/CYaml/include"
     sources = [
         root / "Apps/MacDevPilot/ClipboardHotKey.swift",
+        root / "Apps/MacDevPilot/GlobalHotKeyRegistry.swift",
+        root / "Apps/MacDevPilot/SmartBreakDetectors.swift",
         root / "Tests/NativeClipboardHotKeyHarness/NativeClipboardHotKeyHarness.swift",
     ]
     started = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -36,6 +41,8 @@ def main():
         (args.output_dir / "clipboard-hotkey-result.json").write_text(
             json.dumps({"result": "RUNNING", "startedAtUTC": started}) + "\n"
         )
+    if not (products / "libDevPilotCore.a").is_file():
+        parser.error("Run DevPilotCore swift test before this native harness.")
     with tempfile.TemporaryDirectory(prefix="devpilot-carbon-") as temporary:
         app = Path(temporary) / "ClipboardHotKeyHarness.app"
         executable = app / "Contents/MacOS/ClipboardHotKeyHarness"
@@ -61,6 +68,16 @@ def main():
             "-parse-as-library",
             "-target",
             platform.machine() + "-apple-macos14.0",
+            "-I",
+            str(products),
+            "-L",
+            str(products),
+            "-lDevPilotCore",
+            "-lsqlite3",
+            "-I",
+            str(headers),
+            "-Xcc",
+            "-fmodule-map-file=" + str(headers / "module.modulemap"),
             *map(str, sources),
             "-o",
             str(executable),

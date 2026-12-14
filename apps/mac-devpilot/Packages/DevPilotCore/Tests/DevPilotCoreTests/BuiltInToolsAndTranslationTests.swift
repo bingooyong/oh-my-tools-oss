@@ -6,6 +6,11 @@ import Testing
 
 @Suite("Built-in tools, translation, and command preferences")
 struct BuiltInToolsAndTranslationTests {
+  private struct LegacyQuickCommandEnvelope: Codable {
+    let schemaVersion: Int
+    let settings: QuickCommandHotKeySettings
+  }
+
   private struct MockYoudaoTransport: YoudaoHTTPTransport {
     let handler: @Sendable (URL, Data, TimeInterval) async throws -> (Data, Int)
     func postForm(url: URL, formBody: Data, timeout: TimeInterval) async throws -> (Data, Int) {
@@ -320,7 +325,7 @@ struct BuiltInToolsAndTranslationTests {
     #expect(!store.requiresRecovery)
     #expect(store.values.enabled)
     #expect(store.values.shortcut == .defaultQuickCommand)
-    #expect(store.values.shortcut.displayTitle == "⌥Space")
+    #expect(store.values.shortcut.displayTitle == "⇧⌘Space")
     try store.values.shortcut.validate()
 
     // Save custom Ctrl+Space shortcut and round-trip
@@ -364,4 +369,120 @@ struct BuiltInToolsAndTranslationTests {
         == fileSearchCustom)
     #expect(defaults.data(forKey: QuickCommandHotKeyPreferencesStore.storageKey) == nil)
   }
+
+  @Test(arguments: [true, false])
+  @MainActor func legacyWorkbenchDefaultMigratesOncePreservingEnabledState(enabled: Bool) throws {
+    let suite = "devpilot.quickcommand.migration.tests.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let legacyShortcut = SmartBreakShortcut(
+      keyCode: 49, command: false, shift: false, option: true, control: false)
+    let legacyData = try JSONEncoder().encode(
+      LegacyQuickCommandEnvelope(
+        schemaVersion: 1,
+        settings: QuickCommandHotKeySettings(enabled: enabled, shortcut: legacyShortcut)))
+    defaults.set(legacyData, forKey: QuickCommandHotKeyPreferencesStore.storageKey)
+
+    let migrated = QuickCommandHotKeyPreferencesStore(preferences: defaults)
+    #expect(!migrated.requiresRecovery)
+    #expect(migrated.values.enabled == enabled)
+    #expect(migrated.values.shortcut == .defaultQuickCommand)
+    let migratedData = try #require(
+      defaults.data(forKey: QuickCommandHotKeyPreferencesStore.storageKey))
+    let envelope = try JSONDecoder().decode(LegacyQuickCommandEnvelope.self, from: migratedData)
+    #expect(envelope.schemaVersion == 1)
+    #expect(envelope.settings == migrated.values)
+    let fields = try #require(JSONSerialization.jsonObject(with: migratedData) as? [String: Any])
+    #expect(fields["legacyDefaultMigrationCompleted"] as? Bool == true)
+    migrated.reload()
+    #expect(defaults.data(forKey: QuickCommandHotKeyPreferencesStore.storageKey) == migratedData)
+
+    // A deliberate later choice of the legacy combination survives subsequent launches.
+    var deliberateLegacy = migrated.values
+    deliberateLegacy.shortcut = legacyShortcut
+    try migrated.save(deliberateLegacy)
+    let savedData = defaults.data(forKey: QuickCommandHotKeyPreferencesStore.storageKey)
+    let reloaded = QuickCommandHotKeyPreferencesStore(preferences: defaults)
+    #expect(reloaded.values == deliberateLegacy)
+    #expect(defaults.data(forKey: QuickCommandHotKeyPreferencesStore.storageKey) == savedData)
+  }
+
+  @Test @MainActor func legacyCustomWorkbenchAndFileShortcutBytesRemainUnchanged() throws {
+    let suite = "devpilot.quickcommand.preserved.tests.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let customShortcut = SmartBreakShortcut(
+      keyCode: 49, command: false, shift: false, option: false, control: true)
+    let customData = try JSONEncoder().encode(
+      LegacyQuickCommandEnvelope(
+        schemaVersion: 1,
+        settings: QuickCommandHotKeySettings(enabled: false, shortcut: customShortcut)))
+    let fileSettings = QuickCommandHotKeySettings(
+      enabled: false,
+      shortcut: SmartBreakShortcut(
+        keyCode: 49, command: false, shift: false, option: true, control: false))
+    let fileData = try JSONEncoder().encode(
+      LegacyQuickCommandEnvelope(schemaVersion: 1, settings: fileSettings))
+    defaults.set(customData, forKey: QuickCommandHotKeyPreferencesStore.storageKey)
+    defaults.set(fileData, forKey: QuickCommandHotKeyPreferencesStore.fileSearchStorageKey)
+
+    let workbench = QuickCommandHotKeyPreferencesStore(preferences: defaults)
+    #expect(!workbench.requiresRecovery)
+    #expect(!workbench.values.enabled)
+    #expect(workbench.values.shortcut == customShortcut)
+    #expect(defaults.data(forKey: QuickCommandHotKeyPreferencesStore.storageKey) == customData)
+    let fileSearch = QuickCommandHotKeyPreferencesStore.fileSearch(preferences: defaults)
+    #expect(!fileSearch.requiresRecovery)
+    #expect(fileSearch.values == fileSettings)
+    #expect(
+      defaults.data(forKey: QuickCommandHotKeyPreferencesStore.fileSearchStorageKey) == fileData)
+
+    // A new installation can deliberately select ⌥Space before any migration ran.
+    defaults.removeObject(forKey: QuickCommandHotKeyPreferencesStore.storageKey)
+    let fresh = QuickCommandHotKeyPreferencesStore(preferences: defaults)
+    var deliberateLegacy = fresh.values
+    deliberateLegacy.shortcut = fileSettings.shortcut
+    try fresh.save(deliberateLegacy)
+    #expect(QuickCommandHotKeyPreferencesStore(preferences: defaults).values == deliberateLegacy)
+  }
+
+  @Test @MainActor func malformedWorkbenchEnvelopesRemainUntouchedAndDisabled() throws {
+    let suite = "devpilot.quickcommand.recovery.tests.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let shortcut: [String: Any] = [
+      "keyCode": 49, "command": false, "shift": false, "option": true, "control": false,
+    ]
+    let settings: [String: Any] = ["enabled": true, "shortcut": shortcut]
+    let invalidEnvelopes: [[String: Any]] = [
+      ["schemaVersion": 2, "settings": settings],
+      ["schemaVersion": 1, "settings": settings, "legacyDefaultMigrationCompleted": NSNull()],
+      ["schemaVersion": 1, "settings": settings, "legacyDefaultMigrationCompleted": "true"],
+      ["schemaVersion": 1, "settings": ["enabled": true, "shortcut": NSNull()]],
+    ]
+    var invalidObjects: [Any] = try invalidEnvelopes.map {
+      try JSONSerialization.data(withJSONObject: $0)
+    }
+    invalidObjects.append(
+      Data(repeating: 0x20, count: QuickCommandHotKeyPreferencesStore.maxStoredBytes + 1))
+    invalidObjects.append("invalid-non-data")
+    for original in invalidObjects {
+      defaults.set(original, forKey: QuickCommandHotKeyPreferencesStore.storageKey)
+      let broken = QuickCommandHotKeyPreferencesStore(preferences: defaults)
+      #expect(broken.requiresRecovery)
+      #expect(!broken.values.enabled)
+      if let originalData = original as? Data {
+        #expect(
+          defaults.data(forKey: QuickCommandHotKeyPreferencesStore.storageKey) == originalData)
+      } else {
+        #expect(
+          defaults.string(forKey: QuickCommandHotKeyPreferencesStore.storageKey) == original
+            as? String)
+      }
+      #expect(throws: SmartBreakSettingsError.recoveryRequired) {
+        try broken.save(QuickCommandHotKeySettings())
+      }
+    }
+  }
+
 }

@@ -5,6 +5,38 @@ import DevPilotCore
 import ImageIO
 import SwiftUI
 
+/// Keep the original paste destination through a switch between the two panels.
+@MainActor
+struct PanelFocusTarget {
+  private weak var window: NSWindow?
+  private let application: NSRunningApplication?
+
+  init() {
+    let front = NSWorkspace.shared.frontmostApplication
+    if front?.processIdentifier == NSRunningApplication.current.processIdentifier {
+      window = NSApp.keyWindow
+      application = nil
+    } else {
+      application = front
+    }
+  }
+
+  func restore() {
+    if let window, window.isVisible {
+      window.makeKey()
+    } else if let application, !application.isTerminated {
+      NSApp.yieldActivation(to: application)
+      _ = application.activate(from: .current, options: [])
+    }
+  }
+
+  static func canRestore(from panel: NSWindow) -> Bool {
+    panel.isKeyWindow && NSApp.isActive
+      && NSWorkspace.shared.frontmostApplication?.processIdentifier
+        == NSRunningApplication.current.processIdentifier
+  }
+}
+
 @MainActor
 final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
   var onOpenSettings: @MainActor () -> Void = {}
@@ -14,8 +46,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
   private let imageCache = ClipboardImageCache(previewLimit: 16, thumbnailLimit: 120)
   private let appCache = ClipboardAppMetadataCache()
   private weak var searchField: NSTextField?
-  private weak var previousWindow: NSWindow?
-  private var previousApplication: NSRunningApplication?
+  private var previousFocus: PanelFocusTarget?
 
   init(model: ClipboardController) {
     self.model = model
@@ -24,16 +55,16 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
 
   required init?(coder: NSCoder) { nil }
 
-  func show() {
-    present(query: nil)
+  // An exclusive Carbon registration consumes the matching local ⌘1…9 event.
+  func handleQuickCopyShortcut(_ shortcut: ClipboardHotKey?) -> Bool {
+    guard window?.isKeyWindow == true, let index = shortcut?.quickCopyIndex else { return false }
+    if !hasMarkedText { quickCopy(at: index) }
+    return true
   }
 
-  func show(query: String) {
-    present(query: query)
-  }
-
-  private func present(query: String?) {
+  func show(query: String? = nil, returningTo target: PanelFocusTarget? = nil) {
     if let window, window.isVisible {
+      if !window.isKeyWindow { previousFocus = target ?? PanelFocusTarget() }
       guard let query else {
         orderFront(window)
         return
@@ -47,12 +78,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
     }
 
     close()
-    let foreground = NSWorkspace.shared.frontmostApplication
-    if foreground?.processIdentifier == NSRunningApplication.current.processIdentifier {
-      previousWindow = NSApp.keyWindow
-    } else {
-      previousApplication = foreground
-    }
+    previousFocus = target ?? PanelFocusTarget()
     selection.reset(selecting: model.entries.first?.id)
     if let query {
       selection.query = query
@@ -79,6 +105,13 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
       }
       self.selectFirstResult()
     }
+  }
+
+  func closeForPanelSwitch() -> PanelFocusTarget? {
+    guard let panel = window else { return nil }
+    let target = PanelFocusTarget.canRestore(from: panel) ? previousFocus : nil
+    close()
+    return target
   }
 
   override func close() { dismiss(restoringFocus: false) }
@@ -163,26 +196,13 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
       imageCache.clearPreviews()
       return
     }
-    let shouldRestore =
-      restoringFocus && panel.isKeyWindow && NSApp.isActive
-      && NSWorkspace.shared.frontmostApplication?.processIdentifier
-        == NSRunningApplication.current.processIdentifier
-    let targetWindow = previousWindow
-    let targetApplication = previousApplication
-    previousWindow = nil
-    previousApplication = nil
+    let target = restoringFocus && PanelFocusTarget.canRestore(from: panel) ? previousFocus : nil
+    previousFocus = nil
 
     // Hide the panel and hand activation back immediately before tearing down views or caches.
     panel.delegate = nil
     panel.orderOut(nil)
-    if shouldRestore {
-      if let targetWindow, targetWindow.isVisible {
-        targetWindow.makeKey()
-      } else if let targetApplication, !targetApplication.isTerminated {
-        NSApp.yieldActivation(to: targetApplication)
-        _ = targetApplication.activate(from: .current, options: [])
-      }
-    }
+    target?.restore()
 
     window = nil
     searchField = nil
@@ -204,11 +224,22 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
 
   private func selectFirstResult() { selection.id = results.first?.id }
 
+  private var hasMarkedText: Bool {
+    (searchField?.currentEditor() as? NSTextView)?.hasMarkedText() == true
+  }
+
+  private func quickCopy(at index: Int) {
+    let entries = results
+    guard entries.indices.contains(index) else { return }
+    selection.id = entries[index].id
+    copySelected()
+  }
+
   private func handleKey(_ event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
     let editor = searchField?.currentEditor() as? NSTextView
     // Let the active input method consume its candidate navigation and commit keys.
-    guard editor?.hasMarkedText() != true else { return false }
+    guard !hasMarkedText else { return false }
 
     if modifiers.isEmpty, event.keyCode == kVK_Escape {
       dismiss(restoringFocus: true)
@@ -220,11 +251,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
       return true
     }
     if modifiers == .command, let index = Self.quickCopyIndex(for: event) {
-      let entries = results
-      if index < entries.count {
-        selection.id = entries[index].id
-        if !event.isARepeat { copySelected() }
-      }
+      if !event.isARepeat { quickCopy(at: index) }
       return true
     }
     guard modifiers.isEmpty else { return false }
