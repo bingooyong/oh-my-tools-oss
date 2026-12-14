@@ -40,6 +40,8 @@ Applies to `QuickCommandPanel.swift`, `FileSearchMonitor.swift`, `AlfredCommandC
    - **L2 Youdao Zhiyun v3**: Opt-in only; HTTPS `https://openapi.youdao.com/api`, SHA-256 v3 signature with official truncated input, in-memory `AppKey`/`AppSecret`, POST form body only (zero credentials in URL query), `ClipboardSecretScanner` blocks sensitive input, ephemeral no-redirect transport.
 4. **Deterministic Workflows (`WorkflowManifest.swift`, `WorkflowRuntime.swift`)**:
    - Strict schema validation, acyclic DAG, max 32 nodes / 64 edges / 256 KiB manifest, explicit digest+permission approval via `WorkflowRuntime.approve(...)` before execution, metadata-only ring history (`<= 20` runs, cleared on quit), cancel pending work on shutdown. Require explicit node approval for each enabled preset. Empty input prompts for text and never samples the clipboard.
+   - Settings → Workflows imports Alfred ZIP archives as editable drafts through `AlfredWorkflowArchive` and stores saved graphs in the versioned `WorkflowDocumentStore`. Read only the bounded root `info.plist`; retain archive and graph metadata without extracting or invoking bundled payloads. Script Filters have a keyword node and a replaceable implementation node. Keep unsupported branches visible and prevent them from running. Clipboard actions become explicit copy controls. Notifications remain visible and inert.
+   - Run the longest complete keyword across built-ins and enabled custom flows. A blocked longer match cannot fall through. Consume one separator without trimming the argument. A required space separator must be a literal space. Edits to executable behavior and upstream revisions revoke a session grant. Layout and display edits preserve it. Native password and UUID generators use ephemeral candidates. Password output uses concealed transient pasteboard data and bypasses run history, notifications and gateway.
 5. **Quick Command HUD Layout Invariant**:
    - `QuickCommandPanel` uses `.fullSizeContentView` with an embedded `NSScrollView` for the top `NSTextView`; `scroll.automaticallyAdjustsContentInsets = false` and `scroll.contentInsets = NSEdgeInsetsZero` are mandatory so macOS does not push single-line typed text down 28pt under the transparent titlebar.
 
@@ -47,6 +49,7 @@ Applies to `QuickCommandPanel.swift`, `FileSearchMonitor.swift`, `AlfredCommandC
 
 - `DevPilotCore`: `FileSearchTests`, `WorkflowGatewayTests`, `WorkflowContractsTests`, `BuiltInToolsAndTranslationTests`, `ClipboardSecretScannerTests` (`EXP-03` recall `1.0000`, FP `0.0000`, `< 100ms`, `CR-L2-006/007`).
 - Native harnesses: `verify-alfred-assistant.py` (synthetic roots, session lifecycle, tool output, workflow authorization and settings), plus regression checks `verify-settings-window.py` (800pt width invariant), `verify-smart-break.py`, `verify-pet-companion.py`, `verify-ports-ui.py`.
+- Alfred imports: run `AlfredWorkflowArchiveTests` and `WorkflowDocumentTests` with `DEVPILOT_ALFRED_FIXTURE_DIR` set to the directory containing the pinned packages. Pass the original Base64, UUID, and Password Generator archives in that order to `verify-alfred-assistant.py --alfred-packages` for Settings import and workbench regression checks.
 
 ## 5. Live file search validation and recovery
 

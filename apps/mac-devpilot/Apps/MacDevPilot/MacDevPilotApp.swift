@@ -263,7 +263,7 @@ final class MaintenanceApplicationCoordinator {
       commandCoordinator?.cancelActiveStream()
     }
     quickCommandPanel.hudState.onCopyStream = { [weak commandCoordinator] output in
-      commandCoordinator?.copyToPasteboard(output, secretTransient: false)
+      commandCoordinator?.copyStreamResult(output)
     }
     quickCommandPanel.hudState.onClearStream = { [weak commandCoordinator] in
       commandCoordinator?.clearStreamDrawer()

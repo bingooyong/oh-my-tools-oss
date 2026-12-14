@@ -169,7 +169,8 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       fileSearchStore: fs, gatewayStore: GatewayPreferencesStore(preferences: defaults),
       hotKeyStore: QuickCommandHotKeyPreferencesStore(preferences: defaults),
       hotKeyController: workbenchKey, fileSearchHotKeyStore: fileStore,
-      fileSearchHotKeyController: fileKey)
+      fileSearchHotKeyController: fileKey,
+      workflowDocumentStore: WorkflowDocumentStore(defaults: defaults))
     let clipboard = ClipboardController(
       directory: output.appendingPathComponent("unused-clipboard"), defaults: defaults,
       hotKey: HarnessClipboardKey([workbenchKey, fileKey]), automaticMonitoring: false)
@@ -223,6 +224,9 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     let fsStore = FileSearchPreferencesStore(preferences: defaults)
     let gwStore = GatewayPreferencesStore(preferences: defaults)
     let hkStore = QuickCommandHotKeyPreferencesStore(preferences: defaults)
+    let workflowStore = WorkflowDocumentStore(defaults: defaults)
+    let board = NSPasteboard(name: .init(suite))
+    defer { board.releaseGlobally() }
     let fileKey = HarnessHotKey()
     let workbenchKey = HarnessHotKey()
     fileKey.conflictsWith = workbenchKey
@@ -230,7 +234,8 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     let coordinator = AlfredCommandCoordinator(
       fileSearchStore: fsStore, gatewayStore: gwStore, hotKeyStore: hkStore,
       hotKeyController: workbenchKey, fileSearchHotKeyStore: .fileSearch(preferences: defaults),
-      fileSearchHotKeyController: fileKey)
+      fileSearchHotKeyController: fileKey, workflowDocumentStore: workflowStore,
+      commandPasteboard: { board })
     let panel = QuickCommandPanelController()
     coordinator.$commandFlags.sink { panel.updateFeatureFlags($0) }.store(in: &cancellables)
     panel.onClose = { coordinator.closePanel() }
@@ -239,6 +244,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
     coordinator.onToggleFileSearch = { panel.toggleFileSearch() }
     panel.hudState.onClearStream = { coordinator.clearStreamDrawer() }
+    panel.hudState.onCopyStream = { coordinator.copyStreamResult($0) }
     coordinator.start()
     try check(!fileKey.isRegistered && workbenchKey.isRegistered, "disabled search owns no hotkey")
     try check(
@@ -505,6 +511,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     try check(
       coordinator.runningWorkflowID == nil && coordinator.approvedWorkflowIDs.isEmpty,
       "revoked workflows stay disabled")
+    try await verifyImportedWorkflows(coordinator, panel: panel, store: workflowStore, board: board)
 
     var draft = StoredGatewaySettings(
       baseURL: "https://first.example.invalid", modelID: "demo", trustClass: .publicCloud)
@@ -568,12 +575,23 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     try check(panel.window == nil, "QuickCommandPanel closes synchronously cleanly")
 
     // 6. Render Settings with all 3 new panes (left sidebar navigation rail, 920x680)
+    let fixturePaths = Array(CommandLine.arguments.dropFirst(2))
+    var filePickerCalls = 0
     let settings = SettingsWindowController(
       preferences: MaintenancePreferencesStore(preferences: defaults),
       login: LoginItemModel(controller: HarnessLogin()),
       portsPreferences: PortsPreferencesStore(preferences: defaults),
       fileSearchSettingsBuilder: { AnyView(FileSearchSettingsView(coordinator: coordinator)) },
-      workflowSettingsBuilder: { AnyView(WorkflowSettingsView(coordinator: coordinator)) },
+      workflowSettingsBuilder: {
+        AnyView(
+          WorkflowSettingsView(
+            coordinator: coordinator,
+            importURLProvider: {
+              guard fixturePaths.indices.contains(filePickerCalls) else { return nil }
+              defer { filePickerCalls += 1 }
+              return URL(fileURLWithPath: fixturePaths[filePickerCalls])
+            }))
+      },
       gatewaySettingsBuilder: { AnyView(GatewaySettingsView(coordinator: coordinator)) })
 
     settings.showPane(.fileSearch)
@@ -586,7 +604,18 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
     settings.showPane(.workflow)
     try await Task.sleep(for: .milliseconds(120))
-    if let w = settings.window { try capture(w, name: "settings-workflow.png") }
+    if let w = settings.window {
+      try capture(w, name: "settings-workflow.png")
+      for (index, label) in ["base64", "uuid", "password"].enumerated() where !fixturePaths.isEmpty
+      {
+        try clickWorkflowImport(in: w)
+        try await waitFor("Settings Import button accepts the \(label) package") {
+          filePickerCalls == index + 1
+        }
+        try await Task.sleep(for: .milliseconds(120))
+        try capture(w, name: "workflow-editor-\(label).png")
+      }
+    }
 
     settings.showPane(.gateway)
     try await Task.sleep(for: .milliseconds(120))
@@ -597,6 +626,237 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     settings.window?.close()
     coordinator.shutdown()
     try check(!fileKey.isRegistered && !workbenchKey.isRegistered, "shutdown releases both hotkeys")
+  }
+
+  private func clickWorkflowImport(in window: NSWindow) throws {
+    let view = try require(window.contentView, "workflow settings content view")
+    let point = view.convert(
+      NSPoint(x: 366, y: view.isFlipped ? 310 : view.bounds.height - 310), to: nil)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      let event = try require(
+        NSEvent.mouseEvent(
+          with: type, location: point, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0),
+        "workflow settings click event")
+      window.sendEvent(event)
+    }
+  }
+
+  private func verifyImportedWorkflows(
+    _ coordinator: AlfredCommandCoordinator, panel: QuickCommandPanelController,
+    store: WorkflowDocumentStore, board: NSPasteboard
+  ) async throws {
+    let packagePaths = Array(CommandLine.arguments.dropFirst(2))
+    guard !packagePaths.isEmpty else { return }
+    try check(packagePaths.count == 3, "three upstream Alfred archives supplied")
+    var base64 = try coordinator.importWorkflowDocument(from: URL(fileURLWithPath: packagePaths[0]))
+    var uuid = try coordinator.importWorkflowDocument(from: URL(fileURLWithPath: packagePaths[1]))
+    var password = try coordinator.importWorkflowDocument(
+      from: URL(fileURLWithPath: packagePaths[2]))
+    try check(
+      coordinator.workflowDocuments.isEmpty
+        && [base64, uuid, password].allSatisfy { document in
+          !document.isEnabled && document.compiledEntries().allSatisfy { !$0.isRunnable }
+        },
+      "all three packages import as inert review drafts before replacement")
+
+    let editor = WorkflowEditorStore()
+    let initialPreview = editor.handleImported(base64, existingSaved: [])
+    let samePackage = try coordinator.importWorkflowDocument(
+      from: URL(fileURLWithPath: packagePaths[0]))
+    let repeatPreview = editor.handleImported(samePackage, existingSaved: [])
+    try check(
+      initialPreview == .insertedNew(base64.id)
+        && repeatPreview == .selectedExistingPreview(base64.id)
+        && editor.allDrafts.count == 1,
+      "reimport selects the existing preview before save")
+    editor.mutateSelectedDraft { $0.name = "Edited Base64 draft" }
+    var changedPackage = samePackage
+    changedPackage.sourceDigest = String(repeating: "2", count: 64)
+    let conflict = editor.handleImported(changedPackage, existingSaved: [])
+    try check(
+      conflict == .requiresConflictResolution(base64.id)
+        && editor.selectedDraft?.name == "Edited Base64 draft",
+      "an upstream update preserves dirty changes until the user resolves the conflict")
+    editor.resolveImportConflictKeepDirty()
+    try check(
+      editor.selectedDraft?.name == "Edited Base64 draft", "keep preserves the edited draft")
+    _ = editor.handleImported(changedPackage, existingSaved: [])
+    editor.resolveImportConflictDiscardAndLoadIncoming()
+    try check(
+      editor.selectedDraft?.sourceDigest == changedPackage.sourceDigest
+        && editor.allDrafts.count == 1,
+      "discard loads the preview for the new version into the existing row")
+    editor.duplicateSelected()
+    try check(
+      editor.allDrafts.count == 2 && editor.selectedDraft?.sourceBundleID == nil,
+      "a local copy has independent update identity")
+
+    func replace(
+      _ document: inout WorkflowDocument, entry keyword: String, kind: WorkflowDocument.NodeKind
+    ) throws -> (trigger: Int, action: Int) {
+      let trigger = try require(
+        document.nodes.firstIndex { $0.keyword == keyword }, "source keyword")
+      let triggerID = document.nodes[trigger].id
+      let actionID = try require(
+        document.edges.first(where: { $0.source == triggerID })?.destination, "source script edge")
+      let action = try require(
+        document.nodes.firstIndex { $0.id == actionID && $0.kind == .unsupported },
+        "source script node")
+      let editor = WorkflowEditorStore()
+      editor.handleImported(document, existingSaved: [])
+      editor.selectNode(actionID)
+      editor.mutateSelectedNode { $0.kind = kind }
+      document = try require(editor.selectedDraft, "edited source workflow")
+      return (trigger, action)
+    }
+
+    _ = try replace(&base64, entry: "encode", kind: .base64Encode)
+    let decode = try replace(&base64, entry: "decode", kind: .base64Decode)
+    base64.nodes[decode.trigger].keyword = "decode text"
+    _ = try replace(&uuid, entry: "uuid", kind: .uuid)
+    let pw = try replace(&password, entry: "pw", kind: .password)
+    try check(password.nodes[pw.action].password.length == 16, "Alfred password default imported")
+    password.nodes[pw.action].password = .init(
+      length: 23, letters: false, digits: true, punctuation: false)
+    base64.isEnabled = true
+    uuid.isEnabled = true
+    password.isEnabled = true
+    for document in [base64, uuid, password] { try coordinator.saveWorkflowDocument(document) }
+    try check(
+      try store.load() == [base64, uuid, password],
+      "workflow documents reload with renamed keyword, graph and password options")
+
+    let savedEditor = WorkflowEditorStore()
+    savedEditor.sync(documents: [uuid])
+    let node = try require(savedEditor.selectedNode, "saved workflow canvas selection")
+    savedEditor.moveNode(id: node.id, to: CGPoint(x: node.x + 25, y: node.y + 32))
+    try check(
+      savedEditor.selectedEntry?.hasChanges == true && !savedEditor.isImportedDraft(uuid.id),
+      "editing a saved imported graph does not display an upstream update notice")
+
+    let reloaded = AlfredCommandCoordinator(workflowDocumentStore: store)
+    try check(
+      reloaded.workflowDocuments == [base64, uuid, password]
+        && reloaded.approvedDocumentEntries.isEmpty,
+      "new coordinator recovers documents with session approvals cleared")
+    reloaded.shutdown()
+
+    func approve(_ document: WorkflowDocument) async throws {
+      for entry in document.compiledEntries() where entry.isRunnable {
+        try await coordinator.approveWorkflowDocumentEntry(document, triggerID: entry.trigger.id)
+      }
+    }
+
+    func submit(_ input: String) {
+      panel.applyInputText("/wf " + input)
+      _ = coordinator.executePrimary(at: 0, mode: .workflow, rawText: input)
+    }
+
+    let literal = "  MacDevPilot  \nthird line\n "
+    submit("encode " + literal)
+    try check(
+      coordinator.runningWorkflowID == nil && coordinator.streamOutput.isEmpty,
+      "enabled import still requires explicit approval")
+    try await approve(base64)
+    try await approve(uuid)
+    try await approve(password)
+
+    submit("enc")
+    try check(coordinator.runningWorkflowID == nil, "partial workflow keyword cannot execute")
+    submit("unknown workflow")
+    try check(coordinator.candidates.isEmpty, "unknown keywords do not fall back to a runnable row")
+    submit("encode term demo")
+    try check(
+      coordinator.runningWorkflowID == nil && coordinator.candidates.first?.badge == "待替换"
+        && coordinator.candidates.first?.title.hasPrefix("encode term") == true,
+      "longest exact match selects blocked terminal entry without running encode")
+
+    submit("encode " + literal)
+    let encoded = Data(literal.utf8).base64EncodedString()
+    try await waitFor("imported Base64 encode preserves argument bytes") {
+      coordinator.streamOutput == encoded
+    }
+    panel.hudState.copyStreamOutput()
+    try check(
+      board.string(forType: .string) == encoded, "explicit Base64 copy writes exact encoded bytes")
+    submit("decode text " + encoded)
+    try await waitFor("renamed Base64 decode preserves spaces and line endings") {
+      coordinator.streamOutput == literal
+    }
+    coordinator.copySelected()
+    try check(
+      board.string(forType: .string) == literal, "Base64 round trip copies original UTF-8 bytes")
+
+    submit("uuid")
+    let shownUUID = try require(coordinator.candidates.first?.copyValue, "UUID candidate")
+    try check(
+      UUID(uuidString: shownUUID) != nil && coordinator.candidates.first?.title == shownUUID,
+      "UUID candidate displays a valid UUID")
+    _ = coordinator.executePrimary(at: 0, mode: .workflow, rawText: "uuid")
+    try check(
+      board.string(forType: .string) == shownUUID, "UUID selection copies the displayed value")
+
+    let previousHistory = coordinator.workflowRunHistory
+    submit("pw")
+    let shownPassword = try require(coordinator.candidates.first?.copyValue, "password candidate")
+    try check(
+      shownPassword.utf8.count == 23 && shownPassword.utf8.allSatisfy { (48...57).contains($0) },
+      "password candidate uses configured length and character set")
+    _ = coordinator.executePrimary(at: 0, mode: .workflow, rawText: "pw")
+    try check(
+      board.string(forType: .string) == shownPassword
+        && board.types?.contains(SystemClipboardPasteboard.transientType) == true
+        && board.types?.contains(SystemClipboardPasteboard.concealedType) == true
+        && board.types?.contains(SystemClipboardPasteboard.restoreMarkerType) == true
+        && coordinator.workflowRunHistory == previousHistory
+        && coordinator.streamOutput.isEmpty && coordinator.workflowTestOutput.isEmpty
+        && coordinator.statusBanner?.contains(shownPassword) != true,
+      "password copy is transient and concealed and adds no history or shared output")
+
+    let passwordTrigger = password.nodes[pw.trigger].id
+    password.nodes[pw.action].x += 25
+    try coordinator.saveWorkflowDocument(password)
+    try check(
+      coordinator.isWorkflowDocumentEntryApproved(password, triggerID: passwordTrigger),
+      "layout-only edit preserves current approval")
+    password.nodes[pw.action].password.length = 31
+    try coordinator.saveWorkflowDocument(password)
+    try check(
+      !coordinator.isWorkflowDocumentEntryApproved(password, triggerID: passwordTrigger)
+        && coordinator.candidates.allSatisfy { $0.copyValue != shownPassword },
+      "changing password options invalidates approval and clears the previous candidate")
+    try await approve(password)
+    submit("pw")
+    try check(
+      coordinator.candidates.first?.copyValue?.utf8.count == 31,
+      "re-approved configuration executes")
+    let replacedRevision = password
+    let unchangedBehavior = replacedRevision.compiledEntries().first?.behaviorSignature
+    password.sourceDigest = String(repeating: "1", count: 64)
+    try coordinator.saveWorkflowDocument(password)
+    try check(
+      unchangedBehavior == password.compiledEntries().first?.behaviorSignature
+        && !coordinator.isWorkflowDocumentEntryApproved(password, triggerID: passwordTrigger)
+        && coordinator.candidates.allSatisfy { $0.copyValue == nil },
+      "a new archive revision revokes approval even when its runnable graph is identical")
+    let staleApproval: Void? = try? await coordinator.approveWorkflowDocumentEntry(
+      replacedRevision, triggerID: passwordTrigger)
+    try check(
+      staleApproval == nil
+        && !coordinator.isWorkflowDocumentEntryApproved(password, triggerID: passwordTrigger),
+      "delayed approval for a replaced archive cannot authorize the new revision")
+
+    let duplicate = try? coordinator.importWorkflowDocument(
+      from: URL(fileURLWithPath: packagePaths[0]))
+    try check(
+      duplicate == nil && coordinator.workflowDocuments.count == 3,
+      "duplicate package leaves the library intact")
+    report["upstreamWorkflowPackages"] = ["Base64", "UUID", "Password Generator"]
+    for document in coordinator.workflowDocuments {
+      try coordinator.deleteWorkflowDocument(document.id)
+    }
   }
 
   private func verifyPanelFocus(

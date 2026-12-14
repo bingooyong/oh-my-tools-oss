@@ -46,6 +46,11 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   // MARK: - Published Workflow State
   let workflowPresets: [BuiltInWorkflowPreset] = BuiltInWorkflowCatalog.deterministicPresets()
+  @Published private(set) var workflowDocuments: [WorkflowDocument] = []
+  @Published private(set) var workflowDocumentLoadError: String?
+  @Published private(set) var approvedDocumentEntries: Set<String> = []
+  @Published private(set) var workflowTestCandidate: WorkflowTestCandidate?
+  @Published private(set) var workflowDocumentTestStatus: String?
   @Published private(set) var approvedWorkflowIDs: Set<UUID> = []
   @Published private(set) var workflowRunHistory: [WorkflowRunRecord] = []
   @Published var workflowTestInput: String = #"{"hello":"world","items":[2,1]}"#
@@ -81,9 +86,20 @@ final class AlfredCommandCoordinator: ObservableObject {
   private let fileSearchHotKeyController: (any SmartBreakHotKeyControlling)?
   private var registerFileSearchFirst = false
   private let workflowRuntime = WorkflowRuntime()
+  private let workflowDocumentStore: WorkflowDocumentStore
+  private let commandPasteboard: () -> NSPasteboard
   @Published private(set) var runningWorkflowID: UUID?
   private var workflowTask: Task<Void, Never>?
   private var workflowInPanel = false
+  private var workflowCopyOutput: String?
+  private var publishedWorkflowEntryID: UUID?
+  private var testedWorkflowEntryID: UUID?
+  private var workflowEntries: [UUID: WorkflowDocument.Entry] = [:]
+  private var pendingDocumentApprovals: [UUID: UUID] = [:]
+  private var workflowRevocationTask: Task<Void, Never>?
+  var isWorkflowDocumentTestRunning: Bool {
+    testedWorkflowEntryID != nil && testedWorkflowEntryID == runningWorkflowID && !workflowInPanel
+  }
   private var sessionID = UUID()
   private var modelListTask: Task<Void, Never>?
   private var authorizedRoots: [UUID: FileSearchRoot] = [:]
@@ -121,7 +137,9 @@ final class AlfredCommandCoordinator: ObservableObject {
     hotKeyStore: QuickCommandHotKeyPreferencesStore = QuickCommandHotKeyPreferencesStore(),
     hotKeyController: (any SmartBreakHotKeyControlling)? = nil,
     fileSearchHotKeyStore: QuickCommandHotKeyPreferencesStore = .fileSearch(),
-    fileSearchHotKeyController: (any SmartBreakHotKeyControlling)? = nil
+    fileSearchHotKeyController: (any SmartBreakHotKeyControlling)? = nil,
+    workflowDocumentStore: WorkflowDocumentStore = WorkflowDocumentStore(),
+    commandPasteboard: @escaping () -> NSPasteboard = { .general }
   ) {
     self.commandFlags = fileSearchStore.commandFlags
     self.fileSearchStore = fileSearchStore
@@ -133,6 +151,14 @@ final class AlfredCommandCoordinator: ObservableObject {
     self.fileSearchHotKeySettings = fileSearchHotKeyStore.values
     self.gatewaySettings = gatewayStore.values
     self.hotKeySettings = hotKeyStore.values
+    self.workflowDocumentStore = workflowDocumentStore
+    self.commandPasteboard = commandPasteboard
+    do {
+      workflowDocuments = try workflowDocumentStore.load()
+      rebuildWorkflowEntries()
+    } catch {
+      workflowDocumentLoadError = "无法加载已保存的工作流。"
+    }
   }
 
   func start() {
@@ -159,7 +185,10 @@ final class AlfredCommandCoordinator: ObservableObject {
   func setWorkflowEnabled(_ enabled: Bool) {
     commandFlags.workflowEnabled = enabled
     fileSearchStore.commandFlags = commandFlags
-    if !enabled { cancelWorkflow() }
+    if !enabled {
+      cancelWorkflow()
+      clearWorkflowPanelResult()
+    }
   }
 
   private func invalidateSearch(clearResults: Bool = true) {
@@ -176,6 +205,7 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   func closePanel() {
     if workflowInPanel { cancelWorkflow() }
+    clearWorkflowPanelResult()
     clearStreamDrawer()
     invalidateSearch()
     fileQuery = nil
@@ -335,6 +365,8 @@ final class AlfredCommandCoordinator: ObservableObject {
   // MARK: - HUD Query & Candidate Evaluation
 
   func updateLiveInput(mode: QuickCommandMode, text: String, clipboardLocked: Bool) {
+    if workflowInPanel { cancelWorkflow() }
+    clearWorkflowPanelResult()
     invalidateSearch()
     fileQuery = nil
     if mode != .fileSearch { navigationRootID = nil }
@@ -467,6 +499,7 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   func clearStreamDrawer() {
     cancelActiveStream()
+    workflowCopyOutput = nil
     streamTitle = nil
     streamOutput = ""
     streamError = nil
@@ -570,14 +603,9 @@ final class AlfredCommandCoordinator: ObservableObject {
       runYoudaoTranslation(query)
       return nil
     }
-    if item.id.hasPrefix("wf.run.") {
-      guard commandFlags.workflowEnabled else { return nil }
-      let presetID = String(item.id.dropFirst("wf.run.".count))
-      if let preset = workflowPresets.first(where: { $0.id == presetID }) {
-        let payload = workflowInputPayload(from: rawText, alias: preset.commandAlias)
-        runWorkflowPreset(preset, input: payload, inHUD: true)
-      }
-      return nil
+    if item.id.hasPrefix("wf.run.") || item.id.hasPrefix("wf.document.") {
+      guard mode == .workflow, commandFlags.workflowEnabled else { return nil }
+      return executeWorkflowCandidate(itemID: item.id, input: rawText)
     }
 
     if let fileDTO = item.fileResult {
@@ -646,13 +674,18 @@ final class AlfredCommandCoordinator: ObservableObject {
         return
       }
     }
-    if !streamOutput.isEmpty {
-      copyToPasteboard(streamOutput, secretTransient: false)
-    }
+    copyStreamResult(streamOutput)
+  }
+
+  func copyStreamResult(_ displayedOutput: String) {
+    let output = workflowCopyOutput ?? displayedOutput
+    guard !output.isEmpty else { return }
+    copyToPasteboard(output, secretTransient: false)
   }
 
   func copyToPasteboard(_ text: String, secretTransient: Bool) {
-    let ok = SystemClipboardPasteboard.writeTransient(text, concealed: secretTransient)
+    let ok = SystemClipboardPasteboard.writeTransient(
+      text, concealed: secretTransient, board: commandPasteboard())
     if ok {
       statusBanner = secretTransient ? "已安全复制（不进入剪贴板历史）" : "已复制到剪贴板"
       onCopyToast?(statusBanner ?? "")
@@ -1215,44 +1248,360 @@ final class AlfredCommandCoordinator: ObservableObject {
       messages: messages)
   }
 
-  // MARK: - Built-in Workflows
+  // MARK: - Workflows
+
+  private enum WorkflowLibraryError: LocalizedError {
+    case invalidFile
+    case duplicateImport
+    case storageUnavailable
+    case needsSavedEntry
+    case requiresApproval
+    case invalidInput
+    case generationFailed
+
+    var errorDescription: String? {
+      switch self {
+      case .invalidFile: "请选择大小符合限制的工作流文件。"
+      case .duplicateImport: "这个工作流已导入，请从工作流列表打开。"
+      case .storageUnavailable: "无法读取原有工作流，已保留已保存的数据。"
+      case .needsSavedEntry: "请保存已启用且可运行的工作流入口。"
+      case .requiresApproval: "请先审阅并授权当前入口。"
+      case .invalidInput: "输入不符合该关键词的参数要求。"
+      case .generationFailed: "无法生成本次候选。"
+      }
+    }
+  }
+
+  private func readWorkflowFile(_ url: URL, maxBytes: Int) throws -> Data {
+    guard url.isFileURL else { throw WorkflowLibraryError.invalidFile }
+    let descriptor = url.withUnsafeFileSystemRepresentation { path in
+      path.map { open($0, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK) } ?? -1
+    }
+    guard descriptor >= 0 else { throw WorkflowLibraryError.invalidFile }
+    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    defer { try? handle.close() }
+    var info = stat()
+    guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+      info.st_size > 0, info.st_size <= maxBytes,
+      let data = try handle.read(upToCount: maxBytes + 1), data.count == info.st_size
+    else { throw WorkflowLibraryError.invalidFile }
+    return data
+  }
+
+  func importWorkflowDocument(from url: URL) throws -> WorkflowDocument {
+    guard workflowDocumentLoadError == nil else { throw WorkflowLibraryError.storageUnavailable }
+    if url.pathExtension.lowercased() == "alfredworkflow" {
+      let archive = try AlfredWorkflowArchive.read(
+        readWorkflowFile(url, maxBytes: AlfredWorkflowArchive.maximumArchiveBytes))
+      var draft = try WorkflowDocument.importAlfred(archive)
+      if let bundleID = draft.sourceBundleID, !bundleID.isEmpty,
+        let existing = workflowDocuments.first(where: { $0.sourceBundleID == bundleID })
+      {
+        guard existing.sourceDigest != archive.digest else {
+          throw WorkflowLibraryError.duplicateImport
+        }
+        draft.id = existing.id
+      }
+      return draft
+    }
+    return try WorkflowDocumentStore.importNative(
+      readWorkflowFile(url, maxBytes: WorkflowDocumentStore.maxNativeBytes))
+  }
+
+  func saveWorkflowDocument(_ document: WorkflowDocument) throws {
+    var next = workflowDocuments
+    var replacedEntries: Set<UUID> = []
+    if let index = next.firstIndex(where: { $0.id == document.id }) {
+      if next[index].sourceDigest != document.sourceDigest {
+        replacedEntries = Set(next[index].compiledEntries().map(\.id))
+      }
+      next[index] = document
+    } else {
+      next.append(document)
+    }
+    try setWorkflowDocuments(next, replacingSourceEntries: replacedEntries)
+  }
+
+  func deleteWorkflowDocument(_ id: UUID) throws {
+    try setWorkflowDocuments(workflowDocuments.filter { $0.id != id })
+  }
+
+  private func setWorkflowDocuments(
+    _ documents: [WorkflowDocument], replacingSourceEntries: Set<UUID> = []
+  ) throws {
+    guard workflowDocumentLoadError == nil else { throw WorkflowLibraryError.storageUnavailable }
+    try workflowDocumentStore.save(documents)
+    let previous = workflowEntries
+    workflowDocuments = documents
+    rebuildWorkflowEntries()
+    for entry in previous.values
+    where replacingSourceEntries.contains(entry.id)
+      || workflowEntries[entry.id]?.behaviorSignature != entry.behaviorSignature
+    {
+      revokeDocumentEntry(entry)
+    }
+  }
+
+  private func rebuildWorkflowEntries() {
+    workflowEntries.removeAll(keepingCapacity: true)
+    for document in workflowDocuments where document.isEnabled {
+      for entry in document.compiledEntries() {
+        workflowEntries[entry.id] = entry
+      }
+    }
+  }
+
+  private func savedWorkflowEntry(
+    _ draft: WorkflowDocument, triggerID: String
+  ) -> WorkflowDocument.Entry? {
+    guard draft.isEnabled,
+      let saved = workflowDocuments.first(where: { $0.id == draft.id }),
+      saved.sourceDigest == draft.sourceDigest, saved.sourceBundleID == draft.sourceBundleID,
+      let editedEntry = draft.compiledEntries().first(where: { $0.trigger.id == triggerID }),
+      let savedEntry = workflowEntries[editedEntry.id], savedEntry.isRunnable,
+      editedEntry.behaviorSignature == savedEntry.behaviorSignature
+    else { return nil }
+    return savedEntry
+  }
+
+  func isWorkflowDocumentEntryApproved(_ document: WorkflowDocument, triggerID: String) -> Bool {
+    guard let entry = savedWorkflowEntry(document, triggerID: triggerID) else { return false }
+    return approvedDocumentEntries.contains(entry.behaviorSignature)
+  }
+
+  func approveWorkflowDocumentEntry(
+    _ document: WorkflowDocument, triggerID: String
+  ) async throws {
+    guard let entry = savedWorkflowEntry(document, triggerID: triggerID) else {
+      throw WorkflowLibraryError.needsSavedEntry
+    }
+    let ticket = UUID()
+    let session = sessionID
+    pendingDocumentApprovals[entry.id] = ticket
+    defer {
+      if pendingDocumentApprovals[entry.id] == ticket { pendingDocumentApprovals[entry.id] = nil }
+    }
+    await workflowRevocationTask?.value
+    guard !Task.isCancelled, session == sessionID, pendingDocumentApprovals[entry.id] == ticket
+    else { throw WorkflowLibraryError.needsSavedEntry }
+    if let manifest = entry.manifest {
+      try await workflowRuntime.approve(
+        manifest, reviewedDigest: manifest.stableDigest,
+        approvedNodeIDs: Set(manifest.nodes.map(\.id)), permissions: manifest.permissions)
+    }
+    guard !Task.isCancelled, session == sessionID, pendingDocumentApprovals[entry.id] == ticket
+    else { throw WorkflowLibraryError.needsSavedEntry }
+    approvedDocumentEntries.insert(entry.behaviorSignature)
+  }
+
+  func revokeWorkflowDocumentEntry(_ document: WorkflowDocument, triggerID: String) {
+    guard let entry = savedWorkflowEntry(document, triggerID: triggerID) else { return }
+    revokeDocumentEntry(entry)
+  }
+
+  private func revokeDocumentEntry(_ entry: WorkflowDocument.Entry) {
+    pendingDocumentApprovals[entry.id] = nil
+    approvedDocumentEntries.remove(entry.behaviorSignature)
+    if runningWorkflowID == entry.id { cancelWorkflow() }
+    if publishedWorkflowEntryID == entry.id { clearWorkflowPanelResult() }
+    if testedWorkflowEntryID == entry.id { clearWorkflowTestResult() }
+    guard let manifest = entry.manifest else { return }
+    let previous = workflowRevocationTask
+    workflowRevocationTask = Task { [workflowRuntime] in
+      await previous?.value
+      await workflowRuntime.revoke(workflowID: manifest.id)
+    }
+  }
+
+  private struct WorkflowRoute {
+    let candidateID: String
+    let keyword: String
+    let name: String
+    let subtitle: String
+    let isApproved: Bool
+    var preset: BuiltInWorkflowPreset? = nil
+    var entry: WorkflowDocument.Entry? = nil
+
+    var isRunnable: Bool { entry?.isRunnable ?? true }
+  }
+
+  private func workflowRoutes() -> [WorkflowRoute] {
+    let presets = workflowPresets.map { preset in
+      WorkflowRoute(
+        candidateID: "wf.run." + preset.id, keyword: preset.commandAlias, name: preset.name,
+        subtitle: preset.subtitle, isApproved: approvedWorkflowIDs.contains(preset.manifest.id),
+        preset: preset)
+    }
+    let entries = workflowEntries.values.sorted {
+      $0.trigger.keyword.localizedStandardCompare($1.trigger.keyword) == .orderedAscending
+    }
+    return presets
+      + entries.map { entry in
+        WorkflowRoute(
+          candidateID: "wf.document." + entry.id.uuidString, keyword: entry.trigger.keyword,
+          name: entry.trigger.title.isEmpty ? entry.trigger.keyword : entry.trigger.title,
+          subtitle: entry.diagnostic ?? entry.trigger.subtitle,
+          isApproved: approvedDocumentEntries.contains(entry.behaviorSignature), entry: entry)
+      }
+  }
 
   private func updateWorkflowCandidates(queryText: String) {
-    let trimmed = queryText.trimmingCharacters(in: .whitespacesAndNewlines)
-    let firstWord =
-      trimmed.split(whereSeparator: { $0.isWhitespace }).first.map(String.init)?.lowercased() ?? ""
-    let matching = workflowPresets.filter { preset in
-      if trimmed.isEmpty { return true }
-      return preset.commandAlias.lowercased().hasPrefix(firstWord)
-        || preset.name.localizedCaseInsensitiveContains(firstWord)
+    let routes = workflowRoutes()
+    let match = WorkflowDocument.longestKeywordMatch(queryText, keywords: routes.map(\.keyword))
+    let visible: [WorkflowRoute]
+    if let match, match.kind == .exact {
+      visible = routes.filter { $0.keyword == match.keyword }
+    } else if queryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      visible = routes
+    } else {
+      visible = routes.filter {
+        WorkflowDocument.longestKeywordMatch(queryText, keywords: [$0.keyword])?.kind == .prefix
+      }
     }
-    let list = matching.isEmpty ? workflowPresets : matching
-    candidates = list.map { preset in
-      let isApproved = approvedWorkflowIDs.contains(preset.manifest.id)
-      let payload = workflowInputPayload(from: queryText, alias: preset.commandAlias)
-      let sub =
-        payload.isEmpty
-        ? "\(preset.subtitle) · 用法：/wf \(preset.commandAlias) <输入文本>"
-        : "\(preset.subtitle) · 按 ↩ 执行（\(payload.utf8.count) B）"
-      return CommandCandidateItem(
-        id: "wf.run.\(preset.id)",
-        title: "\(preset.commandAlias) — \(preset.name)",
-        subtitle: sub,
-        badge: isApproved ? "已启用" : "待启用",
-        icon: "flowchart",
-        secondaryAction: .openSettings("workflow"))
+    candidates = visible.prefix(50).map { route in
+      CommandCandidateItem(
+        id: route.candidateID, title: "\(route.keyword) — \(route.name)",
+        subtitle: route.subtitle,
+        badge: route.isRunnable ? (route.isApproved ? "已授权" : "待授权") : "待替换",
+        icon: "flowchart", secondaryAction: .openSettings("workflow"))
+    }
+    if candidates.isEmpty {
+      statusBanner = "没有匹配的工作流关键词。"
     }
     selectedIndex = 0
   }
 
-  private func workflowInputPayload(from rawText: String, alias: String) -> String {
-    let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-    let prefix = alias + " "
-    if trimmed.lowercased().hasPrefix(prefix.lowercased()) {
-      return String(trimmed.dropFirst(prefix.count))
+  private func executeWorkflowCandidate(itemID: String, input: String) -> String? {
+    let routes = workflowRoutes()
+    guard let route = routes.first(where: { $0.candidateID == itemID }) else { return nil }
+    guard let match = WorkflowDocument.longestKeywordMatch(input, keywords: routes.map(\.keyword)),
+      match.keyword == route.keyword, match.kind == .exact
+    else {
+      if input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return "/wf " + route.keyword + " "
+      }
+      statusBanner = "请输入完整的工作流关键词。"
+      return nil
     }
-    if trimmed.lowercased() == alias.lowercased() { return "" }
-    return trimmed
+    if let preset = route.preset {
+      runWorkflowPreset(preset, input: match.input, inHUD: true)
+    } else if let entry = route.entry {
+      if entry.trigger.withSpace, let separator = match.separator, separator != " " {
+        statusBanner = "请用空格分隔关键词和参数。"
+        return nil
+      }
+      runWorkflowDocumentEntry(entry, input: match.input, inHUD: true)
+    }
+    return nil
+  }
+
+  func testWorkflowDocument(_ document: WorkflowDocument, triggerID: String, input: String) {
+    clearWorkflowTestResult()
+    guard let entry = savedWorkflowEntry(document, triggerID: triggerID) else {
+      workflowDocumentTestStatus = WorkflowLibraryError.needsSavedEntry.localizedDescription
+      return
+    }
+    runWorkflowDocumentEntry(entry, input: input, inHUD: false)
+  }
+
+  func clearWorkflowTestResult() {
+    if isWorkflowDocumentTestRunning { cancelWorkflow() }
+    workflowTestCandidate = nil
+    testedWorkflowEntryID = nil
+    workflowDocumentTestStatus = nil
+  }
+
+  func copyWorkflowTestCandidate(_ value: String, secretTransient: Bool) {
+    guard let candidate = workflowTestCandidate,
+      candidate.value == value, candidate.isSecret == secretTransient
+    else { return }
+    let copied = SystemClipboardPasteboard.writeTransient(
+      value, concealed: secretTransient, board: commandPasteboard())
+    if copied { workflowTestCandidate = nil }
+    workflowDocumentTestStatus = copied ? "已复制到剪贴板。" : "复制失败。"
+  }
+
+  private func clearWorkflowPanelResult() {
+    if workflowCopyOutput != nil { clearStreamDrawer() }
+    if publishedWorkflowEntryID != nil { candidates.removeAll { $0.id.hasPrefix("wf.result.") } }
+    publishedWorkflowEntryID = nil
+  }
+
+  private func runWorkflowDocumentEntry(
+    _ entry: WorkflowDocument.Entry, input: String, inHUD: Bool
+  ) {
+    func feedback(_ message: String?) {
+      if inHUD { statusBanner = message } else { workflowDocumentTestStatus = message }
+    }
+    guard entry.isRunnable else {
+      feedback(entry.diagnostic ?? "该入口需要替换不兼容节点。")
+      return
+    }
+    guard approvedDocumentEntries.contains(entry.behaviorSignature) else {
+      feedback(WorkflowLibraryError.requiresApproval.localizedDescription)
+      return
+    }
+    do {
+      try entry.validateInput(input)
+    } catch {
+      feedback(WorkflowLibraryError.invalidInput.localizedDescription)
+      return
+    }
+    guard workflowTask == nil, !isStreaming else {
+      feedback("请等待当前任务完成，或先取消。")
+      return
+    }
+    if let manifest = entry.manifest {
+      if !inHUD { testedWorkflowEntryID = entry.id }
+      runWorkflowManifest(
+        manifest, name: entry.trigger.keyword, input: input, inHUD: inHUD, documentEntry: true)
+    } else if let generator = entry.nativeCandidate {
+      guard let result = makeWorkflowTestCandidate(generator, input: input) else {
+        feedback(WorkflowLibraryError.generationFailed.localizedDescription)
+        return
+      }
+      clearStreamDrawer()
+      if inHUD {
+        publishedWorkflowEntryID = entry.id
+        candidates = [
+          CommandCandidateItem(
+            id: "wf.result." + entry.id.uuidString, title: result.title,
+            subtitle: result.subtitle, icon: result.isSecret ? "key.fill" : "number",
+            copyValue: result.value, isSecretTransient: result.isSecret)
+        ]
+        selectedIndex = 0
+      } else {
+        testedWorkflowEntryID = entry.id
+        workflowTestCandidate = result
+      }
+      feedback(nil)
+    }
+  }
+
+  private func makeWorkflowTestCandidate(
+    _ generator: WorkflowDocument.NativeCandidate, input: String
+  ) -> WorkflowTestCandidate? {
+    switch generator {
+    case .uuid:
+      guard let uuid = BuiltInToolsEngine.uuidCandidates().first?.copyValue else { return nil }
+      return WorkflowTestCandidate(
+        title: uuid, subtitle: "UUID · 按回车复制", value: uuid, isSecret: false)
+    case .password(let options):
+      let override = input.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard let length = override.isEmpty ? options.length : Int(override),
+        WorkflowDocument.PasswordOptions.allowedLengths.contains(length)
+      else { return nil }
+      var alphabet = ""
+      if options.letters { alphabet += "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" }
+      if options.digits { alphabet += "0123456789" }
+      if options.punctuation { alphabet += "!\"#$%&'()*+,-./:;<=>?@[]^_{}\u{005C}|~" }
+      guard
+        let password = BuiltInToolsEngine.generateRandomString(
+          length: length, alphabet: Array(alphabet))
+      else { return nil }
+      return WorkflowTestCandidate(
+        title: password, subtitle: "\(length) 位密码 · 按回车安全复制", value: password, isSecret: true)
+    }
   }
 
   func approveWorkflowPreset(_ preset: BuiltInWorkflowPreset) async {
@@ -1280,11 +1629,16 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   func cancelWorkflow() {
     guard let workflowTask else { return }
+    let wasDocumentTest = isWorkflowDocumentTestRunning
     workflowTask.cancel()
     self.workflowTask = nil
     workflowInPanel = false
     runningWorkflowID = nil
-    workflowTestStatus = "工作流已取消。"
+    if wasDocumentTest {
+      workflowDocumentTestStatus = "工作流已取消。"
+    } else {
+      workflowTestStatus = "工作流已取消。"
+    }
     onCommandActivity?(false, nil)
   }
 
@@ -1303,21 +1657,37 @@ final class AlfredCommandCoordinator: ObservableObject {
       feedback("请先在「设置 → 工作流」启用「\(preset.name)」。")
       return
     }
+    runWorkflowManifest(preset.manifest, name: preset.name, input: input, inHUD: inHUD)
+  }
+
+  private func runWorkflowManifest(
+    _ manifest: WorkflowManifest, name: String, input: String, inHUD: Bool,
+    documentEntry: Bool = false
+  ) {
+    func feedback(_ message: String) {
+      if inHUD {
+        statusBanner = message
+      } else if documentEntry {
+        workflowDocumentTestStatus = message
+      } else {
+        workflowTestStatus = message
+      }
+    }
     guard workflowTask == nil, !isStreaming else {
       feedback("请等待当前任务完成，或先取消。")
       return
     }
-    runningWorkflowID = preset.manifest.id
+    runningWorkflowID = manifest.id
     workflowInPanel = inHUD
-    workflowTestOutput = ""
+    if !documentEntry { workflowTestOutput = "" }
     if inHUD { clearStreamDrawer() }
-    feedback("正在运行「\(preset.name)」…")
+    feedback("正在运行「\(name)」…")
     onCommandActivity?(true, nil)
     workflowTask = Task { [weak self, workflowRuntime] in
       let outcome: Result<WorkflowRunResult, Error>
       do {
         outcome = .success(
-          try await workflowRuntime.run(preset.manifest, input: input, origin: .userLiteral))
+          try await workflowRuntime.run(manifest, input: input, origin: .userLiteral))
       } catch {
         outcome = .failure(error)
       }
@@ -1328,13 +1698,19 @@ final class AlfredCommandCoordinator: ObservableObject {
       self.runningWorkflowID = nil
       self.workflowRunHistory = history
       self.onCommandActivity?(false, nil)
-      if inHUD { self.streamTitle = "工作流 · \(preset.name)" }
+      if inHUD { self.streamTitle = "工作流 · \(name)" }
       switch outcome {
       case .success(let result):
         let output = GatewayTextSanitizer.sanitize(result.output)
         if inHUD {
+          self.publishedWorkflowEntryID = manifest.id
+          self.workflowCopyOutput = result.output
           self.streamOutput = output
           self.statusBanner = "工作流完成，按 ⌘C 复制结果"
+        } else if documentEntry {
+          self.workflowTestCandidate = WorkflowTestCandidate(
+            title: output, subtitle: "试运行结果", value: result.output, isSecret: false)
+          self.workflowDocumentTestStatus = "已完成 \(result.record.nodeCount) 个步骤。"
         } else {
           self.workflowTestOutput = output
           self.workflowTestStatus = "已完成 \(result.record.nodeCount) 个步骤。"
@@ -1342,7 +1718,13 @@ final class AlfredCommandCoordinator: ObservableObject {
       case .failure(let error):
         let message =
           (error as? WorkflowRuntimeError) == .invalidJSON ? "请输入有效的 JSON。" : "工作流失败，请检查输入内容和大小。"
-        if inHUD { self.streamError = message } else { self.workflowTestStatus = message }
+        if inHUD {
+          self.streamError = message
+        } else if documentEntry {
+          self.workflowDocumentTestStatus = message
+        } else {
+          self.workflowTestStatus = message
+        }
       }
     }
   }
@@ -1354,9 +1736,12 @@ final class AlfredCommandCoordinator: ObservableObject {
     sessionID = UUID()
     for id in approvedWorkflowIDs { Task { await workflowRuntime.revoke(workflowID: id) } }
     approvedWorkflowIDs.removeAll()
+    for entry in workflowEntries.values { revokeDocumentEntry(entry) }
+    pendingDocumentApprovals.removeAll()
     workflowTestInput = ""
     workflowTestOutput = ""
     workflowTestStatus = nil
+    clearWorkflowTestResult()
     workflowRunHistory.removeAll()
     Task { await workflowRuntime.clearHistory() }
   }

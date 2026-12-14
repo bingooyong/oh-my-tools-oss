@@ -123,6 +123,7 @@ struct FileSearchSettingsView: View {
 
 struct WorkflowSettingsView: View {
   @ObservedObject var coordinator: AlfredCommandCoordinator
+  var importURLProvider: (() -> URL?)? = nil
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -160,26 +161,6 @@ struct WorkflowSettingsView: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
 
-      VStack(alignment: .leading, spacing: 8) {
-        Label("开箱内置微工具（零出网，命令面板即时生效）", systemImage: "wrench.and.screwdriver")
-          .font(.system(size: 13, weight: .semibold))
-        Text("直接在命令面板输入即可边打字边出结果，回车一键复制（密码与 JWT 自动标记 transient/concealed，绝不进入剪贴板历史）：")
-          .font(.caption).foregroundStyle(.secondary)
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
-          toolChip("b64 / b64d", "Base64 编解码")
-          toolChip("url / urld", "URL 编解码")
-          toolChip("pwd [长度]", "CSPRNG 安全密码生成")
-          toolChip("= 表达式", "计算器 & 十六/二进制")
-          toolChip("json <文本>", "JSON 美化 / 压缩")
-          toolChip("ts [时间戳]", "时间戳与日期互转")
-          toolChip("uuid / hash", "UUID v4 & SHA-256/MD5")
-          toolChip("tr / yd <词>", "本机词典 + AI/有道翻译")
-        }
-      }
-      .padding(14)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
-
       VStack(alignment: .leading, spacing: 10) {
         Toggle(
           "启用 /wf 工作流命令",
@@ -187,6 +168,24 @@ struct WorkflowSettingsView: View {
             get: { coordinator.commandFlags.workflowEnabled }, set: coordinator.setWorkflowEnabled)
         )
         .accessibilityIdentifier("devpilot.workflow.enabled")
+        AlfredWorkflowEditorView(
+          documents: coordinator.workflowDocuments,
+          loadError: coordinator.workflowDocumentLoadError,
+          isEntryApproved: coordinator.isWorkflowDocumentEntryApproved,
+          onImport: coordinator.importWorkflowDocument,
+          onSave: coordinator.saveWorkflowDocument,
+          onDelete: coordinator.deleteWorkflowDocument,
+          onApprove: coordinator.approveWorkflowDocumentEntry,
+          onRevoke: coordinator.revokeWorkflowDocumentEntry,
+          onTest: coordinator.testWorkflowDocument,
+          testStatus: coordinator.workflowDocumentTestStatus,
+          transientCandidate: coordinator.workflowTestCandidate,
+          onCopyCandidate: coordinator.copyWorkflowTestCandidate,
+          onClearTransientCandidate: coordinator.clearWorkflowTestResult,
+          isRunningTest: coordinator.isWorkflowDocumentTestRunning,
+          onCancelTest: coordinator.cancelWorkflow,
+          importURLProvider: importURLProvider
+        )
         Label("工作流模板", systemImage: "flowchart")
           .font(.system(size: 13, weight: .semibold))
         TextField("测试输入文本（例如 JSON 或 Base64）", text: $coordinator.workflowTestInput)
@@ -234,6 +233,26 @@ struct WorkflowSettingsView: View {
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.black.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+        }
+      }
+      .padding(14)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+
+      VStack(alignment: .leading, spacing: 8) {
+        Label("开箱内置微工具（零出网，命令面板即时生效）", systemImage: "wrench.and.screwdriver")
+          .font(.system(size: 13, weight: .semibold))
+        Text("直接在命令面板输入即可边打字边出结果，回车一键复制（密码与 JWT 自动标记 transient/concealed，绝不进入剪贴板历史）：")
+          .font(.caption).foregroundStyle(.secondary)
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+          toolChip("b64 / b64d", "Base64 编解码")
+          toolChip("url / urld", "URL 编解码")
+          toolChip("pwd [长度]", "CSPRNG 安全密码生成")
+          toolChip("= 表达式", "计算器 & 十六/二进制")
+          toolChip("json <文本>", "JSON 美化 / 压缩")
+          toolChip("ts [时间戳]", "时间戳与日期互转")
+          toolChip("uuid / hash", "UUID v4 & SHA-256/MD5")
+          toolChip("tr / yd <词>", "本机词典 + AI/有道翻译")
         }
       }
       .padding(14)
