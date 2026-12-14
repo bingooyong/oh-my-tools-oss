@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 28
-- **Last Active**: 2026-12-13
+- **Total Sessions**: 29
+- **Last Active**: 2026-12-14
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~995 | Active |
+| `journal-1.md` | ~1036 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 29 | 2026-12-14 | MacDevPilot 文件搜索实时更新、全局快捷键和安装验证 | `161009e`, `6ece154`, `e77a980` | `main` |
 | 28 | 2026-12-13 | MacDevPilot 静默态 CPU / 唤醒 / 内存热点排查、五项性能优化与实机对比交付 | `008ddff` | `main` |
 | 27 | 2026-12-13 | Alfred file search scope, Full Disk Access handoff, and main installation | `d411db9`, `62e1927`, `fc45106`, `0aed950`, `0521e59`, `c292cdb` | `main` |
 | 26 | 2026-12-13 | 开源桌宠市场（Awesome Codex Pet + Petdex + 自定义源）、Codex v1/v2 转码器与 `/pet` 快捷切换交付安装 | `32c868c`, `06c8c56`, `a58e6fd` | `main` |
