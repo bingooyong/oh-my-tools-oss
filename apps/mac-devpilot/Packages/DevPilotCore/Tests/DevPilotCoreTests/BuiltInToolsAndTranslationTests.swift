@@ -346,5 +346,22 @@ struct BuiltInToolsAndTranslationTests {
     #expect(broken.requiresRecovery)
     #expect(!broken.values.enabled)
     #expect(defaults.data(forKey: QuickCommandHotKeyPreferencesStore.storageKey) == corrupt)
+
+    defaults.removeObject(forKey: QuickCommandHotKeyPreferencesStore.storageKey)
+    let fileSearchStore = QuickCommandHotKeyPreferencesStore.fileSearch(preferences: defaults)
+    #expect(fileSearchStore.values.enabled)
+    #expect(fileSearchStore.values.shortcut == .defaultFileSearch)
+    #expect(fileSearchStore.values.shortcut.displayTitle == "⌥`")
+    #expect(
+      QuickCommandHotKeyPreferencesStore.fileSearchStorageKey
+        == "devpilot.fileSearch.hotkey.v1")
+    var fileSearchCustom = fileSearchStore.values
+    fileSearchCustom.shortcut = SmartBreakShortcut(
+      keyCode: 50, command: true, shift: false, option: false, control: false)
+    try fileSearchStore.save(fileSearchCustom)
+    #expect(
+      QuickCommandHotKeyPreferencesStore.fileSearch(preferences: defaults).values
+        == fileSearchCustom)
+    #expect(defaults.data(forKey: QuickCommandHotKeyPreferencesStore.storageKey) == nil)
   }
 }

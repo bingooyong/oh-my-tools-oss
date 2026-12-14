@@ -54,6 +54,10 @@ final class AlfredCommandCoordinator: ObservableObject {
   @Published private(set) var isHotKeyRegistered: Bool = false
   @Published private(set) var hotKeyErrorMessage: String?
   @Published private(set) var isRecordingHotKey: Bool = false
+  @Published private(set) var isFileSearchHotKeyRecording: Bool = false
+  @Published private(set) var fileSearchHotKeySettings: QuickCommandHotKeySettings
+  @Published private(set) var fileSearchHotKeyErrorMessage: String?
+  @Published private(set) var isFileSearchHotKeyRegistered = false
 
   // MARK: - Dependencies & Callbacks
   let fileSearchStore: FileSearchPreferencesStore
@@ -61,6 +65,8 @@ final class AlfredCommandCoordinator: ObservableObject {
   private let credentials = SessionGatewayCredentials()
   let hotKeyStore: QuickCommandHotKeyPreferencesStore
   private let hotKeyController: (any SmartBreakHotKeyControlling)?
+  let fileSearchHotKeyStore: QuickCommandHotKeyPreferencesStore
+  private let fileSearchHotKeyController: (any SmartBreakHotKeyControlling)?
   private let workflowRuntime = WorkflowRuntime()
   @Published private(set) var runningWorkflowID: UUID?
   private var workflowTask: Task<Void, Never>?
@@ -89,7 +95,10 @@ final class AlfredCommandCoordinator: ObservableObject {
   var onCommandActivity: (@MainActor (Bool, String?) -> Void)?
   var onDismissPanel: (@MainActor () -> Void)?
   var onToggleQuickCommand: (@MainActor () -> Void)?
-  var petCatalogProvider: (@MainActor () -> [(id: String, name: String, author: String, isActive: Bool)])?
+  var onToggleFileSearch: (@MainActor () -> Void)?
+  var currentFileSelection: (@MainActor () -> FileSearchResultDTO?)?
+  var petCatalogProvider:
+    (@MainActor () -> [(id: String, name: String, author: String, isActive: Bool)])?
   var onSelectPetPack: (@MainActor (String) -> Void)?
   var onOpenPetMarket: (@MainActor () -> Void)?
 
@@ -97,13 +106,18 @@ final class AlfredCommandCoordinator: ObservableObject {
     fileSearchStore: FileSearchPreferencesStore = FileSearchPreferencesStore(),
     gatewayStore: GatewayPreferencesStore = GatewayPreferencesStore(),
     hotKeyStore: QuickCommandHotKeyPreferencesStore = QuickCommandHotKeyPreferencesStore(),
-    hotKeyController: (any SmartBreakHotKeyControlling)? = nil
+    hotKeyController: (any SmartBreakHotKeyControlling)? = nil,
+    fileSearchHotKeyStore: QuickCommandHotKeyPreferencesStore = .fileSearch(),
+    fileSearchHotKeyController: (any SmartBreakHotKeyControlling)? = nil
   ) {
     self.commandFlags = fileSearchStore.commandFlags
     self.fileSearchStore = fileSearchStore
     self.gatewayStore = gatewayStore
     self.hotKeyStore = hotKeyStore
     self.hotKeyController = hotKeyController
+    self.fileSearchHotKeyStore = fileSearchHotKeyStore
+    self.fileSearchHotKeyController = fileSearchHotKeyController
+    self.fileSearchHotKeySettings = fileSearchHotKeyStore.values
     self.gatewaySettings = gatewayStore.values
     self.hotKeySettings = hotKeyStore.values
   }
@@ -111,6 +125,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   func start() {
     guard !isTerminated else { return }
     syncQuickCommandHotKey()
+    syncFileSearchHotKey()
     if commandFlags.fileSearchEnabled { restoreSavedRoots() }
   }
 
@@ -118,6 +133,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     guard enabled != commandFlags.fileSearchEnabled else { return }
     commandFlags.fileSearchEnabled = enabled
     fileSearchStore.commandFlags = commandFlags
+    syncFileSearchHotKey()
     if enabled {
       restoreSavedRoots()
     } else {
@@ -132,13 +148,13 @@ final class AlfredCommandCoordinator: ObservableObject {
     if !enabled { cancelWorkflow() }
   }
 
-  private func invalidateSearch() {
+  private func invalidateSearch(clearResults: Bool = true) {
     searchGeneration &+= 1
     searchTask?.cancel()
     searchTask = nil
     fileActionTask?.cancel()
     fileActionTask = nil
-    if fileQuery != nil {
+    if clearResults, fileQuery != nil {
       candidates = []
       selectedIndex = 0
     }
@@ -175,6 +191,9 @@ final class AlfredCommandCoordinator: ObservableObject {
     hotKeyController?.unregister()
     isHotKeyRegistered = false
     hotKeyErrorMessage = nil
+    fileSearchHotKeyController?.unregister()
+    isFileSearchHotKeyRegistered = false
+    fileSearchHotKeyErrorMessage = nil
     stopIndexing()
     clearSession()
     Task { await workflowRuntime.shutdown() }
@@ -184,14 +203,30 @@ final class AlfredCommandCoordinator: ObservableObject {
     guard !isTerminated, isRecordingHotKey != recording else { return }
     isRecordingHotKey = recording
     syncQuickCommandHotKey()
+    syncFileSearchHotKey()
+  }
+
+  func setFileSearchHotKeyRecording(_ recording: Bool) {
+    guard !isTerminated, isFileSearchHotKeyRecording != recording else { return }
+    isFileSearchHotKeyRecording = recording
+    syncQuickCommandHotKey()
+    syncFileSearchHotKey()
   }
 
   func saveHotKeySettings(_ updated: QuickCommandHotKeySettings) {
     guard !isTerminated else { return }
+    let previous = hotKeySettings
     do {
       try hotKeyStore.save(updated)
       hotKeySettings = hotKeyStore.values
       syncQuickCommandHotKey()
+      guard shouldRegisterQuickCommandHotKey, !isHotKeyRegistered else { return }
+
+      let registrationError = hotKeyErrorMessage ?? "工作台快捷键注册失败。"
+      try hotKeyStore.save(previous)
+      hotKeySettings = hotKeyStore.values
+      syncQuickCommandHotKey()
+      hotKeyErrorMessage = registrationError
     } catch {
       hotKeyErrorMessage = "快捷键无效，需包含 ⌘ / ⌃ / ⌥ 修饰键且不得占用系统保留快捷键。"
     }
@@ -203,10 +238,34 @@ final class AlfredCommandCoordinator: ObservableObject {
     syncQuickCommandHotKey()
   }
 
+  func saveFileSearchHotKeySettings(_ updated: QuickCommandHotKeySettings) {
+    guard !isTerminated else { return }
+    let previous = fileSearchHotKeySettings
+    do {
+      try fileSearchHotKeyStore.save(updated)
+      fileSearchHotKeySettings = fileSearchHotKeyStore.values
+      syncFileSearchHotKey()
+      guard shouldRegisterFileSearchHotKey, !isFileSearchHotKeyRegistered else { return }
+
+      let registrationError = fileSearchHotKeyErrorMessage ?? "文件搜索快捷键注册失败。"
+      try fileSearchHotKeyStore.save(previous)
+      fileSearchHotKeySettings = fileSearchHotKeyStore.values
+      syncFileSearchHotKey()
+      fileSearchHotKeyErrorMessage = registrationError
+    } catch {
+      fileSearchHotKeyErrorMessage = "文件搜索快捷键无效，需包含 ⌘ / ⌃ / ⌥ 修饰键。"
+    }
+  }
+
+  func resetCorruptFileSearchHotKeyStorage() {
+    fileSearchHotKeyStore.resetCorruptStorage()
+    fileSearchHotKeySettings = fileSearchHotKeyStore.values
+    syncFileSearchHotKey()
+  }
+
   func syncQuickCommandHotKey() {
     guard let hotKeyController else { return }
-    guard !isTerminated, !hotKeyStore.requiresRecovery, !isRecordingHotKey, hotKeySettings.enabled
-    else {
+    guard shouldRegisterQuickCommandHotKey else {
       hotKeyController.unregister()
       isHotKeyRegistered = false
       hotKeyErrorMessage =
@@ -218,6 +277,33 @@ final class AlfredCommandCoordinator: ObservableObject {
     }
     isHotKeyRegistered = ok
     hotKeyErrorMessage = ok ? nil : hotKeyController.registrationError
+  }
+
+  func syncFileSearchHotKey() {
+    guard let hotKeyController = fileSearchHotKeyController else { return }
+    guard shouldRegisterFileSearchHotKey else {
+      hotKeyController.unregister()
+      isFileSearchHotKeyRegistered = false
+      fileSearchHotKeyErrorMessage =
+        fileSearchHotKeyStore.requiresRecovery ? "文件搜索快捷键配置损坏，已暂停注册（可点击恢复默认）。" : nil
+      return
+    }
+    let ok = hotKeyController.register(shortcut: fileSearchHotKeySettings.shortcut) { [weak self] in
+      self?.onToggleFileSearch?()
+    }
+    isFileSearchHotKeyRegistered = ok
+    fileSearchHotKeyErrorMessage = ok ? nil : hotKeyController.registrationError
+  }
+
+  private var shouldRegisterQuickCommandHotKey: Bool {
+    !isTerminated && !hotKeyStore.requiresRecovery && !isRecordingHotKey
+      && !isFileSearchHotKeyRecording && hotKeySettings.enabled && hotKeyController != nil
+  }
+
+  private var shouldRegisterFileSearchHotKey: Bool {
+    !isTerminated && commandFlags.fileSearchEnabled && !fileSearchHotKeyStore.requiresRecovery
+      && !isRecordingHotKey && !isFileSearchHotKeyRecording && fileSearchHotKeySettings.enabled
+      && fileSearchHotKeyController != nil
   }
 
   // MARK: - HUD Query & Candidate Evaluation
@@ -242,7 +328,8 @@ final class AlfredCommandCoordinator: ObservableObject {
         return
       }
       if trimmed == "/pet" || trimmed.lowercased().hasPrefix("/pet ") {
-        let query = trimmed.count > 4 ? String(trimmed.dropFirst(4)).trimmingCharacters(in: .whitespaces) : ""
+        let query =
+          trimmed.count > 4 ? String(trimmed.dropFirst(4)).trimmingCharacters(in: .whitespaces) : ""
         updatePetCandidates(query: query)
         return
       }
@@ -601,9 +688,7 @@ final class AlfredCommandCoordinator: ObservableObject {
       fileSearchStatusMessage = "搜索范围配置已损坏，已暂停文件搜索（请在设置中重置）。"
       return
     }
-    rootStates = []
-    authorizedRoots = [:]
-    fileIndexes = [:]
+    stopIndexing()
     for saved in fileSearchStore.roots {
       let url = URL(fileURLWithPath: saved.normalizedPath, isDirectory: true)
       do {
@@ -638,7 +723,7 @@ final class AlfredCommandCoordinator: ObservableObject {
       statusBanner = message
       return
     }
-    statusBanner = "已打开完全磁盘访问设置。授权由 macOS 完成，返回后仍需手动添加搜索目录。"
+    statusBanner = "请在系统设置的“隐私与安全”中选择“完全磁盘访问权限”。"
   }
 
   func chooseFileSearchRoot() {
@@ -727,31 +812,61 @@ final class AlfredCommandCoordinator: ObservableObject {
   private func startIndexing(rootID: UUID, index: FileSearchIndex) {
     invalidateSearch()
     indexTasks[rootID]?.cancel()
+    guard let rootPath = authorizedRoots[rootID]?.url.path else { return }
     indexTasks[rootID] = Task { [weak self] in
+      guard !Task.isCancelled else { return }
+      let monitor = FileSearchMonitor(rootPath: rootPath)
       do {
-        let snapshot = try await index.rebuild(generation: nil)
-        guard let self, !Task.isCancelled else { return }
-        if let i = self.rootStates.firstIndex(where: { $0.id == rootID }) {
-          self.rootStates[i].status = snapshot.status
-          self.rootStates[i].entryCount = snapshot.entryCount
-          self.rootStates[i].skippedCount = snapshot.skippedCount
-          self.rootStates[i].message =
-            snapshot.status == .ready
-            ? "就绪（\(snapshot.entryCount) 项元数据，仅驻内存）"
-            : "已索引 \(snapshot.entryCount) 项（跳过 \(snapshot.skippedCount) 个软链/硬链或排除项）"
+        let snapshot = try await index.rebuild()
+        try Task.checkCancellation()
+        self?.publishIndex(snapshot, rootID: rootID, monitoring: monitor != nil)
+        guard let monitor else { return }
+        var publishedGeneration = snapshot.generation
+        for await _ in monitor.changes {
+          try Task.checkCancellation()
+          guard let paths = monitor.takeChanges() else { continue }
+          let refreshed = try await index.refresh(changedPaths: paths)
+          try Task.checkCancellation()
+          guard refreshed.generation != publishedGeneration else { continue }
+          publishedGeneration = refreshed.generation
+          self?.publishIndex(refreshed, rootID: rootID, monitoring: true)
         }
-        self.updateFileSearchSummaryMessage()
-        if let fileQuery = self.fileQuery { self.scheduleFileSearch(queryText: fileQuery) }
-      } catch is CancellationError {
-        return
       } catch {
         guard let self, !Task.isCancelled else { return }
+        if error is FileIdentityError || error as? FileSearchError == .rootIdentityChanged {
+          self.expireRoot(id: rootID)
+          return
+        }
         if let i = self.rootStates.firstIndex(where: { $0.id == rootID }) {
           self.rootStates[i].status = .failed
-          self.rootStates[i].message = "索引失败，请重新选择目录"
+          self.rootStates[i].entryCount = 0
+          self.rootStates[i].message = "索引失败，请点击重建或重新选择目录。"
         }
+        self.candidates.removeAll { $0.fileResult?.rootID == rootID }
         self.updateFileSearchSummaryMessage()
       }
+    }
+  }
+
+  private func publishIndex(
+    _ snapshot: FileSearchIndexSnapshot, rootID: UUID, monitoring: Bool
+  ) {
+    guard let i = rootStates.firstIndex(where: { $0.id == rootID }) else { return }
+    var state = rootStates[i]
+    state.status = snapshot.status
+    state.entryCount = snapshot.entryCount
+    state.skippedCount = snapshot.skippedCount
+    var message = "已索引 \(snapshot.entryCount) 项"
+    if snapshot.skippedCount > 0 { message += "，跳过 \(snapshot.skippedCount) 项" }
+    if snapshot.truncated { message += "，已达索引上限" }
+    message += monitoring ? " · 自动更新" : " · 自动更新不可用，请手动重建"
+    state.message = message
+    if state != rootStates[i] {
+      rootStates[i] = state
+      updateFileSearchSummaryMessage()
+    }
+    if let fileQuery, navigationRootID == nil || navigationRootID == rootID {
+      scheduleFileSearch(queryText: fileQuery, refreshing: true)
     }
   }
 
@@ -764,13 +879,13 @@ final class AlfredCommandCoordinator: ObservableObject {
     }
   }
 
-  private func scheduleFileSearch(queryText: String) {
+  private func scheduleFileSearch(queryText: String, refreshing: Bool = false) {
     guard commandFlags.fileSearchEnabled else {
       candidates = []
       return
     }
     fileQuery = queryText
-    invalidateSearch()
+    invalidateSearch(clearResults: !refreshing)
     if authorizedRoots.isEmpty {
       candidates = [
         CommandCandidateItem(
@@ -827,6 +942,7 @@ final class AlfredCommandCoordinator: ObservableObject {
           return lhs.0.dto.relativePath < rhs.0.dto.relativePath
         }
         let top = collected.prefix(30)
+        let selection = refreshing ? self.currentFileSelection?() : nil
         if top.isEmpty {
           self.candidates = [
             CommandCandidateItem(
@@ -852,7 +968,13 @@ final class AlfredCommandCoordinator: ObservableObject {
               fileResult: dto)
           }
         }
-        self.selectedIndex = 0
+        self.selectedIndex =
+          selection.flatMap { selected in
+            self.candidates.firstIndex {
+              $0.fileResult?.rootID == selected.rootID
+                && $0.fileResult?.relativePath == selected.relativePath
+            }
+          } ?? 0
       } catch {
         guard let self, !Task.isCancelled, self.searchGeneration == gen else { return }
         self.candidates = [
@@ -866,6 +988,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 
   private func expireRoot(id: UUID) {
+    indexTasks.removeValue(forKey: id)?.cancel()
     clearNavigationIfNeeded(removing: id)
     authorizedRoots.removeValue(forKey: id)
     if let index = fileIndexes.removeValue(forKey: id) { Task { await index.close() } }

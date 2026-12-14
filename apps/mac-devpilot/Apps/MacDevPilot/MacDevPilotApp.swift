@@ -177,7 +177,8 @@ final class MaintenanceApplicationCoordinator {
     self.confirmationArbiter = confirmationArbiter
     self.hotKeyRegistry = hotKeyRegistry
     let commandCoordinator = AlfredCommandCoordinator(
-      hotKeyController: hotKeyRegistry.makeQuickCommandAdapter())
+      hotKeyController: hotKeyRegistry.makeQuickCommandAdapter(),
+      fileSearchHotKeyController: hotKeyRegistry.makeFileSearchAdapter())
     self.commandCoordinator = commandCoordinator
     let quickCommandPanel = QuickCommandPanelController()
     self.quickCommandPanel = quickCommandPanel
@@ -286,6 +287,16 @@ final class MaintenanceApplicationCoordinator {
     commandCoordinator.onToggleQuickCommand = { [weak self] in
       self?.toggleQuickCommand()
     }
+    commandCoordinator.onToggleFileSearch = { [weak self] in
+      guard let self, self.canShowQuickCommand else { return }
+      self.quickCommandPanel.toggleFileSearch()
+    }
+    commandCoordinator.currentFileSelection = { [weak quickCommandPanel] in
+      guard let hud = quickCommandPanel?.hudState,
+        hud.candidates.indices.contains(hud.selectedIndex)
+      else { return nil }
+      return hud.candidates[hud.selectedIndex].fileResult
+    }
     commandCoordinator.onCommandActivity = { [weak self] active, _ in
       self?.pet.reportCommandActivity(active: active)
     }
@@ -293,7 +304,10 @@ final class MaintenanceApplicationCoordinator {
       guard let stage = self?.pet.stage else { return [] }
       let selectedID = stage.preferences.selectedPackID
       return stage.availablePacks.map { pack in
-        (id: pack.id, name: pack.displayName, author: pack.manifest.author, isActive: pack.id == selectedID)
+        (
+          id: pack.id, name: pack.displayName, author: pack.manifest.author,
+          isActive: pack.id == selectedID
+        )
       }
     }
     commandCoordinator.onSelectPetPack = { [weak self] packID in
@@ -324,15 +338,19 @@ final class MaintenanceApplicationCoordinator {
     clipboardPanel.show()
   }
 
+  private var canShowQuickCommand: Bool {
+    smartBreak.snapshot.phase != .breakActive && smartBreak.snapshot.phase != .warning
+      && confirmationArbiter.activeProposal == nil && !settings.hasRecoveryConfirmation
+      && !commandCoordinator.isChoosingFileSearchRoot
+  }
+
   func showQuickCommand() {
-    guard smartBreak.snapshot.phase != .breakActive, smartBreak.snapshot.phase != .warning,
-      confirmationArbiter.activeProposal == nil,
-      !settings.hasRecoveryConfirmation
-    else { return }
+    guard canShowQuickCommand else { return }
     quickCommandPanel.show()
   }
 
   func toggleQuickCommand() {
+    guard !commandCoordinator.isChoosingFileSearchRoot else { return }
     if quickCommandPanel.isPanelVisible {
       quickCommandPanel.close()
     } else {

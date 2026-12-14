@@ -126,7 +126,7 @@ public actor FileSearchIndex: FileSearchProvider {
   private let maximumDepth: Int
   private let maximumBytes: Int
   private var catalog = FileSearchCatalog()
-  private var buildTask: Task<FileSearchCatalog, Error>?
+  private var buildTask: Task<FileSearchCatalog?, Error>?
   private var queryTask: Task<[FileSearchHit], Error>?
   private var latestQueryGeneration: UInt64?
   private var ticket: FileActionTicket?
@@ -148,11 +148,30 @@ public actor FileSearchIndex: FileSearchProvider {
     close()
     generation = version
     status = .indexing
+    return try await updateCatalog(changedPaths: [], preserveExisting: false)
+  }
+
+  /// Input paths are relative to the authorized root. An empty set requests a full rescan.
+  /// While this runs, searches can still use the previous verified snapshot.
+  public func refresh(changedPaths: Set<String>) async throws -> FileSearchIndexSnapshot {
+    guard status == .ready || status == .incomplete || status == .indexing else {
+      throw FileSearchError.rootUnavailable
+    }
+    // Superseding a pending refresh must also cover the previous batch's events.
+    let hasSnapshot = status == .ready || status == .incomplete
+    let paths = hasSnapshot && buildTask == nil ? changedPaths : []
+    buildTask?.cancel()
+    return try await updateCatalog(changedPaths: paths, preserveExisting: hasSnapshot)
+  }
+
+  private func updateCatalog(
+    changedPaths: Set<String>, preserveExisting: Bool
+  ) async throws -> FileSearchIndexSnapshot {
     let task = Task.detached(priority: .utility) {
-      [root, maximumEntries, maximumDepth, maximumBytes] in
-      try await FileSearchCatalog.build(
-        root: root, maximumEntries: maximumEntries, maximumDepth: maximumDepth,
-        maximumBytes: maximumBytes)
+      [root, catalog, maximumEntries, maximumDepth, maximumBytes] in
+      try await catalog.refresh(
+        root: root, changedPaths: changedPaths, maximumEntries: maximumEntries,
+        maximumDepth: maximumDepth, maximumBytes: maximumBytes)
     }
     buildTask = task
     do {
@@ -163,13 +182,32 @@ public actor FileSearchIndex: FileSearchProvider {
       }
       guard buildTask == task, !Task.isCancelled else { throw CancellationError() }
       buildTask = nil
-      catalog = built
-      status = built.skipped == 0 && !built.truncated ? .ready : .incomplete
+      if let built {
+        if preserveExisting {
+          invalidateQuery()
+          generation &+= 1
+        }
+        catalog = built
+        status = built.skipped == 0 && !built.truncated ? .ready : .incomplete
+      }
       return FileSearchIndexSnapshot(
-        generation: version, status: status, entryCount: built.entries.count,
-        skippedCount: built.skipped, truncated: built.truncated, estimatedBytes: built.bytes)
+        generation: generation, status: status, entryCount: catalog.entries.count,
+        skippedCount: catalog.skipped, truncated: catalog.truncated, estimatedBytes: catalog.bytes)
     } catch {
       guard buildTask == task else { throw FileSearchError.cancelled }
+      if preserveExisting, error is CancellationError {
+        buildTask = nil
+        throw FileSearchError.cancelled
+      }
+      if preserveExisting, error is FileIdentityError {
+        close()
+        status = .permissionDenied
+        throw FileSearchError.rootIdentityChanged
+      }
+      if preserveExisting {
+        buildTask = nil
+        throw error
+      }
       close()
       if error is CancellationError { throw FileSearchError.cancelled }
       status = error is FileIdentityError ? .permissionDenied : .failed

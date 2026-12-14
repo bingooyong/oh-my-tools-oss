@@ -43,6 +43,7 @@ def main():
         for name in (
             "QuickCommandPanel.swift",
             "AlfredCommandCoordinator.swift",
+            "FileSearchMonitor.swift",
             "AlfredSettingsViews.swift",
             "SmartBreakController.swift",
             "SmartBreakDetectors.swift",

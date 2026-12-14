@@ -1,3 +1,4 @@
+import Combine
 import DevPilotCore
 import SwiftUI
 
@@ -27,8 +28,22 @@ struct FileSearchSettingsView: View {
             )
             .accessibilityIdentifier("devpilot.fileSearch.addRoot")
         }
-        Text("当前使用应用内的内存元数据索引，只搜索你明确添加的目录，不读取文件内容、不落盘索引，退出 App 后自动清空。Spotlight 尚未接入。")
+        Text("只索引已添加目录中的文件名和元数据，目录变化会自动刷新。索引只保存在内存中，重启后会重新建立。")
           .font(.caption).foregroundStyle(.secondary)
+        FileSearchShortcutRecorderRow(coordinator: coordinator)
+          .disabled(
+            !coordinator.commandFlags.fileSearchEnabled
+              || coordinator.fileSearchHotKeyStore.requiresRecovery)
+        if let error = coordinator.fileSearchHotKeyErrorMessage {
+          Label(error, systemImage: "exclamationmark.triangle")
+            .font(.caption).foregroundStyle(.orange)
+        }
+        if coordinator.fileSearchHotKeyStore.requiresRecovery {
+          Button("恢复默认文件搜索快捷键（⌥`）") {
+            coordinator.resetCorruptFileSearchHotKeyStorage()
+          }
+          .font(.caption)
+        }
         Text(
           verbatim:
             "强制排除：~/.ssh、~/.aws、~/Library/Keychains、.env*、*.pem、*.key、*.p12、id_rsa*、.npmrc、.netrc。"
@@ -40,11 +55,13 @@ struct FileSearchSettingsView: View {
         VStack(alignment: .leading, spacing: 6) {
           Label("系统权限", systemImage: "lock.shield")
             .font(.caption.weight(.semibold))
-          Text("完全磁盘访问由 macOS 控制，应用不能自行授予。打开系统设置不会自动扩大搜索范围，也不会关闭敏感路径排除。")
+          Text("完全磁盘访问由 macOS 控制。搜索范围以你添加的目录为准，敏感文件始终排除。")
             .font(.caption2).foregroundStyle(.secondary)
           Button("打开“完全磁盘访问”设置") { coordinator.openFullDiskAccessSettings() }
             .font(.caption)
             .accessibilityIdentifier("devpilot.fileSearch.openFullDiskAccessSettings")
+          Text("如果打开的是“隐私与安全”，请再点“完全磁盘访问权限”。")
+            .font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.top, 2)
 
@@ -462,7 +479,7 @@ private struct QuickCommandShortcutRecorderRow: View {
           }
         }
         .buttonStyle(.bordered).controlSize(.small)
-        .disabled(!coordinator.hotKeySettings.enabled)
+        .disabled(coordinator.hotKeyStore.requiresRecovery)
         .accessibilityIdentifier("devpilot.quickCommand.recordShortcut")
         Button("恢复默认") {
           recorder.stop()
@@ -473,7 +490,7 @@ private struct QuickCommandShortcutRecorderRow: View {
         }
         .buttonStyle(.borderless).font(.caption)
         .disabled(
-          !coordinator.hotKeySettings.enabled
+          coordinator.hotKeyStore.requiresRecovery
             || coordinator.hotKeySettings.shortcut == .defaultQuickCommand)
         Spacer(minLength: 8)
         Button("立即唤起工作台") {
@@ -486,9 +503,67 @@ private struct QuickCommandShortcutRecorderRow: View {
         Text(validationError).font(.caption).foregroundStyle(.orange)
       }
     }
-    .onChange(of: coordinator.hotKeySettings.enabled) { _, enabled in
-      if !enabled { recorder.stop() }
+    .onChange(of: coordinator.hotKeySettings.enabled) { _, _ in recorder.stop() }
+    .onDisappear { recorder.stop() }
+  }
+}
+
+private struct FileSearchShortcutRecorderRow: View {
+  @ObservedObject var coordinator: AlfredCommandCoordinator
+  @StateObject private var recorder = QuickCommandShortcutRecorderMonitor()
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 10) {
+        Text("文件搜索快捷键").font(.caption)
+        Text(coordinator.fileSearchHotKeySettings.shortcut.displayTitle)
+          .font(.system(.callout, design: .monospaced))
+          .padding(.horizontal, 10).padding(.vertical, 4)
+          .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+          .accessibilityIdentifier("devpilot.fileSearch.shortcutBadge")
+        Button(coordinator.isFileSearchHotKeyRecording ? "按 Esc 取消" : "录制快捷键") {
+          if coordinator.isFileSearchHotKeyRecording {
+            recorder.stop()
+          } else {
+            recorder.start(coordinator: coordinator, fileSearch: true)
+          }
+        }
+        .buttonStyle(.bordered).controlSize(.small)
+        .accessibilityIdentifier("devpilot.fileSearch.recordShortcut")
+        Button("恢复默认") {
+          recorder.stop()
+          var next = coordinator.fileSearchHotKeySettings
+          next.shortcut = .defaultFileSearch
+          recorder.validationError = nil
+          coordinator.saveFileSearchHotKeySettings(next)
+        }
+        .buttonStyle(.borderless).font(.caption)
+        .disabled(coordinator.fileSearchHotKeySettings.shortcut == .defaultFileSearch)
+        .accessibilityIdentifier("devpilot.fileSearch.resetShortcut")
+      }
+      Toggle(
+        "启用独立文件搜索快捷键",
+        isOn: Binding(
+          get: { coordinator.fileSearchHotKeySettings.enabled },
+          set: { enabled in
+            var next = coordinator.fileSearchHotKeySettings
+            next.enabled = enabled
+            coordinator.saveFileSearchHotKeySettings(next)
+          })
+      )
+      .accessibilityIdentifier("devpilot.fileSearch.hotKeyEnabled")
+      if let validationError = recorder.validationError {
+        Text(validationError).font(.caption).foregroundStyle(.orange)
+      }
+      Text(
+        coordinator.commandFlags.fileSearchEnabled
+          ? "启用快捷键后，可直接输入文件名搜索。默认按 Option 和波浪线所在的键，无需按 Shift。"
+          : "先启用 /find 文件搜索，再使用独立快捷键。"
+      )
+      .font(.caption2).foregroundStyle(.secondary)
     }
+    .onChange(of: coordinator.commandFlags.fileSearchEnabled) { _, _ in recorder.stop() }
+    .onChange(of: coordinator.fileSearchHotKeySettings.enabled) { _, _ in recorder.stop() }
     .onDisappear { recorder.stop() }
   }
 }
@@ -497,6 +572,8 @@ private struct QuickCommandShortcutRecorderRow: View {
 private final class QuickCommandShortcutRecorderMonitor: ObservableObject {
   @Published var validationError: String?
   private weak var coordinator: AlfredCommandCoordinator?
+  private var recordingFileSearch = false
+  private var resignObserver: AnyCancellable?
   private nonisolated(unsafe) var monitor: Any?
 
   deinit {
@@ -505,11 +582,18 @@ private final class QuickCommandShortcutRecorderMonitor: ObservableObject {
     }
   }
 
-  func start(coordinator: AlfredCommandCoordinator) {
+  func start(coordinator: AlfredCommandCoordinator, fileSearch: Bool = false) {
     stop()
     self.coordinator = coordinator
+    recordingFileSearch = fileSearch
     validationError = nil
-    coordinator.setHotKeyRecording(true)
+    coordinator.setHotKeyRecording(!fileSearch)
+    coordinator.setFileSearchHotKeyRecording(fileSearch)
+    if let window = NSApp.keyWindow {
+      resignObserver = NotificationCenter.default.publisher(
+        for: NSWindow.didResignKeyNotification, object: window
+      ).sink { [weak self] _ in self?.stop() }
+    }
     monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
       guard Thread.isMainThread else { return event }
       let keyCode = event.keyCode
@@ -522,11 +606,14 @@ private final class QuickCommandShortcutRecorderMonitor: ObservableObject {
   }
 
   func stop() {
+    resignObserver = nil
     if let monitor {
       NSEvent.removeMonitor(monitor)
       self.monitor = nil
     }
     coordinator?.setHotKeyRecording(false)
+    coordinator?.setFileSearchHotKeyRecording(false)
+    recordingFileSearch = false
     coordinator = nil
   }
 
@@ -553,11 +640,18 @@ private final class QuickCommandShortcutRecorderMonitor: ObservableObject {
       stop()
       return true
     }
-    var next = coordinator.hotKeySettings
-    next.shortcut = shortcut
+    let isFileSearch = recordingFileSearch
     validationError = nil
     stop()
-    coordinator.saveHotKeySettings(next)
+    if isFileSearch {
+      var next = coordinator.fileSearchHotKeySettings
+      next.shortcut = shortcut
+      coordinator.saveFileSearchHotKeySettings(next)
+    } else {
+      var next = coordinator.hotKeySettings
+      next.shortcut = shortcut
+      coordinator.saveHotKeySettings(next)
+    }
     return true
   }
 }

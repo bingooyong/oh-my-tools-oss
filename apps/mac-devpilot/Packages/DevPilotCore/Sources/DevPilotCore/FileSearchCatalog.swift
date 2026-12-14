@@ -6,9 +6,9 @@ struct FileSearchRecord: Sendable {
   let path: String
   let foldedPath: String
   let foldedName: String
-  let parentIndex: Int?
+  var parentIndex: Int?
   let kind: FileKind
-  let snapshot: FileIdentitySnapshot
+  var snapshot: FileIdentitySnapshot
   let createdAtNanoseconds: Int64
 
   var name: String { String(path.split(separator: "/").last ?? "") }
@@ -62,6 +62,139 @@ struct FileSearchCatalog: Sendable {
       throw FileIdentityError.targetIdentityChanged
     }
     return child
+  }
+
+  /// A nil result preserves the existing snapshot and action tickets for excluded events.
+  func refresh(
+    root: FileSearchRoot, changedPaths: Set<String>, maximumEntries: Int,
+    maximumDepth: Int, maximumBytes: Int
+  ) async throws -> Self? {
+    if !changedPaths.isEmpty, changedPaths.count <= 128 {
+      switch try updatingFiles(
+        root: root, changedPaths: changedPaths, maximumEntries: maximumEntries,
+        maximumDepth: maximumDepth, maximumBytes: maximumBytes)
+      {
+      case .unchanged: return nil
+      case .updated(let catalog): return catalog
+      case .rescan: break
+      }
+    }
+    return try await Self.build(
+      root: root, maximumEntries: maximumEntries, maximumDepth: maximumDepth,
+      maximumBytes: maximumBytes)
+  }
+
+  private enum FileUpdate {
+    case unchanged
+    case updated(FileSearchCatalog)
+    case rescan
+  }
+
+  /// Directory changes, ambiguous names or capacity pressure need a fresh bounded walk.
+  private func updatingFiles(
+    root: FileSearchRoot, changedPaths: Set<String>, maximumEntries: Int,
+    maximumDepth: Int, maximumBytes: Int
+  ) throws -> FileUpdate {
+    try Task.checkCancellation()
+    let directory = try root.open()
+    let pathBudget = FileSearchPath.maximumBytes - root.url.path.utf8.count - 1
+    var parentPaths = Set<String>()
+    var permittedPaths: [String: String] = [:]
+    for path in changedPaths {
+      try Task.checkCancellation()
+      let components = path.split(separator: "/")
+      guard !components.isEmpty, path.utf8.count <= pathBudget,
+        (try? FileSearchPath.normalizeRelativePath(path)) == path,
+        components.count <= maximumDepth + 1
+      else { return .rescan }
+      guard
+        components.allSatisfy({ component in
+          root.permits(
+            String(path[..<component.endIndex]), foldedName: FileSearchPath.fold(String(component)))
+        })
+      else { continue }
+      // On case-insensitive volumes both names of a case-only rename open the same file.
+      let foldedPath = FileSearchPath.fold(path)
+      guard permittedPaths[foldedPath] == nil else { return .rescan }
+      permittedPaths[foldedPath] = path
+      if let slash = path.lastIndex(of: "/") { parentPaths.insert(String(path[..<slash])) }
+    }
+    guard !permittedPaths.isEmpty else {
+      try directory.checkBinding()
+      return .unchanged
+    }
+    guard !truncated else { return .rescan }
+
+    // Keep only offsets for this batch, without retaining a second full path index.
+    var parents: [String: Int] = [:]
+    var removed = IndexSet()
+    var updated = self
+    for (offset, record) in entries.enumerated() {
+      if offset.isMultiple(of: 128) { try Task.checkCancellation() }
+      if record.kind == .directory, parentPaths.contains(record.path) {
+        parents[record.path] = offset
+      }
+      guard let path = permittedPaths[record.foldedPath] else { continue }
+      guard record.kind == .regularFile, path == record.path else { return .rescan }
+      removed.insert(offset)
+      updated.bytes -= record.cost
+    }
+    guard parents.count == parentPaths.count else { return .rescan }
+    var additions: [FileSearchRecord] = []
+    for (foldedPath, path) in permittedPaths {
+      try Task.checkCancellation()
+      let name = String(path.split(separator: "/").last ?? "")
+      let folded = FileSearchPath.fold(name)
+      let parent = path.lastIndex(of: "/").flatMap { parents[String(path[..<$0])] }
+      do {
+        var container = directory
+        if let parent {
+          // Revalidate the whole indexed chain. A replaced parent invalidates its siblings too.
+          container = try open(parent, in: directory, root: root, traversingDirectory: true)
+          updated.entries[parent].snapshot = container.snapshot
+        }
+        // Only a missing name is a deletion. Every other failure needs a full recheck.
+        var metadata = stat()
+        if fstatat(container.fd, name, &metadata, AT_SYMLINK_NOFOLLOW) != 0 {
+          guard errno == ENOENT else { return .rescan }
+          try container.checkBinding()
+          continue
+        }
+        let child = try container.openChild(name)
+        guard child.kind == .regularFile else { return .rescan }
+        try child.checkBinding()
+        let record = FileSearchRecord(
+          path: path, foldedPath: foldedPath, foldedName: folded,
+          parentIndex: parent, kind: child.kind, snapshot: child.snapshot,
+          createdAtNanoseconds: child.createdAtNanoseconds)
+        guard record.cost <= maximumBytes - updated.bytes else { return .rescan }
+        updated.bytes += record.cost
+        additions.append(record)
+      } catch is FileIdentityError {
+        return .rescan
+      }
+    }
+    let newCount = entries.count - removed.count + additions.count
+    guard newCount < maximumEntries else { return .rescan }
+    updated.entries.append(contentsOf: additions)
+    if !removed.isEmpty {
+      // Directory slots can shift after deleting leaves. Rebase all parent references
+      // against their old offsets before exposing the new snapshot to file actions.
+      var index = 0
+      updated.entries.removeAll { _ in
+        defer { index += 1 }
+        return removed.contains(index)
+      }
+      for offset in updated.entries.indices {
+        if offset.isMultiple(of: 128) { try Task.checkCancellation() }
+        if let parent = updated.entries[offset].parentIndex {
+          updated.entries[offset].parentIndex = parent - removed.count(in: 0..<parent)
+        }
+      }
+    }
+    try directory.checkBinding()
+    _ = try root.open()
+    return .updated(updated)
   }
 
   static func build(
@@ -137,7 +270,7 @@ struct FileSearchCatalog: Sendable {
   }
 }
 
-private struct FileSearchBatch: Sendable {
+struct FileSearchBatch: Sendable {
   let parent: Int?
   var records: [FileSearchRecord] = []
   var skipped = 0
@@ -160,7 +293,7 @@ private final class FileSearchDirectoryStream {
   deinit { closedir(handle) }
 }
 
-private actor FileSearchDirectory {
+actor FileSearchDirectory {
   let parent: Int?
   private let root: FileSearchRoot
   private let directory: FileSearchDescriptor
@@ -181,6 +314,17 @@ private actor FileSearchDirectory {
   }
 
   func next() throws -> FileSearchBatch {
+    do {
+      return try readBatch()
+    } catch is FileIdentityError where parent != nil {
+      // Discard any partial batch from a moved descendant. Root loss must still stop the scan.
+      try Task.checkCancellation()
+      _ = try root.open()
+      return FileSearchBatch(parent: parent, skipped: 1, finished: true)
+    }
+  }
+
+  private func readBatch() throws -> FileSearchBatch {
     var batch = FileSearchBatch(parent: parent)
     try directory.checkBinding()
     for _ in 0..<128 {
