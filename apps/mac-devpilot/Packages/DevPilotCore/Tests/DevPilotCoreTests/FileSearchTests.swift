@@ -359,4 +359,223 @@ struct FileSearchTests {
     let empty = try await tiny.rebuild()
     #expect(empty.truncated && empty.estimatedBytes == 0 && empty.entryCount == 0)
   }
+
+  @Test func refreshAddsUpdatesAndDeletesLeavesAndRevokesOldActions() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let docs = url.appendingPathComponent("Docs", isDirectory: true)
+    try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: false)
+    let first = docs.appendingPathComponent("first.txt")
+    try write("one", to: first)
+    let root = try FileSearchRoot.authorize(directory: url)
+    let index = FileSearchIndex(root: root)
+    _ = try await index.rebuild()
+    let old = try await index.search(FileSearchQuery(text: "first"))
+    let oldResult = try #require(old.first?.dto)
+
+    try write("updated content", to: first)
+    let added = docs.appendingPathComponent("second.txt")
+    try write("two", to: added)
+    let update = try await index.refresh(changedPaths: ["Docs/first.txt", "Docs/second.txt"])
+    #expect(update.generation == 2 && update.entryCount == 3)
+    await #expect(throws: FileActionError.invalidResult) {
+      _ = try await index.execute(
+        .copyPath, result: oldResult, using: FileActionExecutor(copyPath: { _ in true }))
+    }
+    #expect(try await index.search(FileSearchQuery(text: "second")).count == 1)
+
+    let renamed = docs.appendingPathComponent("renamed.txt")
+    try FileManager.default.moveItem(at: added, to: renamed)
+    let rename = try await index.refresh(
+      changedPaths: ["Docs/second.txt", "Docs/renamed.txt"])
+    #expect(rename.entryCount == 3)
+    #expect(try await index.search(FileSearchQuery(text: "second")).isEmpty)
+    #expect(try await index.search(FileSearchQuery(text: "renamed")).count == 1)
+    // Replayed filesystem events stay idempotent.
+    let replay = try await index.refresh(changedPaths: ["Docs/renamed.txt"])
+    #expect(replay.entryCount == 3)
+    #expect(try await index.search(FileSearchQuery(text: "renamed")).count == 1)
+
+    try FileManager.default.removeItem(at: first)
+    let deletion = try await index.refresh(changedPaths: ["Docs/first.txt"])
+    #expect(deletion.entryCount == 2)
+    #expect(try await index.search(FileSearchQuery(text: "first")).isEmpty)
+  }
+
+  @Test func refreshFallsBackForDirectoryChangesAndRebasesParentIndexes() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let docs = url.appendingPathComponent("Docs", isDirectory: true)
+    try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: false)
+    try write("one", to: docs.appendingPathComponent("remove.txt"))
+    try write("two", to: docs.appendingPathComponent("keep.txt"))
+    let root = try FileSearchRoot.authorize(directory: url)
+    let index = FileSearchIndex(root: root)
+    _ = try await index.rebuild()
+
+    try FileManager.default.removeItem(at: docs.appendingPathComponent("remove.txt"))
+    let nested = url.appendingPathComponent("Created/child", isDirectory: true)
+    try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+    try write("three", to: nested.appendingPathComponent("new.txt"))
+    let snapshot = try await index.refresh(changedPaths: ["Docs/remove.txt", "Created"])
+    #expect(snapshot.entryCount == 5)
+    let children = try await index.search(FileSearchQuery.parse("~/Docs"))
+    #expect(children.map(\.dto.displayName) == ["keep.txt"])
+    #expect(try await index.search(FileSearchQuery(text: "new.txt")).count == 1)
+  }
+
+  @Test func refreshUpdatesDeepLeavesWithoutRebuildingUnchangedEntries() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let nested = url.appendingPathComponent("Docs/Archive", isDirectory: true)
+    try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+    try write("keep", to: url.appendingPathComponent("keep.txt"))
+    let index = FileSearchIndex(root: try FileSearchRoot.authorize(directory: url))
+    _ = try await index.rebuild()
+    let query = try FileSearchQuery(text: "keep")
+    let previous = try await index.search(query)
+
+    try write("new", to: nested.appendingPathComponent("new.txt"))
+    _ = try await index.refresh(changedPaths: ["Docs/Archive/new.txt"])
+    let current = try await index.search(query)
+    #expect(current.map(\.dto.id) == previous.map(\.dto.id))
+    let children = try await index.search(FileSearchQuery.parse("~/Docs/Archive"))
+    #expect(children.map(\.dto.displayName) == ["new.txt"])
+  }
+
+  @Test func refreshDetectsReplacedParentFromLeafEventAndCaseOnlyRename() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let docs = url.appendingPathComponent("Docs", isDirectory: true)
+    try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: false)
+    try write("old", to: docs.appendingPathComponent("old.txt"))
+    let index = FileSearchIndex(root: try FileSearchRoot.authorize(directory: url))
+    _ = try await index.rebuild()
+
+    try FileManager.default.moveItem(at: docs, to: url.appendingPathComponent(".env-backup"))
+    try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: false)
+    let new = docs.appendingPathComponent("new.txt")
+    try write("new", to: new)
+    _ = try await index.refresh(changedPaths: ["Docs/new.txt"])
+    let query = try FileSearchQuery.parse("~/Docs")
+    #expect(try await index.search(query).map(\.dto.displayName) == ["new.txt"])
+
+    try FileManager.default.moveItem(at: new, to: docs.appendingPathComponent("NEW.txt"))
+    _ = try await index.refresh(changedPaths: ["Docs/new.txt", "Docs/NEW.txt"])
+    #expect(try await index.search(query).map(\.dto.displayName) == ["NEW.txt"])
+  }
+
+  @Test func refreshKeepsPreviousCatalogQueryableDuringFullRescan() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    for number in 0..<2_000 {
+      try write("fixture", to: url.appendingPathComponent("item-\(number).txt"))
+    }
+    let root = try FileSearchRoot.authorize(directory: url)
+    let index = FileSearchIndex(root: root)
+    _ = try await index.rebuild()
+    try write("new", to: url.appendingPathComponent("fresh.txt"))
+
+    let refresh = Task { try await index.refresh(changedPaths: []) }
+    await Task.yield()
+    let existing = try await index.search(FileSearchQuery(text: "item-0"))
+    #expect(existing.count == 1)
+    let snapshot = try await refresh.value
+    #expect(snapshot.entryCount == 2_001)
+    #expect(try await index.search(FileSearchQuery(text: "fresh")).count == 1)
+  }
+
+  @Test func interruptedDirectoryScanSkipsOnlyTheMovedChildAndRejectsRootReplacement() async throws
+  {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let authorized = url.appendingPathComponent("authorized", isDirectory: true)
+    let nested = authorized.appendingPathComponent("nested", isDirectory: true)
+    try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+    try write("fixture", to: nested.appendingPathComponent("note.txt"))
+    try write("fixture", to: authorized.appendingPathComponent("visible.txt"))
+    let root = try FileSearchRoot.authorize(directory: authorized)
+    let directory = try root.open()
+    let child = try directory.openChild("nested", directoryOnly: true)
+    let scan = try FileSearchDirectory(root: root, directory: child, path: "nested", parent: 0)
+    let rootScan = try FileSearchDirectory(root: root, directory: directory, path: "", parent: nil)
+
+    try FileManager.default.moveItem(at: nested, to: url.appendingPathComponent("moved"))
+    let batch = try await scan.next()
+    #expect(batch.finished && batch.skipped == 1 && batch.records.isEmpty)
+    let visible = try await rootScan.next()
+    #expect(visible.records.map(\.name) == ["visible.txt"])
+
+    try FileManager.default.moveItem(at: authorized, to: url.appendingPathComponent("old"))
+    try FileManager.default.createDirectory(at: authorized, withIntermediateDirectories: false)
+    await #expect(throws: FileIdentityError.self) { _ = try await rootScan.next() }
+  }
+
+  @Test func excludedBatchPreservesCurrentTicketButStillVerifiesRoot() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let authorized = url.appendingPathComponent("authorized", isDirectory: true)
+    try FileManager.default.createDirectory(at: authorized, withIntermediateDirectories: false)
+    try write("fixture", to: authorized.appendingPathComponent("visible.txt"))
+    let root = try FileSearchRoot.authorize(directory: authorized, excludedRelativePaths: ["Cache"])
+    let index = FileSearchIndex(root: root)
+    let before = try await index.rebuild()
+    let hits = try await index.search(FileSearchQuery(text: "visible"))
+    let result = try #require(hits.first?.dto)
+    let after = try await index.refresh(changedPaths: [".env.local", ".ssh/new.txt", "Cache/tmp"])
+    #expect(after == before)
+    let executor = FileActionExecutor(copyPath: { _ in true })
+    _ = try await index.execute(.copyPath, result: result, using: executor)
+
+    try FileManager.default.moveItem(at: authorized, to: url.appendingPathComponent("old"))
+    try FileManager.default.createDirectory(at: authorized, withIntermediateDirectories: false)
+    await #expect(throws: FileSearchError.rootIdentityChanged) {
+      _ = try await index.refresh(changedPaths: [".env.local"])
+    }
+    #expect(await index.status == .permissionDenied)
+  }
+
+  @Test func refreshIgnoresSensitiveEventsAndRescansWhenTheIndexIsTruncated() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    try write("visible", to: url.appendingPathComponent("visible.txt"))
+    let root = try FileSearchRoot.authorize(directory: url)
+    let index = FileSearchIndex(root: root)
+    _ = try await index.rebuild()
+    try write("secret", to: url.appendingPathComponent(".env.local"))
+    let sensitive = try await index.refresh(changedPaths: [".env.local"])
+    #expect(sensitive.entryCount == 1)
+    #expect(
+      try await index.search(FileSearchQuery(text: "")).map(\.dto.displayName) == ["visible.txt"])
+
+    let bounded = FileSearchIndex(root: root, maximumEntries: 1)
+    let partial = try await bounded.rebuild()
+    #expect(partial.truncated)
+    try write("second", to: url.appendingPathComponent("second.txt"))
+    let full = try await bounded.refresh(changedPaths: ["second.txt"])
+    #expect(full.truncated && full.entryCount == 1)
+    #expect(try await bounded.search(FileSearchQuery(text: "second")).isEmpty)
+  }
+
+  @Test func refreshAdvancesQueryGenerationAndRevokesOldResults() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    try write("fixture", to: url.appendingPathComponent("note.txt"))
+    let root = try FileSearchRoot.authorize(directory: url)
+    let index = FileSearchIndex(root: root)
+    _ = try await index.rebuild()
+    let query = try FileSearchQuery(text: "note")
+    let previous = try await index.search(query, generation: 40)
+    try write("updated", to: url.appendingPathComponent("note.txt"))
+    _ = try await index.refresh(changedPaths: ["note.txt"])
+    await #expect(throws: FileSearchError.staleGeneration) {
+      _ = try await index.search(query, generation: 40)
+    }
+    #expect(try await index.search(query, generation: 41).count == 1)
+    let executor = FileActionExecutor(copyPath: { _ in true })
+    await #expect(throws: FileActionError.invalidResult) {
+      _ = try await index.execute(
+        .copyPath, result: try #require(previous.first?.dto), using: executor)
+    }
+  }
 }

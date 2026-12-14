@@ -13,6 +13,31 @@ private final class HarnessLogin: LoginItemControlling {
   func openSystemSettings() {}
 }
 
+@MainActor
+private final class HarnessHotKey: SmartBreakHotKeyControlling {
+  private(set) var shortcut: SmartBreakShortcut?
+  private(set) var trigger: (@MainActor () -> Void)?
+  weak var conflictsWith: HarnessHotKey?
+  var isRegistered: Bool { trigger != nil }
+  var registrationError: String?
+
+  func register(shortcut: SmartBreakShortcut, onTrigger: @escaping @MainActor () -> Void) -> Bool {
+    if conflictsWith?.shortcut == shortcut {
+      registrationError = "全局快捷键 \(shortcut.displayTitle) 已被 DevPilot 的其他功能使用。"
+      return false
+    }
+    registrationError = nil
+    self.shortcut = shortcut
+    trigger = onTrigger
+    return true
+  }
+
+  func unregister() {
+    shortcut = nil
+    trigger = nil
+  }
+}
+
 @main
 private struct NativeAlfredHarness {
   @MainActor static func main() {
@@ -111,13 +136,21 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     let fsStore = FileSearchPreferencesStore(preferences: defaults)
     let gwStore = GatewayPreferencesStore(preferences: defaults)
     let hkStore = QuickCommandHotKeyPreferencesStore(preferences: defaults)
+    let fileKey = HarnessHotKey()
+    let workbenchKey = HarnessHotKey()
+    fileKey.conflictsWith = workbenchKey
+    workbenchKey.conflictsWith = fileKey
     let coordinator = AlfredCommandCoordinator(
-      fileSearchStore: fsStore, gatewayStore: gwStore, hotKeyStore: hkStore)
+      fileSearchStore: fsStore, gatewayStore: gwStore, hotKeyStore: hkStore,
+      hotKeyController: workbenchKey, fileSearchHotKeyStore: .fileSearch(preferences: defaults),
+      fileSearchHotKeyController: fileKey)
     let panel = QuickCommandPanelController()
     coordinator.$commandFlags.sink { panel.updateFeatureFlags($0) }.store(in: &cancellables)
     panel.onClose = { coordinator.closePanel() }
+    coordinator.onToggleFileSearch = { panel.toggleFileSearch() }
     panel.hudState.onClearStream = { coordinator.clearStreamDrawer() }
     coordinator.start()
+    try check(!fileKey.isRegistered && workbenchKey.isRegistered, "disabled search owns no hotkey")
     try check(
       !coordinator.commandFlags.fileSearchEnabled && !coordinator.commandFlags.workflowEnabled,
       "file and workflow commands default to off")
@@ -144,6 +177,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
 
     // 1. Empty state HUD catalog
     panel.show()
+    try isolateWindowFocus(panel)
     try await Task.sleep(for: .milliseconds(150))
     try check(
       panel.hudState.candidates.count >= 12, "empty HUD shows full built-in command catalog")
@@ -210,13 +244,82 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       fsStore.roots.isEmpty && panel.mode == .clipboardSearch,
       "disabled mode rejects root access and keeps literal search")
     coordinator.setFileSearchEnabled(true)
+    try check(fileKey.shortcut == .defaultFileSearch, "file search registers Option+grave")
+    var conflictingShortcut = coordinator.fileSearchHotKeySettings
+    conflictingShortcut.shortcut = .defaultQuickCommand
+    coordinator.saveFileSearchHotKeySettings(conflictingShortcut)
+    try check(
+      coordinator.fileSearchHotKeySettings.shortcut == .defaultFileSearch
+        && coordinator.fileSearchHotKeyStore.values.shortcut == .defaultFileSearch
+        && fileKey.shortcut == .defaultFileSearch && coordinator.isFileSearchHotKeyRegistered
+        && coordinator.fileSearchHotKeyErrorMessage?.contains("DevPilot") == true,
+      "workbench chord conflict preserves the last good file shortcut and reports the conflict")
+    coordinator.saveHotKeySettings(QuickCommandHotKeySettings(shortcut: .defaultFileSearch))
+    try check(
+      coordinator.hotKeySettings.shortcut == .defaultQuickCommand
+        && QuickCommandHotKeyPreferencesStore(preferences: defaults).values.shortcut
+          == .defaultQuickCommand
+        && workbenchKey.shortcut == .defaultQuickCommand && coordinator.isHotKeyRegistered
+        && coordinator.hotKeyErrorMessage?.contains("DevPilot") == true
+        && fileKey.shortcut == .defaultFileSearch,
+      "file chord conflict preserves the workbench shortcut and both registrations")
+    let retryShortcut = SmartBreakShortcut(
+      keyCode: 3, command: false, shift: false, option: true, control: true)
+    var retrySettings = coordinator.fileSearchHotKeySettings
+    retrySettings.enabled = false
+    coordinator.saveFileSearchHotKeySettings(retrySettings)
+    coordinator.saveHotKeySettings(QuickCommandHotKeySettings(shortcut: .defaultFileSearch))
+    coordinator.saveFileSearchHotKeySettings(
+      QuickCommandHotKeySettings(shortcut: .defaultFileSearch))
+    try check(
+      !coordinator.fileSearchHotKeySettings.enabled && !fileKey.isRegistered
+        && coordinator.fileSearchHotKeyErrorMessage != nil
+        && workbenchKey.shortcut == .defaultFileSearch,
+      "enabling a conflicting shortcut leaves it disabled and keeps the workbench active")
+    retrySettings.shortcut = retryShortcut
+    coordinator.saveFileSearchHotKeySettings(retrySettings)
+    try check(
+      !fileKey.isRegistered
+        && QuickCommandHotKeyPreferencesStore.fileSearch(preferences: defaults).values
+          == retrySettings,
+      "a disabled file shortcut can be rebound without registering it")
+    retrySettings.enabled = true
+    coordinator.saveHotKeySettings(QuickCommandHotKeySettings())
+    coordinator.saveFileSearchHotKeySettings(retrySettings)
+    try check(
+      coordinator.fileSearchHotKeySettings.shortcut == retryShortcut
+        && coordinator.fileSearchHotKeyStore.values.shortcut == retryShortcut
+        && fileKey.shortcut == retryShortcut && coordinator.isFileSearchHotKeyRegistered
+        && coordinator.fileSearchHotKeyErrorMessage == nil,
+      "choosing a free file shortcut retries and registers successfully")
+    coordinator.setHotKeyRecording(true)
+    try check(
+      !fileKey.isRegistered && !workbenchKey.isRegistered, "recording releases both hotkeys")
+    coordinator.setHotKeyRecording(false)
+    try check(workbenchKey.isRegistered && fileKey.isRegistered, "recording restores both hotkeys")
+    panel.forceClipboardSearch()
+    let previousWindow = panel.window
+    fileKey.trigger?()
+    try check(
+      panel.window === previousWindow && panel.mode == .fileSearch
+        && !panel.hudState.clipboardLocked
+        && coordinator.candidates.first?.id == "fs.chooseRoot",
+      "file shortcut switches the existing panel and releases clipboard lock")
+    fileKey.trigger?()
+    try check(!panel.isPanelVisible, "second file shortcut closes the file panel")
+    fileKey.trigger?()
+    let fileEditor = try require(panel.window?.firstResponder as? NSTextView, "focused file editor")
+    try check(
+      panel.mode == .fileSearch && fileEditor.string.isEmpty, "shortcut opens empty file search")
+    try isolateWindowFocus(panel)
     coordinator.authorizeFileSearchRoot(url: rootDir)
-    panel.applyInputText("/find md")
+    fileEditor.insertText("md", replacementRange: NSRange(location: 0, length: 0))
     try check(panel.mode == .fileSearch, "file search mode entered")
     try await waitFor("file search finds authorized files") {
       let names = panel.hudState.candidates.compactMap { $0.fileResult?.displayName }
       return names.contains("README.md") && names.contains("architecture-plan.md")
     }
+    try await verifyLiveIndex(rootDir, panel: panel)
     panel.applyInputText("/find /")
     try await waitFor("root navigation excludes .env and .pem") {
       let names = panel.hudState.candidates.compactMap { $0.fileResult?.displayName }
@@ -246,7 +349,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     coordinator.revokeFileSearchRoot(id: secondID)
     let restored = AlfredCommandCoordinator(
       fileSearchStore: FileSearchPreferencesStore(preferences: defaults), gatewayStore: gwStore,
-      hotKeyStore: hkStore)
+      hotKeyStore: hkStore, fileSearchHotKeyStore: .fileSearch(preferences: defaults))
     restored.start()
     try check(restored.rootStates.first?.id == rootID, "saved root restores the original ID")
     restored.revokeFileSearchRoot(id: rootID)
@@ -282,6 +385,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     if let win = panel.window { try capture(win, name: "hud-workflow.png") }
 
     let ownedWindow = try require(panel.window, "workflow panel")
+    ownedWindow.delegate = panel
     let resign = Notification(name: NSWindow.didResignKeyNotification, object: ownedWindow)
     panel.isChoosingDirectory = { true }
     panel.windowDidResignKey(resign)
@@ -293,6 +397,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       panel.window == nil && coordinator.runningWorkflowID == nil && coordinator.candidates.isEmpty,
       "focus loss closes the panel and cancels its workflow synchronously")
     panel.show()
+    try isolateWindowFocus(panel)
     try await Task.sleep(for: .milliseconds(100))
     try check(
       panel.mode == .clipboardSearch && panel.hudState.streamOutput.isEmpty
@@ -393,6 +498,51 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
 
     settings.window?.close()
     coordinator.shutdown()
+    try check(!fileKey.isRegistered && !workbenchKey.isRegistered, "shutdown releases both hotkeys")
+  }
+
+  // Synthetic queries span several run-loop turns. Another app taking focus must not
+  // cancel them. Restore the delegate before exercising the explicit focus-loss cases.
+  private func isolateWindowFocus(_ panel: QuickCommandPanelController) throws {
+    let window = try require(panel.window, "visible command window")
+    try check(window.delegate === panel, "the command panel owns its window delegate")
+    window.delegate = nil
+  }
+
+  private func verifyLiveIndex(_ directory: URL, panel: QuickCommandPanelController) async throws {
+    let folder = directory.appendingPathComponent("Docs/子目录")
+    let before = folder.appendingPathComponent("live-created.txt")
+    let after = folder.appendingPathComponent("live-updated.txt")
+    panel.applyInputText("/find live-")
+    try await waitFor("live query starts without files") {
+      panel.hudState.candidates.first?.id == "fs.empty"
+    }
+    try Data().write(to: folder.appendingPathComponent("live-hidden.pem"))
+    let clock = ContinuousClock()
+    let created = clock.now
+    try Data().write(to: before)
+    try await waitFor("nested creation updates the visible query and respects exclusions") {
+      panel.hudState.candidates.compactMap { $0.fileResult?.displayName } == [
+        before.lastPathComponent
+      ]
+    }
+    let renamed = clock.now
+    try FileManager.default.moveItem(at: before, to: after)
+    try await waitFor("nested rename replaces the old result") {
+      panel.hudState.candidates.compactMap { $0.fileResult?.displayName } == [
+        after.lastPathComponent
+      ]
+    }
+    let deleted = clock.now
+    try FileManager.default.removeItem(at: after)
+    try await waitFor("nested removal clears the result without further typing") {
+      panel.hudState.candidates.first?.id == "fs.empty"
+    }
+    report["visibleQueryLatency"] = [
+      "create": created.duration(to: renamed).description,
+      "rename": renamed.duration(to: deleted).description,
+      "delete": deleted.duration(to: clock.now).description,
+    ]
   }
 
   private func waitFor(_ label: String, condition: () -> Bool) async throws {

@@ -188,6 +188,23 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   var isPanelVisible: Bool { window?.isVisible == true }
 
   func show() {
+    presentPanel()
+    notifyLiveQuery()
+  }
+
+  func toggleFileSearch() {
+    guard featureFlags.fileSearchEnabled, !isChoosingDirectory(), editor?.hasMarkedText() != true
+    else { return }
+    if isPanelVisible, mode == .fileSearch {
+      close()
+      return
+    }
+    if isPanelVisible { onClose?() }
+    presentPanel()
+    applyInputText("/find ")
+  }
+
+  private func presentPanel() {
     if let front = NSWorkspace.shared.frontmostApplication,
       front.processIdentifier != ProcessInfo.processInfo.processIdentifier
     {
@@ -195,14 +212,12 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     }
     if let window {
       orderFront(window)
-      notifyLiveQuery()
       return
     }
     let panel = makePanel()
     window = panel
     positionPanel(panel)
     orderFront(panel)
-    notifyLiveQuery()
   }
 
   override func close() {
@@ -321,6 +336,9 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
 
   private func notifyLiveQuery() {
     let current = editor?.string ?? ""
+    placeholderLabel?.stringValue =
+      mode == .fileSearch
+      ? "输入文件名，或用 / 浏览已添加的目录" : "搜索剪贴板、/find 文件、b64、pwd、tr 翻译、= 计算、@bot…"
     placeholderLabel?.isHidden = !current.isEmpty
     onLiveQueryChange(mode, current, clipboardSearchLocked)
   }
@@ -404,7 +422,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     scroll.documentView = editor
     scroll.translatesAutoresizingMaskIntoConstraints = false
 
-    let placeholder = NSTextField(labelWithString: "搜索剪贴板、/find 文件、b64、pwd、tr 翻译、= 计算、@bot…")
+    let placeholder = NSTextField(labelWithString: "")
     placeholder.font = .systemFont(ofSize: 15, weight: .regular)
     placeholder.textColor = .placeholderTextColor
     placeholder.lineBreakMode = .byTruncatingTail

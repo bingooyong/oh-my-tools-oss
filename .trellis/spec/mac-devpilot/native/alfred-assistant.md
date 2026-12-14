@@ -2,11 +2,12 @@
 
 ## 1. Scope / Trigger
 
-Applies to `QuickCommandPanel.swift`, `AlfredCommandCoordinator.swift`, `AlfredSettingsViews.swift`, `GlobalHotKeyRegistry.swift`, and `DevPilotCore` modules (`FileIdentity`, `FileSearch`, `FileSearchCatalog`, `FileAction`, `CommandCandidateItem`, `BuiltInToolsEngine`, `TranslationService`, `WorkflowManifest`, `WorkflowRuntime`, `GatewayContracts`, `GatewaySSE`, `GatewayTransport`, `KeychainGatewayCredentialStore`, `OpenAICompatibleGateway`, `CommandPreferencesStore`).
+Applies to `QuickCommandPanel.swift`, `FileSearchMonitor.swift`, `AlfredCommandCoordinator.swift`, `AlfredSettingsViews.swift`, `GlobalHotKeyRegistry.swift`, and `DevPilotCore` modules (`FileIdentity`, `FileSearch`, `FileSearchCatalog`, `FileAction`, `CommandCandidateItem`, `BuiltInToolsEngine`, `TranslationService`, `WorkflowManifest`, `WorkflowRuntime`, `GatewayContracts`, `GatewaySSE`, `GatewayTransport`, `KeychainGatewayCredentialStore`, `OpenAICompatibleGateway`, `CommandPreferencesStore`).
 
 ## 2. Signatures & Entry Points
 
 - **Global Workbench Hotkey (`⌥Space` default)**: `QuickCommandHotKeyPreferencesStore` (`devpilot.quickCommand.hotkey.v1`, `schemaVersion: 1`, fail-closed) + `GlobalHotKeyRegistry.makeQuickCommandAdapter()` (Carbon `RegisterEventHotKey`, 0 TCC permissions, arbitrated against `.clipboard` and `.smartBreak`). Pressing `⌥Space` toggles `QuickCommandPanelController` open/closed and yields focus back to the previous app on dismiss.
+- **File shortcut**. `QuickCommandHotKeyPreferencesStore.fileSearch(preferences:)` uses `devpilot.fileSearch.hotkey.v1` and the schema 1 workbench envelope. Its default is Option + grave (ANSI 50, no Shift). `makeFileSearchAdapter()` registers a separate Carbon owner only when search and the shortcut are enabled. `toggleFileSearch()` focuses the same panel in file mode, exits a clipboard lock, and dismisses an existing file panel. Preserve marked text, picker and confirmation guards.
 - **Unified Routing (`QuickCommandRouter`)**: Preserves exact W0 prefixes (`/find `, `/wf `, `/tool `, `@bot `, `/svc `, `/port `), `hasMarkedText()` IME guard, `⌃Tab`/`⌘K` pure clipboard search lock, and `Backspace`-on-empty exit. In `.clipboardSearch` (`!clipboardSearchLocked`), empty state renders `BuiltInToolsEngine.emptyStateCatalog()`, and inline aliases (`b64 `, `b64d `, `url `, `urld `, `pwd`, `json `, `ts`, `uuid`, `hash `, `jwt `, `= `, `calc `, `tr `, `yd `) render live `CommandCandidateItem` rows.
 - **Settings DI Contract**: `SettingsWindowController` and `SettingsView` accept optional `fileSearchSettingsBuilder`, `workflowSettingsBuilder`, `gatewaySettingsBuilder: (() -> AnyView)? = nil`. When `nil` (all isolated harnesses), window width stays exactly `800pt` with segmented tabs; when injected in production, `visiblePanes.count > 6` switches to a `126pt` left sidebar rail inside a `920×680` window.
 - **Verification CLI**: `python3 apps/mac-devpilot/scripts/verify-alfred-assistant.py [--output-dir PATH]` (requires `libDevPilotCore.a` from `swift test`).
@@ -20,6 +21,7 @@ Applies to `QuickCommandPanel.swift`, `AlfredCommandCoordinator.swift`, `AlfredS
    - Root walk opens every segment via `openat + O_NOFOLLOW` and `fstat`; rejects system root, whole home directory, remote volumes, cross-volume entries, symlinks, hard-linked regular files (`nlink != 1`), executables, packages, and hard-excluded sensitive paths (`~/.ssh`, `~/.aws`, `~/Library/Keychains`, `.env*`, `*.pem`, `*.key`, `*.p12`, `id_rsa*`, `.npmrc`, `.netrc`).
    - `FileSearchPreferencesStore` (`devpilot.fileSearch.roots.v1`) stores ONLY `{id, normalizedPath, identitySnapshot}` — NEVER file index entries. Re-verifies `device`, `inode`, and `owner` on launch and fails closed to `permissionDenied` on mismatch or corruption.
    - All file search outputs carry `ActionOrigin.fileSearch` (`localOnly = true`) and are unconditionally rejected by `EgressGate` and `OpenAICompatibleGateway`.
+   - Start `FileSearchMonitor` before the first scan of each selected root. Drain its bounded batches serially on a per-root task. `FileSearchIndex.refresh(changedPaths:)` accepts relative paths, retains the previous queryable catalog during updates and invalidates old results and action tickets on replacement. Reissue the active query only when the generation advances. Restore selection by root ID and relative path. Revoke, disable and shutdown cancel the relevant tasks and close their indexes.
    - Full Disk Access is a user-operated System Settings handoff only. `AlfredCommandCoordinator.openFullDiskAccessSettings()` may open the `Privacy_AllFiles` pane, but it must not claim authorization, add a whole-disk or home root, persist an index, or relax the hard exclusions. The user must still add each search root through the application allowlist.
 2. **Micro-Tools & Transient Secret Pasteboard (`BuiltInToolsEngine.swift`, `ClipboardPasteboard.swift`)**:
    - `pwd` uses `SecRandomCopyBytes` CSPRNG only; `jwt` decodes Base64URL Header/Payload locally in memory only. Both set `isSecretTransient = true`.
@@ -42,3 +44,24 @@ Applies to `QuickCommandPanel.swift`, `AlfredCommandCoordinator.swift`, `AlfredS
 
 - `DevPilotCore`: `FileSearchTests`, `WorkflowGatewayTests`, `WorkflowContractsTests`, `BuiltInToolsAndTranslationTests`, `ClipboardSecretScannerTests` (`EXP-03` recall `1.0000`, FP `0.0000`, `< 100ms`, `CR-L2-006/007`).
 - Native harnesses: `verify-alfred-assistant.py` (synthetic roots, session lifecycle, tool output, workflow authorization and settings), plus regression checks `verify-settings-window.py` (800pt width invariant), `verify-smart-break.py`, `verify-pet-companion.py`, `verify-ports-ui.py`.
+
+## 5. Live file search validation and recovery
+
+| Condition | Required behavior |
+| --- | --- |
+| Recording, Escape, settings focus loss | Suspend both registrations during recording. Capture the target before stopping the recorder. Restore eligible registrations on exit. |
+| Conflict with a registered combination | Roll back the affected preference and displayed value, restore the previous registration, and show the error. Support rebinding a disabled shortcut before enabling it. |
+| File created, renamed or removed | Reconcile descriptor-verified leaves in the background. Ignore a batch of excluded names without advancing the generation. |
+| Lost events, ambiguous names, directory change, backlog over 128 paths | Request a bounded rescan with an empty set. Revalidate the root and ancestors. Skip a vanished child cursor. Expire the root if its identity changes. |
+| Monitor startup fails | Keep manual rebuild available and display the monitoring failure. |
+| System Settings opens Privacy & Security | Explain the additional Full Disk Access click. Verify the destination separately from any grant. |
+
+## 6. Regression cases
+
+- Good. Leave a unique query open, then add, rename and delete a nested file. Verify each visible transition without typing again in `NativeAlfredHarness` and the installed app.
+- Base. After restarting, rebuild from verified saved roots. With file search disabled, release the file shortcut and retain ordinary workbench search.
+- Bad. A disabled shortcut conflicts on re-enable, or only an excluded file changes. Verify recovery and action ticket lifetime in the native harness and `FileSearchTests`.
+
+## 7. Recorder and focus tests
+
+Reading the recorder target after `stop()` routes a file shortcut to the workbench because teardown resets the target. Capture it first and exercise both directions of conflict. Isolate synthetic asynchronous HUD checks from unrelated desktop focus changes. Restore the window delegate for the explicit focus-loss and picker checks. Verify actual shortcut recording and default restoration in the installed app with its normal delegate.
