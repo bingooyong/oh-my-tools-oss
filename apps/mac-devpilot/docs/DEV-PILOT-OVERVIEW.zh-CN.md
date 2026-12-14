@@ -1,12 +1,12 @@
 # DevPilot 现状介绍
 
-资料日期：2026 年 11 月 28 日。对应应用版本 **0.1.1，构建号 2**，安装位置为 `/Applications/MacDevPilot.app`。本文依据当前原生工程、功能规范和已保存的验收记录编写。
+本文描述 2026 年 12 月 14 日主线的原生应用与验收记录，对应 Mac DevPilot 0.1.1（构建号 2）。
 
 ## 产品定位
 
-DevPilot 是面向本机开发环境的 macOS 原生菜单栏工具，将后台服务启停、运行状态、端口占用和服务网页入口放在同一处，同时提供可选的智能休息提醒。
+DevPilot 是面向本机开发环境的 macOS 原生菜单栏工具，提供服务启停与状态、端口占用、服务网页入口、剪贴板历史、命令工作台和智能休息提醒。
 
-应用常驻菜单栏，以图标作为入口，不占用 Dock。菜单分为“服务、端口、休息”三个页面，设置窗口分为“通用、服务、端口、智能休息”四类。适用场景包括管理 Colima、DeepSeek Harness，以及通过配置接入的 Node、Python 等本地后台程序。Paseo、MinerU 等名称对应具体配置实例，当前没有针对每个名称单独开发一套驱动。
+应用常驻菜单栏，以图标作为入口。菜单分为服务、端口、休息三页，并提供命令工作台、剪贴板历史与设置按钮。设置侧栏包括通用、服务、端口、智能休息、剪贴板、桌宠、文件、工作流和网关。Colima 使用独立驱动，Paseo、MinerU 等本地后台服务可作为通用 tmux 配置接入。
 
 应用源代码位于 `apps/mac-devpilot/`，可以独立构建和安装。同仓库的 ToolDock Web、Tauri 桌面工具箱和 Plugin SDK 有各自的工程与运行方式；其 Vue、TypeScript、Rust 技术栈不属于当前 DevPilot 原生界面的实现。
 
@@ -18,10 +18,14 @@ DevPilot 是面向本机开发环境的 macOS 原生菜单栏工具，将后台�
 flowchart TB
     subgraph App[原生应用 MacDevPilot]
         UI[SwiftUI 菜单与设置窗口]
+        Clip[剪贴板历史面板]
+        Command[命令工作台]
         Models[端口模型 / 浏览器控制器]
         Break[Smart Break 控制器与原生休息窗口]
         UI --> Models
         UI --> Break
+        UI --> Clip
+        UI --> Command
     end
 
     subgraph Core[DevPilotCore 本地 Swift Package]
@@ -30,11 +34,13 @@ flowchart TB
         Runtime[服务运行时与操作协调]
         Drivers[Colima / 托管 tmux / dsh 兼容流程]
         Ports[TCP 监听扫描 / 进程身份 / 操作审计]
+        Clipboard[剪贴板仓库与内容过滤]
+        CommandCore[文件索引 / 工作流 / 网关]
         Scheduler[休息调度与暂停状态机]
         Config --> Catalog --> Runtime --> Drivers
     end
 
-    Store[(本地 YAML / JSON / UserDefaults)]
+    Store[(本地 YAML / SQLite / JSON / UserDefaults)]
     Runner[DevPilotRunner 同用户辅助程序]
     Tools[Colima / tmux / 本机程序]
     System[macOS 系统 API]
@@ -45,7 +51,10 @@ flowchart TB
     Models -->|用户点击网页入口| Chrome
     Break --> Scheduler
     Break --> System
+    Clip --> Clipboard
+    Command --> CommandCore
     Config <--> Store
+    Clipboard <--> Store
     Scheduler <--> Store
     Drivers --> Tools
     Drivers -->|本机 Unix Socket 授权通信| Runner
@@ -55,19 +64,19 @@ flowchart TB
 
 ### 原生应用层
 
-`MacDevPilotApp` 是程序入口，使用 SwiftUI `MenuBarExtra(.window)` 提供菜单内容。`MaintenanceApplicationCoordinator` 持有服务目录、端口、设置、登录启动和智能休息组件，管理它们的生命周期。AppKit 负责独立设置窗口、浏览器打开和休息窗口等桌面能力。
+`MacDevPilotApp` 是程序入口，使用 SwiftUI `MenuBarExtra(.window)` 提供菜单内容。`MaintenanceApplicationCoordinator` 装配服务、端口、设置、剪贴板、命令工作台、智能休息和桌宠，并管理各组件的生命周期。AppKit 负责独立设置窗口、浮动面板和桌面交互。
 
 服务状态主要通过 `ServiceCatalogModel` 发布给界面；端口页面使用 `PortsViewModel`；智能休息由 `SmartBreakController` 组织。模型采用 `@MainActor`、`ObservableObject` 和 Combine 绑定，使界面状态更新与后台执行边界保持明确。
 
 ### 核心业务与系统适配层
 
-`DevPilotCore` 是独立的 Swift Package，包含配置解析、领域模型、状态归约、操作协调、服务运行时、进程执行、监听端口识别、身份核验、审计，以及智能休息调度逻辑。当前内建服务类型只有 `colima` 和 `tmuxProcess`；DeepSeek Harness 是模板及精确兼容流程，普通程序由 `tmuxProcess` 接入。
+`DevPilotCore` 是独立的 Swift Package，包含配置与服务运行时、监听端口与进程身份、剪贴板仓库、文件索引、工作流、网关协议和智能休息调度。内建服务类型为 `colima` 和 `tmuxProcess`。DeepSeek Harness 模板保留专用兼容流程，普通程序由 `tmuxProcess` 接入。
 
 服务数据流为 `ConfigRepository → ConfigSnapshot → ServiceCatalogModel → LocalServiceCatalogRuntime → 驱动/系统工具`，观测结果再返回模型和界面。配置每两秒检查一次变化；这个检查只加载配置，不执行配置中的服务命令。服务状态查询由菜单可见时的刷新或显式操作触发，默认刷新间隔为十秒。
 
 ### Runner 与执行边界
 
-`DevPilotRunner` 是随 App 打包的 Swift 辅助程序，位于 `Contents/Helpers/`。通用托管服务通过私有 tmux socket 和本机 Unix Domain Socket 与它协作，校验同用户对端、进程身份、配置摘要、有效期和一次性授权，再执行经过验证的程序及参数。Runner 以当前用户权限工作，不是提权守护进程。
+`DevPilotRunner` 位于 `Contents/Helpers/`，以当前用户身份运行。它接受 `--help`、`--version` 和固定格式的托管启动请求。App 与 Runner 通过私有 Unix socket 核验对端身份，使用绑定配置摘要、有效期和进程身份的一次性授权。Runner 重新校验启动计划后执行目标程序。tmux 只接收固定的 Runner 启动参数，应用将服务程序及其参数通过认证通道交给 Runner。
 
 普通命令执行使用明确的可执行文件、参数数组和受控环境，带超时、输出限额、取消与清理结果。通用托管停止需要核验原始启动记录、进程出生身份、程序路径、工作目录和精确 tmux pane，确认后向该 pane 发送一次 Ctrl-C，再复查退出状态。端口号、进程名或“HTTP 能访问”本身都不能证明服务归属。
 
@@ -79,6 +88,8 @@ flowchart TB
 | 界面 | SwiftUI、AppKit | 菜单栏、设置、确认界面、休息窗口和桌面动作 |
 | 状态与并发 | Combine、MainActor、actor、async/await | 状态发布、操作串行化和异步执行 |
 | 基础与系统接口 | Foundation、Darwin/POSIX、CryptoKit | 文件、进程、socket、摘要与授权校验 |
+| 剪贴板 | SQLite、ImageIO、CoreImage | 可选的本地历史存储、图片归一化与内容净化 |
+| 全局快捷键 | Carbon `RegisterEventHotKey` | 共享注册器为剪贴板、工作台、文件搜索和智能休息管理快捷键 |
 | 智能休息系统信号 | AVFoundation、CoreGraphics、NSWorkspace | 摄像头使用状态、显示器、空闲与应用状态 |
 | YAML 解析 | Yams 6.2.2，固定源码版本 | 服务配置解码；通过 CYaml/libyaml 限制解析复杂度 |
 | 构建与验证 | Xcode、Swift Package Manager、Swift Testing | 原生编译、包管理与核心测试 |
@@ -98,7 +109,10 @@ Colima、tmux 及服务自身需要的 Node、Python、pnpm 等是外部工具�
 | 服务生命周期 | Colima profile 启停；通用 tmux 托管启停；DeepSeek Harness 精确兼容流程；操作反馈和健康状态 | tmux 服务停止需要身份和归属证据；不会凭同名会话接管外部服务 |
 | 端口与进程 | TCP LISTEN 扫描、IPv4/IPv6、端口/进程/PID 搜索、收藏、筛选、进程详情、复制信息和打开工作目录 | 普通结束功能默认关闭；受保护对象只读，未提供强制 KILL 能力 |
 | 服务网页访问 | 卡片显示配置端口和网页地址；显式点击 Chrome 打开 HTTP(S) 根页面 | 额外 TCP 端口只展示；配置端口不等于已经证实监听 |
-| Smart Break | 工作/休息计时、提前提醒、手动休息、延后、暂停、会议模式、原生全屏休息和本地历史 | 默认关闭；保留 Esc 紧急退出，不锁定系统输入 |
+| 剪贴板历史 | 文本与图片记录、搜索、按类型筛选、固定、删除、快捷复制 | 采集与落盘均需启用。历史默认采用会话存储 |
+| 命令工作台 | 剪贴板搜索、微工具、文件搜索、工作流、网关问答和设置导航 | 文件搜索和工作流分别启用。网关问答需要配置地址、模型和密钥 |
+| 确认仲裁 | 服务停止、端口结束、端口设置恢复等操作共享确认槽位 | 同时处理一条待确认操作，破坏性确认使用按钮 |
+| Smart Break | 工作与休息计时、提前提醒、手动休息、暂停、会议模式、全屏屏保和本地历史 | 定时提醒默认关闭。定时休息可在窗口聚焦时连按两次 `Esc` 紧急退出 |
 | 配置与本机信任 | YAML 与可视编辑、导入、脱敏模板导出、版本冲突检测、备份和只读降级 | 导入不携带执行信任；无效配置保留原值，最后可用配置仅供展示 |
 | 执行与诊断底座 | 工具发现、受控进程执行、身份校验、一次性确认、限额输出和脱敏审计 | 主要为现有功能服务，不是面向任意脚本的开放自动化接口 |
 
@@ -114,9 +128,27 @@ Colima、tmux 及服务自身需要的 Node、Python、pnpm 等是外部工具�
 
 普通进程结束需主动启用，操作前重新核验进程身份、用户和监听情况，并进行确认与审计。系统进程、其他用户进程、当前 App、保护端口和归属不明的服务受到保护。通用托管服务应从服务卡片或设置页停止，不能在端口页面退回普通 TERM 绕过归属核验；原有 DeepSeek Harness 有单独的已核验停止路由。
 
+### 剪贴板历史
+
+菜单栏的剪贴板按钮和默认快捷键 `⌘1` 直接打开历史面板。可搜索、筛选和固定文本或图片，使用 `↑↓` 选择，按 `↩` 或 `⌘C` 复制。面板获得焦点时，`⌘1` 至 `⌘9` 可复制对应的筛选结果，随后将焦点还给原窗口以便粘贴。
+
+采集按剪贴板变更触发，入库前过滤已知密码管理器来源、瞬时或隐藏数据、文件和密钥内容，并净化图片。会话历史仅保存在内存中，启用落盘后写入本地 SQLite。历史按期限、条目和容量裁剪。详细规则见[剪贴板规范](../../../.trellis/spec/mac-devpilot/native/clipboard.md)。
+
+### 命令工作台
+
+默认通过 `⇧⌘Space` 打开工作台。普通文本可以进入剪贴板搜索，也可直接输入 `b64`、`pwd`、`uuid` 等微工具命令。输入 `/svc` 或 `/port` 后回车可打开相应设置页。
+
+- **文件搜索**。在设置中启用 `/find` 并逐个添加目录。索引只保存文件名和元数据，在内存中随目录内的新增、重命名和删除更新。默认文件快捷键为 `⌥` 加反引号。完全磁盘访问按钮打开系统设置，搜索范围仍由应用内添加的目录确定。
+- **工作流**。在设置中启用 `/wf`，可编辑原生模板，也可导入 `.alfredworkflow` 后检查图和替换不兼容节点。导入只读取工作流结构，包内脚本保持停用。保存并启用后，每个入口需要本次会话授权。工作流可通过设置页试运行，也可从工作台按关键词调用。
+- **网关**。在设置中填写兼容 OpenAI 的网关地址、模型和密钥，再通过 `@bot` 发送。连接按网关配置和出网策略校验。ad-hoc 签名构建仅在会话内保留密钥。
+
+快捷键、文件操作、工作流授权和网络校验见[命令工作台规范](../../../.trellis/spec/mac-devpilot/native/alfred-assistant.md)。
+
 ### 智能休息
 
-工作时间支持 15–240 分钟，默认 60 分钟；休息时间支持 1–10 分钟，默认 1 分钟；提前提醒默认十秒。用户可选择立即休息、延后五分钟、定时暂停或进入会议模式，休息窗口默认出现在主显示器，可选择所有可用显示器。退出 App 或关闭功能会撤掉窗口并停止调度。
+工作时间支持 15–240 分钟，默认 60 分钟。休息时间支持 1–10 分钟，默认 3 分钟，提前提醒默认十秒。菜单栏可立即开始休息、暂停或进入会议模式。定时休息默认在主显示器显示，可选择所有可用显示器。关闭定时提醒会撤掉定时休息窗口并停止调度。
+
+`⇧⌘P` 默认可独立开启或退出前台屏保，屏保等待用户主动退出。退出 App 会停止调度并关闭休息窗口。定时休息与手动屏保的退出方式见[智能休息说明](SMART-BREAK.md)。
 
 自动暂停使用公开系统信号，覆盖配置中的会议应用、摄像头使用状态、显示器镜像/扩展屏、标准 macOS 全屏、无输入时长，以及睡眠和会话通知。检测不采集摄像头画面、屏幕内容或音频。通用第三方屏幕共享、勿扰、锁屏/屏保和自绘全屏无法全面可靠识别，重要演示可使用会议模式。历史只保留休息结果，最多 200 条、30 天。
 
@@ -129,8 +161,11 @@ Colima、tmux 及服务自身需要的 Node、Python、pnpm 等是外部工具�
 | 最后可用配置 | 同目录 `config.last-good.yaml`，无效配置期间仅供展示 |
 | 本机执行信任 | 同目录 `service-trust.json` |
 | 托管服务记录与审计 | 同目录 `ManagedServices/` |
+| 端口操作审计 | 同目录 `PortsAudit/` |
+| 剪贴板历史 | 落盘模式使用同目录 `Clipboard/history.sqlite3` |
 | 服务显示、收藏、排序、自启选择 | UserDefaults 中按稳定服务 ID 保存 |
-| 端口设置、智能休息设置与历史 | 各自独立、带版本的本地偏好记录 |
+| 端口、智能休息、剪贴板等偏好 | 各自独立的本地偏好记录 |
+| 文件搜索目录与保存的工作流 | 本地偏好分别保存目录身份和工作流文档，索引与运行授权仅存于当前进程 |
 
 配置目录和敏感本地记录使用受约束的私有权限，目录为 0700、配置文件为 0600。写入前校验完整文档并检查版本，保留原始备份后进行临时文件替换；这能检测已观测到的冲突，不承诺跨进程的原子比较交换。损坏配置或不支持的版本不会被静默清空。
 
@@ -140,17 +175,13 @@ Colima、tmux 及服务自身需要的 Node、Python、pnpm 等是外部工具�
 
 | 项目 | 当前记录 |
 | --- | --- |
-| 本机安装 | 0.1.1 / build 2 已安装并启动，安装时核对了版本、完整 bundle、签名、偏好和支持目录文件 |
-| 核心测试 | 本次准确标签记录为 532 项测试、50 个测试组通过 |
-| 原生回归 | 50 个合成服务、17 张预览；Chrome 按钮到注入浏览器接口的目标、错误及禁止分支通过 |
-| 本地构建与打包 | Debug/Release 双架构构建、Release 签名/helper 拒绝路径、DMG 只读挂载与内容校验有通过记录 |
-| GitHub 构建 | 本次 run 46122485969 因账户付款/消费额度限制，未执行构建步骤；不能算通过 |
-| 0.1.1 Release | 本次已保存记录为草稿；本地备用产物上传暂停，等待 Actions 构建产物 |
-| 签名 | ad-hoc 签名，尚无 Developer ID 签名或 Apple 公证 |
+| Alfred 导入与编辑 | 编译、Core 测试、隔离 App 回归以及安装版设置页实测均有记录。安装版通过系统选择器导入 Base64、UUID Generator 和 Password Generator，并完成节点替换、授权和试运行。 |
+| 本地构建与安装 | 通用 DMG 已通过内容校验并在 Apple Silicon 上安装测试，主程序与 Runner 均含 arm64 和 x86_64。该构建使用 ad-hoc 签名。 |
+| 服务浏览器入口 | 隔离程序验证 Chrome 按钮目标、错误和禁止分支。 |
 
-验证范围需要结合证据理解。原生回归中的按钮调用使用隔离测试程序和注入接口，不等于真实菜单栏鼠标点击或 Chrome 页面加载验收。Intel/macOS 14 实机、VoiceOver，以及智能休息的真实摄像头、镜像、多屏热插拔、睡眠/唤醒场景仍有独立验证缺口。
+安装版的全局工作台快捷键与 `/wf` 键盘执行仍待验证，隔离 App 已覆盖工作台执行。Intel/macOS 14 实机、VoiceOver 与智能休息的部分硬件场景也有独立验证项。[Alfred 工作流验收](../../../.trellis/tasks/12-14-devpilot-alfred-workflow-import/verification.md)
 
-发布状态依据 2026 年 11 月 28 日本次记录；本文生成时远端刷新失败，因此草稿及 CI 状态不作为新的在线核验结果。源码还存在文档/版本标识待同步项：项目 README 和早期安全说明仍有脚手架时期描述；Runner 内部 `--version` 文本仍为 0.1.0，App 的正式版本元数据为 0.1.1 / build 2。
+2026 年 11 月 28 日的 GitHub 构建、草稿发布和机上验收情况见[历史发布记录](evidence/GitHubRelease-0.1.1/verification.json)。
 
 ## 后续规划范围
 
@@ -169,6 +200,6 @@ V2.0–V2.4 已形成文档与 Trellis 工作包，计划在现有原生应用�
 ## 资料依据
 
 - [应用入口与组件装配](../Apps/MacDevPilot/MacDevPilotApp.swift)、[核心包依赖](../Packages/DevPilotCore/Package.swift)、[Runner 入口](../Tools/DevPilotRunner/main.swift)。
-- [服务目录与配置](SERVICE-CATALOG.md)、[智能休息说明](SMART-BREAK.md)、[发布流程](RELEASE.md)。
+- [服务目录与配置](SERVICE-CATALOG.md)、[智能休息说明](SMART-BREAK.md)、[发布流程](RELEASE.md)、[安全边界](SECURITY.md)。
 - [服务浏览器入口验收](evidence/ServiceBrowserShortcuts/verification.json)、[0.1.1 安装及发布状态记录](evidence/GitHubRelease-0.1.1/verification.json)。
 - [原生架构决策](../../../docs/mac-devpilot/planning/ADR/001-swift-native.md)、[V2 规划 PRD](../../../.trellis/tasks/11-14-oh-my-tools-v2-plan/prd.md)。

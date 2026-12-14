@@ -1,6 +1,6 @@
 # Mac DevPilot
 
-Native macOS menu bar application with an icon-only menu, Colima and dsh Start/Stop, independent status checks, and native Settings. Configure login startup, per-service startup, visible components, and the dsh working directory/build option. Service startup defaults off. The fixed dsh template uses a validated tmux/pnpm/Node environment and requires confirmation before stopping a verified existing session. The bundled Runner still accepts only help/version; generic managed lifecycle, port termination and YAML configuration persistence remain future DP tasks.
+Mac DevPilot is a native macOS menu bar app for managing Colima profiles, YAML-defined tmux services and local TCP listeners. Native Settings covers login and per-service startup, the service catalog, clipboard history, Smart Break, and the command workbench. Per-service startup defaults off. The bundled Runner handles authenticated managed launches over a private Unix socket. See the [feature and architecture overview](docs/DEV-PILOT-OVERVIEW.zh-CN.md) for file search, Alfred workflow import, and gateway setup.
 
 Requires macOS 14+, Xcode with Swift 6, and Python 3 for local verification records. Yams 6.2.2 is pinned to an exact source revision; its bundled libyaml event parser bounds YAML complexity before typed decoding. The first build retrieves this dependency. Later Xcode builds share the local package checkout.
 
@@ -41,6 +41,6 @@ python3 apps/mac-devpilot/scripts/verify-settings-window.py
 - `build/evidence/`: actual argv, UTC timestamp, OS/architecture, exit code, log hash and output for each verification command; generated locally and ignored by Git.
 - `docs/`: project documentation and recorded milestone evidence.
 
-See the [Trellis plan](../../docs/mac-devpilot/TRELLIS-PLAN.md) for dependencies, acceptance criteria and the remaining work.
+See the [Mac DevPilot documentation index](../../docs/mac-devpilot/README.md) for usage, architecture, and verification records. The [Trellis plan](../../docs/mac-devpilot/TRELLIS-PLAN.md) tracks dependencies, acceptance criteria, and remaining work.
 
 Existing `dshweb`/3080 processes remain external. Never reuse the user's dsh startup helper or infer ownership from a session name/port. See [maintenance features](docs/MAINTENANCE.md) for behavior and the startup recipe. Read `docs/SECURITY.md` before implementing additional lifecycle operations.
