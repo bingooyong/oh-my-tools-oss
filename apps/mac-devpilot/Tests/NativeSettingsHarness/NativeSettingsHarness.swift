@@ -321,6 +321,8 @@ private enum HarnessFailure: Error { case assertion(String) }
         throw HarnessFailure.assertion("Interactive clipboard defaults unavailable")
       }
       defer { clipboardDefaults.removePersistentDomain(forName: clipboardSuite) }
+      guard ClipboardPreferences(defaults: clipboardDefaults).save(ClipboardSettings(shortcut: nil))
+      else { throw HarnessFailure.assertion("Could not isolate interactive clipboard shortcuts") }
       let interactiveClipboard = ClipboardController(
         directory: temporary.appendingPathComponent("interactive-clipboard"),
         defaults: clipboardDefaults,
@@ -414,6 +416,9 @@ private enum HarnessFailure: Error { case assertion(String) }
   ) async throws {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
+    guard ClipboardPreferences(defaults: defaults).save(ClipboardSettings(shortcut: nil)) else {
+      throw HarnessFailure.assertion("Could not isolate clipboard shortcuts")
+    }
     let clipboard = ClipboardController(
       directory: temporary.appendingPathComponent("clipboard"),
       defaults: defaults, pasteboard: SystemClipboardPasteboard(pasteboard: { board }),
@@ -507,6 +512,12 @@ private enum HarnessFailure: Error { case assertion(String) }
         replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
       guard editor.hasMarkedText() else {
         throw HarnessFailure.assertion("Clipboard field editor did not hold marked text")
+      }
+      if code == kVK_ANSI_1 {
+        guard presenter.handleQuickCopyShortcut(ClipboardHotKey.defaultClipboard) else {
+          throw HarnessFailure.assertion(
+            "Expected to consume the global shortcut during composition")
+        }
       }
       try await sendLocalKey(code, characters, modifiers: modifiers, to: window)
       guard presenter.window === window, window.isVisible,
@@ -674,6 +685,17 @@ private enum HarnessFailure: Error { case assertion(String) }
       clipboard.entries.first?.copiedAt == imageCopiedAt
     else {
       throw HarnessFailure.assertion("Restoring image via Cmd-1 recaptured itself")
+    }
+
+    presenter.show(query: syntheticText)
+    try await waitUntil("clip panel ready for global Cmd-1 quick copy") {
+      presenter.window?.isKeyWindow == true
+    }
+    guard presenter.handleQuickCopyShortcut(ClipboardHotKey.defaultClipboard),
+      presenter.window == nil, board.data(forType: .string) == Data(syntheticText.utf8)
+    else { throw HarnessFailure.assertion("Global Cmd-1 failed to copy the first filtered item") }
+    try await waitUntil("global Cmd-1 hands focus back to the original window") {
+      hasForegroundFocus(returnFocusWindow)
     }
   }
 

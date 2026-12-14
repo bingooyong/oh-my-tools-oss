@@ -115,6 +115,7 @@ final class QuickCommandHUDState: ObservableObject {
   @Published var isStreaming: Bool = false
   @Published var streamError: String?
   @Published var clipboardLocked: Bool = false
+  @Published var clipboardShortcutIndex: Int?
 
   var onSelectRow: (@MainActor (Int) -> Void)?
   var onActivateRow: (@MainActor (Int) -> Void)?
@@ -149,7 +150,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   private weak var editor: NSTextView?
   private weak var placeholderLabel: NSTextField?
   private weak var modeButton: NSButton?
-  private var previousApplication: NSRunningApplication?
+  private var previousFocus: PanelFocusTarget?
 
   private var route: QuickCommandRoute {
     QuickCommandRouter.route(
@@ -187,29 +188,25 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
 
   var isPanelVisible: Bool { window?.isVisible == true }
 
-  func show() {
-    presentPanel()
+  func show(returningTo target: PanelFocusTarget? = nil) {
+    presentPanel(returningTo: target)
     notifyLiveQuery()
   }
 
-  func toggleFileSearch() {
+  func toggleFileSearch(returningTo target: PanelFocusTarget? = nil) {
     guard featureFlags.fileSearchEnabled, !isChoosingDirectory(), editor?.hasMarkedText() != true
     else { return }
     if isPanelVisible, mode == .fileSearch {
-      close()
+      dismissReturningFocus()
       return
     }
     if isPanelVisible { onClose?() }
-    presentPanel()
+    presentPanel(returningTo: target)
     applyInputText("/find ")
   }
 
-  private func presentPanel() {
-    if let front = NSWorkspace.shared.frontmostApplication,
-      front.processIdentifier != ProcessInfo.processInfo.processIdentifier
-    {
-      previousApplication = front
-    }
+  private func presentPanel(returningTo target: PanelFocusTarget?) {
+    if window == nil { previousFocus = target ?? PanelFocusTarget() }
     if let window {
       orderFront(window)
       return
@@ -220,12 +217,22 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     orderFront(panel)
   }
 
+  func closeForPanelSwitch() -> PanelFocusTarget? {
+    guard let panel = window else { return nil }
+    let target = PanelFocusTarget.canRestore(from: panel) ? previousFocus : nil
+    close()
+    return target
+  }
+
+  func dismissReturningFocus() {
+    closeForPanelSwitch()?.restore()
+  }
+
   override func close() {
     guard let panel = window else { return }
     panel.delegate = nil
     onClose?()
-    let targetApp = previousApplication
-    previousApplication = nil
+    previousFocus = nil
     panel.orderOut(nil)
     window = nil
     editor = nil
@@ -235,9 +242,6 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     clipboardSearchLocked = false
     hudState.clipboardLocked = false
     hudState.statusBanner = nil
-    if let targetApp, !targetApp.isTerminated {
-      NSApp.yieldActivation(to: targetApp)
-    }
   }
 
   func forceClipboardSearch() {
@@ -276,7 +280,6 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
       !isChoosingDirectory()
     else { return }
     // The user already chose the next window. Do not steal focus on dismissal.
-    previousApplication = nil
     close()
   }
 
@@ -544,7 +547,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
       onCancelStream?()
       return
     }
-    close()
+    dismissReturningFocus()
   }
 
   private func updateModeButton() {
@@ -718,7 +721,7 @@ private struct QuickCommandHUDContentView: View {
           )
           .foregroundStyle(item.isSecretTransient ? Color.orange : Color.accentColor)
       }
-      if index < 9 {
+      if index < 9, index != state.clipboardShortcutIndex {
         Text("⌘\(index + 1)")
           .font(.system(size: 10, design: .monospaced))
           .foregroundStyle(.tertiary)

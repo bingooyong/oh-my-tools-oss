@@ -38,6 +38,23 @@ private final class HarnessHotKey: SmartBreakHotKeyControlling {
   }
 }
 
+@MainActor
+private final class HarnessClipboardKey: ClipboardHotKeyRegistering {
+  let otherKeys: [HarnessHotKey]
+
+  init(_ otherKeys: [HarnessHotKey]) { self.otherKeys = otherKeys }
+
+  func replace(with shortcut: ClipboardHotKey?, onPress: @escaping @MainActor () -> Void)
+    -> ClipboardHotKeyStatus
+  {
+    guard let shortcut else { return .disabled }
+    let inUse = otherKeys.contains { $0.shortcut?.displayTitle == shortcut.displayName }
+    return inUse ? .conflict : .registered
+  }
+
+  func stop() {}
+}
+
 @main
 private struct NativeAlfredHarness {
   @MainActor static func main() {
@@ -129,9 +146,79 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  private func verifyShortcutUpgrade(
+    _ defaults: UserDefaults, workbench: SmartBreakShortcut, file: SmartBreakShortcut
+  ) throws {
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let fs = FileSearchPreferencesStore(preferences: defaults)
+    fs.commandFlags = PanelFeatureFlags(fileSearchEnabled: true, workflowEnabled: false)
+    let fileStore = QuickCommandHotKeyPreferencesStore.fileSearch(preferences: defaults)
+    try fileStore.save(QuickCommandHotKeySettings(shortcut: file))
+    struct LegacyEnvelope: Encodable {
+      let schemaVersion = 1
+      let settings: QuickCommandHotKeySettings
+    }
+    let old = LegacyEnvelope(settings: QuickCommandHotKeySettings(shortcut: workbench))
+    defaults.set(
+      try JSONEncoder().encode(old), forKey: QuickCommandHotKeyPreferencesStore.storageKey)
+    let fileKey = HarnessHotKey()
+    let workbenchKey = HarnessHotKey()
+    fileKey.conflictsWith = workbenchKey
+    workbenchKey.conflictsWith = fileKey
+    let commands = AlfredCommandCoordinator(
+      fileSearchStore: fs, gatewayStore: GatewayPreferencesStore(preferences: defaults),
+      hotKeyStore: QuickCommandHotKeyPreferencesStore(preferences: defaults),
+      hotKeyController: workbenchKey, fileSearchHotKeyStore: fileStore,
+      fileSearchHotKeyController: fileKey)
+    let clipboard = ClipboardController(
+      directory: output.appendingPathComponent("unused-clipboard"), defaults: defaults,
+      hotKey: HarnessClipboardKey([workbenchKey, fileKey]), automaticMonitoring: false)
+    defer {
+      clipboard.shutdown()
+      commands.shutdown()
+    }
+    startPanelControllers(clipboard: clipboard, commands: commands)
+    try check(fileKey.shortcut == file, "file keeps \(file.displayTitle) after upgrade")
+    if file != .defaultQuickCommand {
+      try check(
+        clipboard.hotKeyStatus == .conflict && clipboard.activeShortcut == nil
+          && workbenchKey.shortcut == commands.hotKeySettings.shortcut,
+        "custom ⌘1 wins over the new clipboard default with file shortcut \(file.displayTitle)")
+      return
+    }
+    try check(
+      !workbenchKey.isRegistered && commands.hotKeyErrorMessage != nil
+        && clipboard.activeShortcut == .defaultClipboard,
+      "a migrated workbench shortcut cannot take the custom file shortcut")
+    commands.setHotKeyRecording(true)
+    commands.setHotKeyRecording(false)
+    try check(
+      fileKey.shortcut == .defaultQuickCommand && !workbenchKey.isRegistered,
+      "ending recording preserves the custom file shortcut after a migration conflict")
+    commands.setFileSearchEnabled(false)
+    commands.saveHotKeySettings(QuickCommandHotKeySettings())
+    try check(
+      workbenchKey.shortcut == .defaultQuickCommand && commands.hotKeyErrorMessage == nil,
+      "workbench default can be retried after resolving a migration conflict")
+    commands.setFileSearchEnabled(true)
+    try check(
+      workbenchKey.isRegistered && !fileKey.isRegistered,
+      "enabling search cannot displace an active workbench shortcut")
+    commands.setFileSearchHotKeyRecording(true)
+    commands.setFileSearchHotKeyRecording(false)
+    try check(
+      workbenchKey.isRegistered && !fileKey.isRegistered,
+      "cancelling recording preserves the current owner even when startup priority differs")
+  }
+
   private func runAll() async throws {
     let defaults = try require(UserDefaults(suiteName: suite), "isolated defaults")
     defaults.removePersistentDomain(forName: suite)
+    let digit = SmartBreakShortcut(keyCode: 18, command: true, shift: false)
+    let legacy = SmartBreakShortcut(keyCode: 49, command: false, shift: false, option: true)
+    try verifyShortcutUpgrade(defaults, workbench: digit, file: .defaultFileSearch)
+    try verifyShortcutUpgrade(defaults, workbench: legacy, file: digit)
+    try verifyShortcutUpgrade(defaults, workbench: legacy, file: .defaultQuickCommand)
 
     let fsStore = FileSearchPreferencesStore(preferences: defaults)
     let gwStore = GatewayPreferencesStore(preferences: defaults)
@@ -147,6 +234,9 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     let panel = QuickCommandPanelController()
     coordinator.$commandFlags.sink { panel.updateFeatureFlags($0) }.store(in: &cancellables)
     panel.onClose = { coordinator.closePanel() }
+    coordinator.onToggleQuickCommand = {
+      if panel.isPanelVisible { panel.dismissReturningFocus() } else { panel.show() }
+    }
     coordinator.onToggleFileSearch = { panel.toggleFileSearch() }
     panel.hudState.onClearStream = { coordinator.clearStreamDrawer() }
     coordinator.start()
@@ -157,8 +247,8 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     try check(
       coordinator.hotKeySettings.enabled
         && coordinator.hotKeySettings.shortcut == .defaultQuickCommand
-        && coordinator.hotKeySettings.shortcut.displayTitle == "⌥Space",
-      "Quick Command Workbench defaults to enabled Option+Space (⌥Space) global hotkey")
+        && workbenchKey.shortcut?.displayTitle == "⇧⌘Space",
+      "workbench registers Command-Shift-Space independently of the file shortcut")
 
     // Bind HUD state exactly as MacDevPilotApp does
     coordinator.$candidates.sink { panel.hudState.candidates = $0 }.store(in: &cancellables)
@@ -176,7 +266,13 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
 
     // 1. Empty state HUD catalog
-    panel.show()
+    workbenchKey.trigger?()
+    try check(
+      panel.window?.identifier?.rawValue == "devpilot.quickCommand" && panel.isPanelVisible,
+      "workbench shortcut opens the command panel")
+    workbenchKey.trigger?()
+    try check(!panel.isPanelVisible, "pressing the workbench shortcut again closes the panel")
+    workbenchKey.trigger?()
     try isolateWindowFocus(panel)
     try await Task.sleep(for: .milliseconds(150))
     try check(
@@ -496,9 +592,33 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     try await Task.sleep(for: .milliseconds(120))
     if let w = settings.window { try capture(w, name: "settings-gateway.png") }
 
+    let original = try require(settings.window, "settings focus target")
+    try await verifyPanelFocus(from: original, panel: panel, defaults: defaults)
     settings.window?.close()
     coordinator.shutdown()
     try check(!fileKey.isRegistered && !workbenchKey.isRegistered, "shutdown releases both hotkeys")
+  }
+
+  private func verifyPanelFocus(
+    from original: NSWindow, panel: QuickCommandPanelController, defaults: UserDefaults
+  ) async throws {
+    let clipboard = ClipboardController(
+      directory: output.appendingPathComponent("unused-clipboard"), defaults: defaults,
+      hotKey: HarnessClipboardKey([]), automaticMonitoring: false)
+    let history = ClipboardPanelController(model: clipboard)
+    defer { clipboard.shutdown() }
+    original.makeKeyAndOrderFront(nil)
+    try await waitFor("settings window takes focus") { original.isKeyWindow }
+    history.show()
+    try await waitFor("clipboard takes focus") { history.window?.isKeyWindow == true }
+    panel.show(returningTo: history.closeForPanelSwitch())
+    try await waitFor("workbench takes focus from clipboard") { panel.window?.isKeyWindow == true }
+    panel.dismissReturningFocus()
+    try await waitFor("switching panels restores the original window") { original.isKeyWindow }
+    history.show()
+    original.makeKeyAndOrderFront(nil)
+    try await waitFor("settings retakes focus from clipboard") { original.isKeyWindow }
+    try check(history.closeForPanelSwitch() == nil, "inactive panel drops its stale focus target")
   }
 
   // Synthetic queries span several run-loop turns. Another app taking focus must not

@@ -127,10 +127,10 @@ struct WorkflowSettingsView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       VStack(alignment: .leading, spacing: 10) {
-        Label("全局快捷工作台唤起（类似 Spotlight / Alfred）", systemImage: "command")
+        Label("命令工作台", systemImage: "command")
           .font(.system(size: 13, weight: .semibold))
         Toggle(
-          "启用全局工作台快捷键",
+          "启用工作台全局快捷键",
           isOn: Binding(
             get: { coordinator.hotKeySettings.enabled },
             set: { enabled in
@@ -146,11 +146,13 @@ struct WorkflowSettingsView: View {
             .font(.caption).foregroundStyle(.orange)
         }
         if coordinator.hotKeyStore.requiresRecovery {
-          Button("恢复默认快捷键（⌥Space）") { coordinator.resetCorruptHotKeyStorage() }
-            .font(.caption)
+          Button("恢复工作台快捷键（\(SmartBreakShortcut.defaultQuickCommand.displayTitle)）") {
+            coordinator.resetCorruptHotKeyStorage()
+          }
+          .font(.caption)
         }
         Text(
-          "在任意应用中按下快捷键即可弹出单输入框工作台，输入 /find、b64、pwd、tr、=、/wf、@bot 或剪贴板关键词快速执行；再次按下或按 Esc 立即收起并归还焦点。"
+          "输入 /find 加空格搜索文件，输入 /wf 加空格运行工作流。首次使用请先开启对应功能。再按一次快捷键或按 Esc 收起工作台。"
         )
         .font(.caption).foregroundStyle(.secondary)
       }
@@ -465,7 +467,7 @@ private struct QuickCommandShortcutRecorderRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 10) {
-        Text("唤起快捷键").font(.caption)
+        Text("工作台快捷键").font(.caption)
         Text(coordinator.hotKeySettings.shortcut.displayTitle)
           .font(.system(.callout, design: .monospaced))
           .padding(.horizontal, 10).padding(.vertical, 4)
@@ -491,7 +493,10 @@ private struct QuickCommandShortcutRecorderRow: View {
         .buttonStyle(.borderless).font(.caption)
         .disabled(
           coordinator.hotKeyStore.requiresRecovery
-            || coordinator.hotKeySettings.shortcut == .defaultQuickCommand)
+            || (coordinator.hotKeySettings.shortcut == .defaultQuickCommand
+              && (coordinator.isHotKeyRegistered || !coordinator.hotKeySettings.enabled))
+        )
+        .accessibilityIdentifier("devpilot.quickCommand.resetShortcut")
         Spacer(minLength: 8)
         Button("立即唤起工作台") {
           recorder.stop()

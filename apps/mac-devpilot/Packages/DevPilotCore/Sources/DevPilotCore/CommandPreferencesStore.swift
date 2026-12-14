@@ -399,13 +399,12 @@ public final class GatewayPreferencesStore: ObservableObject {
   }
 }
 
-// MARK: - Fail-Closed Quick Command Workbench Global Hotkey Store (Default: ⌥Space)
+// MARK: - Fail-Closed Quick Command Workbench Global Hotkey Store (Default: ⌘⇧Space)
 
 extension SmartBreakShortcut {
-  /// Default Spotlight/Alfred-style global hotkey for the DevPilot Quick Command Workbench:
-  /// Option + Space (`⌥Space`), avoiding macOS Spotlight (`⌘Space`) and Smart Break (`⇧⌘P`).
+  /// Default global hotkey for the DevPilot Quick Command Workbench: Command + Shift + Space.
   public static let defaultQuickCommand = SmartBreakShortcut(
-    keyCode: 49, command: false, shift: false, option: true, control: false)
+    keyCode: 49, command: true, shift: true, option: false, control: false)
   public static let defaultFileSearch = SmartBreakShortcut(
     keyCode: 50, command: false, shift: false, option: true, control: false)
 }
@@ -436,10 +435,36 @@ public final class QuickCommandHotKeyPreferencesStore: ObservableObject {
   public static let storageKey = "devpilot.quickCommand.hotkey.v1"
   public static let fileSearchStorageKey = "devpilot.fileSearch.hotkey.v1"
   public static let maxStoredBytes = 4_096
+  private static let legacyShortcut = SmartBreakShortcut(
+    keyCode: 49, command: false, shift: false, option: true, control: false)
 
   private struct Envelope: Codable, Equatable {
     let schemaVersion: Int
     let settings: QuickCommandHotKeySettings
+    let legacyDefaultMigrationCompleted: Bool?
+
+    init(
+      schemaVersion: Int, settings: QuickCommandHotKeySettings,
+      legacyDefaultMigrationCompleted: Bool? = nil
+    ) {
+      self.schemaVersion = schemaVersion
+      self.settings = settings
+      self.legacyDefaultMigrationCompleted = legacyDefaultMigrationCompleted
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case schemaVersion, settings, legacyDefaultMigrationCompleted
+    }
+
+    init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+      settings = try c.decode(QuickCommandHotKeySettings.self, forKey: .settings)
+      // Older schema-1 envelopes predate the migration marker.
+      legacyDefaultMigrationCompleted =
+        c.contains(.legacyDefaultMigrationCompleted)
+        ? try c.decode(Bool.self, forKey: .legacyDefaultMigrationCompleted) : nil
+    }
   }
 
   @Published public private(set) var values = QuickCommandHotKeySettings()
@@ -485,7 +510,23 @@ public final class QuickCommandHotKeyPreferencesStore: ObservableObject {
         requiresRecovery = true
         return
       }
-      values = decoded.settings
+      var settings = decoded.settings
+      if key == Self.storageKey && decoded.legacyDefaultMigrationCompleted != true
+        && settings.shortcut == Self.legacyShortcut
+      {
+        settings.shortcut = .defaultQuickCommand
+        let migrated = try JSONEncoder().encode(
+          Envelope(
+            schemaVersion: decoded.schemaVersion, settings: settings,
+            legacyDefaultMigrationCompleted: true))
+        guard migrated.count <= Self.maxStoredBytes else {
+          values = QuickCommandHotKeySettings(enabled: false, shortcut: defaultShortcut)
+          requiresRecovery = true
+          return
+        }
+        defaults.set(migrated, forKey: key)
+      }
+      values = settings
       requiresRecovery = false
     } catch {
       values = QuickCommandHotKeySettings(enabled: false, shortcut: defaultShortcut)
@@ -496,7 +537,10 @@ public final class QuickCommandHotKeyPreferencesStore: ObservableObject {
   public func save(_ updated: QuickCommandHotKeySettings) throws {
     guard !requiresRecovery else { throw SmartBreakSettingsError.recoveryRequired }
     try updated.shortcut.validate()
-    let data = try JSONEncoder().encode(Envelope(schemaVersion: 1, settings: updated))
+    let data = try JSONEncoder().encode(
+      Envelope(
+        schemaVersion: 1, settings: updated,
+        legacyDefaultMigrationCompleted: key == Self.storageKey ? true : nil))
     guard data.count <= Self.maxStoredBytes else { throw SmartBreakSettingsError.invalidSettings }
     defaults.set(data, forKey: key)
     values = updated

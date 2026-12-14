@@ -2,6 +2,8 @@ import AppKit
 import Carbon.HIToolbox
 
 struct ClipboardHotKey: Codable, Equatable {
+  static let defaultClipboard = ClipboardHotKey(keyCode: UInt16(kVK_ANSI_1), modifiers: .command)
+
   let keyCode: UInt16
   private let modifierMask: UInt
 
@@ -28,6 +30,13 @@ struct ClipboardHotKey: Codable, Equatable {
     guard !(reservedModifiers && commonCommandKeys.contains(keyCode)) else { return false }
     // Spotlight's other common shortcut uses Control-Space.
     return !(keyCode == UInt16(kVK_Space) && modifiers == .control)
+  }
+
+  var quickCopyIndex: Int? {
+    guard modifiers == .command, let name = Self.keyNames[keyCode], let digit = Int(name),
+      (1...9).contains(digit)
+    else { return nil }
+    return digit - 1
   }
 
   var displayName: String {

@@ -147,16 +147,23 @@ struct ClipboardSettingsView: View {
   }
 
   private var shortcutSection: some View {
-    GroupBox("全局快捷键") {
+    GroupBox("剪贴板历史快捷键") {
       VStack(alignment: .leading, spacing: 8) {
         HStack {
           ClipboardHotKeyRecorder(shortcut: model.settings.shortcut, onChoose: model.setHotKey)
             .frame(width: 135, height: 24)
+          if let shortcut = ClipboardHotKey.defaultClipboard {
+            Button("恢复默认（\(shortcut.displayName)）") { model.setHotKey(shortcut) }
+              .disabled(model.activeShortcut == shortcut && model.hotKeyStatus == .registered)
+              .accessibilityIdentifier("devpilot.clipboard.resetShortcut")
+          }
           if model.settings.shortcut != nil {
             Button("移除") { model.setHotKey(nil) }
               .accessibilityIdentifier("devpilot.clipboard.removeShortcut")
           }
         }
+        Text("直接打开剪贴板历史。按 ↑ ↓ 选择，按回车复制并返回原应用，再按 ⌘V 粘贴。")
+          .font(.caption).foregroundStyle(.secondary)
         Text(model.hotKeyStatus.message).font(.caption).foregroundStyle(.secondary)
           .accessibilityIdentifier("devpilot.clipboard.shortcutStatus")
         if model.hotKeyStatus == .conflict || model.hotKeyStatus == .unavailable,
@@ -373,6 +380,6 @@ private final class ClipboardHotKeyButton: NSButton {
 
   private func updateTitle() {
     title = shortcutTitle
-    setAccessibilityLabel("录入全局快捷键，\(shortcutTitle)")
+    setAccessibilityLabel("录入剪贴板历史快捷键，\(shortcutTitle)")
   }
 }

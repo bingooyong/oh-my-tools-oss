@@ -28,4 +28,4 @@ For Smart Break scheduling, versioned preference payloads/recovery, public syste
 
 For the standalone desktop pet companion (`DevPilotPetKit`), `.petpack` open-format validation, `radar.v1.json` multi-agent integration, 0-TCC invariants and zero-coupling host hooks, read [Desktop Pet contracts](desktop-pet.md). For the open-source Desktop Pet Market (Awesome Codex Pet, Petdex, custom HTTPS Taps, Codex v1/v2 WebP/PNG transcoding, descriptor-anchored install, `~/.codex/pets` read-only scan, and `/pet` switcher), read [Pet Market contracts](pet-market.md).
 
-For the Alfred-style Quick Command Workbench (`⌥Space` default Carbon hotkey), authorized-directory File Search, built-in zero-network micro-tools, 3-tier Translation, deterministic Workflows, and OpenAI-compatible Gateway contracts, read [Alfred Assistant contracts](alfred-assistant.md).
+For the Alfred-style Quick Command Workbench (`⇧⌘Space` default Carbon hotkey), authorized-directory File Search, built-in zero-network micro-tools, 3-tier Translation, deterministic Workflows, and OpenAI-compatible Gateway contracts, read [Alfred Assistant contracts](alfred-assistant.md).

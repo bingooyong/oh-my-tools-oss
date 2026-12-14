@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import DevPilotCore
 import Foundation
 
 private struct HarnessFailure: Error {
@@ -50,27 +51,31 @@ private struct HarnessFailure: Error {
 
     // Probe only uncommon fixture shortcuts. No production shortcut is registered here.
     let modifiers: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
-    let keyCodes = [kVK_F17, kVK_F18, kVK_F19, kVK_F20]
     let probe = OwnedHotKey()
     defer { _ = probe.release() }
-    var available: [ClipboardHotKey] = []
-    for (index, keyCode) in keyCodes.enumerated() {
-      guard let shortcut = ClipboardHotKey(keyCode: UInt16(keyCode), modifiers: modifiers)
-      else { throw HarnessFailure(message: "fixture shortcut is valid") }
-      let status = probe.register(shortcut, id: UInt32(index + 1))
-      statuses.append([
-        "step": "findAvailable", "shortcut": shortcut.displayName, "osStatus": status,
-      ])
-      if status == noErr {
-        try check(probe.release() == noErr, "availability probe releases its registration")
-        available.append(shortcut)
+    func findAvailable(_ keyCodes: [Int], count: Int) throws -> [ClipboardHotKey] {
+      var available: [ClipboardHotKey] = []
+      for (index, keyCode) in keyCodes.enumerated() {
+        guard let shortcut = ClipboardHotKey(keyCode: UInt16(keyCode), modifiers: modifiers)
+        else { throw HarnessFailure(message: "fixture shortcut is valid") }
+        let status = probe.register(shortcut, id: UInt32(index + 1))
+        statuses.append([
+          "step": "findAvailable", "shortcut": shortcut.displayName, "osStatus": status,
+        ])
+        if status == noErr {
+          try check(probe.release() == noErr, "availability probe releases its registration")
+          available.append(shortcut)
+        }
+        if available.count == count { break }
       }
-      if available.count == 2 { break }
+      guard available.count == count else {
+        throw HarnessFailure(
+          message: "insufficient unused fixture shortcuts in this GUI session")
+      }
+      return available
     }
-    guard available.count == 2 else {
-      throw HarnessFailure(
-        message: "two unused fixture shortcuts are available in this GUI session")
-    }
+
+    let available = try findAvailable([kVK_F17, kVK_F18, kVK_F19, kVK_F20], count: 2)
     let original = available[0]
     let replacement = available[1]
     let system = SystemClipboardHotKey()
@@ -153,6 +158,58 @@ private struct HarnessFailure: Error {
     system.stop()
     system.stop()
     try check(rejectedCallbacks == 0, "conflicting and disabled callbacks are never invoked")
+    // SmartBreakShortcut supports function keys through F12. Use only probed four-modifier chords.
+    let keys = try findAvailable([kVK_F12, kVK_F11, kVK_F10, kVK_F9, kVK_F8], count: 3)
+    let shortcuts = keys.map {
+      SmartBreakShortcut(
+        keyCode: $0.keyCode, command: true, shift: true, option: true, control: true)
+    }
+    let registry = GlobalHotKeyRegistry()
+    defer { registry.shutdown() }
+    let clipboard = registry.makeClipboardAdapter()
+    let workbench = registry.makeQuickCommandAdapter()
+    let fileSearch = registry.makeFileSearchAdapter()
+    var calls: [String] = []
+    try check(
+      clipboard.replace(with: keys[0]) { calls.append("clipboard") } == .registered,
+      "shared registry registers the clipboard shortcut")
+    try check(
+      workbench.register(shortcut: shortcuts[1]) { calls.append("workbench") },
+      "shared registry registers the workbench shortcut")
+    try check(
+      fileSearch.register(shortcut: shortcuts[2]) { calls.append("fileSearch") },
+      "shared registry registers the file search shortcut")
+    try check(
+      clipboard.replace(with: keys[1]) { calls.append("rejected") } == .conflict,
+      "clipboard rejects the workbench shortcut")
+    try check(
+      !workbench.register(shortcut: shortcuts[0]) { calls.append("rejected") }
+        && workbench.registrationError?.contains("DevPilot") == true,
+      "workbench reports an internal conflict with the clipboard shortcut")
+    try check(
+      !fileSearch.register(shortcut: shortcuts[1]) { calls.append("rejected") }
+        && fileSearch.registrationError?.contains("DevPilot") == true,
+      "file search reports an internal conflict with the workbench shortcut")
+    // A fresh GlobalHotKeyRegistry assigns DPHK IDs in registration order, starting at 1.
+    for (index, key) in keys.enumerated() {
+      let id = UInt32(index + 1)
+      try check(
+        probe.register(key, id: 30 + id) == eventHotKeyExistsErr,
+        "registry keeps \(key.displayName) exclusively registered after conflicts")
+      try check(
+        sendSyntheticEvent(id: id, signature: 0x4450_484B) == noErr,
+        "registry accepts the original Carbon event for \(key.displayName)")
+    }
+    await drainMainActor()
+    try check(
+      calls == ["clipboard", "workbench", "fileSearch"],
+      "each original shortcut still invokes only its own callback after duplicate assignments")
+    registry.shutdown()
+    for key in keys {
+      try check(
+        probe.register(key, id: 40) == noErr && probe.release() == noErr,
+        "registry shutdown frees \(key.displayName)")
+    }
     try check(
       NSApp.windows.isEmpty && NSApp.activationPolicy() == .prohibited,
       "fixture completes without creating or activating a window")
@@ -164,6 +221,7 @@ private struct HarnessFailure: Error {
       "assertions": assertions,
       "carbonRegistrationStatuses": statuses,
       "shortcuts": [original.displayName, replacement.displayName],
+      "registryShortcuts": keys.map(\.displayName),
       "actualCarbonRegistration": true,
       "callbackEvidence": "synthetic Carbon events sent directly to the application event target",
       "physicalGlobalKeyPressVerified": false,
@@ -175,14 +233,16 @@ private struct HarnessFailure: Error {
     for _ in 0..<4 { await Task.yield() }
   }
 
-  @MainActor private static func sendSyntheticEvent(id: UInt32) -> OSStatus {
+  @MainActor private static func sendSyntheticEvent(
+    id: UInt32, signature: OSType = 0x4450_4342
+  ) -> OSStatus {
     var event: EventRef?
     let creation = CreateEvent(
       nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0,
       EventAttributes(kEventAttributeUserEvent), &event)
     guard creation == noErr, let event else { return creation }
     defer { ReleaseEvent(event) }
-    var identifier = EventHotKeyID(signature: 0x4450_4342, id: id)
+    var identifier = EventHotKeyID(signature: signature, id: id)
     let parameter = SetEventParameter(
       event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
       MemoryLayout<EventHotKeyID>.size, &identifier)
