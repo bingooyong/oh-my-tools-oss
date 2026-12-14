@@ -277,21 +277,24 @@ struct SettingsView: View {
         if usesSidebarNavigation {
           VStack(alignment: .leading, spacing: 4) {
             ForEach(visiblePanes) { pane in
+              let isSelected = navigation.pane == pane
               Button {
                 navigation.pane = pane
               } label: {
                 HStack(spacing: 8) {
                   Image(systemName: pane.symbol)
                     .frame(width: 16)
-                  Text(pane.rawValue).font(.system(size: 12.5, weight: navigation.pane == pane ? .semibold : .regular))
-                  Spacer()
+                  Text(pane.rawValue)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
                 }
                 .padding(.horizontal, 10).padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
                   RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(navigation.pane == pane ? Color.accentColor.opacity(0.16) : Color.clear)
+                    .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
                 )
-                .foregroundStyle(navigation.pane == pane ? Color.accentColor : Color.primary)
+                .contentShape(Rectangle())
+                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
               }
               .buttonStyle(.plain)
             }
