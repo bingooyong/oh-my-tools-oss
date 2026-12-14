@@ -995,3 +995,42 @@ Clarified the Alfred file-search boundary as an application allowlist with in-me
 ### Status
 
 [OK] **Completed**
+
+
+## Session 29: MacDevPilot 文件搜索实时更新、全局快捷键和安装验证
+<!-- trellis-session: v=2 fp=d1270d14c59a30bb -->
+
+**Date**: 2026-12-14
+**Task**: MacDevPilot 文件搜索实时更新、全局快捷键和安装验证
+**Package**: mac-devpilot
+**Branch**: `main`
+
+### Summary
+
+安装版已在其他应用位于前台时验证 Option 加反引号唤起、录制改绑、自动刷新和 /find。测试结束后恢复用户配置。
+
+### Main Changes
+
+- 已添加目录的元数据缓存在内存中，FSEvents 驱动增量更新和必要的重建。设置支持独立启停、录制、重置和按键冲突恢复。
+- 隔离剪贴板恢复测试的同步文件操作，解决 Swift 6.4.2 优化构建中的协程拆分崩溃。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `161009e` | feat(mac-devpilot): refresh file search live and add a configurable global shortcut |
+| `6ece154` | test(mac-devpilot): isolate reset setup to unblock optimized Swift tests |
+| `e77a980` | docs(mac-devpilot): record installed shortcut, live search and Release benchmark results |
+
+### Testing
+
+- [OK] Debug 与 Release 各通过 661 项测试，原生 Harness 通过 61 项断言，Universal 安装版通过真实目录和跨应用键盘自动化。
+- [OK] 10 万叶条目完整包复测建索引 3.369 秒，两类查询 P95 分别为 21.37 和 21.16 毫秒。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 实机使用时在设置中选择搜索目录。当前机器的工作台 Option 加空格已被占用，文件快捷键独立可用。
