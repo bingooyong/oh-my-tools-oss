@@ -422,15 +422,23 @@ struct ClipboardHistoryTests {
     #expect(try await reopened.list(query: "after recovery").first?.isPersisted == true)
   }
 
+  // Keep the throwing filesystem setup out of the async test. Swift 6.4.2 crashes
+  // during coroutine splitting when optimizing the conditional database write here.
+  @inline(never)
+  private func unpreparedResetStage(in directory: URL, pending: Bool) throws -> URL {
+    let staging = try resetStage(in: directory, marker: pending ? ".pending" : nil)
+    if pending {
+      try writePrivate(Data(), to: database(in: staging))
+    }
+    return staging
+  }
+
   @Test(arguments: [false, true])
   func resetInterruptedBeforePreparationKeepsLiveHistory(_ pending: Bool) async throws {
     let directory = try fixture()
     defer { try? FileManager.default.removeItem(at: root(of: directory)) }
     let pinnedID = try await saveFixture(directory: directory)
-    let staging = try resetStage(in: directory, marker: pending ? ".pending" : nil)
-    if pending {
-      try writePrivate(Data(), to: database(in: staging))
-    }
+    let staging = try unpreparedResetStage(in: directory, pending: pending)
 
     let reopened = ClipboardHistoryRepository(directory: directory)
     try await reopened.setMode(.disk)
