@@ -17,6 +17,10 @@ def main():
     parser.add_argument(
         "--output-dir", type=Path, default=root / "build/evidence/alfred-assistant"
     )
+    parser.add_argument(
+        "--alfred-packages", type=Path, nargs=3, metavar=("BASE64", "UUID", "PASSWORD"),
+        help="Exercise import and execution using the three upstream workflow archives.",
+    )
     args = parser.parse_args()
 
     products = root / "Packages/DevPilotCore/.build/out/Products/Debug"
@@ -45,6 +49,7 @@ def main():
             "AlfredCommandCoordinator.swift",
             "FileSearchMonitor.swift",
             "AlfredSettingsViews.swift",
+            "AlfredWorkflowEditorView.swift",
             "SmartBreakController.swift",
             "SmartBreakDetectors.swift",
             "SmartBreakViews.swift",
@@ -113,6 +118,7 @@ def main():
             str(app),
             "--args",
             str(evidence),
+            *[str(path.resolve(strict=True)) for path in (args.alfred_packages or [])],
         ],
         check=True,
         timeout=120,
