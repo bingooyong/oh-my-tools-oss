@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 29
+- **Total Sessions**: 30
 - **Last Active**: 2026-12-14
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1036 | Active |
+| `journal-1.md` | ~1059 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 30 | 2026-12-14 | MacDevPilot settings sidebar hit testing | `d0b65a8`, `d9369a9` | `main` |
 | 29 | 2026-12-14 | MacDevPilot 文件搜索实时更新、全局快捷键和安装验证 | `161009e`, `6ece154`, `e77a980` | `main` |
 | 28 | 2026-12-13 | MacDevPilot 静默态 CPU / 唤醒 / 内存热点排查、五项性能优化与实机对比交付 | `008ddff` | `main` |
 | 27 | 2026-12-13 | Alfred file search scope, Full Disk Access handoff, and main installation | `d411db9`, `62e1927`, `fc45106`, `0aed950`, `0521e59`, `c292cdb` | `main` |

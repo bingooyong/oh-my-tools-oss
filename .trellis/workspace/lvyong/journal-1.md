@@ -1034,3 +1034,26 @@ Clarified the Alfred file-search boundary as an application allowlist with in-me
 ### Next Steps
 
 - 实机使用时在设置中选择搜索目录。当前机器的工作台 Option 加空格已被占用，文件快捷键独立可用。
+
+
+## Session 30: MacDevPilot settings sidebar hit testing
+<!-- trellis-session: v=2 fp=a62b271ddbd86ca0 -->
+
+**Date**: 2026-12-14
+**Task**: MacDevPilot settings sidebar hit testing
+**Branch**: `main`
+
+### Summary
+
+Extended native settings buttons to the whole sidebar row. Built, installed and verified coordinate navigation for File, Workflow and Gateway.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d0b65a8` | fix(mac-devpilot): make settings sidebar rows fully clickable |
+| `d9369a9` | docs(mac-devpilot): record installed sidebar click verification |
+
+### Status
+
+[OK] **Completed**
