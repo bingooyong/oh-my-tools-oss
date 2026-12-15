@@ -1080,3 +1080,26 @@ Extended native settings buttons to the whole sidebar row. Built, installed and 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 32: Mac DevPilot 剪贴板 P0 大库分页与空间管理
+<!-- trellis-session: v=2 fp=402c0df37dddba66 -->
+
+**Date**: 2026-12-16
+**Task**: Mac DevPilot 剪贴板 P0 大库分页与空间管理
+**Branch**: `main`
+
+### Summary
+
+完成分页、PNG 按需读取、空间预警与组合清理。Core 66 项、采样 88 项、预览 39 项及 arm64 Debug 通过。50,000 条边界已验证。锁屏时 C06 和设置窗口焦点验收待复测。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `daffa2a` | feat(mac-devpilot): page clipboard history and manage disk quotas and cleanup |
+| `505e3a5` | chore(task): archive clipboard scale implementation and record pending focus checks |
+
+### Status
+
+[OK] **Completed**
