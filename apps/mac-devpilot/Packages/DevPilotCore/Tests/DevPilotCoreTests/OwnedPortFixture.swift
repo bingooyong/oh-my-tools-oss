@@ -38,7 +38,7 @@ actor OwnedPortFixture {
     guard port != 3080, (100...30_000).contains(lifetimeMilliseconds) else {
       throw ProcessExecutionError.invalidCommand
     }
-    let executable = try fixtureExecutable()
+    let executable = try processFixtureExecutableURL()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
       "devpilot-port-fixture-" + UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(
@@ -98,20 +98,5 @@ actor OwnedPortFixture {
     await Task.detached {
       while process.isRunning { try? await Task.sleep(for: .milliseconds(10)) }
     }.value
-  }
-
-  private static func fixtureExecutable() throws -> URL {
-    for bundle in Bundle.allBundles where bundle.bundleURL.pathExtension == "xctest" {
-      let candidate = bundle.bundleURL.deletingLastPathComponent()
-        .appendingPathComponent("ProcessFixture")
-      if FileManager.default.isExecutableFile(atPath: candidate.path) { return candidate }
-    }
-    let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent()
-    let candidate = package.appendingPathComponent(".build/out/Products/Debug/ProcessFixture")
-    guard FileManager.default.isExecutableFile(atPath: candidate.path) else {
-      throw ProcessExecutionError.invalidExecutable
-    }
-    return candidate
   }
 }

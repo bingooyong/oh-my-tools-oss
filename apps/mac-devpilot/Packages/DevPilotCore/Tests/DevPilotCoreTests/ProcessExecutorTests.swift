@@ -4,31 +4,31 @@ import Testing
 
 @testable import DevPilotCore
 
+func processFixtureExecutableURL() throws -> URL {
+  // Swift Testing runs the test bundle's executable as the main process.
+  // XCTest can instead load it into the xctest runner.
+  let testBundles = [Bundle.main] + Bundle.allBundles
+  let bundleProducts = testBundles.filter { $0.bundleURL.pathExtension == "xctest" }.map {
+    $0.bundleURL.deletingLastPathComponent()
+  }
+  let packageDirectory = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+  let defaultProducts = [
+    ".build/debug", ".build/release", ".build/out/Products/Debug", ".build/out/Products/Release",
+  ].map { packageDirectory.appendingPathComponent($0, isDirectory: true) }
+  for directory in bundleProducts + defaultProducts {
+    let fixture = directory.appendingPathComponent("ProcessFixture")
+    if FileManager.default.isExecutableFile(atPath: fixture.path) {
+      return fixture
+    }
+  }
+  throw ProcessExecutionError.invalidExecutable
+}
+
 @Suite("Process executor", .serialized, .timeLimit(.minutes(1)))
 struct ProcessExecutorTests {
-  private func fixtureURL() throws -> URL {
-    for bundle in Bundle.allBundles where bundle.bundleURL.pathExtension == "xctest" {
-      let fixture = bundle.bundleURL.deletingLastPathComponent().appendingPathComponent(
-        "ProcessFixture")
-      if FileManager.default.isExecutableFile(atPath: fixture.path) {
-        return fixture
-      }
-    }
-    let packageDirectory = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent()
-      .deletingLastPathComponent()
-      .deletingLastPathComponent()
-    for configuration in ["Debug", "Release"] {
-      let fixture =
-        packageDirectory
-        .appendingPathComponent(".build/out/Products/\(configuration)/ProcessFixture")
-      if FileManager.default.isExecutableFile(atPath: fixture.path) {
-        return fixture
-      }
-    }
-    throw ProcessExecutionError.invalidExecutable
-  }
-
   private func temporaryDirectory() throws -> URL {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString, isDirectory: true)
@@ -46,7 +46,7 @@ struct ProcessExecutorTests {
   }
 
   @Test func preservesLiteralArgumentsAndControlledEnvironment() async throws {
-    let fixture = try fixtureURL()
+    let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let command = CommandSpec(
@@ -71,7 +71,7 @@ struct ProcessExecutorTests {
   }
 
   @Test func drainsBothStreamsWithSharedBoundedCapture() async throws {
-    let fixture = try fixtureURL()
+    let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let command = CommandSpec(
@@ -85,7 +85,7 @@ struct ProcessExecutorTests {
   }
 
   @Test func preservesNonzeroExitWithoutTreatingItAsAState() async throws {
-    let fixture = try fixtureURL()
+    let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let output = try await executor(for: fixture).execute(
@@ -97,7 +97,7 @@ struct ProcessExecutorTests {
   }
 
   @Test func timeoutOnlyTerminatesTheOwnedProcess() async throws {
-    let fixture = try fixtureURL()
+    let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let clock = ContinuousClock()
@@ -113,7 +113,7 @@ struct ProcessExecutorTests {
   }
 
   @Test func cancellationOnlyTerminatesTheOwnedProcess() async throws {
-    let fixture = try fixtureURL()
+    let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let executor = try executor(for: fixture)
@@ -132,7 +132,7 @@ struct ProcessExecutorTests {
   }
 
   @Test func cancellationBeforeLaunchDoesNotStartTheFixture() async throws {
-    let fixture = try fixtureURL()
+    let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let marker = directory.appendingPathComponent("started")
@@ -153,7 +153,7 @@ struct ProcessExecutorTests {
   }
 
   @Test func timeoutReportsCleanupPendingWhenOwnedProcessIgnoresTerm() async throws {
-    let fixture = try fixtureURL()
+    let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let marker = directory.appendingPathComponent("fixture-cleaned-up")
@@ -173,7 +173,7 @@ struct ProcessExecutorTests {
   }
 
   @Test func inheritedPipeDoesNotKeepCompletedChildWaitUnbounded() async throws {
-    let fixture = try fixtureURL()
+    let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let clock = ContinuousClock()
@@ -188,7 +188,7 @@ struct ProcessExecutorTests {
   }
 
   @Test func timeoutDoesNotSignalDescendantHeldByTheFixture() async throws {
-    let fixture = try fixtureURL()
+    let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let marker = directory.appendingPathComponent("descendant-survived")
@@ -203,7 +203,7 @@ struct ProcessExecutorTests {
   }
 
   @Test func repeatedCommandsCloseTheirPipeDescriptors() async throws {
-    let fixture = try fixtureURL()
+    let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let executor = try executor(for: fixture)
