@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import DevPilotCore
 import Foundation
@@ -431,21 +432,29 @@ private struct AssertionFailure: Error {
       "pause invalidates a read before repository submission")
 
     guard let priorKey = ClipboardHotKey(keyCode: 8, modifiers: [.control, .option]),
-      let conflictingKey = ClipboardHotKey(keyCode: 9, modifiers: [.control, .option])
+      let graveKey = ClipboardHotKey(keyCode: UInt16(kVK_ANSI_Grave), modifiers: .command)
     else { throw AssertionFailure(label: "fixture hotkeys are valid") }
+    try check(
+      graveKey.keyCode == 50 && graveKey.displayName == "⌘`"
+        && graveKey.carbonModifiers == UInt32(cmdKey) && graveKey.quickCopyIndex == nil,
+      "Command-Grave uses ANSI key 50 with Command and opens history without a digit action")
+    try check(
+      ClipboardHotKey(keyCode: graveKey.keyCode, modifiers: [.command, .shift]) == nil
+        && ClipboardHotKey(keyCode: graveKey.keyCode, modifiers: []) == nil,
+      "Command-Shift-Grave remains reserved and unmodified Grave is rejected")
     var opened = 0
     controller.onOpenPanel = { opened += 1 }
     controller.setHotKey(priorKey)
     hotKey.press()
     hotKey.nextFailure = .conflict
-    controller.setHotKey(conflictingKey)
+    controller.setHotKey(graveKey)
     hotKey.press()
     try check(
       opened == 2 && controller.hotKeyStatus == .conflict
         && controller.activeShortcut == priorKey
         && controller.settings.shortcut == priorKey
         && hotKey.shortcut == priorKey,
-      "new registration conflict preserves the previous shortcut and callback")
+      "a Command-Grave conflict preserves the previous shortcut and callback")
     try check(
       ClipboardHotKey(keyCode: 8, modifiers: .command) == nil,
       "the common Command-C combination is reserved")
@@ -454,19 +463,39 @@ private struct AssertionFailure: Error {
       preferences.load().settings.shortcut == priorKey,
       "custom clipboard shortcut survives reload and a conflicting edit")
     hotKey.nextFailure = nil
-    controller.setHotKey(nil)
+    controller.setHotKey(graveKey)
+    hotKey.press()
+    try check(
+      opened == 3 && controller.hotKeyStatus == .registered
+        && controller.activeShortcut == graveKey && hotKey.shortcut == graveKey
+        && !preferences.load().needsReset && preferences.load().settings.shortcut == graveKey,
+      "Command-Grave opens history and round-trips through v1 clipboard preferences")
+    controller.shutdown()
+    let stoppedReads = board.versionReads
+    hotKey.press()
+    await controller.pollNow()
+    try check(
+      opened == 3 && hotKey.shortcut == nil && board.versionReads == stoppedReads
+        && controller.captureStatus == .disabled && controller.hotKeyStatus == .disabled,
+      "shutdown removes callback and disables sampling")
+
+    let reloaded = ClipboardController(
+      directory: clipboardDirectory, defaults: defaults, pasteboard: board, hotKey: hotKey,
+      automaticMonitoring: false)
+    defer { reloaded.shutdown() }
+    reloaded.onOpenPanel = { opened += 1 }
+    reloaded.start()
+    hotKey.press()
+    try check(
+      opened == 4 && reloaded.hotKeyStatus == .registered && reloaded.activeShortcut == graveKey,
+      "startup registers the saved Command-Grave shortcut and routes its callback")
+    reloaded.setHotKey(nil)
     hotKey.press()
     try check(
       !preferences.load().needsReset && preferences.load().settings.shortcut == nil
-        && hotKey.shortcut == nil && controller.hotKeyStatus == .disabled && opened == 2,
+        && hotKey.shortcut == nil && reloaded.hotKeyStatus == .disabled && opened == 4,
       "removing the shortcut survives reload without reapplying the fresh default")
-    controller.shutdown()
-    let stoppedReads = board.versionReads
-    await controller.pollNow()
-    try check(
-      opened == 2 && hotKey.shortcut == nil && board.versionReads == stoppedReads
-        && controller.captureStatus == .disabled && controller.hotKeyStatus == .disabled,
-      "shutdown removes callback and disables sampling")
+    reloaded.shutdown()
 
     let damaged = Data("unsupported preference payload".utf8)
     defaults.set(damaged, forKey: ClipboardPreferences.key)
