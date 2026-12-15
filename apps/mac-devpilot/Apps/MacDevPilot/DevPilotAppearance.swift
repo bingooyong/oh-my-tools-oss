@@ -185,6 +185,17 @@ struct DevPilotDesign: Sendable {
   var reduceMotion = false
 }
 
+private struct DevPilotSettingsGutterKey: EnvironmentKey {
+  static let defaultValue: CGFloat = 42
+}
+
+extension EnvironmentValues {
+  var devPilotSettingsGutter: CGFloat {
+    get { self[DevPilotSettingsGutterKey.self] }
+    set { self[DevPilotSettingsGutterKey.self] = newValue }
+  }
+}
+
 private struct DevPilotPaletteKey: EnvironmentKey {
   static let defaultValue = DevPilotPalette(.midnight)
 }

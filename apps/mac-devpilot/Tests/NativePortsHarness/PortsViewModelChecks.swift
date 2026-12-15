@@ -17,6 +17,7 @@ enum PortsViewModelChecks {
     try await conflictNavigationDoesNotOutliveUserSelection()
     try await sharedPresentationKeepsOneOwner()
     try abandonedManagementRoutePreservesOtherHost()
+    try conflictSummaryUsesMatchingCurrentEvidence()
     return [
       "visibility-refresh-and-hidden-stop", "late-preparation-released-once",
       "confirmed-action-survives-hide-once", "changed-socket-refuses-preparation",
@@ -25,7 +26,74 @@ enum PortsViewModelChecks {
       "conflict-details-and-multiple-occupants", "conflict-navigation-cancellation",
       "shared-host-confirmation-and-conflict-context",
       "abandoned-management-route-preserves-other-host",
+      "conflict-summary-matches-ready-observation-and-display-policy",
     ]
+  }
+
+  private static func conflictSummaryUsesMatchingCurrentEvidence() throws {
+    let fixture = try Fixture()
+    defer { fixture.close() }
+    let model = fixture.model()
+    let now = Date()
+    let observation = CatalogServiceObservation(
+      status: .portConflict, checkedAt: now, listenerPIDs: [81_321], conflictingPorts: [30_081])
+    let sockets = [
+      PortSocketObservation(
+        pid: 81_321, uid: getuid(), processName: "Matching", fileDescriptor: "20",
+        address: "127.0.0.1", port: 30_081, family: .ipv4),
+      PortSocketObservation(
+        pid: 81_321, uid: getuid(), processName: "Matching", fileDescriptor: "21",
+        address: "127.0.0.1", port: 30_082, family: .ipv4),
+      PortSocketObservation(
+        pid: 81_322, uid: getuid(), processName: "SamePort", fileDescriptor: "22",
+        address: "127.0.0.1", port: 30_081, family: .ipv4),
+    ]
+    func snapshot(
+      scope: PortScanScope = .allVisible, status: ListenerScanStatus = .ready,
+      observedAt: Date? = nil, isStale: Bool = false
+    ) -> PortScanSnapshot {
+      PortScanSnapshot(
+        result: ListenerScanResult(
+          scope: scope, observedAt: observedAt ?? now, elapsed: .zero, sockets: sockets,
+          status: status), generation: 1, isStale: isStale)
+    }
+
+    try require(
+      model.conflictListeners(for: observation) == nil, "no scan means no listener summary")
+    for rejected in [
+      snapshot(scope: .port(30_081)), snapshot(status: .partial),
+      snapshot(observedAt: now.addingTimeInterval(-1)), snapshot(isStale: true),
+    ] {
+      model.snapshot = rejected
+      try require(
+        model.conflictListeners(for: observation) == nil, "unusable scan must not supply a summary"
+      )
+    }
+    model.snapshot = snapshot()
+    model.query = "SamePort"
+    model.filter = .favorites
+    let evidence = model.conflictListeners(for: observation)
+    try require(
+      evidence?.rows.flatMap(\.sockets) == [sockets[0]] && evidence?.observedAt == now,
+      "summary must match both port and PID and retain the evidence time")
+    let replacedListener = CatalogServiceObservation(
+      status: .portConflict, checkedAt: now, listenerPIDs: [81_323], conflictingPorts: [30_081])
+    try require(
+      model.conflictListeners(for: replacedListener)?.rows == [],
+      "a usable scan with no matching PID must report an empty result")
+    var settings = fixture.store.values
+    settings.showLoopback = false
+    try fixture.store.save(settings)
+    try require(
+      model.conflictListeners(for: observation)?.rows == [], "summary must respect hidden loopback")
+    settings.enabled = false
+    try fixture.store.save(settings)
+    try require(
+      model.conflictListeners(for: observation) == nil,
+      "disabling Ports must stop publication of retained evidence")
+    try require(
+      model.query == "SamePort" && model.filter == .favorites && model.occupantPort == nil,
+      "displaying a summary must not change the active Ports route")
   }
 
   private static func visibilityPolling() async throws {

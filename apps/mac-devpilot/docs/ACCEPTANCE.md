@@ -2,6 +2,10 @@
 
 以下记录按各自的源码、构建和目标环境解释。复跑入口、证据归档及安装后身份核验见[验证指南](../Tests/README.md)。
 
+## 2026-12-15 V2.1 原生界面继续验收
+
+本轮完成端口冲突显示、休息与桌宠布局、截图来源记录及直接文件搜索回归。Debug、Release 双架构构建，699 项 Core、18 项 PetKit、12 项 Ports 模型检查、199 条 Alfred 断言及最终 Settings 前台复测通过。55 个设计状态和 3 张补图已重拍，逐图保留视觉差异。本地 0.1.7（8）候选已安装并启动于 `/Applications/MacDevPilot.app`，摘要和严格签名核验通过，完整偏好摘要一致，托管会话前后均为 0。实体快捷键、VoiceOver 和硬件多屏继续待验。[完整验收报告](../../../.trellis/tasks/12-15-devpilot-ui-v21/acceptance.md)
+
 ## 命令工作台与工作流
 
 - 文件搜索的 Core、隔离面板及性能验证见[文件搜索验收](../../../.trellis/tasks/12-12-alfred-file-search/verification.md)。

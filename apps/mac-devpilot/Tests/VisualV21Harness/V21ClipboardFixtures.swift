@@ -48,20 +48,29 @@ enum V21ClipboardFixtures {
     history.onOpenQuickCommand = {}
     func captureHistory(
       _ id: String, entry: ClipboardEntry, query: String = "", pinned: Bool = false,
-      kind: ClipboardEntryKind? = nil, raw: Bool = false, light: Bool = false
+      kind: ClipboardEntryKind? = nil, raw: Bool = false, light: Bool = false,
+      focusSearch: Bool = false
     ) async throws {
       setTheme(light: light, defaults: defaults)
       let window = history.fixtureWindow(
         defaults: defaults, entryID: entry.id, query: query, pinnedOnly: pinned, kind: kind,
-        raw: raw)
-      try await captureWindow(snapshot, id: id, window: window, light: light)
+        raw: raw, focusSearch: focusSearch)
+      defer {
+        if focusSearch {
+          history.close()
+        } else {
+          window.close()
+        }
+      }
+      try await captureWindow(
+        snapshot, id: id, window: window, light: light, focusedQuery: focusSearch ? query : nil)
     }
     try await captureHistory("C01", entry: text)
     try await captureHistory("C02", entry: text, raw: true)
     try await captureHistory("C03", entry: image, kind: .image)
     try await captureHistory("C04", entry: broken, kind: .image)
     try await captureHistory("C05", entry: text, pinned: true)
-    try await captureHistory("C06", entry: text, query: "并发任务")
+    try await captureHistory("C06", entry: text, query: "并发任务", focusSearch: true)
     try await captureHistory("C07", entry: text, light: true)
 
     func captureCommands(_ id: String, historyMode: Bool = false, light: Bool = false) async throws
@@ -74,6 +83,7 @@ enum V21ClipboardFixtures {
         workbench?.hudState.candidates = locked ? [] : BuiltInToolsEngine.emptyStateCatalog()
       }
       let window = workbench.fixtureWindow(defaults: defaults, history: historyMode)
+      defer { window.close() }
       try require(workbench.hudState.selectionCount >= 8, "Workbench fixture has too few results")
       try await captureWindow(snapshot, id: id, window: window, light: light)
     }
@@ -155,14 +165,22 @@ enum V21ClipboardFixtures {
   }
 
   private static func captureWindow(
-    _ snapshot: VisualV21Snapshot, id: String, window: NSWindow, light: Bool
+    _ snapshot: VisualV21Snapshot, id: String, window: NSWindow, light: Bool,
+    focusedQuery: String? = nil
   ) async throws {
     window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-    defer { window.close() }
     guard let view = window.contentView else { throw Failure.fixture("Missing window content") }
     view.layoutSubtreeIfNeeded()
     try await Task.sleep(for: .milliseconds(275))
     view.layoutSubtreeIfNeeded()
+    if let focusedQuery {
+      guard window.isKeyWindow,
+        let field = window.initialFirstResponder as? NSSearchField,
+        let editor = field.currentEditor() as? NSTextView,
+        window.firstResponder === editor, editor.string == focusedQuery
+      else { throw Failure.fixture("\(id) search field editor does not own key focus") }
+      editor.setSelectedRange(NSRange(location: focusedQuery.utf16.count, length: 0))
+    }
     try snapshot.writePNG(id, from: view)
     let url = snapshot.destination.appendingPathComponent(id).appendingPathExtension("png")
     let bitmap = NSBitmapImageRep(data: try Data(contentsOf: url))
