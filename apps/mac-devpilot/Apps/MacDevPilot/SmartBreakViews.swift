@@ -1132,9 +1132,9 @@ private struct SmartBreakDial: View {
   var scale: CGFloat = 1
 
   var body: some View {
-    let angle = -Double(fraction) * .pi * 2 - .pi / 2
+    let diameter = 2 * (radius + 12)
     ZStack {
-      Circle().fill(surface).frame(width: 2 * (radius + 12), height: 2 * (radius + 12))
+      Circle().fill(surface).frame(width: diameter, height: diameter)
       Circle()
         .fill(
           RadialGradient(
@@ -1142,28 +1142,10 @@ private struct SmartBreakDial: View {
             endRadius: 2 * radius)
         )
         .overlay { Circle().strokeBorder(color.opacity(0.18), lineWidth: 0.6) }
-        .frame(width: 2 * (radius + 12), height: 2 * (radius + 12))
+        .frame(width: diameter, height: diameter)
       Circle().stroke(color.opacity(0.16), lineWidth: 6 * scale)
         .frame(width: 2 * radius, height: 2 * radius)
-      Canvas { context, size in
-        let tickRadius = radius - 12 * scale
-        for index in 0..<60 {
-          let major = index.isMultiple(of: 5)
-          let angle = Double(index) * .pi / 30 - .pi / 2
-          let tickEnd = tickRadius - (major ? 7 : 3.2) * scale
-          let center = CGPoint(x: size.width / 2, y: size.height / 2)
-          let path = Path { path in
-            path.move(
-              to: CGPoint(
-                x: center.x + tickRadius * cos(angle), y: center.y + tickRadius * sin(angle)))
-            path.addLine(
-              to: CGPoint(x: center.x + tickEnd * cos(angle), y: center.y + tickEnd * sin(angle)))
-          }
-          context.stroke(
-            path, with: .color(color.opacity(major ? 0.72 : 0.38)),
-            style: StrokeStyle(lineWidth: (major ? 1.5 : 1) * scale, lineCap: .round))
-        }
-      }
+      ticks
       if fraction > 0 {
         Circle().trim(from: 0, to: fraction)
           .stroke(
@@ -1173,16 +1155,47 @@ private struct SmartBreakDial: View {
           .rotationEffect(.degrees(-90))
           .scaleEffect(x: -1, y: 1)
           .frame(width: 2 * radius, height: 2 * radius)
-        Circle().fill(.white)
-          .frame(width: 6.4 * scale, height: 6.4 * scale)
-          .padding(2 * scale)
-          .background(color, in: Circle())
-          .shadow(color: color.opacity(0.85), radius: 5 * scale)
-          .offset(x: radius * cos(angle), y: radius * sin(angle))
+        progressDot
       }
     }
-    .frame(width: 2 * (radius + 12), height: 2 * (radius + 12))
+    .frame(width: diameter, height: diameter)
     .accessibilityHidden(true)
+  }
+
+  private var ticks: some View {
+    Canvas { context, size in
+      let center = CGPoint(x: size.width / 2, y: size.height / 2)
+      let tickRadius = radius - 12 * scale
+      for index in 0..<60 {
+        let major = index.isMultiple(of: 5)
+        let angle = Double(index) * Double.pi / 30 - Double.pi / 2
+        let xDirection = CGFloat(cos(angle))
+        let yDirection = CGFloat(sin(angle))
+        let tickLength: CGFloat = major ? 7 : 3.2
+        let tickEnd = tickRadius - tickLength * scale
+        let outer = CGPoint(
+          x: center.x + tickRadius * xDirection, y: center.y + tickRadius * yDirection)
+        let inner = CGPoint(
+          x: center.x + tickEnd * xDirection, y: center.y + tickEnd * yDirection)
+        var path = Path()
+        path.move(to: outer)
+        path.addLine(to: inner)
+        let lineWidth: CGFloat = major ? 1.5 : 1
+        context.stroke(
+          path, with: .color(color.opacity(major ? 0.72 : 0.38)),
+          style: StrokeStyle(lineWidth: lineWidth * scale, lineCap: .round))
+      }
+    }
+  }
+
+  private var progressDot: some View {
+    let angle = -Double(fraction) * Double.pi * 2 - Double.pi / 2
+    return Circle().fill(.white)
+      .frame(width: 6.4 * scale, height: 6.4 * scale)
+      .padding(2 * scale)
+      .background(color, in: Circle())
+      .shadow(color: color.opacity(0.85), radius: 5 * scale)
+      .offset(x: radius * CGFloat(cos(angle)), y: radius * CGFloat(sin(angle)))
   }
 }
 

@@ -44,7 +44,16 @@ final class SystemLoginItemController: LoginItemControlling {
     } else {
       guard status != .notRegistered else { return }
       do {
-        try await service.unregister()
+        try await withCheckedThrowingContinuation {
+          (continuation: CheckedContinuation<Void, Error>) in
+          service.unregister { @Sendable error in
+            if let error {
+              continuation.resume(throwing: error)
+            } else {
+              continuation.resume()
+            }
+          }
+        }
       } catch {
         guard status != .notRegistered else { return }
         throw error
