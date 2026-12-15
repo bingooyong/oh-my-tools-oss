@@ -510,7 +510,16 @@ final class ClipboardImageCache {
   private struct Pending {
     let id = UUID()
     let bytes: Data
-    var waiters: [UUID: CheckedContinuation<NSImage?, Never>] = [:]
+    var waiters: [UUID: CheckedContinuation<RenderedImage?, Never>] = [:]
+  }
+
+  @MainActor
+  private final class RenderedImage {
+    let value: NSImage
+
+    init(_ image: CGImage) {
+      value = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+    }
   }
 
   private struct Decode {
@@ -518,8 +527,8 @@ final class ClipboardImageCache {
     let task: Task<Void, Never>
   }
 
-  private let previews = NSCache<NSString, NSImage>()
-  private let thumbnails = NSCache<NSString, NSImage>()
+  private let previews = NSCache<NSString, RenderedImage>()
+  private let thumbnails = NSCache<NSString, RenderedImage>()
   private let decode: @Sendable (Data, Rendition) async -> CGImage?
   private var pending: [Request: Pending] = [:]
   private var queue: [Request] = []
@@ -543,7 +552,7 @@ final class ClipboardImageCache {
   }
 
   func cachedImage(for request: Request) -> NSImage? {
-    cache(for: request.rendition).object(forKey: request.cacheKey)
+    cache(for: request.rendition).object(forKey: request.cacheKey)?.value
   }
 
   /// Concurrent callers share the decode, and each can stop waiting independently.
@@ -553,7 +562,7 @@ final class ClipboardImageCache {
     if let cached = cachedImage(for: request) { return cached }
 
     let waiterID = UUID()
-    let image: NSImage? = await withTaskCancellationHandler {
+    let image: RenderedImage? = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         guard !Task.isCancelled else {
           continuation.resume(returning: nil)
@@ -571,7 +580,7 @@ final class ClipboardImageCache {
         self.cancelWaiter(waiterID, for: request)
       }
     }
-    return Task.isCancelled ? nil : image
+    return Task.isCancelled ? nil : image?.value
   }
 
   func clearPreviews() {
@@ -582,7 +591,7 @@ final class ClipboardImageCache {
     previews.removeAllObjects()
   }
 
-  private func cache(for rendition: Rendition) -> NSCache<NSString, NSImage> {
+  private func cache(for rendition: Rendition) -> NSCache<NSString, RenderedImage> {
     rendition == .preview ? previews : thumbnails
   }
 
@@ -610,9 +619,7 @@ final class ClipboardImageCache {
       return
     }
 
-    let image = decoded.map {
-      NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height))
-    }
+    let image = decoded.map { RenderedImage($0) }
     if let image { cache(for: request.rendition).setObject(image, forKey: request.cacheKey) }
     for waiter in job.waiters.values { waiter.resume(returning: image) }
   }
