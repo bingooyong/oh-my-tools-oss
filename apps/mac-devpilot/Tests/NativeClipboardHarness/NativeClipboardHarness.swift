@@ -772,6 +772,131 @@ private struct AssertionFailure: Error {
         && third.diskUsage == nil,
       "confirmed disk exit remains session-only on the next capture after restart")
 
+    let librarySuite = suiteName + ".scale"
+    guard let libraryDefaults = FixtureClipboardDefaults(suiteName: librarySuite) else {
+      throw AssertionFailure(label: "scale fixture defaults")
+    }
+    defer { libraryDefaults.removePersistentDomain(forName: librarySuite) }
+    let legacy = Data(#"{"version":1,"settings":{"storageMode":"session"}}"#.utf8)
+    libraryDefaults.set(legacy, forKey: ClipboardPreferences.key)
+    let libraryBoard = FakePasteboard()
+    let library = ClipboardController(
+      directory: fixtureRoot.appendingPathComponent("scale"), defaults: libraryDefaults,
+      pasteboard: libraryBoard, hotKey: FakeHotKey(), frontmost: { "org.fixture.editor" },
+      automaticMonitoring: false)
+    library.start()
+    defer { library.shutdown() }
+    try check(
+      !library.preferencesNeedReset && library.settings.diskLimitMiB == 128,
+      "legacy preferences acquire the existing default disk limit")
+    await library.setDiskLimitMiB(15)
+    await library.setDiskLimitMiB(1025)
+    try check(
+      library.settings.diskLimitMiB == 128 && library.operationStatus?.isError == true,
+      "invalid disk limits preserve the active limit")
+    library.setCaptureEnabled(true)
+    libraryBoard.replace(with: Data("https://example.com/session".utf8))
+    await library.pollNow()
+    await library.setStorageMode(.disk)
+    await library.setRetention(.forever)
+    libraryDefaults.rejectWrites = true
+    await library.setDiskLimitMiB(64)
+    try check(
+      library.settings.diskLimitMiB == 128 && library.operationStatus?.isError == true,
+      "disk limit preference rejection leaves the previous quota active")
+    libraryDefaults.rejectWrites = false
+    await library.setDiskLimitMiB(256)
+    try check(
+      library.settings.diskLimitMiB == 256 && library.capacityWarning == nil
+        && ClipboardPreferences(defaults: libraryDefaults).load().settings.diskLimitMiB == 256,
+      "custom disk limit is saved and readable")
+    for index in 0..<85 {
+      libraryBoard.replace(with: Data("https://example.com/row-\(index)".utf8))
+      await library.pollNow()
+    }
+    let sourceKey = "org.fixture.editor"
+    let page = await library.page(
+      offset: 70, limit: 10, query: "row-", pinnedOnly: false,
+      kind: nil, category: .link, sourceKey: sourceKey, since: nil)
+    guard library.entries.count == 86 else {
+      throw AssertionFailure(label: "scale fixture row count")
+    }
+    try check(
+      page?.total == 85 && page?.entries.map(\.id) == Array(library.entries[70..<80]).map(\.id),
+      "offset pagination follows the filtered library order beyond the first page")
+    let pinnedID = library.entries[10].id
+    await library.setPinned(true, id: pinnedID)
+    let preview = library.cleanupRows(sourceKey: sourceKey, category: .link, includingPinned: false)
+    try check(
+      preview.count == 84 && preview.allSatisfy { $0.isPersisted && !$0.isPinned },
+      "cleanup preview spans all pages and excludes session rows and pins")
+    libraryBoard.replace(with: Data("https://example.com/extra".utf8))
+    await library.pollNow()
+    await library.cleanDisk(
+      sourceKey: sourceKey, category: .link, includingPinned: false,
+      confirming: preview)
+    try check(
+      library.entries.count == 87 && library.operationStatus?.isError == true,
+      "new matching capture invalidates an outstanding cleanup confirmation")
+    let current = library.cleanupRows(sourceKey: sourceKey, category: .link, includingPinned: false)
+    await library.cleanDisk(
+      sourceKey: sourceKey, category: .link, includingPinned: false,
+      confirming: current)
+    try check(
+      library.usage.saved.count == 1 && library.usage.all.count == 2
+        && library.cleanupRows(sourceKey: nil, category: nil, includingPinned: true).map(\.id) == [
+          pinnedID
+        ],
+      "confirmed cleanup refreshes global counts and retains the pinned and session entries")
+
+    let beforeFault = library.entries
+    if let file = library.diskUsage?.fileURL {
+      try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+      await library.reloadHistory()
+      try check(library.storageFault, "unsafe file permissions suspend disk capture")
+      try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+      await library.setStorageMode(.disk)
+      try check(
+        !library.storageFault && library.entries == beforeFault
+          && library.settings.diskLimitMiB == 256,
+        "reopening a repaired library retains the session, saved pin and custom limit")
+    } else {
+      try check(false, "missing synthetic disk library")
+    }
+
+    let quotaRoot = fixtureRoot.appendingPathComponent("quota")
+    // Seed size-controlled BLOBs directly. Real PNG decoding runs in the preview harness.
+    do {
+      let writer = ClipboardHistoryRepository(directory: quotaRoot)
+      try await writer.setMode(.disk)
+      try await writer.setRetention(.forever)
+      for tag in [UInt8(1), UInt8(2)] {
+        var body = Data(repeating: tag, count: 7_864_320)
+        body.replaceSubrange(0..<8, with: [137, 80, 78, 71, 13, 10, 26, 10])
+        try await writer.record(
+          image: ClipboardImage(pngData: body, pixelWidth: 32, pixelHeight: 24))
+      }
+    }
+    let quota = ClipboardController(
+      directory: quotaRoot, defaults: libraryDefaults, pasteboard: FakePasteboard(),
+      hotKey: FakeHotKey(), automaticMonitoring: false)
+    quota.start()
+    defer { quota.shutdown() }
+    let quotaDeadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while quota.isHistoryBusy, ContinuousClock.now < quotaDeadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    await quota.setDiskLimitMiB(16)
+    try check(
+      quota.capacityWarning?.contains("90%") == true && quota.usage.saved.count == 2,
+      "lowering the quota warns at ninety percent without removing saved rows")
+    let largeRows = quota.cleanupRows(sourceKey: nil, category: .image, includingPinned: false)
+    await quota.cleanDisk(
+      sourceKey: nil, category: .image, includingPinned: false, confirming: largeRows)
+    try check(
+      quota.capacityWarning == nil && quota.entries.isEmpty,
+      "reusable pages clear the warning after deleting just the matching saved images")
+
     var itemRequests = 0
     let unreadableSnapshot = SystemClipboardPasteboard.snapshot(boardTypes: nil) {
       itemRequests += 1

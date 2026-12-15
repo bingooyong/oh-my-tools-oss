@@ -34,7 +34,7 @@ python3 apps/mac-devpilot/scripts/verify-alfred-assistant.py
 | 改动范围 | 脚本 |
 | --- | --- |
 | 设置窗口、服务冲突导航、剪贴板回焦 | [verify-settings-window.py](../scripts/verify-settings-window.py) |
-| 文本和图片采样、全图预览 | [verify-clipboard-sampler.py](../scripts/verify-clipboard-sampler.py) · [verify-clipboard-preview.py](../scripts/verify-clipboard-preview.py) |
+| 文本和图片采样、配额、跨页选择与按需预览 | [verify-clipboard-sampler.py](../scripts/verify-clipboard-sampler.py) · [verify-clipboard-preview.py](../scripts/verify-clipboard-preview.py) |
 | Carbon 注册、冲突及定向回调 | [verify-clipboard-hotkey.py](../scripts/verify-clipboard-hotkey.py) |
 | 工作台、授权目录、Alfred 导入与工作流窗口 | [verify-alfred-assistant.py](../scripts/verify-alfred-assistant.py) |
 | 监听列表、确认和终止保护 | [verify-ports-ui.py](../scripts/verify-ports-ui.py) · [verify-ports-lsof.py](../scripts/verify-ports-lsof.py) |
@@ -44,6 +44,17 @@ python3 apps/mac-devpilot/scripts/verify-alfred-assistant.py
 工作流导入的前台用例通过 `--alfred-packages` 接收 Base64、UUID、Password Generator 三个原始包，按此顺序传入路径。`--workflow-window-only` 可单独检查窗口、全屏及草稿交接。涉及登录项、服务启停和剪贴板数据的自动化使用隔离夹具。测试时使用合成文本、图片和凭据，并按原生工程指引保留隔离边界。 [原生 AGENTS.md](../AGENTS.md)
 
 Carbon 定向回调与真实键盘组合键交付分别记结果。验证剪贴板、工作台或文件搜索的快捷唤起时，先打开 DevPilot 设置，再切换到另一个应用。记录目标面板及设置窗口的位置、输入焦点以及 Esc 后回到的窗口。实际组合键、输入法、VoiceOver、TCC、多屏和设备兼容性根据改动在目标环境验证。
+
+## 剪贴板大库回归
+
+```sh
+swift test --package-path apps/mac-devpilot/Packages/DevPilotCore -Xswiftc -warnings-as-errors --filter Clipboard
+/usr/bin/time -l swift test --skip-build --package-path apps/mac-devpilot/Packages/DevPilotCore --filter largePermanentLibraryPagesAndReportsTimeAndResidentMemory
+python3 apps/mac-devpilot/scripts/verify-clipboard-sampler.py
+python3 apps/mac-devpilot/scripts/verify-clipboard-preview.py
+```
+
+单独运行压力用例，记录开库、分页 P95、深页筛选、写入后刷新和进程 RSS。合成图片 BLOB 用于测量存储，预览夹具另用真实 PNG 验证像素、降采样及复制。前台焦点与输入法检查需要已解锁的图形会话。
 
 ## 视觉对照
 

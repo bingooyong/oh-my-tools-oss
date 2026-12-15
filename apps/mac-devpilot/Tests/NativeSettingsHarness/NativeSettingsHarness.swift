@@ -932,10 +932,11 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     restored.start()
     try await waitUntil("fresh history controller loads persisted PNG") {
-      Set(restored.entries.compactMap { $0.image?.pixelWidth }) == [160, 192]
+      Set(restored.entries.map { $0.imageWidth }) == [160, 192]
+        && restored.entries.allSatisfy { $0.image == nil }
         && restored.entries.count == 2 && restored.entries.allSatisfy(\.isPersisted)
     }
-    let firstIsAlternate = restored.entries.first?.image?.pixelWidth == 192
+    let firstIsAlternate = restored.entries.first?.imageWidth == 192
     for _ in 0..<2 {
       restoredPresenter.show()
       try await waitUntil("persisted clipboard panel opens with keyboard focus") {
@@ -971,7 +972,12 @@ private enum HarnessFailure: Error { case assertion(String) }
         }
         throw error
       }
-      restoredPresenter.close()
+      let priorChange = board.changeCount
+      try key("\r", code: UInt16(kVK_Return), to: persistedWindow)
+      try await waitUntil("lazy image copy closes and restores the selected PNG") {
+        restoredPresenter.window == nil && board.changeCount != priorChange
+          && board.data(forType: .png) == (firstIsAlternate ? sanitizedAlternate : sanitizedPNG)
+      }
     }
   }
 

@@ -197,6 +197,86 @@ private struct NativeClipboardPreviewHarness {
       guard condition() else { throw PreviewFailure(message: message) }
       assertions.append(message)
     }
+    let sandbox = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let suite = "org.example.devpilot.scale.\(UUID().uuidString)"
+    let board = NSPasteboard.withUniqueName()
+    guard let defaults = UserDefaults(suiteName: suite) else {
+      throw PreviewFailure(message: "could not open the isolated preferences")
+    }
+    defer {
+      board.releaseGlobally()
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: sandbox)
+    }
+    guard
+      let png = fixturePNG(
+        width: 96, height: 64, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!),
+      let bytes = ClipboardImageSanitizer.strippingTextChunks(png),
+      ClipboardPreferences(defaults: defaults).save(
+        ClipboardSettings(storageMode: .disk, shortcut: nil))
+    else { throw PreviewFailure(message: "could not prepare image and preferences") }
+    do {
+      let writer = ClipboardHistoryRepository(directory: sandbox)
+      try await writer.setMode(.disk)
+      try await writer.record(
+        image: ClipboardImage(pngData: bytes, pixelWidth: 96, pixelHeight: 64))
+      for index in 0..<120 { try await writer.record(text: "row-\(index)") }
+    }
+    let model = ClipboardController(
+      directory: sandbox, defaults: defaults,
+      pasteboard: SystemClipboardPasteboard(pasteboard: { board }), automaticMonitoring: false)
+    model.start()
+    defer { model.shutdown() }
+    func settle(_ condition: () -> Bool) async throws {
+      let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+      while !condition() {
+        guard ContinuousClock.now < deadline else {
+          throw PreviewFailure(message: "page load timed out")
+        }
+        try await Task.sleep(for: .milliseconds(5))
+      }
+    }
+    try await settle { !model.isHistoryBusy }
+    let selection = ClipboardPanelSelection()
+    selection.start(model: model)
+    defer { selection.stop() }
+    try await settle { !selection.isLoading }
+    try check(
+      selection.entries.count == 50 && selection.total == 121,
+      "panel only loads the first page of a large library")
+    selection.move(by: 50)
+    try await settle { !selection.isLoading }
+    try check(
+      selection.entries.count == 100 && selection.selectedIDForCopy == model.entries[50].id,
+      "keyboard navigation crosses a page boundary by UUID")
+    selection.requestMore(after: 100)
+    try await settle { !selection.isLoading }
+    try check(
+      selection.entries.map(\.id) == model.entries.map(\.id),
+      "scroll pagination returns each stored UUID once")
+    selection.filters.query = "row-1"
+    selection.filters.query = ""
+    selection.filters.category = .image
+    try await settle { !selection.isLoading }
+    guard let deferred = selection.entries.first, deferred.image == nil, selection.total == 1 else {
+      throw PreviewFailure(message: "expected a deferred image from the last page")
+    }
+    let diskCache = ClipboardImageCache()
+    let small = await diskCache.image(for: deferred, rendition: .thumbnail) {
+      await model.image(for: deferred)
+    }
+    let again = await diskCache.image(for: deferred, rendition: .thumbnail)
+    try check(small != nil && again === small, "disk thumbnail is decoded on demand and reused")
+    let resolved = await model.image(for: deferred)
+    try check(
+      model.copyResolved(deferred, image: resolved) && board.data(forType: .png) == bytes,
+      "lazy PNG copy restores exact bytes to a named board")
+    await model.delete(id: deferred.id)
+    let version = board.changeCount
+    try check(
+      !model.copyResolved(deferred, image: resolved) && board.changeCount == version,
+      "late copy result cannot restore a deleted image")
+
     let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
     let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
     for (name, space) in [("sRGB", rgb), ("Display P3", p3)] {
@@ -275,6 +355,19 @@ private struct NativeClipboardPreviewHarness {
         fixturePNG(width: 3200, height: 1800, colorSpace: rgb)
       }).value
     else { throw PreviewFailure(message: "Could not encode large fixture") }
+    let bounded = await Task.detached { () -> Bool in
+      guard
+        let context = CGContext(
+          data: nil, width: 4200, height: 4100, bitsPerComponent: 8, bytesPerRow: 0,
+          space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+        let original = context.makeImage(),
+        let bytes = NSBitmapImageRep(cgImage: original).representation(
+          using: .png, properties: [:]),
+        let preview = ClipboardImageDecoder.decode(pngData: bytes)
+      else { return false }
+      return max(preview.width, preview.height) <= 2048
+    }.value
+    try check(bounded, "over-budget PNG previews are downsampled before display")
     var lazyDrawMS: [Double] = []
     var preparedDrawMS: [Double] = []
     var decodeMS: [Double] = []

@@ -51,7 +51,24 @@ public enum ClipboardContentCategory: String, CaseIterable, Sendable {
 
 extension ClipboardEntry {
   public var sourceKey: String { sourceBundleID?.lowercased() ?? "" }
-  public var contentBytes: Int { image?.pngData.count ?? text.utf8.count }
+}
+
+struct ClipboardPageFilter: Equatable {
+  let query: String
+  let pinnedOnly: Bool
+  var kind: ClipboardEntryKind?
+  var category: ClipboardContentCategory? = nil
+  var sourceKey: String? = nil
+  var since: Date? = nil
+
+  func matches(_ entry: ClipboardEntry) -> Bool {
+    (!pinnedOnly || entry.isPinned)
+      && (kind == nil || kind == entry.kind)
+      && (category == nil || category == entry.category)
+      && (sourceKey == nil || sourceKey == entry.sourceKey)
+      && (since.map { entry.copiedAt >= $0 } ?? true)
+      && ClipboardCapturePolicy.matchesSearch(entry.searchableText, query: query)
+  }
 }
 
 public struct ClipboardDiskUsage: Equatable, Sendable {
