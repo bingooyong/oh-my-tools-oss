@@ -49,6 +49,7 @@ def main():
     }
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     sources = [
+        root / "Apps/MacDevPilot/DevPilotAppearance.swift",
         root / "Apps/MacDevPilot/ServiceMenuView.swift",
         root / "Apps/MacDevPilot/ClipboardController.swift",
         root / "Apps/MacDevPilot/ClipboardPreferences.swift",
@@ -70,6 +71,7 @@ def main():
         [
             "xcrun",
             "swiftc",
+            "-D", "DEV_PILOT_UI_FIXTURES",
             "-swift-version",
             "6",
             "-warnings-as-errors",
@@ -160,6 +162,10 @@ def main():
     assert report["configurationConflictVerified"] and report["kindFilterVerified"]
     assert report["httpAuthenticationDiagnosticsVerified"]
     assert report["serviceTargetNavigationVerified"]
+    assert report["serviceConflictPortRoundTripVerified"]
+    assert report["narrowServiceInspectorNavigationVerified"]
+    assert report["disabledPortsServiceReturnVerified"]
+    assert report["removedServicePortReturnVerified"]
     assert report["settingsLifecycleActionsVerified"]
     assert report["settingsTrustAndDraftGatesVerified"]
     assert report["confirmationSurfaceIsolationVerified"]
@@ -169,6 +175,8 @@ def main():
     assert report["browserConflictReadOnlyAndStaleGatesVerified"]
     assert report["namedClipboardMarkedTextKeysVerified"]
     assert report["namedClipboardSameAppFocusReturnVerified"]
+    assert report["namedClipboardSessionAndPersistedImagePixelsVerified"]
+    assert report["namedClipboardRapidImageSelectionVerified"]
     assert not report["realBrowserActions"]
     assert not report["realServiceActions"] and not report["realLoginActions"]
     if args.interactive:

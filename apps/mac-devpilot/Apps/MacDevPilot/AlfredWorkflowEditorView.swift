@@ -39,8 +39,9 @@ struct AlfredWorkflowEditorView: View {
   private let onCancelTest: (() -> Void)?
   private let importURLProvider: (() -> URL?)?
   private let exportURLProvider: ((String) -> URL?)?
+  private let auxiliarySettings: AnyView?
 
-  @StateObject private var store = WorkflowEditorStore()
+  @StateObject private var store: WorkflowEditorStore
   @StateObject private var popout = WorkflowEditorPopoutController()
 
   init(
@@ -61,7 +62,9 @@ struct AlfredWorkflowEditorView: View {
     isRunningTest: Bool = false,
     onCancelTest: (() -> Void)? = nil,
     importURLProvider: (() -> URL?)? = nil,
-    exportURLProvider: ((String) -> URL?)? = nil
+    exportURLProvider: ((String) -> URL?)? = nil,
+    auxiliarySettings: AnyView? = nil,
+    initialStore: WorkflowEditorStore? = nil
   ) {
     self.documents = documents
     self.loadError = loadError
@@ -81,6 +84,8 @@ struct AlfredWorkflowEditorView: View {
     self.onCancelTest = onCancelTest
     self.importURLProvider = importURLProvider
     self.exportURLProvider = exportURLProvider
+    self.auxiliarySettings = auxiliarySettings
+    _store = StateObject(wrappedValue: initialStore ?? WorkflowEditorStore())
   }
 
   private var hostContext: WorkflowEditorHostContext {
@@ -125,6 +130,7 @@ struct AlfredWorkflowEditorView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            if let auxiliarySettings { auxiliarySettings }
           }
         }
         .frame(maxWidth: .infinity, minHeight: 160)
@@ -135,7 +141,8 @@ struct AlfredWorkflowEditorView: View {
           store: store,
           context: hostContext,
           isPopoutWindow: false,
-          onTogglePopout: { popout.present(store: store, context: hostContext) }
+          onTogglePopout: { popout.present(store: store, context: hostContext) },
+          auxiliarySettings: auxiliarySettings
         )
       }
     }
@@ -195,36 +202,55 @@ private struct WorkflowEditorHostContext {
 private final class WorkflowEditorPopoutController: NSObject, ObservableObject, NSWindowDelegate {
   @Published private(set) var isPresented: Bool = false
   private var window: NSWindow?
-  private var hostingView: NSHostingView<WorkflowEditorWorkspaceView>?
+  private var hostingView: NSHostingView<AnyView>?
   private weak var store: WorkflowEditorStore?
+  private var restoresKeyAfterFullScreen = false
 
   func present(store: WorkflowEditorStore, context: WorkflowEditorHostContext) {
     self.store = store
-    let root = WorkflowEditorWorkspaceView(
-      store: store,
-      context: context,
-      isPopoutWindow: true,
-      onTogglePopout: { [weak self] in self?.close() })
+    let root = AnyView(
+      WorkflowEditorWorkspaceView(
+        store: store,
+        context: context,
+        isPopoutWindow: true,
+        onTogglePopout: { [weak self] in self?.close() }
+      ).devPilotAppearance())
     if let window, let hostingView {
       hostingView.rootView = root
       isPresented = true
+      if window.isMiniaturized { window.deminiaturize(nil) }
       window.makeKeyAndOrderFront(nil)
       NSApplication.shared.activate(ignoringOtherApps: true)
       return
     }
+    let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+    let visibleFrame = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame
+    let maxContent = visibleFrame.map { NSWindow.contentRect(forFrameRect: $0, styleMask: style) }
+    let width = max(1, min(1600, (maxContent?.width ?? 1624) - 24))
+    let height = max(1, min(940, (maxContent?.height ?? 964) - 24))
     let panel = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1080, height: 700),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable],
+      contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+      styleMask: style,
       backing: .buffered,
       defer: false)
     panel.title = "工作流编辑器"
-    panel.minSize = NSSize(width: 820, height: 560)
     panel.identifier = NSUserInterfaceItemIdentifier("devpilot.workflow.editor.window")
     panel.isReleasedWhenClosed = false
+    panel.collectionBehavior.insert(.fullScreenPrimary)
     panel.delegate = self
     let hosting = NSHostingView(rootView: root)
+    // Let AppKit own the window's resize and zoom limits.
+    hosting.sizingOptions = []
     panel.contentView = hosting
-    panel.center()
+    panel.contentMinSize = NSSize(width: min(820, width), height: min(560, height))
+    if let visibleFrame {
+      panel.setFrameOrigin(
+        NSPoint(
+          x: visibleFrame.midX - panel.frame.width / 2,
+          y: visibleFrame.midY - panel.frame.height / 2))
+    } else {
+      panel.center()
+    }
     window = panel
     hostingView = hosting
     isPresented = true
@@ -233,12 +259,14 @@ private final class WorkflowEditorPopoutController: NSObject, ObservableObject, 
   }
 
   func update(context: WorkflowEditorHostContext) {
-    guard isPresented, let store, let hostingView, window?.isVisible == true else { return }
-    hostingView.rootView = WorkflowEditorWorkspaceView(
-      store: store,
-      context: context,
-      isPopoutWindow: true,
-      onTogglePopout: { [weak self] in self?.close() })
+    guard isPresented, let store, let hostingView else { return }
+    hostingView.rootView = AnyView(
+      WorkflowEditorWorkspaceView(
+        store: store,
+        context: context,
+        isPopoutWindow: true,
+        onTogglePopout: { [weak self] in self?.close() }
+      ).devPilotAppearance())
   }
 
   func close() {
@@ -247,6 +275,7 @@ private final class WorkflowEditorPopoutController: NSObject, ObservableObject, 
     window = nil
     hostingView = nil
     isPresented = false
+    restoresKeyAfterFullScreen = false
   }
 
   func windowWillClose(_ notification: Notification) {
@@ -254,6 +283,21 @@ private final class WorkflowEditorPopoutController: NSObject, ObservableObject, 
     window = nil
     hostingView = nil
     isPresented = false
+    restoresKeyAfterFullScreen = false
+  }
+
+  func windowWillExitFullScreen(_ notification: Notification) {
+    restoresKeyAfterFullScreen = window?.isKeyWindow == true
+  }
+
+  func windowDidExitFullScreen(_ notification: Notification) {
+    defer { restoresKeyAfterFullScreen = false }
+    guard restoresKeyAfterFullScreen, NSApp.isActive, let window, window.isVisible else { return }
+    window.makeKeyAndOrderFront(nil)
+  }
+
+  func windowDidFailToExitFullScreen(_ window: NSWindow) {
+    restoresKeyAfterFullScreen = false
   }
 }
 
@@ -319,6 +363,7 @@ final class WorkflowEditorStore: ObservableObject {
   @Published var selectedNodeID: String?
   @Published var selectedTestTriggerID: String?
   @Published var connectingSourceNodeID: String?
+  @Published var canvasLocationRevision = 0
   @Published var testInput: String = ""
   @Published var statusMessage: String?
   @Published var statusIsError: Bool = false
@@ -949,40 +994,62 @@ final class WorkflowEditorStore: ObservableObject {
 // MARK: - Workspace Layout (Embedded Settings + Optional Pop-Out Window)
 
 private struct WorkflowEditorWorkspaceView: View {
+  private static let libraryWidth: CGFloat = 244
+  private static let inspectorWidth: CGFloat = 310
+  private static let minimumCanvasWidth: CGFloat = 340
+  private static let documentHeaderHeight: CGFloat = 55
+
   @ObservedObject var store: WorkflowEditorStore
   let context: WorkflowEditorHostContext
   let isPopoutWindow: Bool
   let onTogglePopout: () -> Void
 
+  var auxiliarySettings: AnyView? = nil
+
+  @Environment(\.devPilotPalette) private var palette
+  @State private var showsInspector = true
+  @State private var showsLibrary = false
+  @State private var showsDocumentInfo = false
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 0) {
       if let loadError = context.loadError {
         Label(loadError, systemImage: "exclamationmark.triangle.fill")
-          .font(.caption)
-          .foregroundStyle(.orange)
-          .padding(8)
+          .font(.system(size: 12))
+          .foregroundStyle(palette.warning)
+          .padding(10)
           .frame(maxWidth: .infinity, alignment: .leading)
-          .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+          .background(palette.warning.opacity(0.10))
           .accessibilityIdentifier("devpilot.workflow.editor.loadError")
       }
 
-      HStack(alignment: .top, spacing: 12) {
-        librarySidebar
-          .frame(width: isPopoutWindow ? 248 : 204)
-
-        Divider()
-
-        editorDetailArea
-          .frame(maxWidth: .infinity, alignment: .topLeading)
+      GeometryReader { geometry in
+        let compactLibrary =
+          geometry.size.width < Self.libraryWidth + Self.inspectorWidth + Self.minimumCanvasWidth
+        HStack(alignment: .top, spacing: 0) {
+          if !compactLibrary {
+            librarySidebar.frame(width: Self.libraryWidth)
+          }
+          editorDetailArea(
+            size: CGSize(
+              width: geometry.size.width - (compactLibrary ? 0 : Self.libraryWidth),
+              height: geometry.size.height),
+            compactLibrary: compactLibrary
+          )
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .overlay(alignment: .leading) {
+            if compactLibrary && showsLibrary {
+              librarySidebar
+                .frame(width: Self.libraryWidth)
+                .shadow(color: .black.opacity(0.2), radius: 10, x: 4)
+                .padding(.top, store.selectedDraft == nil ? 0 : Self.documentHeaderHeight)
+            }
+          }
+        }
       }
-      .frame(maxWidth: .infinity, alignment: .topLeading)
     }
-    .padding(isPopoutWindow ? 16 : 0)
-    .frame(
-      minWidth: isPopoutWindow ? 820 : nil,
-      minHeight: isPopoutWindow ? 560 : nil,
-      alignment: .topLeading
-    )
+    .background(palette.window)
+    .foregroundStyle(palette.text)
     .alert("删除此工作流？", isPresented: $store.showingDeleteConfirm) {
       Button("取消", role: .cancel) {}
       Button("删除", role: .destructive) {
@@ -1021,31 +1088,89 @@ private struct WorkflowEditorWorkspaceView: View {
   // MARK: - Left Library Sidebar
 
   private var librarySidebar: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 6) {
-        Label("自定义工作流", systemImage: "square.stack.3d.up")
-          .font(.system(size: 12.5, weight: .semibold))
-          .lineLimit(1)
-        Text("\(store.allDrafts.count)")
-          .font(.caption2)
-          .foregroundStyle(.secondary)
-          .padding(.horizontal, 5)
-          .padding(.vertical, 1)
-          .background(.quaternary.opacity(0.6), in: Capsule())
-        Spacer(minLength: 2)
-      }
-
-      HStack(spacing: 6) {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 8) {
+        Text("工作流").font(.system(size: 22, weight: .semibold))
+        Spacer()
         Button {
           store.createBlank(clearTransient: context.onClearTransientCandidate)
         } label: {
-          Label("新建", systemImage: "plus")
-            .font(.caption)
+          Image(systemName: "plus").frame(width: 30, height: 30)
+            .background(palette.raised, in: RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.plain)
+        .help("新建工作流")
+        .accessibilityLabel("新建工作流")
         .accessibilityIdentifier("devpilot.workflow.editor.new")
+      }
+      .padding(.horizontal, 4)
+      .padding(.bottom, 21.5)
 
+      HStack(spacing: 7) {
+        Image(systemName: "magnifyingglass").foregroundStyle(palette.muted)
+        TextField("搜索名称、关键词或来源", text: $store.searchText)
+          .textFieldStyle(.plain)
+          .accessibilityIdentifier("devpilot.workflow.editor.search")
+      }
+      .font(.system(size: 13))
+      .padding(.horizontal, 10)
+      .frame(height: 35)
+      .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+      .overlay {
+        RoundedRectangle(cornerRadius: 8).strokeBorder(palette.separator, lineWidth: 1)
+          .allowsHitTesting(false)
+      }
+      .padding(.bottom, 15.5)
+
+      Picker("筛选工作流", selection: $store.filter) {
+        ForEach(WorkflowListFilter.allCases) { item in
+          Text(item.rawValue).tag(item)
+        }
+      }
+      .labelsHidden()
+      .pickerStyle(.segmented)
+      .controlSize(.large)
+      .padding(.horizontal, 4)
+      .frame(height: 34)
+      .background(palette.panel, in: RoundedRectangle(cornerRadius: 9))
+      .accessibilityIdentifier("devpilot.workflow.editor.filter")
+
+      HStack {
+        Text("自定义")
+        Spacer()
+        Text("\(store.allDrafts.count)")
+      }
+      .font(.system(size: 12)).foregroundStyle(palette.muted)
+      .padding(.horizontal, 3)
+      .padding(.top, 24)
+      .padding(.bottom, 14)
+
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 8) {
+          if store.filteredDrafts.isEmpty {
+            VStack(spacing: 8) {
+              Image(systemName: "flowchart").font(.title3)
+              Text(store.allDrafts.isEmpty ? "暂无自定义工作流" : "没有匹配的工作流")
+              Text("点击新建、模板或导入添加工作流。")
+                .multilineTextAlignment(.center)
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(palette.muted)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
+          } else {
+            ForEach(store.filteredDrafts) { doc in
+              workflowRow(doc)
+            }
+          }
+        }
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(maxHeight: store.filteredDrafts.count <= 1 ? 69 : .infinity)
+      .padding(.horizontal, -4)
+      .padding(.bottom, 22)
+
+      HStack(spacing: 8) {
         Menu {
           ForEach(BuiltInWorkflowCatalog.deterministicPresets()) { preset in
             Button {
@@ -1055,151 +1180,126 @@ private struct WorkflowEditorWorkspaceView: View {
             }
           }
         } label: {
-          Label("模板", systemImage: "doc.on.doc")
-            .font(.caption)
+          Label("模板", systemImage: "square.grid.2x2")
         }
         .menuStyle(.borderlessButton)
-        .fixedSize()
+        .frame(maxWidth: .infinity, minHeight: 33)
+        .background(palette.raised, in: RoundedRectangle(cornerRadius: 8))
         .help("从内置工作流模板复制")
         .accessibilityIdentifier("devpilot.workflow.editor.cloneTemplate")
-
-        Spacer(minLength: 2)
 
         Button {
           importWorkflowFile()
         } label: {
           Label("导入", systemImage: "square.and.arrow.down")
-            .font(.caption)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .accessibilityIdentifier("devpilot.workflow.editor.import")
-      }
-
-      TextField("过滤名称、关键词或来源", text: $store.searchText)
-        .textFieldStyle(.roundedBorder)
-        .controlSize(.small)
-        .accessibilityIdentifier("devpilot.workflow.editor.search")
-
-      Picker("筛选工作流", selection: $store.filter) {
-        ForEach(WorkflowListFilter.allCases) { item in
-          Text(item.rawValue).tag(item)
-        }
-      }
-      .labelsHidden()
-      .pickerStyle(.segmented)
-      .controlSize(.small)
-      .accessibilityIdentifier("devpilot.workflow.editor.filter")
-
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 4) {
-          if store.filteredDrafts.isEmpty {
-            VStack(spacing: 6) {
-              Image(systemName: "flowchart")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-              Text(store.allDrafts.isEmpty ? "暂无自定义工作流" : "没有匹配的工作流")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-              Text("点击「新建」、「模板」或「导入」添加工作流。")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 20)
-          } else {
-            ForEach(store.filteredDrafts) { doc in
-              workflowRow(doc)
-            }
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .background {
+          if context.importURLProvider != nil {
+            WorkflowFixtureAnchor(identifier: "devpilot.workflow.editor.importAnchor")
           }
         }
+        .accessibilityIdentifier("devpilot.workflow.editor.import")
       }
-      .frame(
-        minHeight: isPopoutWindow ? 360 : 220,
-        maxHeight: isPopoutWindow ? .infinity : 360)
+      .font(.system(size: 13))
+
+      Spacer(minLength: 0)
 
       Divider()
-
-      HStack(spacing: 6) {
+      HStack(spacing: 10) {
         Button {
           exportSelectedWorkflow()
         } label: {
           Label("导出", systemImage: "square.and.arrow.up")
-            .font(.caption)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.borderless)
         .disabled(store.selectedDraft == nil)
         .accessibilityIdentifier("devpilot.workflow.editor.export")
 
-        Spacer(minLength: 2)
+        Spacer(minLength: 0)
 
         Button {
           onTogglePopout()
         } label: {
           Label(
             isPopoutWindow ? "关闭窗口" : "独立窗口",
-            systemImage: isPopoutWindow ? "xmark.circle" : "arrow.up.left.and.arrow.down.right"
-          )
-          .font(.caption)
+            systemImage: isPopoutWindow ? "xmark.circle" : "macwindow")
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.borderless)
+        .background {
+          if context.importURLProvider != nil {
+            WorkflowFixtureAnchor(identifier: "devpilot.workflow.editor.popoutAnchor")
+          }
+        }
         .accessibilityIdentifier("devpilot.workflow.editor.popout")
+
+        if let auxiliarySettings { auxiliarySettings }
       }
+      .font(.system(size: 12))
+      .frame(height: 53)
     }
-    .padding(10)
-    .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
+    .padding(.horizontal, 16)
+    .padding(.top, 22)
+    .frame(maxHeight: .infinity, alignment: .topLeading)
+    .background(palette.list)
+    .overlay(alignment: .trailing) {
+      Rectangle().fill(palette.separator).frame(width: 1).allowsHitTesting(false)
+    }
   }
 
   private func workflowRow(_ doc: WorkflowDocument) -> some View {
     let isSelected = store.selectedDocumentID == doc.id
-    let entryState = store.entry(for: doc.id)
-    let isDirty = entryState?.hasChanges ?? false
+    let isDirty = store.entry(for: doc.id)?.hasChanges ?? false
     let needsFix = WorkflowEditorStore.hasBlockingIssue(doc)
+    let statusColor = needsFix ? palette.warning : (doc.isEnabled ? palette.success : palette.muted)
     let keywords = doc.nodes
       .filter { $0.kind == .keyword && !$0.keyword.isEmpty }
       .map(\.keyword)
 
     return Button {
       store.selectDocument(doc.id, clearTransient: context.onClearTransientCandidate)
+      showsLibrary = false
     } label: {
-      VStack(alignment: .leading, spacing: 4) {
-        HStack(spacing: 5) {
-          Circle()
-            .fill(doc.isEnabled ? Color.green : Color.secondary.opacity(0.45))
-            .frame(width: 7, height: 7)
+      HStack(spacing: 10) {
+        Image(systemName: "point.3.connected.trianglepath.dotted")
+          .font(.system(size: 16, weight: .semibold))
+          .foregroundStyle(.white)
+          .frame(width: 34, height: 34)
+          .background(palette.primary.gradient, in: RoundedRectangle(cornerRadius: 8))
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 7) {
           Text(doc.name.isEmpty ? "未命名工作流" : doc.name)
-            .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-            .lineLimit(1)
-          Spacer(minLength: 2)
-          if isDirty {
-            Text("未保存")
-              .font(.system(size: 9.5, weight: .medium))
-              .foregroundStyle(.orange)
+            .font(.system(size: 14, weight: .semibold)).lineLimit(1)
+          HStack(spacing: 6) {
+            Text(keywords.isEmpty ? "未设关键词" : keywords.prefix(2).joined(separator: ", "))
+              .font(.system(size: 12, design: .monospaced))
+              .foregroundStyle(palette.sub)
+              .lineLimit(1)
+            Circle().fill(statusColor).frame(width: 5, height: 5).accessibilityHidden(true)
+            Text(needsFix ? "需修复" : (doc.isEnabled ? "已启用" : "停用"))
+              .font(.system(size: 12)).foregroundStyle(statusColor)
+            if isDirty {
+              Image(systemName: "pencil")
+                .foregroundStyle(palette.warning)
+                .accessibilityLabel("未保存")
+                .help("未保存")
+            }
           }
         }
-
-        HStack(spacing: 6) {
-          Text(keywords.isEmpty ? "未设关键词" : keywords.prefix(2).joined(separator: ", "))
-            .font(.system(size: 10, design: .monospaced))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-          Spacer(minLength: 2)
-          Text(needsFix ? "需修复" : (doc.isEnabled ? "已启用" : "停用"))
-            .font(.system(size: 9.5))
-            .foregroundStyle(
-              needsFix ? Color.orange : (doc.isEnabled ? Color.green : Color.secondary))
-        }
+        Spacer(minLength: 0)
       }
-      .padding(.horizontal, 9)
-      .padding(.vertical, 7)
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 10)
+      .frame(maxWidth: .infinity, minHeight: 69, alignment: .leading)
       .background(
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-          .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+        isSelected ? palette.primary.opacity(0.18) : Color.clear,
+        in: RoundedRectangle(cornerRadius: 11)
       )
+      .overlay {
+        RoundedRectangle(cornerRadius: 11)
+          .strokeBorder(isSelected ? palette.primary.opacity(0.65) : Color.clear, lineWidth: 1)
+          .allowsHitTesting(false)
+      }
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -1210,76 +1310,114 @@ private struct WorkflowEditorWorkspaceView: View {
   // MARK: - Right Detail Area
 
   @ViewBuilder
-  private var editorDetailArea: some View {
+  private func editorDetailArea(size: CGSize, compactLibrary: Bool) -> some View {
     if let draft = store.selectedDraft, let entryState = store.selectedEntry {
       let compiledEntries = draft.compiledEntries()
-      VStack(alignment: .leading, spacing: 12) {
-        documentHeader(draft: draft, entryState: entryState)
+      let inlineInspector = size.width >= Self.inspectorWidth + Self.minimumCanvasWidth
+      VStack(alignment: .leading, spacing: 0) {
+        documentHeader(draft: draft, entryState: entryState, compactLibrary: compactLibrary)
 
-        if let importNotice = importDraftNotice(for: draft, entryState: entryState) {
+        if let importNotice = importDraftNotice(for: draft, entryState: entryState),
+          importNotice.replacesPreviousSavedGraph
+        {
           importNoticeBanner(importNotice)
+            .padding(.horizontal, 20).padding(.bottom, 7)
         }
 
-        if isPopoutWindow {
-          HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 10) {
-              WorkflowGraphCanvasView(store: store, draft: draft, minHeight: 320)
-              diagnosticsAndTestSection(
-                draft: draft, entryState: entryState, compiledEntries: compiledEntries)
+        HStack(spacing: 0) {
+          VStack(alignment: .leading, spacing: 0) {
+            WorkflowGraphCanvasView(
+              store: store, draft: draft,
+              showsInspector: showsInspector,
+              onToggleInspector: { showsInspector.toggle() }
+            )
+            .background {
+              if context.importURLProvider != nil {
+                WorkflowFixtureAnchor(identifier: "devpilot.workflow.editor.canvasAnchor")
+              }
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-
-            ScrollView {
-              WorkflowNodeInspectorView(store: store, draft: draft)
+            .overlay(alignment: .trailing) {
+              if !inlineInspector && showsInspector {
+                inspector(draft)
+                  .shadow(color: .black.opacity(0.20), radius: 12, x: -3)
+              }
             }
-            .frame(width: 300)
+            diagnosticsAndTestSection(
+              draft: draft, entryState: entryState, compiledEntries: compiledEntries,
+              availableHeight: size.height)
           }
-        } else {
-          WorkflowGraphCanvasView(store: store, draft: draft, minHeight: 224)
-          WorkflowNodeInspectorView(store: store, draft: draft)
-          diagnosticsAndTestSection(
-            draft: draft, entryState: entryState, compiledEntries: compiledEntries)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+          if inlineInspector && showsInspector {
+            inspector(draft)
+          }
         }
       }
+      .onChange(of: store.selectedNodeID) { _, selection in
+        if selection != nil { showsInspector = true }
+      }
     } else {
-      VStack(spacing: 10) {
+      VStack(spacing: 12) {
+        if compactLibrary {
+          libraryButton
+        }
         Image(systemName: "flowchart")
           .font(.system(size: 28))
-          .foregroundStyle(.secondary)
+          .foregroundStyle(palette.muted)
         Text("选择或导入一个工作流")
           .font(.headline)
         Text("支持导入本地 .alfredworkflow 或 MacDevPilot JSON，预览并替换不兼容节点后在 /wf 中运行。")
           .font(.caption)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(palette.sub)
           .multilineTextAlignment(.center)
           .frame(maxWidth: 340)
         HStack(spacing: 8) {
           Button("新建空白工作流") {
             store.createBlank(clearTransient: context.onClearTransientCandidate)
           }
-          .buttonStyle(.bordered)
+          .buttonStyle(DevPilotButtonStyle())
           Button("导入 .alfredworkflow / JSON…") {
             importWorkflowFile()
           }
-          .buttonStyle(.borderedProminent)
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
         }
         if let msg = store.statusMessage ?? context.testStatus {
           Text(msg)
             .font(.caption)
-            .foregroundStyle(store.statusIsError ? Color.orange : Color.secondary)
+            .foregroundStyle(store.statusIsError ? palette.warning : palette.sub)
             .accessibilityIdentifier("devpilot.workflow.editor.status")
         }
       }
-      .frame(maxWidth: .infinity, minHeight: 280)
-      .padding(20)
-      .background(.quaternary.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+      .padding(22)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+  }
+
+  private var libraryButton: some View {
+    Button {
+      showsLibrary.toggle()
+    } label: {
+      Image(systemName: "sidebar.left")
+    }
+    .buttonStyle(DevPilotButtonStyle())
+    .accessibilityLabel("工作流列表")
+    .accessibilityAddTraits(showsLibrary ? [.isSelected] : [])
+  }
+
+  private func inspector(_ draft: WorkflowDocument) -> some View {
+    WorkflowNodeInspectorView(store: store, draft: draft, onClose: { showsInspector = false })
+      .frame(width: Self.inspectorWidth)
+      .background(palette.list)
+      .overlay(alignment: .leading) {
+        Rectangle().fill(palette.separator).frame(width: 1).allowsHitTesting(false)
+      }
   }
 
   private func diagnosticsAndTestSection(
     draft: WorkflowDocument,
     entryState: WorkflowDraftEntry,
-    compiledEntries: [WorkflowDocument.Entry]
+    compiledEntries: [WorkflowDocument.Entry],
+    availableHeight: CGFloat
   ) -> some View {
     WorkflowDiagnosticsAndTestView(
       store: store,
@@ -1287,113 +1425,142 @@ private struct WorkflowEditorWorkspaceView: View {
       draft: draft,
       entryState: entryState,
       compiledEntries: compiledEntries,
+      availableHeight: availableHeight,
       onApproveEntry: { doc, entry in approveEntry(doc: doc, entry: entry) },
       onRevokeEntry: { doc, entry in revokeEntry(doc: doc, entry: entry) },
       onRequestTest: { doc, entry in requestTest(doc: doc, entry: entry) })
   }
 
-  private func documentHeader(draft: WorkflowDocument, entryState: WorkflowDraftEntry) -> some View
-  {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 8) {
-        TextField(
-          "工作流名称",
-          text: Binding(
-            get: { draft.name },
-            set: { newValue in store.mutateSelectedDraft { $0.name = newValue } })
-        )
-        .textFieldStyle(.roundedBorder)
-        .font(.system(size: 13, weight: .semibold))
-        .accessibilityIdentifier("devpilot.workflow.editor.documentName")
+  private func documentHeader(
+    draft: WorkflowDocument, entryState: WorkflowDraftEntry, compactLibrary: Bool
+  ) -> some View {
+    HStack(spacing: 9) {
+      if compactLibrary { libraryButton }
+      ViewThatFits(in: .horizontal) {
+        Label("工作流", systemImage: "flowchart").fixedSize()
+        Image(systemName: "flowchart").accessibilityLabel("工作流")
+      }
+      .foregroundStyle(palette.muted)
 
-        Toggle(
-          "启用",
-          isOn: Binding(
-            get: { draft.isEnabled },
-            set: { enabled in store.mutateSelectedDraft { $0.isEnabled = enabled } })
-        )
-        .toggleStyle(.switch)
-        .controlSize(.small)
-        .accessibilityIdentifier("devpilot.workflow.editor.documentEnabled")
+      Text("/").foregroundStyle(palette.muted).accessibilityHidden(true)
+        .padding(.horizontal, 4)
 
-        Button {
+      TextField(
+        "工作流名称",
+        text: Binding(
+          get: { draft.name },
+          set: { newValue in store.mutateSelectedDraft { $0.name = newValue } })
+      )
+      .textFieldStyle(.plain)
+      .font(.system(size: 14, weight: .semibold))
+      .padding(.horizontal, 5)
+      .frame(minWidth: 72)
+      .background {
+        if context.importURLProvider != nil {
+          WorkflowFixtureAnchor(identifier: "devpilot.workflow.editor.documentNameAnchor")
+        }
+      }
+      .accessibilityIdentifier("devpilot.workflow.editor.documentName")
+
+      if entryState.hasChanges {
+        ViewThatFits(in: .horizontal) {
+          Label("未保存", systemImage: "pencil").fixedSize()
+          Image(systemName: "pencil").accessibilityLabel("未保存")
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(palette.warning)
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(palette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+      }
+
+      Toggle(
+        "启用",
+        isOn: Binding(
+          get: { draft.isEnabled },
+          set: { enabled in store.mutateSelectedDraft { $0.isEnabled = enabled } })
+      )
+      .toggleStyle(ClipboardSettingsSwitch())
+      .fixedSize()
+      .accessibilityIdentifier("devpilot.workflow.editor.documentEnabled")
+
+      Button("放弃修改") {
+        store.showingDiscardConfirm = true
+      }
+      .buttonStyle(DevPilotButtonStyle())
+      .disabled(!entryState.hasChanges)
+      .accessibilityIdentifier("devpilot.workflow.editor.discard")
+
+      Button {
+        store.saveSelected(using: context.onSave)
+      } label: {
+        Text("保存工作流").frame(minWidth: 92)
+      }
+      .buttonStyle(DevPilotButtonStyle(prominent: true))
+      .disabled(!entryState.hasChanges)
+      .accessibilityIdentifier("devpilot.workflow.editor.save")
+
+      Menu {
+        Button("工作流信息…") { showsDocumentInfo = true }
+        Button("复制工作流") {
           store.duplicateSelected(clearTransient: context.onClearTransientCandidate)
-        } label: {
-          Image(systemName: "plus.square.on.square")
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .help("复制当前工作流")
-        .accessibilityLabel("复制工作流")
         .accessibilityIdentifier("devpilot.workflow.editor.duplicate")
-
-        Button(role: .destructive) {
+        Button("删除工作流", role: .destructive) {
           store.showingDeleteConfirm = true
-        } label: {
-          Image(systemName: "trash")
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .help("删除当前工作流")
-        .accessibilityLabel("删除工作流")
         .accessibilityIdentifier("devpilot.workflow.editor.delete")
+      } label: {
+        Image(systemName: "ellipsis").accessibilityLabel("工作流操作")
       }
-
-      HStack(spacing: 8) {
-        Text(entryState.isNew ? "草稿（尚未保存）" : (entryState.hasChanges ? "有未保存修改" : "已保存"))
-          .font(.caption2)
-          .foregroundStyle(entryState.hasChanges ? Color.orange : Color.secondary)
-        if let bundleID = draft.sourceBundleID, !bundleID.isEmpty {
-          Text("· 来源：\(bundleID)")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.middle)
-        }
-        if let digest = draft.sourceDigest, !digest.isEmpty {
-          Text("· SHA-256 \(digest.prefix(8))")
-            .font(.system(size: 10, design: .monospaced))
-            .foregroundStyle(.secondary)
-        }
-        Spacer(minLength: 4)
-        Text("\(draft.nodes.count) 节点 · \(draft.edges.count) 连线")
-          .font(.caption2)
-          .foregroundStyle(.secondary)
-      }
-
-      if hasSourceMetadata(draft) {
-        HStack(spacing: 8) {
-          if let version = draft.sourceVersion, !version.isEmpty {
-            Text("版本：\(version)")
-              .font(.caption2)
-              .foregroundStyle(.secondary)
-          }
-          if let creator = draft.sourceCreator, !creator.isEmpty {
-            Text("作者：\(creator)")
-              .font(.caption2)
-              .foregroundStyle(.secondary)
-              .lineLimit(1)
-          }
-          if let website = draft.sourceWebsite, !website.isEmpty {
-            Text(verbatim: "主页：\(website)")
-              .font(.caption2)
-              .foregroundStyle(.secondary)
-              .lineLimit(1)
-              .truncationMode(.middle)
-          }
-          Spacer(minLength: 0)
-        }
-        .accessibilityIdentifier("devpilot.workflow.editor.sourceMetadata")
+      .menuStyle(.borderlessButton)
+      .menuIndicator(.hidden)
+      .fixedSize()
+      .popover(isPresented: $showsDocumentInfo, arrowEdge: .bottom) {
+        documentInfo(draft, entryState: entryState)
       }
     }
-    .padding(10)
-    .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
+    .font(.system(size: 13))
+    .padding(.horizontal, 20)
+    .frame(height: Self.documentHeaderHeight)
+    .overlay(alignment: .bottom) {
+      Rectangle().fill(palette.separator).frame(height: 1).allowsHitTesting(false)
+    }
   }
 
-  private func hasSourceMetadata(_ draft: WorkflowDocument) -> Bool {
-    (draft.sourceVersion?.isEmpty == false)
-      || (draft.sourceCreator?.isEmpty == false)
-      || (draft.sourceWebsite?.isEmpty == false)
+  private func documentInfo(_ draft: WorkflowDocument, entryState: WorkflowDraftEntry)
+    -> some View
+  {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("工作流信息").font(.headline)
+      if let notice = importDraftNotice(for: draft, entryState: entryState) {
+        importNoticeBanner(notice)
+      }
+      LabeledContent("名称", value: draft.name)
+      LabeledContent("节点与连线", value: "\(draft.nodes.count) 节点 · \(draft.edges.count) 连线")
+      Text("确定性微工具零出网；工作流运行记录仅保留元数据。")
+        .font(.caption)
+        .foregroundStyle(palette.sub)
+      if let bundleID = draft.sourceBundleID, !bundleID.isEmpty {
+        LabeledContent("来源", value: bundleID)
+      }
+      if let digest = draft.sourceDigest, !digest.isEmpty {
+        LabeledContent("SHA-256", value: digest)
+      }
+      if let version = draft.sourceVersion, !version.isEmpty {
+        LabeledContent("版本", value: version)
+      }
+      if let creator = draft.sourceCreator, !creator.isEmpty {
+        LabeledContent("作者", value: creator)
+      }
+      if let website = draft.sourceWebsite, !website.isEmpty {
+        LabeledContent("主页", value: website)
+      }
+    }
+    .font(.system(size: 13))
+    .textSelection(.enabled)
+    .padding(18)
+    .frame(width: 360)
+    .accessibilityIdentifier("devpilot.workflow.editor.sourceMetadata")
   }
 
   private struct ImportDraftNotice {
@@ -1611,137 +1778,276 @@ private struct WorkflowEditorWorkspaceView: View {
 private struct WorkflowGraphCanvasView: View {
   @ObservedObject var store: WorkflowEditorStore
   let draft: WorkflowDocument
-  let minHeight: CGFloat
-
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.devPilotDesign) private var design
   @State private var activeDragNodeID: String?
   @State private var activeDragOffset: CGSize = .zero
+  @State private var zoom: CGFloat = 1
+  @State private var graphOrigin: CGPoint = .zero
 
-  private static let nodeWidth: CGFloat = 150
-  private static let nodeHeight: CGFloat = 62
+  let showsInspector: Bool
+  let onToggleInspector: () -> Void
+
+  private static let nodeHeight: CGFloat = 100
+  private static let coordinateScale: CGFloat = 1.42
   private static let canvasPadding: CGFloat = 32
 
-  private var coordinateOffset: CGPoint {
+  private func nodeWidth(_ node: WorkflowDocument.Node) -> CGFloat {
+    node.kind == .unsupported ? 207 : 192
+  }
+
+  private func coordinateOffset(viewportHeight: CGFloat) -> CGPoint {
     let minX = draft.nodes.map(\.x).min() ?? 0
     let minY = draft.nodes.map(\.y).min() ?? 0
+    // Keep the first row between the canvas toolbars when space is tight.
+    let topInset = min(208, max(72, viewportHeight - Self.nodeHeight - 72))
     return CGPoint(
-      x: minX < Self.canvasPadding ? (Self.canvasPadding - minX) : 0,
-      y: minY < Self.canvasPadding ? (Self.canvasPadding - minY) : 0)
+      x: max(Self.canvasPadding - minX * Self.coordinateScale, 0),
+      y: max(topInset - minY * Self.coordinateScale, 0))
   }
 
-  private var canvasSize: CGSize {
-    let offset = coordinateOffset
+  private func graphSize(offset: CGPoint) -> CGSize {
     let maxRight =
-      draft.nodes.map { CGFloat($0.x) + offset.x + Self.nodeWidth }.max() ?? 420
+      draft.nodes.map { CGFloat($0.x) * Self.coordinateScale + offset.x + nodeWidth($0) }.max()
+      ?? 420
     let maxBottom =
-      draft.nodes.map { CGFloat($0.y) + offset.y + Self.nodeHeight }.max() ?? minHeight
-    return CGSize(
-      width: max(460, maxRight + Self.canvasPadding * 2),
-      height: max(minHeight, maxBottom + Self.canvasPadding * 2))
+      draft.nodes.map { CGFloat($0.y) * Self.coordinateScale + offset.y + Self.nodeHeight }.max()
+      ?? 320
+    return CGSize(width: maxRight + 32, height: maxBottom + 52)
   }
 
-  private func topLeft(for node: WorkflowDocument.Node) -> CGPoint {
-    let offset = coordinateOffset
-    var x = CGFloat(node.x) + offset.x
-    var y = CGFloat(node.y) + offset.y
-    if activeDragNodeID == node.id {
-      x += activeDragOffset.width
-      y += activeDragOffset.height
-    }
-    return CGPoint(x: x, y: y)
+  private func topLeft(for node: WorkflowDocument.Node, offset: CGPoint) -> CGPoint {
+    let drag = activeDragNodeID == node.id ? activeDragOffset : .zero
+    return CGPoint(
+      x: (CGFloat(node.x) * Self.coordinateScale + offset.x) * zoom + drag.width,
+      y: (CGFloat(node.y) * Self.coordinateScale + offset.y) * zoom + drag.height)
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(spacing: 8) {
-        Label("节点流程图", systemImage: "point.3.connected.trianglepath.dotted")
-          .font(.system(size: 12, weight: .semibold))
-
-        if store.connectingSourceNodeID != nil {
-          Text("连线模式：点击目标节点完成连接")
-            .font(.caption2)
-            .foregroundStyle(.blue)
-        }
-
-        Spacer(minLength: 4)
-
-        Menu {
-          Section("触发器") {
-            addNodeButton(.keyword)
+    GeometryReader { geometry in
+      let offset = coordinateOffset(viewportHeight: geometry.size.height)
+      let graphSize = graphSize(offset: offset)
+      ScrollViewReader { reader in
+        ScrollView([.horizontal, .vertical]) {
+          ZStack(alignment: .topLeading) {
+            edgesLayer(offset: offset)
+            nodesLayer(offset: offset)
           }
-          Section("原生文本与数据转换") {
-            addNodeButton(.base64Encode)
-            addNodeButton(.base64Decode)
-            addNodeButton(.trim)
-            addNodeButton(.parseJSON)
-            addNodeButton(.formatJSON)
-            addNodeButton(.minifyJSON)
-            addNodeButton(.urlEncode)
-            addNodeButton(.timestamp)
-            addNodeButton(.hashSHA256)
-          }
-          Section("原生候选生成") {
-            addNodeButton(.uuid)
-            addNodeButton(.password)
-          }
-          Section("输出") {
-            addNodeButton(.clipboard)
-            addNodeButton(.notification)
-          }
-        } label: {
-          Label("添加节点", systemImage: "plus.circle")
-            .font(.caption)
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .accessibilityIdentifier("devpilot.workflow.editor.addNode")
-
-        Button {
-          store.toggleConnectMode()
-        } label: {
-          Label(
-            store.connectingSourceNodeID == nil ? "连线" : "取消连线",
-            systemImage: "arrow.triangle.branch"
+          .coordinateSpace(name: "workflowGraphCanvas")
+          .frame(
+            width: max(geometry.size.width, graphSize.width * zoom),
+            height: max(geometry.size.height, graphSize.height * zoom),
+            alignment: .topLeading
           )
-          .font(.caption)
+          .background(alignment: .topLeading) {
+            GeometryReader { graph in
+              Color.clear.preference(
+                key: WorkflowGraphOriginPreference.self,
+                value: graph.frame(in: .named("workflowGraphViewport")).origin)
+            }
+            .overlay(alignment: .topLeading) {
+              Color.clear.frame(width: 1, height: 1).id("workflow-canvas-origin")
+            }
+          }
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .disabled(store.selectedNodeID == nil && store.connectingSourceNodeID == nil)
-        .accessibilityIdentifier("devpilot.workflow.editor.connect")
-
-        Button {
-          store.autoLayoutSelected()
-        } label: {
-          Image(systemName: "rectangle.3.group")
+        .coordinateSpace(name: "workflowGraphViewport")
+        .onPreferenceChange(WorkflowGraphOriginPreference.self) { point in
+          graphOrigin = point
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .help("自动整理节点位置")
-        .accessibilityLabel("自动整理布局")
-        .accessibilityIdentifier("devpilot.workflow.editor.autoLayout")
+        .background(canvasGridBackground)
+        .onChange(of: store.canvasLocationRevision) { _, _ in
+          if let nodeID = store.selectedNodeID {
+            reader.scrollTo(nodeID, anchor: .center)
+          }
+        }
+        .overlay(alignment: .top) {
+          HStack(spacing: 8) {
+            tools
+            Spacer(minLength: 4)
+            Button(action: onToggleInspector) {
+              Image(systemName: "sidebar.right")
+                .foregroundStyle(showsInspector ? palette.accent : palette.muted)
+            }
+            .buttonStyle(DevPilotButtonStyle())
+            .accessibilityLabel(showsInspector ? "隐藏节点检查器" : "显示节点检查器")
+          }
+          .padding(20)
+        }
+        .overlay(alignment: .bottom) {
+          HStack(alignment: .bottom) {
+            zoomControls(viewport: geometry.size, graphSize: graphSize) {
+              reader.scrollTo("workflow-canvas-origin", anchor: .topLeading)
+            }
+            Spacer(minLength: 8)
+            if geometry.size.width >= 480 && geometry.size.height >= 320 {
+              overview(viewport: geometry.size, graphSize: graphSize, offset: offset)
+            }
+          }
+          .padding(20)
+        }
       }
-
-      ScrollView([.horizontal, .vertical]) {
-        ZStack(alignment: .topLeading) {
-          canvasGridBackground
-          edgesLayer
-          nodesLayer
-        }
-        .coordinateSpace(name: "workflowGraphCanvas")
-        .frame(width: canvasSize.width, height: canvasSize.height, alignment: .topLeading)
-      }
-      .frame(maxWidth: .infinity)
-      .frame(height: minHeight)
-      .background(Color(nsColor: .controlBackgroundColor).opacity(0.65))
-      .clipShape(RoundedRectangle(cornerRadius: 8))
-      .overlay(
-        RoundedRectangle(cornerRadius: 8)
-          .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-      )
-      .accessibilityIdentifier("devpilot.workflow.editor.canvas")
     }
-    .padding(10)
-    .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(palette.well)
+    .clipped()
+    .accessibilityIdentifier("devpilot.workflow.editor.canvas")
+  }
+
+  private var tools: some View {
+    HStack(spacing: 8) {
+      Menu {
+        Section("触发器") {
+          addNodeButton(.keyword)
+        }
+        Section("原生文本与数据转换") {
+          addNodeButton(.base64Encode)
+          addNodeButton(.base64Decode)
+          addNodeButton(.trim)
+          addNodeButton(.parseJSON)
+          addNodeButton(.formatJSON)
+          addNodeButton(.minifyJSON)
+          addNodeButton(.urlEncode)
+          addNodeButton(.timestamp)
+          addNodeButton(.hashSHA256)
+        }
+        Section("原生候选生成") {
+          addNodeButton(.uuid)
+          addNodeButton(.password)
+        }
+        Section("输出") {
+          addNodeButton(.clipboard)
+          addNodeButton(.notification)
+        }
+      } label: {
+        Label("添加节点", systemImage: "plus.circle")
+      }
+      .menuStyle(.borderlessButton)
+      .fixedSize()
+      .accessibilityIdentifier("devpilot.workflow.editor.addNode")
+
+      Button {
+        store.toggleConnectMode()
+      } label: {
+        Label(
+          store.connectingSourceNodeID == nil ? "连线" : "取消连线",
+          systemImage: "arrow.triangle.branch")
+      }
+      .buttonStyle(.borderless)
+      .disabled(store.selectedNodeID == nil && store.connectingSourceNodeID == nil)
+      .help("连线模式下点击目标节点即可完成连接。")
+      .accessibilityIdentifier("devpilot.workflow.editor.connect")
+
+      Divider().frame(height: 21)
+      Button {
+        store.autoLayoutSelected()
+      } label: {
+        Image(systemName: "rectangle.3.group")
+      }
+      .buttonStyle(.borderless)
+      .help("自动整理节点位置")
+      .accessibilityLabel("自动整理布局")
+      .accessibilityIdentifier("devpilot.workflow.editor.autoLayout")
+    }
+    .font(.system(size: 13))
+    .tint(palette.sub)
+    .padding(.horizontal, 12)
+    .frame(minWidth: 267, minHeight: 42, alignment: .leading)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 11))
+    .overlay {
+      RoundedRectangle(cornerRadius: 11).strokeBorder(palette.separator, lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+  }
+
+  private func zoomControls(viewport: CGSize, graphSize: CGSize, onFit: @escaping () -> Void)
+    -> some View
+  {
+    HStack(spacing: 10) {
+      Button {
+        zoom = max(0.25, zoom - 0.1)
+      } label: {
+        Image(systemName: "minus")
+      }
+      .accessibilityLabel("缩小画布")
+      .disabled(zoom <= 0.25)
+      Text(Double(zoom).formatted(.percent.precision(.fractionLength(0))))
+        .monospacedDigit()
+        .frame(minWidth: 42)
+      Button {
+        zoom = min(1.6, zoom + 0.1)
+      } label: {
+        Image(systemName: "plus")
+      }
+      .accessibilityLabel("放大画布")
+      .disabled(zoom >= 1.6)
+      Divider().frame(height: 21)
+      Button {
+        zoom = min(
+          1, max(0.25, min(viewport.width / graphSize.width, viewport.height / graphSize.height)))
+        onFit()
+      } label: {
+        Label("适配", systemImage: "arrow.up.left.and.arrow.down.right")
+      }
+    }
+    .buttonStyle(.borderless)
+    .font(.system(size: 13))
+    .tint(palette.sub)
+    .padding(.horizontal, 12)
+    .frame(minWidth: 218, minHeight: 42)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 11))
+    .overlay {
+      RoundedRectangle(cornerRadius: 11).strokeBorder(palette.separator, lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+  }
+
+  private func overview(viewport: CGSize, graphSize: CGSize, offset: CGPoint) -> some View {
+    Canvas { context, size in
+      let scale = min((size.width - 12) / graphSize.width, (size.height - 12) / graphSize.height)
+      let nodeHeight = Self.nodeHeight * scale
+      let boundsByID = Dictionary(
+        uniqueKeysWithValues: draft.nodes.map { node in
+          let p = topLeft(for: node, offset: offset)
+          return (
+            node.id,
+            CGRect(
+              x: 6 + p.x / zoom * scale, y: 6 + p.y / zoom * scale,
+              width: nodeWidth(node) * scale, height: nodeHeight)
+          )
+        })
+      for edge in draft.edges {
+        guard let source = boundsByID[edge.source], let destination = boundsByID[edge.destination]
+        else {
+          continue
+        }
+        let line = Path { path in
+          path.move(to: CGPoint(x: source.maxX, y: source.midY))
+          path.addLine(to: CGPoint(x: destination.minX, y: destination.midY))
+        }
+        context.stroke(line, with: .color(palette.muted), lineWidth: 1)
+      }
+      for node in draft.nodes {
+        guard let bounds = boundsByID[node.id] else { continue }
+        let path = Path(roundedRect: bounds, cornerRadius: 2)
+        context.fill(
+          path, with: .color(node.kind == .unsupported ? palette.warning : palette.accent))
+      }
+      let visibleBounds = CGRect(
+        x: 5 + max(0, -graphOrigin.x) / zoom * scale,
+        y: 5 + max(0, -graphOrigin.y) / zoom * scale,
+        width: viewport.width / zoom * scale,
+        height: viewport.height / zoom * scale
+      ).intersection(CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2))
+      context.stroke(
+        Path(roundedRect: visibleBounds, cornerRadius: 3),
+        with: .color(palette.accent.opacity(0.45)), lineWidth: 1)
+    }
+    .frame(width: 133, height: 69)
+    .background(palette.well, in: RoundedRectangle(cornerRadius: 5))
+    .padding(12)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
+    .accessibilityHidden(true)
+    .allowsHitTesting(false)
   }
 
   private func addNodeButton(_ kind: WorkflowDocument.NodeKind) -> some View {
@@ -1753,24 +2059,34 @@ private struct WorkflowGraphCanvasView: View {
   }
 
   private var canvasGridBackground: some View {
-    Canvas { context, size in
-      let step: CGFloat = 24
-      var dotPath = Path()
-      var x: CGFloat = step
-      while x < size.width {
-        var y: CGFloat = step
-        while y < size.height {
-          dotPath.addEllipse(in: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5))
-          y += step
-        }
-        x += step
+    ZStack {
+      if design.usesDecoration {
+        RadialGradient(
+          colors: [palette.primary.opacity(0.075), .clear], center: .init(x: 0.5, y: 0.44),
+          startRadius: 0, endRadius: 410)
       }
-      context.fill(dotPath, with: .color(.secondary.opacity(0.18)))
+      Canvas { context, size in
+        let step: CGFloat = 20
+        let dotRadius: CGFloat = 0.92
+        var dotPath = Path()
+        var x: CGFloat = step / 2
+        while x < size.width {
+          var y: CGFloat = step / 2
+          while y < size.height {
+            dotPath.addEllipse(
+              in: CGRect(
+                x: x - dotRadius, y: y - dotRadius, width: 2 * dotRadius, height: 2 * dotRadius))
+            y += step
+          }
+          x += step
+        }
+        context.fill(dotPath, with: .color(palette.muted.opacity(0.24)))
+      }
     }
     .allowsHitTesting(false)
   }
 
-  private var edgesLayer: some View {
+  private func edgesLayer(offset: CGPoint) -> some View {
     let nodesByID = Dictionary(uniqueKeysWithValues: draft.nodes.map { ($0.id, $0) })
     return ZStack(alignment: .topLeading) {
       Canvas { context, _ in
@@ -1778,10 +2094,11 @@ private struct WorkflowGraphCanvasView: View {
           guard let source = nodesByID[edge.source], let dest = nodesByID[edge.destination] else {
             continue
           }
-          let sPos = topLeft(for: source)
-          let dPos = topLeft(for: dest)
-          let start = CGPoint(x: sPos.x + Self.nodeWidth, y: sPos.y + Self.nodeHeight / 2)
-          let end = CGPoint(x: dPos.x, y: dPos.y + Self.nodeHeight / 2)
+          let sPos = topLeft(for: source, offset: offset)
+          let dPos = topLeft(for: dest, offset: offset)
+          let start = CGPoint(
+            x: sPos.x + nodeWidth(source) * zoom, y: sPos.y + Self.nodeHeight * zoom / 2)
+          let end = CGPoint(x: dPos.x, y: dPos.y + Self.nodeHeight * zoom / 2)
           let dx = max(36, abs(end.x - start.x) * 0.45)
 
           var curve = Path()
@@ -1792,33 +2109,19 @@ private struct WorkflowGraphCanvasView: View {
             control2: CGPoint(x: end.x - dx, y: end.y))
 
           let isRestricted = edge.modifiers != 0 || edge.conditional
+          let isUnsupported = source.kind == .unsupported
           let isHighlighted =
             store.selectedNodeID == edge.source || store.selectedNodeID == edge.destination
           let color: Color =
             isRestricted
-            ? .orange
-            : (isHighlighted ? .accentColor : .secondary.opacity(0.72))
+            ? palette.warning
+            : (isHighlighted && !isUnsupported ? palette.accent : palette.muted.opacity(0.8))
           let style = StrokeStyle(
             lineWidth: isHighlighted ? 2.2 : 1.6,
             lineCap: .round,
-            dash: isRestricted ? [5, 4] : [])
+            dash: isRestricted || isUnsupported ? [5, 4] : [])
           context.stroke(curve, with: .color(color), style: style)
 
-          // Arrowhead pointing into destination left port.
-          let angle = atan2(end.y - start.y, end.x - start.x)
-          let arrowLength: CGFloat = 7
-          let p1 = CGPoint(
-            x: end.x - arrowLength * cos(angle - .pi / 6),
-            y: end.y - arrowLength * sin(angle - .pi / 6))
-          let p2 = CGPoint(
-            x: end.x - arrowLength * cos(angle + .pi / 6),
-            y: end.y - arrowLength * sin(angle + .pi / 6))
-          var arrow = Path()
-          arrow.move(to: end)
-          arrow.addLine(to: p1)
-          arrow.addLine(to: p2)
-          arrow.closeSubpath()
-          context.fill(arrow, with: .color(color))
         }
       }
       .allowsHitTesting(false)
@@ -1829,10 +2132,10 @@ private struct WorkflowGraphCanvasView: View {
           store.selectedNodeID == edge.source || store.selectedNodeID == edge.destination
             || edge.modifiers != 0 || edge.conditional
         {
-          let sPos = topLeft(for: source)
-          let dPos = topLeft(for: dest)
-          let midX = (sPos.x + Self.nodeWidth + dPos.x) / 2
-          let midY = (sPos.y + dPos.y + Self.nodeHeight) / 2
+          let sPos = topLeft(for: source, offset: offset)
+          let dPos = topLeft(for: dest, offset: offset)
+          let midX = (sPos.x + nodeWidth(source) * zoom + dPos.x) / 2
+          let midY = (sPos.y + dPos.y + Self.nodeHeight * zoom) / 2
           Button {
             store.removeEdge(edge)
           } label: {
@@ -1851,53 +2154,57 @@ private struct WorkflowGraphCanvasView: View {
     }
   }
 
-  private var nodesLayer: some View {
+  private func nodesLayer(offset: CGPoint) -> some View {
     ForEach(draft.nodes) { node in
-      let pos = topLeft(for: node)
+      let pos = topLeft(for: node, offset: offset)
+      let width = nodeWidth(node)
       let isSelected = store.selectedNodeID == node.id
       let isConnectSource = store.connectingSourceNodeID == node.id
 
       Button {
         store.selectNode(node.id)
       } label: {
-        HStack(spacing: 7) {
-          Image(systemName: node.kind.symbolName)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(node.kind.tint)
-            .frame(width: 20)
-
-          VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 13) {
+          HStack(spacing: 11) {
+            Image(systemName: node.kind.symbolName)
+              .font(.system(size: 15, weight: .semibold))
+              .foregroundStyle(.white)
+              .frame(width: 32, height: 32)
+              .background(node.kind.tint.gradient, in: RoundedRectangle(cornerRadius: 8))
+              .accessibilityHidden(true)
             Text(node.kind.shortLabel)
-              .font(.system(size: 11, weight: .semibold))
-              .foregroundStyle(.primary)
+              .font(.system(size: 15, weight: .semibold))
               .lineLimit(1)
-            Text(nodeSubtitle(node))
-              .font(.system(size: 9.5, design: node.kind == .keyword ? .monospaced : .default))
-              .foregroundStyle(node.kind == .unsupported ? Color.orange : Color.secondary)
-              .lineLimit(1)
-              .truncationMode(.tail)
+            Spacer(minLength: 0)
           }
-          Spacer(minLength: 0)
+          Text(nodeSubtitle(node))
+            .font(.system(size: 13, design: node.kind == .clipboard ? .default : .monospaced))
+            .foregroundStyle(node.kind == .unsupported ? palette.warning : palette.sub)
+            .lineLimit(1)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 8)
-        .frame(width: Self.nodeWidth, height: Self.nodeHeight, alignment: .leading)
-        .background(
-          RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(Color(nsColor: .windowBackgroundColor))
-        )
-        .overlay(
-          RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .stroke(
-              isConnectSource
-                ? Color.blue
-                : (isSelected
-                  ? Color.accentColor
-                  : (node.kind == .unsupported ? Color.orange : Color.primary.opacity(0.18))),
-              lineWidth: isSelected || isConnectSource ? 2 : 1.2)
-        )
-        .shadow(color: .black.opacity(isSelected ? 0.14 : 0.06), radius: isSelected ? 4 : 2, y: 1)
-        .contentShape(Rectangle())
+        .foregroundStyle(node.kind == .unsupported ? palette.warning : palette.text)
+        .padding(.horizontal, 15)
+        .frame(width: width, height: Self.nodeHeight, alignment: .leading)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+        .overlay {
+          RoundedRectangle(cornerRadius: 13)
+            .strokeBorder(
+              isConnectSource || isSelected
+                ? (node.kind == .unsupported ? palette.warning : palette.accent)
+                : palette.separator,
+              lineWidth: isSelected || isConnectSource ? 1.7 : 1
+            )
+            .allowsHitTesting(false)
+        }
+        .background {
+          if isSelected {
+            RoundedRectangle(cornerRadius: 17)
+              .stroke(node.kind == .unsupported ? palette.warning : palette.accent, lineWidth: 3)
+              .padding(-4)
+              .opacity(0.22)
+          }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 13))
       }
       .buttonStyle(.plain)
       .accessibilityIdentifier("devpilot.workflow.editor.node.\(node.id)")
@@ -1910,15 +2217,68 @@ private struct WorkflowGraphCanvasView: View {
           }
           .onEnded { value in
             let nextPoint = CGPoint(
-              x: CGFloat(node.x) + value.translation.width,
-              y: CGFloat(node.y) + value.translation.height)
+              x: CGFloat(node.x) + value.translation.width / (zoom * Self.coordinateScale),
+              y: CGFloat(node.y) + value.translation.height / (zoom * Self.coordinateScale))
             activeDragNodeID = nil
             activeDragOffset = .zero
             store.moveNode(id: node.id, to: nextPoint)
           }
       )
-      .position(x: pos.x + Self.nodeWidth / 2, y: pos.y + Self.nodeHeight / 2)
+      .scaleEffect(zoom)
+      .frame(width: width * zoom, height: Self.nodeHeight * zoom)
+      .position(x: pos.x + width * zoom / 2, y: pos.y + Self.nodeHeight * zoom / 2)
+      .id(node.id)
+
+      if draft.edges.contains(where: { $0.destination == node.id }) {
+        port(at: CGPoint(x: pos.x, y: pos.y + Self.nodeHeight * zoom / 2), for: node, output: false)
+      }
+      if draft.edges.contains(where: { $0.source == node.id }) || isConnectSource {
+        port(
+          at: CGPoint(x: pos.x + width * zoom, y: pos.y + Self.nodeHeight * zoom / 2),
+          for: node, output: true)
+      }
+
+      if isSelected && node.kind == .unsupported {
+        Rectangle()
+          .fill(palette.warning.opacity(0.63))
+          .frame(width: zoom, height: 25 * zoom)
+          .position(x: pos.x + width * zoom / 2, y: pos.y + (Self.nodeHeight + 20) * zoom)
+          .allowsHitTesting(false)
+        Label("需要替换节点", systemImage: "exclamationmark.circle")
+          .font(.system(size: 11, weight: .semibold))
+          .foregroundStyle(palette.warning)
+          .padding(.horizontal, 8).padding(.vertical, 4)
+          .background(palette.warning.opacity(0.12), in: Capsule())
+          .scaleEffect(zoom)
+          .position(
+            x: pos.x + width * zoom / 2,
+            y: pos.y + (Self.nodeHeight + 47) * zoom
+          )
+          .allowsHitTesting(false)
+      }
     }
+  }
+
+  private func port(
+    at point: CGPoint, for node: WorkflowDocument.Node, output: Bool
+  ) -> some View {
+    Button {
+      if output {
+        store.toggleConnectMode(from: node.id)
+      } else {
+        store.selectNode(node.id)
+      }
+    } label: {
+      Circle()
+        .fill(palette.well)
+        .overlay { Circle().strokeBorder(palette.accent, lineWidth: 1.5) }
+        .frame(width: 10 * zoom, height: 10 * zoom)
+        .frame(width: 24, height: 24)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(output ? "\(node.kind.shortLabel) 输出端口" : "\(node.kind.shortLabel) 输入端口")
+    .position(point)
   }
 
   private func nodeSubtitle(_ node: WorkflowDocument.Node) -> String {
@@ -1938,146 +2298,231 @@ private struct WorkflowGraphCanvasView: View {
   }
 }
 
+private struct WorkflowGraphOriginPreference: PreferenceKey {
+  static let defaultValue: CGPoint = .zero
+
+  static func reduce(value: inout CGPoint, nextValue: () -> CGPoint) {
+    value = nextValue()
+  }
+}
+
 // MARK: - Selection Inspector
 
 private struct WorkflowNodeInspectorView: View {
   @ObservedObject var store: WorkflowEditorStore
   let draft: WorkflowDocument
 
+  @Environment(\.devPilotPalette) private var palette
+  let onClose: () -> Void
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 0) {
       HStack {
         Label("节点检查器", systemImage: "slider.horizontal.3")
-          .font(.system(size: 12, weight: .semibold))
+          .font(.system(size: 16, weight: .semibold))
         Spacer()
-        if let node = store.selectedNode {
-          Text(node.id)
-            .font(.system(size: 10, design: .monospaced))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .frame(maxWidth: 160, alignment: .trailing)
+        Button(action: onClose) {
+          Image(systemName: "xmark").frame(width: 28, height: 28)
         }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("隐藏节点检查器")
       }
+      .padding(.horizontal, 20)
+      .frame(height: 62)
+      Divider().padding(.horizontal, 20)
 
       if let node = store.selectedNode {
-        if node.kind == .unsupported {
-          unsupportedReplacementBanner(node)
-        }
+        ScrollView {
+          VStack(alignment: .leading, spacing: 23) {
+            nodeSummary(node)
 
-        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-          GridRow {
-            Text("节点类型")
-              .font(.caption)
-              .foregroundStyle(.secondary)
-              .frame(width: 72, alignment: .trailing)
-            Picker(
-              "节点类型",
-              selection: Binding(
-                get: { node.kind },
-                set: { newKind in
-                  store.mutateSelectedNode { $0.kind = newKind }
-                  if newKind == .keyword {
-                    store.selectedTestTriggerID = node.id
+            if node.kind == .unsupported {
+              unsupportedReplacementBanner(node)
+            } else {
+              Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 10) {
+                GridRow {
+                  Text("节点类型")
+                    .font(.caption).foregroundStyle(palette.sub)
+                    .frame(width: 72, alignment: .trailing)
+                  nodeTypePicker(node)
+                }
+                if node.kind == .keyword { keywordFields(node) }
+                if node.kind == .password { passwordFields(node) }
+                if node.kind == .uuid {
+                  GridRow {
+                    Text("说明").font(.caption).foregroundStyle(palette.sub)
+                      .frame(width: 72, alignment: .trailing)
+                    Text("运行时生成本机 UUID v4 候选；确认后复制当次显示的同一个 UUID。")
+                      .font(.caption).foregroundStyle(palette.sub)
                   }
-                })
-            ) {
-              ForEach(WorkflowDocument.NodeKind.allCases, id: \.self) { kind in
-                Text(kind.displayName).tag(kind)
+                }
+                if node.kind == .notification {
+                  GridRow {
+                    Text("说明").font(.caption).foregroundStyle(palette.sub)
+                      .frame(width: 72, alignment: .trailing)
+                    Text("通知节点保留在流程图中供参考，运行时不会发送系统通知。")
+                      .font(.caption).foregroundStyle(palette.sub)
+                  }
+                }
               }
             }
-            .labelsHidden()
-            .accessibilityIdentifier("devpilot.workflow.editor.nodeKind")
-          }
-
-          if let sourceType = node.sourceType, !sourceType.isEmpty {
-            GridRow {
-              Text("导入来源")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 72, alignment: .trailing)
-              Text(
-                node.sourceVersion.map { "\(sourceType) (v\($0))" } ?? sourceType
-              )
-              .font(.system(size: 10.5, design: .monospaced))
-              .foregroundStyle(.secondary)
-              .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 13) {
+              Divider()
+              connectionsSection(for: node)
             }
           }
-
-          if node.kind == .keyword {
-            keywordFields(node)
-          }
-
-          if node.kind == .password {
-            passwordFields(node)
-          }
-
-          if node.kind == .uuid {
-            GridRow {
-              Text("说明")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 72, alignment: .trailing)
-              Text("运行时生成本机 UUID v4 候选；确认后复制当次显示的同一个 UUID。")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            }
-          }
-
-          if node.kind == .notification {
-            GridRow {
-              Text("说明")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 72, alignment: .trailing)
-              Text("通知节点保留在流程图中供参考，运行时不会发送系统通知。")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            }
-          }
+          .padding(.horizontal, 20)
+          .padding(.vertical, 25)
         }
+        .scrollBounceBehavior(.basedOnSize)
 
-        Divider()
-        connectionsSection(for: node)
+        Divider().padding(.horizontal, 20)
+        Button(role: .destructive) {
+          store.deleteSelectedNode()
+        } label: {
+          Label("删除节点", systemImage: "trash")
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 13))
+        .foregroundStyle(palette.danger)
+        .padding(.horizontal, 20)
+        .frame(height: 53)
+        .accessibilityIdentifier("devpilot.workflow.editor.deleteNode")
       } else {
-        Text("在上方流程图中点击任意节点以查看和编辑参数、替换不兼容节点或管理连线。")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .padding(.vertical, 6)
+        Text("点击画布中的节点以编辑参数或管理连线。")
+          .font(.system(size: 13)).foregroundStyle(palette.sub)
+          .padding(20)
+        Spacer()
       }
     }
-    .padding(10)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+  }
+
+  private func nodeSummary(_ node: WorkflowDocument.Node) -> some View {
+    VStack(alignment: .leading, spacing: 18) {
+      HStack(spacing: 12) {
+        Image(systemName: node.kind.symbolName)
+          .font(.system(size: 19, weight: .medium))
+          .foregroundStyle(.white)
+          .frame(width: 39, height: 39)
+          .background(node.kind.tint.gradient, in: RoundedRectangle(cornerRadius: 10))
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(node.kind.shortLabel)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(node.kind == .unsupported ? palette.warning : palette.text)
+          if node.kind == .unsupported, let source = node.sourceType {
+            Text(source.split(separator: ".").last.map(String.init) ?? source)
+              .font(.system(size: 12, design: .monospaced))
+              .foregroundStyle(palette.sub)
+          }
+        }
+      }
+      .padding(.bottom, node.kind == .unsupported ? 10 : 0)
+      if let type = node.sourceType, !type.isEmpty {
+        inspectorMetadata("导入来源", value: type)
+      }
+      if let sourceID = draft.sourceBundleID, !sourceID.isEmpty {
+        inspectorMetadata("工作流标识", value: sourceID)
+      }
+      HStack(alignment: .top, spacing: 16) {
+        if let version = node.sourceVersion {
+          inspectorMetadata("导入版本", value: "\(version)")
+        }
+        inspectorMetadata("节点 ID", value: node.id)
+      }
+    }
+  }
+
+  private func inspectorMetadata(_ title: String, value: String) -> some View {
+    VStack(alignment: .leading, spacing: 9) {
+      Text(title).font(.system(size: 12)).foregroundStyle(palette.muted)
+      Text(verbatim: value)
+        .font(.system(size: 12, design: .monospaced))
+        .foregroundStyle(palette.text)
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func nodeTypePicker(_ node: WorkflowDocument.Node) -> some View {
+    Picker(
+      "节点类型",
+      selection: Binding(
+        get: { node.kind },
+        set: { newKind in
+          store.mutateSelectedNode { $0.kind = newKind }
+          if newKind == .keyword {
+            store.selectedTestTriggerID = node.id
+          }
+        })
+    ) {
+      ForEach(WorkflowDocument.NodeKind.allCases, id: \.self) { kind in
+        Text(kind.displayName).tag(kind)
+      }
+    }
+    .labelsHidden()
+    .accessibilityIdentifier("devpilot.workflow.editor.nodeKind")
   }
 
   private func unsupportedReplacementBanner(_ node: WorkflowDocument.Node) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Label("此节点来自外部脚本或不支持的动作，需替换为原生节点后方可运行对应入口。", systemImage: "exclamationmark.triangle.fill")
-        .font(.caption)
-        .foregroundStyle(.orange)
-      HStack(spacing: 6) {
-        Text("快速替换：")
-          .font(.caption2)
-          .foregroundStyle(.secondary)
-        quickReplaceChip("Base64 编码", .base64Encode)
-        quickReplaceChip("Base64 解码", .base64Decode)
-        quickReplaceChip("UUID 候选", .uuid)
-        quickReplaceChip("安全密码", .password)
+    VStack(alignment: .leading, spacing: 12) {
+      Divider()
+      Text("兼容性诊断").font(.system(size: 14, weight: .semibold))
+      HStack(alignment: .top, spacing: 12) {
+        Image(systemName: "exclamationmark.circle")
+          .font(.system(size: 16))
+          .foregroundStyle(palette.warning)
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 6) {
+          Text("无法执行导入节点")
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.warning)
+          Text("已保留原节点和连线。请选择支持的节点类型，再检查输入和输出。")
+            .font(.system(size: 12.5)).foregroundStyle(palette.sub)
+        }
       }
+      .padding(16)
+      .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
+      .background(palette.warning.opacity(0.09), in: RoundedRectangle(cornerRadius: 11))
+      .overlay {
+        RoundedRectangle(cornerRadius: 11)
+          .strokeBorder(palette.warning.opacity(0.24), lineWidth: 1)
+          .allowsHitTesting(false)
+      }
+      Menu {
+        Section("常用替换") {
+          quickReplaceButton("Base64 编码", .base64Encode)
+          quickReplaceButton("Base64 解码", .base64Decode)
+          quickReplaceButton("UUID 候选", .uuid)
+          quickReplaceButton("安全密码", .password)
+        }
+        Section("节点类型") {
+          ForEach(WorkflowDocument.NodeKind.allCases, id: \.self) { kind in
+            Button(kind.displayName) {
+              store.mutateSelectedNode { $0.kind = kind }
+              if kind == .keyword { store.selectedTestTriggerID = node.id }
+            }
+          }
+        }
+      } label: {
+        Label("选择替换节点", systemImage: "arrow.triangle.branch")
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundStyle(.white)
+          .frame(maxWidth: .infinity)
+      }
+      .menuStyle(.borderlessButton)
+      .tint(.white)
+      .frame(maxWidth: .infinity, minHeight: 35, alignment: .leading)
+      .padding(.horizontal, 8)
+      .background(palette.primary, in: RoundedRectangle(cornerRadius: 8))
+      .accessibilityIdentifier("devpilot.workflow.editor.nodeKind")
     }
-    .padding(8)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
   }
 
-  private func quickReplaceChip(_ title: String, _ kind: WorkflowDocument.NodeKind) -> some View {
+  private func quickReplaceButton(_ title: String, _ kind: WorkflowDocument.NodeKind) -> some View {
     Button(title) {
       store.mutateSelectedNode { $0.kind = kind }
     }
-    .buttonStyle(.bordered)
-    .controlSize(.mini)
   }
 
   @ViewBuilder
@@ -2272,8 +2717,9 @@ private struct WorkflowNodeInspectorView: View {
 
     return VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 8) {
-        Text("连线管理")
-          .font(.caption.weight(.semibold))
+        Text("连线")
+          .font(.system(size: 14, weight: .semibold))
+        Spacer()
         Menu {
           if connectTargets.isEmpty {
             Text("没有可连接的目标节点")
@@ -2294,18 +2740,7 @@ private struct WorkflowNodeInspectorView: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .accessibilityIdentifier("devpilot.workflow.editor.node.connectMenu")
-
-        Spacer()
-
-        Button(role: .destructive) {
-          store.deleteSelectedNode()
-        } label: {
-          Label("删除节点", systemImage: "trash")
-            .font(.caption)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .accessibilityIdentifier("devpilot.workflow.editor.deleteNode")
+        Text("\(incident.count)").font(.system(size: 12)).foregroundStyle(palette.muted)
       }
 
       if incident.isEmpty {
@@ -2318,28 +2753,34 @@ private struct WorkflowNodeInspectorView: View {
           let destName = nodesByID[edge.destination]?.kind.shortLabel ?? edge.destination
           let isRestricted = edge.modifiers != 0 || edge.conditional
           VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-              Text("\(sourceName) → \(destName)")
-                .font(.caption)
-                .lineLimit(1)
-              if isRestricted {
-                Text("含修饰键/条件")
-                  .font(.caption2)
-                  .foregroundStyle(.orange)
-                Button("转为普通连线") {
-                  store.normalizeEdge(edge)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-              }
+            HStack(spacing: 8) {
+              let incoming = edge.destination == node.id
+              Image(systemName: incoming ? "arrow.down.right" : "arrow.up.right")
+                .foregroundStyle(palette.muted)
+                .accessibilityHidden(true)
+              Text(incoming ? "来自" : "输出到").foregroundStyle(palette.muted)
+              Text(incoming ? sourceName : destName).lineLimit(1)
               Spacer(minLength: 4)
-              Button("断开") {
-                store.removeEdge(edge)
+              if isRestricted {
+                Image(systemName: "exclamationmark.triangle")
+                  .foregroundStyle(palette.warning)
+                  .help("含修饰键或条件")
+                  .accessibilityLabel("含修饰键或条件")
               }
-              .buttonStyle(.bordered)
-              .controlSize(.mini)
-              .accessibilityIdentifier(Self.edgeRemoveIdentifier(edge))
+              Menu {
+                if isRestricted {
+                  Button("转为普通连线") { store.normalizeEdge(edge) }
+                }
+                Button("断开", role: .destructive) { store.removeEdge(edge) }
+                  .accessibilityIdentifier(Self.edgeRemoveIdentifier(edge))
+              } label: {
+                Image(systemName: "ellipsis").accessibilityLabel("连线操作")
+              }
+              .menuStyle(.borderlessButton)
+              .menuIndicator(.hidden)
+              .fixedSize()
             }
+            .font(.system(size: 12))
             if edge.modifierSubtext?.isEmpty == false || edge.closesAlfred != nil {
               HStack(spacing: 8) {
                 if let subtext = edge.modifierSubtext, !subtext.isEmpty {
@@ -2356,9 +2797,8 @@ private struct WorkflowNodeInspectorView: View {
               }
             }
           }
-          .padding(.horizontal, 8)
-          .padding(.vertical, 4)
-          .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
+          .padding(.vertical, 8)
+          .frame(minHeight: 41)
         }
       }
     }
@@ -2377,9 +2817,14 @@ private struct WorkflowDiagnosticsAndTestView: View {
   let draft: WorkflowDocument
   let entryState: WorkflowDraftEntry
   let compiledEntries: [WorkflowDocument.Entry]
+  let availableHeight: CGFloat
   let onApproveEntry: (WorkflowDocument, WorkflowDocument.Entry) -> Void
   let onRevokeEntry: (WorkflowDocument, WorkflowDocument.Entry) -> Void
   let onRequestTest: (WorkflowDocument, WorkflowDocument.Entry) -> Void
+
+  @Environment(\.devPilotPalette) private var palette
+  @State private var showsDiagnostics = false
+  @State private var contentHeight: CGFloat = 147
 
   private var activeEntry: WorkflowDocument.Entry? {
     if let triggerID = store.selectedTestTriggerID,
@@ -2401,32 +2846,106 @@ private struct WorkflowDiagnosticsAndTestView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      diagnosticsSection
+    let compact = availableHeight < 640
+    ScrollView {
+      VStack(alignment: .leading, spacing: compact ? 8 : 16) {
+        diagnosticsHeader
+        testRunnerSection
+          .padding(.top, compact ? 0 : 9)
 
-      Divider()
-
-      saveAndApprovalSection
-
-      Divider()
-
-      testRunnerSection
-
-      if let message = store.statusMessage ?? context.testStatus {
-        HStack(spacing: 6) {
-          Image(systemName: store.statusIsError ? "exclamationmark.triangle.fill" : "info.circle")
-            .foregroundStyle(store.statusIsError ? Color.orange : Color.secondary)
-          Text(message)
-            .font(.caption)
-            .foregroundStyle(store.statusIsError ? Color.orange : Color.secondary)
-            .textSelection(.enabled)
+        if let candidate = context.transientCandidate {
+          transientCandidateCard(candidate)
         }
-        .accessibilityIdentifier("devpilot.workflow.editor.status")
+
+        if let message = store.statusMessage ?? context.testStatus {
+          Label(
+            message,
+            systemImage: store.statusIsError ? "exclamationmark.triangle.fill" : "info.circle"
+          )
+          .font(.system(size: 12))
+          .foregroundStyle(store.statusIsError ? palette.warning : palette.sub)
+          .lineLimit(3)
+          .textSelection(.enabled)
+          .accessibilityIdentifier("devpilot.workflow.editor.status")
+        }
+
+        if showsDiagnostics {
+          VStack(alignment: .leading, spacing: 10) {
+            diagnosticsSection
+            Divider()
+            authorizationSection
+          }
+        }
+      }
+      .padding(.horizontal, 20)
+      .padding(.top, compact ? 10 : 18)
+      .padding(.bottom, compact ? 8 : 3)
+      .frame(maxWidth: .infinity, minHeight: compact ? 116 : 147, alignment: .topLeading)
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.height
+      } action: {
+        contentHeight = $0
       }
     }
-    .padding(10)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
+    .scrollBounceBehavior(.basedOnSize)
+    .frame(height: min(contentHeight, availableHeight * 0.34))
+    .background(palette.list)
+    .overlay(alignment: .top) {
+      Rectangle().fill(palette.separator).frame(height: 1).allowsHitTesting(false)
+    }
+  }
+
+  private var diagnosticsHeader: some View {
+    let count = compiledEntries.filter { !$0.isRunnable }.count
+    let hasIssue = count > 0 || publishValidationError != nil || compiledEntries.isEmpty
+    let title =
+      count > 0
+      ? "\(count) 个兼容性问题"
+      : (hasIssue ? "需要检查工作流" : "入口与运行授权")
+    return VStack(alignment: .leading, spacing: 11) {
+      HStack(spacing: 8) {
+        Button {
+          showsDiagnostics.toggle()
+        } label: {
+          HStack(spacing: 7) {
+            Label(title, systemImage: hasIssue ? "exclamationmark.triangle" : "checkmark.shield")
+            Image(systemName: showsDiagnostics ? "chevron.down" : "chevron.right")
+              .font(.system(size: 9))
+          }
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(hasIssue ? palette.warning : palette.text)
+        .accessibilityLabel(showsDiagnostics ? "收起入口兼容诊断" : "展开入口兼容诊断")
+        Spacer()
+        Text("\(draft.nodes.count) 个节点 · \(draft.edges.count) 条连线")
+          .font(.system(size: 12)).foregroundStyle(palette.muted)
+      }
+      if let diagnostic = publishValidationError
+        ?? compiledEntries.first(where: { !$0.isRunnable })?.diagnostic
+      {
+        HStack(spacing: 8) {
+          Text(diagnostic)
+            .font(.system(size: 13)).foregroundStyle(palette.sub)
+            .lineLimit(2)
+            .textSelection(.enabled)
+            .padding(.leading, 28)
+          Spacer(minLength: 4)
+          if let target = draft.nodes.first(where: { $0.kind == .unsupported })?.id
+            ?? compiledEntries.first(where: { !$0.isRunnable })?.trigger.id
+          {
+            Button("定位节点") {
+              store.selectedNodeID = target
+              store.canvasLocationRevision += 1
+            }
+            .buttonStyle(.borderless)
+            .font(.system(size: 12))
+            .foregroundStyle(palette.accent)
+            .fixedSize()
+          }
+        }
+      }
+    }
   }
 
   private var diagnosticsSection: some View {
@@ -2466,6 +2985,7 @@ private struct WorkflowDiagnosticsAndTestView: View {
       Button {
         store.selectedTestTriggerID = entry.trigger.id
         store.selectedNodeID = entry.trigger.id
+        store.canvasLocationRevision += 1
       } label: {
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 6) {
@@ -2519,7 +3039,7 @@ private struct WorkflowDiagnosticsAndTestView: View {
     .background(.quaternary.opacity(0.18), in: RoundedRectangle(cornerRadius: 7))
   }
 
-  private var saveAndApprovalSection: some View {
+  private var authorizationSection: some View {
     let savedDoc = entryState.hasChanges ? nil : entryState.baseline
     let current = activeEntry
     let isApproved =
@@ -2530,24 +3050,6 @@ private struct WorkflowDiagnosticsAndTestView: View {
       && !store.isApproving
 
     return HStack(spacing: 8) {
-      Button("放弃修改") {
-        store.showingDiscardConfirm = true
-      }
-      .buttonStyle(.bordered)
-      .controlSize(.small)
-      .disabled(!entryState.hasChanges)
-      .accessibilityIdentifier("devpilot.workflow.editor.discard")
-
-      Button("保存工作流") {
-        store.saveSelected(using: context.onSave)
-      }
-      .buttonStyle(.borderedProminent)
-      .controlSize(.small)
-      .disabled(!entryState.hasChanges)
-      .accessibilityIdentifier("devpilot.workflow.editor.save")
-
-      Spacer(minLength: 4)
-
       if let current, context.onApprove != nil {
         if let savedDoc, isApproved {
           Label("本次会话已授权", systemImage: "checkmark.seal.fill")
@@ -2589,11 +3091,8 @@ private struct WorkflowDiagnosticsAndTestView: View {
       && !context.isRunningTest && !store.isApproving
 
     return VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 8) {
-        Label("试运行", systemImage: "play.circle")
-          .font(.system(size: 12, weight: .semibold))
-
-        if compiledEntries.count > 1 {
+      if compiledEntries.count > 1 {
+        HStack(spacing: 8) {
           Picker(
             "入口",
             selection: Binding(
@@ -2611,25 +3110,26 @@ private struct WorkflowDiagnosticsAndTestView: View {
           .frame(maxWidth: 170)
           .controlSize(.small)
           .accessibilityIdentifier("devpilot.workflow.editor.testEntry")
-        }
-
-        Spacer()
-
-        if let reason = testBlockedReason(savedDoc: savedDoc, entry: current) {
-          Text(reason)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+          Spacer()
         }
       }
 
-      HStack(spacing: 8) {
-        TextField(
-          testInputPlaceholder(for: current),
-          text: $store.testInput
-        )
-        .textFieldStyle(.roundedBorder)
-        .disabled(current?.trigger.argument == WorkflowDocument.Argument.none)
-        .accessibilityIdentifier("devpilot.workflow.editor.testInput")
+      HStack(spacing: 15) {
+        HStack(spacing: 9) {
+          Image(systemName: "terminal").foregroundStyle(palette.muted).accessibilityHidden(true)
+          TextField(testInputPlaceholder(for: current), text: $store.testInput)
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .disabled(current?.trigger.argument == WorkflowDocument.Argument.none)
+            .accessibilityIdentifier("devpilot.workflow.editor.testInput")
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 36)
+        .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+          RoundedRectangle(cornerRadius: 8).strokeBorder(palette.separator, lineWidth: 1)
+            .allowsHitTesting(false)
+        }
 
         if context.isRunningTest {
           Button("取消运行") {
@@ -2639,21 +3139,25 @@ private struct WorkflowDiagnosticsAndTestView: View {
           .controlSize(.small)
           .accessibilityIdentifier("devpilot.workflow.editor.testCancel")
         } else {
-          Button("试运行") {
+          Button {
             if let savedDoc, let current {
               onRequestTest(savedDoc, current)
             }
+          } label: {
+            Label("试运行", systemImage: "play")
+              .frame(minWidth: 88, minHeight: 36)
           }
-          .buttonStyle(.borderedProminent)
-          .controlSize(.small)
+          .buttonStyle(DevPilotButtonStyle(prominent: canTest))
           .disabled(!canTest)
+          .help(testBlockedReason(savedDoc: savedDoc, entry: current) ?? "运行当前入口")
           .accessibilityIdentifier("devpilot.workflow.editor.test")
         }
       }
 
-      if let candidate = context.transientCandidate {
-        transientCandidateCard(candidate)
+      if let reason = testBlockedReason(savedDoc: savedDoc, entry: current) {
+        Text(reason).font(.system(size: 11)).foregroundStyle(palette.muted)
       }
+
     }
   }
 
@@ -2947,13 +3451,13 @@ extension WorkflowDocument.NodeKind {
 
   fileprivate var tint: Color {
     switch self {
-    case .keyword: .blue
+    case .keyword: Color(red: 0.32, green: 0.44, blue: 1)
     case .unsupported: .orange
     case .base64Encode, .base64Decode: .indigo
     case .trim, .parseJSON, .formatJSON, .minifyJSON, .urlEncode, .timestamp, .hashSHA256: .teal
     case .uuid: .purple
     case .password: .pink
-    case .clipboard: .green
+    case .clipboard: .teal
     case .notification: .secondary
     }
   }
@@ -2967,4 +3471,16 @@ extension WorkflowDocument.Argument {
     case .none: "无参数"
     }
   }
+}
+
+private struct WorkflowFixtureAnchor: NSViewRepresentable {
+  let identifier: String
+
+  func makeNSView(context: Context) -> NSView {
+    let view = NSView()
+    view.identifier = NSUserInterfaceItemIdentifier(identifier)
+    return view
+  }
+
+  func updateNSView(_ nsView: NSView, context: Context) {}
 }

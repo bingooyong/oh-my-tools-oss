@@ -32,7 +32,10 @@ struct MacDevPilotApp: App {
             PetMenuQuickBarView(
               stage: delegate.coordinator.pet.stage,
               onOpenPetSettings: { delegate.coordinator.settings.showPet() }))
-        })
+        },
+        onOpenPortsPreferences: delegate.coordinator.settings.showPortsPreferences
+      )
+      .devPilotAppearance()
     } label: {
       DevPilotStatusItemLabel(smartBreak: delegate.coordinator.smartBreak)
     }
@@ -180,7 +183,7 @@ final class MaintenanceApplicationCoordinator {
       hotKeyController: hotKeyRegistry.makeQuickCommandAdapter(),
       fileSearchHotKeyController: hotKeyRegistry.makeFileSearchAdapter())
     self.commandCoordinator = commandCoordinator
-    let quickCommandPanel = QuickCommandPanelController()
+    let quickCommandPanel = QuickCommandPanelController(clipboard: clipboard)
     self.quickCommandPanel = quickCommandPanel
     let petStageBox = PetStageBox()
     self.petStageBox = petStageBox
@@ -239,6 +242,16 @@ final class MaintenanceApplicationCoordinator {
     } else {
       self.ports = nil
     }
+    settings.portsModel = self.ports
+    settings.navigation.onOpenClipboardHistory = { [weak self] in self?.showClipboard() }
+    settings.shortcutSettingsBuilder = { [weak self] visible in
+      AnyView(
+        DevPilotShortcutSettings(
+          clipboard: clipboard, commands: commandCoordinator, smartBreak: smartBreak,
+          isVisible: visible,
+          openClipboard: { [weak self] in self?.showClipboard() },
+          openWorkbench: { [weak self] in self?.showQuickCommand() }))
+    }
     commandCoordinator.$commandFlags.sink { [weak quickCommandPanel] in
       quickCommandPanel?.updateFeatureFlags($0)
     }.store(in: &clipboardPresentationObservers)
@@ -247,6 +260,9 @@ final class MaintenanceApplicationCoordinator {
       commandCoordinator?.isChoosingFileSearchRoot == true
     }
     quickCommandPanel.onSearch = { [weak self] query in self?.showClipboard(query: query) }
+    quickCommandPanel.onOpenHistoryEntry = { [weak self] query, entryID in
+      self?.showClipboard(query: query, selecting: entryID)
+    }
     quickCommandPanel.onLiveQueryChange = { [weak commandCoordinator] mode, text, locked in
       commandCoordinator?.updateLiveInput(mode: mode, text: text, clipboardLocked: locked)
     }
@@ -331,6 +347,9 @@ final class MaintenanceApplicationCoordinator {
       }
     }
     clipboardPanel.onOpenSettings = { [weak self] in self?.settings.showClipboard() }
+    clipboardPanel.onOpenQuickCommand = { [weak self] in self?.showQuickCommand() }
+    quickCommandPanel.onOpenShortcutSettings = { [weak self] in self?.settings.showPane(.shortcuts)
+    }
     observeClipboardPresentationPriority()
   }
 
@@ -338,9 +357,10 @@ final class MaintenanceApplicationCoordinator {
 
   func showClipboard() { showClipboard(query: nil) }
 
-  private func showClipboard(query: String?) {
+  private func showClipboard(query: String?, selecting entryID: UUID? = nil) {
     guard canShowPanel else { return }
-    clipboardPanel.show(query: query, returningTo: quickCommandPanel.closeForPanelSwitch())
+    clipboardPanel.show(
+      query: query, selecting: entryID, returningTo: quickCommandPanel.closeForPanelSwitch())
   }
 
   private var canShowPanel: Bool {

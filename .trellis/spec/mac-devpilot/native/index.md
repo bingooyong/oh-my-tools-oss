@@ -20,6 +20,28 @@ Root: `apps/mac-devpilot/`. Swift 6, macOS 14+, SwiftUI/AppKit, a local SPM Core
 - Record actual command, UTC, platform/tool versions, exit code and evidence path. Build success does not imply native UI/Intel runtime verification.
 - Product gaps remain explicit. Do not report unfinished service controls or UI as complete.
 
+For native visual changes with supplied reference states, keep the content bounds in points and
+capture them at the reference pixel scale with deterministic data. Use a fresh output directory and
+require the declared fixtures and their dimensions. Exercise the view's actual actions separately
+in a window harness when focus, input, or confirmation ownership matters. Record differences even
+when they follow from a preserved behavior or from system rendering. Keep capture-only proposals in
+the harness target and retain read-only previews for proposals that lack a production action.
+
+Settings panes with their own toolbar and action footer, such as Services and Workflows, own
+those regions inside the common navigation rail. Generic panes inherit the shared toolbar and
+footer. The shortcut recorder publishes its presentation from the visible row to the full Settings
+surface. Keep key capture and registration in the row's recorder and show invalid chord feedback
+inside the recording overlay. While the overlay is visible, the background Settings controls
+are disabled and hidden from accessibility. Escape dismisses both the recording and the conflict
+notice. Inline Smart Break recording only accepts key events for its hosting window and ends
+when that window resigns key, restoring its registration. Recheck K03–K05, invalid chord
+feedback, Escape cancellation, cross-window input and conflict rollback.
+
+Window harnesses should locate icon-only native controls by their established accessibility
+identifier. Open the Settings harness through LaunchServices and verify that it is key before
+dispatching local keyboard events. Keep evidence for scripted button actions distinct from
+real pointer hits and system-wide shortcut delivery.
+
 For Clipboard work, read the [native clipboard history contract](clipboard.md). Use named boards or fakes for automated runtime verification. When replacing `/Applications/MacDevPilot.app` or investigating a feature that looks broken on the installed build, also read the local install provenance contract in [native contracts](contracts.md) section 10.
 
 For GitHub tags, packaging and publication, read [release contracts](release.md).

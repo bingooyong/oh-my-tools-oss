@@ -55,6 +55,7 @@ def main():
             "SmartBreakDetectors.swift",
             "SmartBreakViews.swift",
             "BreakOverlayCoordinator.swift",
+            "DevPilotAppearance.swift",
             "ServiceMenuView.swift",
             "ClipboardController.swift",
             "ClipboardPreferences.swift",

@@ -1,0 +1,665 @@
+import SwiftUI
+
+enum DevPilotTheme: String, CaseIterable, Identifiable {
+  case midnight, daylight, pine, dusk
+
+  var id: Self { self }
+
+  var title: String {
+    switch self {
+    case .midnight: "夜航"
+    case .daylight: "晴空"
+    case .pine: "松林"
+    case .dusk: "暮紫"
+    }
+  }
+
+  var name: String { rawValue.capitalized }
+}
+
+enum DevPilotAppearanceMode: String, CaseIterable, Identifiable {
+  case system, light, dark
+
+  var id: Self { self }
+  var title: String {
+    switch self {
+    case .system: "跟随系统"
+    case .light: "浅色"
+    case .dark: "深色"
+    }
+  }
+
+  func theme(_ selection: DevPilotTheme, system: ColorScheme) -> DevPilotTheme {
+    let light = self == .light || (self == .system && system == .light)
+    if light { return .daylight }
+    return selection == .daylight ? .midnight : selection
+  }
+}
+
+enum DevPilotDensity: String, CaseIterable, Identifiable {
+  case compact, standard, comfortable
+
+  var id: Self { self }
+  var title: String {
+    switch self {
+    case .compact: "紧凑"
+    case .standard: "标准"
+    case .comfortable: "宽松"
+    }
+  }
+  var rowHeight: CGFloat {
+    switch self {
+    case .compact: 40
+    case .standard: 48
+    case .comfortable: 56
+    }
+  }
+}
+
+struct DevPilotMenuMetrics: Sendable {
+  let width: CGFloat
+  let height: CGFloat
+  let headerAndTabs: CGFloat
+  let tabHeight: CGFloat
+  let footer: CGFloat
+  let serviceRow: CGFloat
+  let serviceIcon: CGFloat
+  let portRow: CGFloat
+  let countdownRadius: CGFloat
+  let timerDigits: CGFloat
+}
+
+enum DevPilotMenuSize: Int, CaseIterable, Identifiable {
+  case compact = 400
+  case standard = 480
+  case wide = 540
+
+  var id: Self { self }
+  var metrics: DevPilotMenuMetrics {
+    switch self {
+    case .compact:
+      DevPilotMenuMetrics(
+        width: 400, height: 560, headerAndTabs: 84, tabHeight: 34, footer: 46, serviceRow: 56,
+        serviceIcon: 31, portRow: 39, countdownRadius: 85, timerDigits: 36)
+    case .standard:
+      DevPilotMenuMetrics(
+        width: 480, height: 640, headerAndTabs: 97, tabHeight: 38, footer: 52, serviceRow: 69,
+        serviceIcon: 36, portRow: 40, countdownRadius: 102, timerDigits: 45)
+    case .wide:
+      DevPilotMenuMetrics(
+        width: 540, height: 680, headerAndTabs: 97, tabHeight: 38, footer: 52, serviceRow: 75,
+        serviceIcon: 36, portRow: 44, countdownRadius: 117, timerDigits: 45)
+    }
+  }
+}
+
+enum DevPilotAppearanceKey {
+  static let theme = "devpilot.appearance.v1.theme"
+  static let mode = "devpilot.appearance.v1.mode"
+  static let density = "devpilot.appearance.v1.density"
+  static let menu = "devpilot.appearance.v1.menuWidth"
+  static let transparency = "devpilot.appearance.v1.transparency"
+  static let decoration = "devpilot.appearance.v1.decoration"
+}
+
+struct DevPilotPalette: Sendable {
+  let window: Color
+  let sidebar: Color
+  let list: Color
+  let panel: Color
+  let raised: Color
+  let well: Color
+  let text: Color
+  let sub: Color
+  let muted: Color
+  let primary: Color
+  let accent: Color
+  let success: Color
+  let warning: Color
+  let danger: Color
+  let sky1: Color
+  let sky2: Color
+  let sky3: Color
+  let isLight: Bool
+
+  init(_ theme: DevPilotTheme, increasedContrast: Bool = false) {
+    let values: [UInt32]
+    switch theme {
+    case .midnight:
+      values = [
+        0x121521, 0x171B2A, 0x181C2A, 0x1D2131, 0x32374A, 0x11141F, 0xF2F5FF, 0xC2C9DC,
+        0x939DB6, 0x4B59DF, 0xA3AEFF, 0x50DBAE, 0xFFBC65, 0xFF8891, 0x535BAD, 0x254699, 0x080E24,
+      ]
+    case .daylight:
+      values = [
+        0xF7F9FD, 0xEDF1FA, 0xF1F4FA, 0xFFFFFF, 0xFFFFFF, 0xF2F5FA, 0x19213A, 0x43516C,
+        0x53627D, 0x315BDA, 0x2455CF, 0x007759, 0xA55A06, 0xC33C4F, 0xC4D4FF, 0xAAC6F2, 0xEBF2FF,
+      ]
+    case .pine:
+      values = [
+        0x0E1B20, 0x11272B, 0x132328, 0x172B30, 0x2A4245, 0x0C1A1E, 0xF0FBF9, 0xB6D0D1,
+        0x8BAAAA, 0x0D796D, 0x64D6BE, 0x67E6AE, 0xFFC378, 0xFF958F, 0x256C6B, 0x135466, 0x041A20,
+      ]
+    case .dusk:
+      values = [
+        0x1C1724, 0x291F34, 0x241D2D, 0x2B2336, 0x42334E, 0x191520, 0xFBF3FF, 0xD4C2E0,
+        0xAD9BBE, 0x894BC9, 0xDAAFFB, 0x6CDDAD, 0xFFC177, 0xFF8F9E, 0x844C89, 0x493587, 0x190F27,
+      ]
+    }
+    let colors = values.map(Self.rgb)
+    window = colors[0]
+    sidebar = colors[1]
+    list = colors[2]
+    panel = colors[3]
+    raised = colors[4]
+    well = colors[5]
+    text = colors[6]
+    sub = increasedContrast ? colors[6] : colors[7]
+    muted = increasedContrast ? colors[7] : colors[8]
+    primary = colors[9]
+    accent = colors[10]
+    success = colors[11]
+    warning = colors[12]
+    danger = colors[13]
+    sky1 = colors[14]
+    sky2 = colors[15]
+    sky3 = colors[16]
+    isLight = theme == .daylight
+  }
+
+  static func rgb(_ hex: UInt32) -> Color {
+    Color(
+      .sRGB, red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255,
+      blue: Double(hex & 255) / 255, opacity: 1)
+  }
+
+  var separator: Color { text.opacity(isLight ? 0.10 : 0.08) }
+  var selection: Color { primary.opacity(isLight ? 0.15 : 0.24) }
+}
+
+struct DevPilotDesign: Sendable {
+  var menu = DevPilotMenuSize.standard.metrics
+  var rowHeight = DevPilotDensity.standard.rowHeight
+  var usesDecoration = true
+  var usesTransparency = true
+  var reduceMotion = false
+}
+
+private struct DevPilotPaletteKey: EnvironmentKey {
+  static let defaultValue = DevPilotPalette(.midnight)
+}
+
+private struct DevPilotDesignKey: EnvironmentKey {
+  static let defaultValue = DevPilotDesign()
+}
+
+extension EnvironmentValues {
+  var devPilotPalette: DevPilotPalette {
+    get { self[DevPilotPaletteKey.self] }
+    set { self[DevPilotPaletteKey.self] = newValue }
+  }
+
+  var devPilotDesign: DevPilotDesign {
+    get { self[DevPilotDesignKey.self] }
+    set { self[DevPilotDesignKey.self] = newValue }
+  }
+}
+
+private struct DevPilotAppearanceModifier: ViewModifier {
+  @Environment(\.colorScheme) private var systemScheme
+  @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @AppStorage(DevPilotAppearanceKey.theme) private var theme = DevPilotTheme.midnight
+  @AppStorage(DevPilotAppearanceKey.mode) private var mode = DevPilotAppearanceMode.system
+  @AppStorage(DevPilotAppearanceKey.density) private var density = DevPilotDensity.standard
+  @AppStorage(DevPilotAppearanceKey.menu) private var menu = DevPilotMenuSize.standard
+  @AppStorage(DevPilotAppearanceKey.transparency) private var transparency = true
+  @AppStorage(DevPilotAppearanceKey.decoration) private var decoration = true
+
+  func body(content: Content) -> some View {
+    let palette = DevPilotPalette(
+      mode.theme(theme, system: systemScheme), increasedContrast: contrast == .increased)
+    return
+      content
+      .tint(palette.primary)
+      .foregroundStyle(palette.text)
+      .environment(\.devPilotPalette, palette)
+      .environment(
+        \.devPilotDesign,
+        DevPilotDesign(
+          menu: menu.metrics, rowHeight: density.rowHeight, usesDecoration: decoration,
+          usesTransparency: transparency && !reduceTransparency, reduceMotion: reduceMotion)
+      )
+      .environment(\.colorScheme, palette.isLight ? .light : .dark)
+  }
+}
+
+extension View {
+  func devPilotAppearance() -> some View {
+    modifier(DevPilotAppearanceModifier())
+  }
+}
+
+struct DevPilotGlider: View {
+  var body: some View {
+    Image("DevPilotGlider")
+      .resizable()
+      .scaledToFit()
+      .accessibilityHidden(true)
+  }
+}
+
+struct DevPilotSection<Content: View>: View {
+  @Environment(\.devPilotPalette) private var palette
+  let title: String
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      Text(title).font(.system(size: 15, weight: .semibold))
+      VStack(alignment: .leading, spacing: 12, content: content)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+        .overlay {
+          RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator, lineWidth: 1)
+            .allowsHitTesting(false)
+        }
+    }
+  }
+}
+
+struct DevPilotPageTitle: View {
+  @Environment(\.devPilotPalette) private var palette
+  let title: String
+  let subtitle: String
+  let symbol: String
+  var color: Color? = nil
+
+  var body: some View {
+    HStack(spacing: 14) {
+      Image(systemName: symbol)
+        .font(.system(size: 20, weight: .medium))
+        .foregroundStyle(.white)
+        .frame(width: 48, height: 48)
+        .background((color ?? palette.primary).gradient, in: RoundedRectangle(cornerRadius: 13))
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title).font(.system(size: 28, weight: .semibold)).accessibilityAddTraits(.isHeader)
+        Text(subtitle).font(.system(size: 13)).foregroundStyle(palette.muted)
+      }
+    }
+  }
+}
+
+struct DevPilotKeycap: View {
+  @Environment(\.devPilotPalette) private var palette
+  let title: String
+
+  var body: some View {
+    Text(title)
+      .font(.system(size: 12, weight: .medium, design: .monospaced))
+      .foregroundStyle(palette.sub)
+      .padding(.horizontal, 7)
+      .frame(minHeight: 23)
+      .background(palette.raised, in: RoundedRectangle(cornerRadius: 6))
+  }
+}
+
+struct DevPilotButtonStyle: ButtonStyle {
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.isEnabled) private var isEnabled
+  var prominent = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.system(size: 13, weight: .medium))
+      .padding(.horizontal, 12)
+      .frame(minHeight: 33)
+      .foregroundStyle(prominent ? .white : palette.text)
+      .background(
+        (prominent ? palette.primary : palette.raised)
+          .opacity(configuration.isPressed ? 0.78 : 1),
+        in: RoundedRectangle(cornerRadius: 8)
+      )
+      .opacity(isEnabled ? 1 : 0.46)
+      .contentShape(RoundedRectangle(cornerRadius: 8))
+  }
+}
+
+struct DevPilotSettingsTitle: View {
+  @Environment(\.devPilotPalette) private var palette
+  let title: String
+  let subtitle: String
+  let symbol: String
+  var color: Color? = nil
+
+  var body: some View {
+    HStack(spacing: 18) {
+      Image(systemName: symbol)
+        .font(.system(size: 22, weight: .medium))
+        .foregroundStyle(.white)
+        .frame(width: 52, height: 52)
+        .background((color ?? palette.primary).gradient, in: RoundedRectangle(cornerRadius: 13))
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 5) {
+        Text(title).font(.system(size: 26, weight: .semibold)).accessibilityAddTraits(.isHeader)
+        Text(subtitle).font(.system(size: 13)).foregroundStyle(palette.sub)
+      }
+    }
+  }
+}
+
+struct DevPilotSettingsSection<Content: View>: View {
+  let title: String
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 21) {
+      Text(title).font(.system(size: 16, weight: .semibold)).accessibilityAddTraits(.isHeader)
+      content()
+    }
+  }
+}
+
+struct DevPilotSettingsCard: ViewModifier {
+  @Environment(\.devPilotPalette) private var palette
+
+  func body(content: Content) -> some View {
+    content
+      .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+      .overlay {
+        RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator, lineWidth: 1)
+          .allowsHitTesting(false)
+      }
+  }
+}
+
+struct DevPilotAppearanceSettings: View {
+  @Environment(\.devPilotPalette) private var palette
+  @AppStorage(DevPilotAppearanceKey.theme) private var theme = DevPilotTheme.midnight
+  @AppStorage(DevPilotAppearanceKey.mode) private var mode = DevPilotAppearanceMode.system
+  @AppStorage(DevPilotAppearanceKey.density) private var density = DevPilotDensity.standard
+  @AppStorage(DevPilotAppearanceKey.menu) private var menu = DevPilotMenuSize.standard
+  @AppStorage(DevPilotAppearanceKey.transparency) private var transparency = true
+  @AppStorage(DevPilotAppearanceKey.decoration) private var decoration = true
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack {
+        DevPilotSettingsTitle(
+          title: "外观", subtitle: "选择配色、界面密度和窗口材质。", symbol: "paintpalette",
+          color: DevPilotPalette(.dusk).primary)
+        Spacer()
+        Button(action: restoreDefaults) {
+          Label("恢复默认", systemImage: "arrow.counterclockwise")
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .accessibilityIdentifier("devpilot.appearance.restoreDefaults")
+      }
+      VStack(alignment: .leading, spacing: 21) {
+        HStack {
+          Text("主题皮肤").font(.system(size: 16, weight: .semibold))
+            .accessibilityAddTraits(.isHeader)
+          Spacer()
+          Picker("色彩模式", selection: $mode) {
+            ForEach(DevPilotAppearanceMode.allCases) { Text($0.title).tag($0) }
+          }
+          .pickerStyle(.segmented).controlSize(.large)
+          .labelsHidden().frame(width: 240)
+          .accessibilityIdentifier("devpilot.appearance.mode")
+        }
+        .frame(minHeight: 34)
+        ViewThatFits(in: .horizontal) {
+          themeGrid(columns: 4).frame(minWidth: 635)
+          themeGrid(columns: 2)
+        }
+      }
+      .padding(.top, 38)
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .top, spacing: 24) {
+          layoutSettings.frame(minWidth: 420)
+          themePreview.frame(width: 365)
+        }
+        VStack(alignment: .leading, spacing: 20) {
+          layoutSettings
+          themePreview
+        }
+      }
+      .padding(.top, 28)
+    }
+  }
+
+  private func themeGrid(columns: Int) -> some View {
+    LazyVGrid(
+      columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: columns),
+      spacing: 16
+    ) {
+      ForEach(DevPilotTheme.allCases) { candidate in
+        Button {
+          theme = candidate
+          mode = candidate == .daylight ? .light : .dark
+        } label: {
+          VStack(alignment: .leading, spacing: 12) {
+            DevPilotThemeSwatch(theme: candidate)
+              .overlay {
+                if theme == candidate {
+                  RoundedRectangle(cornerRadius: 12).strokeBorder(palette.accent, lineWidth: 2)
+                    .padding(-3)
+                }
+              }
+            HStack(spacing: 8) {
+              Text(candidate.title).font(.system(size: 14, weight: .semibold))
+              Text(candidate.name).font(.caption).foregroundStyle(palette.muted)
+              Spacer()
+              Image(systemName: theme == candidate ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(theme == candidate ? palette.accent : palette.muted)
+                .accessibilityHidden(true)
+            }
+            .frame(minHeight: 24)
+          }
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(theme == candidate ? .isSelected : [])
+        .accessibilityIdentifier("devpilot.appearance.theme.\(candidate.rawValue)")
+      }
+    }
+  }
+
+  private var layoutSettings: some View {
+    DevPilotSettingsSection(title: "布局与材质") {
+      VStack(spacing: 0) {
+        appearanceRow("界面密度", detail: "调整列表和设置项的行高。", symbol: "list.bullet") {
+          Picker("界面密度", selection: $density) {
+            ForEach(DevPilotDensity.allCases) { Text($0.title).tag($0) }
+          }
+          .pickerStyle(.segmented).controlSize(.large)
+          .labelsHidden().frame(width: 193)
+          .accessibilityIdentifier("devpilot.appearance.density")
+        }
+        appearanceDivider
+        appearanceRow("菜单窗口宽度", detail: "打开菜单时按可用屏幕空间适配。", symbol: "sidebar.left") {
+          Picker("菜单窗口宽度", selection: $menu) {
+            ForEach(DevPilotMenuSize.allCases) { Text(String($0.rawValue)).tag($0) }
+          }
+          .pickerStyle(.segmented).controlSize(.large)
+          .labelsHidden().frame(width: 193)
+          .accessibilityIdentifier("devpilot.appearance.menuWidth")
+        }
+        appearanceDivider
+        appearanceRow("半透明侧栏", detail: "遵循系统的降低透明度设置。", symbol: "circle.lefthalf.filled") {
+          Toggle("半透明侧栏", isOn: $transparency)
+            .toggleStyle(.switch).labelsHidden().tint(palette.primary)
+            .accessibilityIdentifier("devpilot.appearance.transparency")
+        }
+        appearanceDivider
+        appearanceRow("装饰图形", detail: "在服务概览中显示飞行轨迹。", symbol: "sparkles") {
+          Toggle("装饰图形", isOn: $decoration)
+            .toggleStyle(.switch).labelsHidden().tint(palette.primary)
+            .accessibilityIdentifier("devpilot.appearance.decoration")
+        }
+      }
+      .padding(.horizontal, 18)
+      .modifier(DevPilotSettingsCard())
+    }
+  }
+
+  private var appearanceDivider: some View {
+    Rectangle().fill(palette.separator).frame(height: 1)
+  }
+
+  private func appearanceRow<Control: View>(
+    _ title: String, detail: String, symbol: String, @ViewBuilder control: () -> Control
+  ) -> some View {
+    HStack(spacing: 12) {
+      Image(systemName: symbol).font(.system(size: 15, weight: .medium))
+        .foregroundStyle(palette.muted).frame(width: 19)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title).font(.system(size: 14, weight: .medium))
+        Text(detail).font(.system(size: 12)).foregroundStyle(palette.sub)
+      }
+      Spacer(minLength: 4)
+      control()
+    }
+    .frame(minHeight: 64)
+  }
+
+  private var themePreview: some View {
+    DevPilotSettingsSection(title: "主题预览") {
+      VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 13) {
+          Image(systemName: "server.rack")
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(width: 38, height: 38)
+            .background(palette.primary.gradient, in: RoundedRectangle(cornerRadius: 10))
+            .accessibilityHidden(true)
+          VStack(alignment: .leading, spacing: 4) {
+            Text("服务示例").font(.system(size: 16, weight: .semibold))
+            HStack(spacing: 5) {
+              Circle().fill(palette.success).frame(width: 6, height: 6)
+                .accessibilityHidden(true)
+              Text("运行中").font(.system(size: 13)).foregroundStyle(palette.success)
+            }
+          }
+          Spacer()
+          if decoration { DevPilotGlider().frame(width: 92, height: 54) }
+        }
+        .frame(minHeight: 86)
+        appearanceDivider
+        previewSetting("在菜单栏中显示", enabled: true)
+        appearanceDivider
+        previewSetting("自动启动", enabled: false)
+        appearanceDivider
+        HStack(spacing: 10) {
+          previewAction("打开网页", symbol: "safari", prominent: true)
+          previewAction("停止", symbol: "stop", prominent: false)
+        }
+        .frame(minHeight: 76)
+      }
+      .padding(.horizontal, 20)
+      .frame(maxWidth: .infinity, minHeight: 260, alignment: .leading)
+      .modifier(DevPilotSettingsCard())
+      .accessibilityElement(children: .combine)
+    }
+  }
+
+  private func previewSetting(_ title: String, enabled: Bool) -> some View {
+    HStack {
+      Text(title).font(.system(size: 13)).foregroundStyle(palette.sub)
+      Spacer()
+      Capsule()
+        .fill(enabled ? palette.primary : palette.raised)
+        .frame(width: 36, height: 21)
+        .overlay(alignment: enabled ? .trailing : .leading) {
+          Circle().fill(.white).frame(width: 15, height: 15).padding(.horizontal, 3)
+        }
+        .accessibilityHidden(true)
+    }
+    .frame(minHeight: 43)
+  }
+
+  private func previewAction(_ title: String, symbol: String, prominent: Bool) -> some View {
+    Label(title, systemImage: symbol)
+      .font(.system(size: 13, weight: .medium))
+      .frame(width: prominent ? 114 : 85, height: 34)
+      .foregroundStyle(prominent ? .white : palette.sub)
+      .background(
+        prominent ? palette.primary : palette.raised, in: RoundedRectangle(cornerRadius: 8))
+  }
+
+  private func restoreDefaults() {
+    theme = .midnight
+    mode = .system
+    density = .standard
+    menu = .standard
+    transparency = true
+    decoration = true
+  }
+}
+
+private struct DevPilotThemeSwatch: View {
+  let theme: DevPilotTheme
+
+  var body: some View {
+    let colors = DevPilotPalette(theme)
+    ZStack {
+      LinearGradient(
+        colors: [colors.sky1, colors.sky2], startPoint: .topLeading, endPoint: .bottomTrailing)
+      HStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 7) {
+          HStack(spacing: 3) {
+            ForEach([Color.red, .yellow, .green], id: \.self) { color in
+              Circle().fill(color).frame(width: 3, height: 3)
+            }
+          }
+          ForEach(0..<6) { _ in
+            Capsule().fill(colors.muted.opacity(0.65)).frame(width: 19, height: 2)
+          }
+        }
+        .padding(7)
+        .frame(width: 44, height: 98, alignment: .topLeading)
+        .background(colors.sidebar)
+        VStack(alignment: .leading, spacing: 6) {
+          Capsule().fill(colors.text).frame(width: 27, height: 3)
+          ForEach([colors.primary, colors.warning, colors.success, colors.accent], id: \.self) {
+            color in
+            HStack(spacing: 4) {
+              RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 7, height: 7)
+              Capsule().fill(colors.muted).frame(width: 18, height: 2)
+            }
+          }
+        }
+        .padding(7)
+        .frame(width: 55, height: 98, alignment: .topLeading)
+        .background(colors.list)
+        VStack(alignment: .leading, spacing: 5) {
+          HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 5) {
+              Capsule().fill(colors.text).frame(width: 18, height: 3)
+              Capsule().fill(colors.success).frame(width: 12, height: 2)
+            }
+            Spacer(minLength: 0)
+            DevPilotGlider().frame(maxWidth: 33, maxHeight: 23)
+          }
+          Capsule().fill(colors.primary).frame(width: 23, height: 5)
+          ForEach(0..<3) { _ in
+            RoundedRectangle(cornerRadius: 3).fill(colors.panel).frame(height: 9)
+          }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity)
+        .frame(height: 98, alignment: .topLeading)
+      }
+      .background(colors.window)
+      .clipShape(RoundedRectangle(cornerRadius: 8))
+      .padding(.horizontal, 14)
+    }
+    .frame(height: 130)
+    .clipShape(RoundedRectangle(cornerRadius: 12))
+    .accessibilityHidden(true)
+  }
+}

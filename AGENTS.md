@@ -1,8 +1,26 @@
 # Repository Guidelines
 
+<!-- AUTONOMY DIRECTIVE — DO NOT REMOVE -->
+YOU ARE AN AUTONOMOUS CODING AGENT. EXECUTE TASKS TO COMPLETION WITHOUT ASKING FOR PERMISSION.
+DO NOT STOP TO ASK "SHOULD I PROCEED?" — PROCEED. DO NOT WAIT FOR CONFIRMATION ON OBVIOUS NEXT STEPS.
+IF BLOCKED, TRY AN ALTERNATIVE APPROACH. ONLY ASK WHEN TRULY AMBIGUOUS OR DESTRUCTIVE.
+USE CODEX NATIVE SUBAGENTS FOR INDEPENDENT PARALLEL SUBTASKS WHEN THAT IMPROVES THROUGHPUT. THIS IS COMPLEMENTARY TO OMX TEAM MODE.
+<!-- END AUTONOMY DIRECTIVE -->
+
+## 本地模型与工具选择
+
+涉及模型或工具选型时，如本机存在 `/Users/example/.agents/model-tool-selection.md`，先读取并遵从该本地策略。常规后端、脚本、局部修错和测试补齐优先考虑 OpenCode Go（Agent `opencode`，模型 `opencode-go/deepseek-v4.1-flash`），按任务类型、风险、上下文及可用性自动选择。复杂架构、安全、并发及前端任务按专项分工路由。需要跨工具选型时，主动覆盖 `opencode` 和 `pi`，不要只检查默认 Agent。
+
 ## Project Structure & Module Organization
 
-This repository is a pnpm workspace for ToolDock. `apps/web/` contains the Vue 3 and Vite application; tools live under `apps/web/src/tools/`, shared UI under `components/`, and cross-cutting logic under `modules/`, `composable/`, and `utils/`. `apps/desktop/` contains the Tauri shell, with Rust sources in `src-tauri/src/` and desktop assets/configuration beside them. `packages/plugin-sdk/` defines plugin manifests and worker protocols. Example plugins are in `plugins/examples/`, architecture and release notes are in `docs/`, and repository automation is in `scripts/`.
+ToolDock uses a pnpm workspace. Mac DevPilot has its own Swift packages and Xcode project.
+
+- **Web** — `apps/web/` is the Vue 3 and Vite app. Under `apps/web/src/`, find tools in `tools/`, shared UI in `components/`, and shared logic in `modules/`, `composable/`, and `utils/`. See the [web frontend specs](.trellis/spec/it-tools/frontend/index.md).
+- **Tauri** — `apps/desktop/` is the ToolDock desktop shell. Rust sources are in `apps/desktop/src-tauri/src/`, with capabilities, assets, and configuration under `src-tauri/`. See the [desktop specs](.trellis/spec/desktop/frontend/index.md).
+- **Plugins** — `packages/plugin-sdk/` defines plugin manifests and worker protocols. Example plugins live in `plugins/examples/`. See the [SDK backend specs](.trellis/spec/plugin-sdk/backend/index.md) and [SDK frontend specs](.trellis/spec/plugin-sdk/frontend/index.md).
+- **Mac DevPilot** — `apps/mac-devpilot/` contains the native macOS menu bar app. Use the [Mac DevPilot agent guide](apps/mac-devpilot/AGENTS.md) for Swift, Xcode, and native verification.
+
+Architecture and release notes live in `docs/`. Repository automation lives in `scripts/`.
 
 ## Build, Test, and Development Commands
 
@@ -11,9 +29,10 @@ This repository is a pnpm workspace for ToolDock. `apps/web/` contains the Vue 3
 - `pnpm tauri:dev`: run the macOS desktop shell and its web frontend.
 - `pnpm web:build`: type-check and create the production web build.
 - `pnpm test:all`: run web unit tests, plugin SDK tests, and Rust library tests.
-- `pnpm test:e2e`: run Playwright browser tests against the preview server.
+- `pnpm test:plugins` and `pnpm desktop:test` run the plugin SDK and Tauri Rust library tests individually.
+- For `pnpm test:e2e`, install the browser binaries with `pnpm --filter it-tools exec playwright install` and build preview assets with `pnpm --filter it-tools exec vite build`. Playwright starts the preview server.
 - `pnpm lint` and `pnpm typecheck`: run ESLint and Vue TypeScript checks.
-- `pnpm desktop:build:universal`: build the universal macOS application.
+- For `pnpm desktop:build:universal`, install the macOS SDK and add both Rust targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`. See the [universal build guide](docs/05-release/macos-universal.md).
 
 ## Coding Style & Naming Conventions
 

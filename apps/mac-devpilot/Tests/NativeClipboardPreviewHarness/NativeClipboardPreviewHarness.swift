@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import DevPilotCore
 import Foundation
 import ImageIO
@@ -135,6 +134,48 @@ private func median(_ values: [Double]) -> Double {
   return sorted[sorted.count / 2]
 }
 
+/// Pauses ImageIO completion so cancellation is tested without timing assumptions.
+private actor PreviewDecodeGate {
+  let starts: AsyncStream<Data>
+  private let announce: AsyncStream<Data>.Continuation
+  private var completions: [CheckedContinuation<CGImage?, Never>] = []
+
+  init() {
+    (starts, announce) = AsyncStream.makeStream(of: Data.self)
+  }
+
+  func decode(_ bytes: Data) async -> CGImage? {
+    await withCheckedContinuation {
+      completions.append($0)
+      announce.yield(bytes)
+    }
+  }
+
+  func complete(with image: CGImage?) throws {
+    guard !completions.isEmpty else {
+      throw PreviewFailure(message: "No image decode was waiting to complete")
+    }
+    completions.removeFirst().resume(returning: image)
+  }
+
+  var activeCount: Int { completions.count }
+}
+
+/// The main-actor caller gets a turn only after the new waiter reaches its cache await.
+@MainActor
+private func startPreview(
+  from cache: ClipboardImageCache, for entry: ClipboardEntry
+) async -> Task<NSImage?, Never> {
+  let (entered, signal) = AsyncStream.makeStream(of: Void.self)
+  let task = Task { @MainActor in
+    signal.yield(())
+    return await cache.image(for: entry)
+  }
+  var iterator = entered.makeAsyncIterator()
+  _ = await iterator.next()
+  return task
+}
+
 @main
 private struct NativeClipboardPreviewHarness {
   @MainActor static func main() async {
@@ -261,28 +302,78 @@ private struct NativeClipboardPreviewHarness {
     let image = ClipboardImage(pngData: largePNG, pixelWidth: 3200, pixelHeight: 1800)
     let entry = ClipboardEntry(id: UUID(), kind: .image, image: image, copiedAt: Date())
     let cache = ClipboardImageCache()
-    var publications = 0
-    let observation = cache.objectWillChange.sink { publications += 1 }
-    defer { observation.cancel() }
-    _ = cache.image(for: entry)
-    cache.clearPreviews()
-    _ = cache.image(for: entry)
-    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-    while publications == 0 && ContinuousClock.now < deadline {
-      try await Task.sleep(for: .milliseconds(5))
-    }
+    let first = await cache.image(for: entry)
+    let cached = await cache.image(for: entry)
+    try check(first != nil && cached === first, "preview cache hits reuse the prepared NSImage")
+    let thumbnail = await cache.image(for: entry, rendition: .thumbnail)
     try check(
-      publications > 0, "reopening while an old preview is pending publishes the new generation")
-    let cached = cache.image(for: entry)
-    try check(cached != nil, "reopened preview is cached")
-    try check(cache.image(for: entry) === cached, "preview cache hits reuse the prepared NSImage")
-    let beforeClear = publications
+      thumbnail != nil && max(thumbnail?.size.width ?? 0, thumbnail?.size.height ?? 0) <= 64,
+      "row rendition is bounded to 64 pixels")
     cache.clearPreviews()
-    _ = cache.image(for: entry)
-    cache.clearPreviews()
-    try await Task.sleep(for: .milliseconds(300))
+    let retainedThumbnail = await cache.image(for: entry, rendition: .thumbnail)
+    try check(thumbnail === retainedThumbnail, "unloading previews retains the thumbnails")
+    guard
+      let prepared = ClipboardImageDecoder.decodeThumbnail(
+        pngData: cancelledPNG, maxPixelSize: 64)
+    else { throw PreviewFailure(message: "Could not prepare gate result") }
+    let gate = PreviewDecodeGate()
+    var starts = gate.starts.makeAsyncIterator()
+    let controlled = ClipboardImageCache { bytes, _ in await gate.decode(bytes) }
+    let request = ClipboardImageCache.Request(entry: entry, rendition: .preview)
+    let dismissed = Task { await controlled.image(for: entry) }
+    let started = await starts.next()
+    try check(started == largePNG, "the preview begins decoding on a cache miss")
+    let shared = await startPreview(from: controlled, for: entry)
+    let cancelledWaiter = await startPreview(from: controlled, for: entry)
+    cancelledWaiter.cancel()
+    let cancelledResult = await cancelledWaiter.value
+    try check(cancelledResult == nil, "one cancelled caller unblocks with the decode still paused")
+    try await gate.complete(with: prepared)
+    let sharedResult = await shared.value
+    let originalResult = await dismissed.value
     try check(
-      publications == beforeClear, "a dismissed generation does not publish or repopulate previews")
+      sharedResult != nil && sharedResult === originalResult, "active callers share one result")
+    try check(
+      controlled.cachedImage(for: request) === sharedResult,
+      "warm previews are available synchronously")
+    controlled.clearPreviews()
+    let closing = Task { await controlled.image(for: entry) }
+    _ = await starts.next()
+    controlled.clearPreviews()
+    let closed = await closing.value
+    try check(closed == nil, "closing the panel immediately unblocks its preview")
+    let reopened = await startPreview(from: controlled, for: entry)
+    let queuedEntry = ClipboardEntry(
+      id: UUID(), kind: .image,
+      image: ClipboardImage(pngData: cancelledPNG, pixelWidth: 96, pixelHeight: 64),
+      copiedAt: Date())
+    let queued = await startPreview(from: controlled, for: queuedEntry)
+    queued.cancel()
+    let queuedResult = await queued.value
+    let activeCount = await gate.activeCount
+    try check(
+      queuedResult == nil && activeCount == 1,
+      "new preview requests wait behind one running decode and cancelled requests leave the queue")
+    try await gate.complete(with: prepared)
+    let restarted = await starts.next()
+    try check(
+      restarted == largePNG && controlled.cachedImage(for: request) == nil,
+      "old completion cannot populate the cache or finish the new request for the same entry")
+    try await gate.complete(with: prepared)
+    let reopenedResult = await reopened.value
+    try check(reopenedResult != nil, "reopening the panel produces a fresh preview")
+    let revisedEntry = ClipboardEntry(
+      id: entry.id, kind: .image,
+      image: ClipboardImage(pngData: cancelledPNG, pixelWidth: 96, pixelHeight: 64),
+      copiedAt: entry.copiedAt)
+    try check(
+      controlled.cachedImage(for: .init(entry: revisedEntry, rendition: .preview)) == nil,
+      "a reused ID with different image bytes never reads the old preview")
+    let invalid = ClipboardEntry(
+      id: UUID(), kind: .image,
+      image: ClipboardImage(pngData: Data(), pixelWidth: 1, pixelHeight: 1), copiedAt: Date())
+    let failed = await cache.image(for: invalid)
+    try check(failed == nil, "a failed decode completes with no image")
 
     return [
       "result": "PASS", "assertions": assertions,

@@ -35,6 +35,7 @@ def main():
         stage = Path(raw)
         executable = stage / "PetMarketHarness"
         sources = [
+            root / "Apps/MacDevPilot/DevPilotAppearance.swift",
             root / "Apps/MacDevPilot/PetMarketController.swift",
             root / "Apps/MacDevPilot/PetSettingsView.swift",
             root / "Tests/NativePetMarketHarness/NativePetMarketHarness.swift",

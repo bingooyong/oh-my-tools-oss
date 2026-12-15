@@ -171,9 +171,9 @@ Colima、tmux 及服务自身需要的 Node、Python、pnpm 等是外部工具�
 
 导出的文件是禁用服务后的脱敏模板，参数值和环境变量值会被替换；名称、路径、端口等元数据仍保留。运行记录、本机授权、偏好、业务日志和安装回退包不属于 Release 附件。
 
-## 当前交付与验证状态
+## 该源码快照的交付记录
 
-| 项目 | 当前记录 |
+| 项目 | 2026 年 12 月 14 日记录 |
 | --- | --- |
 | Alfred 导入与编辑 | 编译、Core 测试、隔离 App 回归以及安装版设置页实测均有记录。安装版通过系统选择器导入 Base64、UUID Generator 和 Password Generator，并完成节点替换、授权和试运行。 |
 | 本地构建与安装 | 通用 DMG 已通过内容校验并在 Apple Silicon 上安装测试，主程序与 Runner 均含 arm64 和 x86_64。该构建使用 ad-hoc 签名。 |
@@ -181,7 +181,9 @@ Colima、tmux 及服务自身需要的 Node、Python、pnpm 等是外部工具�
 
 安装版的全局工作台快捷键与 `/wf` 键盘执行仍待验证，隔离 App 已覆盖工作台执行。Intel/macOS 14 实机、VoiceOver 与智能休息的部分硬件场景也有独立验证项。[Alfred 工作流验收](../../../.trellis/tasks/12-14-devpilot-alfred-workflow-import/verification.md)
 
-2026 年 11 月 28 日的 GitHub 构建、草稿发布和机上验收情况见[历史发布记录](evidence/GitHubRelease-0.1.1/verification.json)。
+本节描述当时的安装与验收。核对正在运行的构建和重跑验证时，使用[验证指南](../Tests/README.md)。
+
+2026 年 11 月 28 日，GitHub 托管构建在执行步骤前因账户付款或消费额度问题失败。通过校验和安装测试的是从准确标签在本机构建的包。当日记录的 Release 仍是未发布的草稿。 [历史发布记录](evidence/GitHubRelease-0.1.1/verification.json)
 
 ## 后续规划范围
 

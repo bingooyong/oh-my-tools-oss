@@ -817,226 +817,518 @@ struct SmartBreakAmbientCanvas: View {
   }
 }
 
-private struct BreakOverlayView: View {
-  @ObservedObject var state: BreakOverlayState
-  @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+enum SmartBreakRestScene: String, CaseIterable, Identifiable {
+  case screenRest, timedBreak, dim
 
-  private static let clockFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "HH:mm"
-    return formatter
-  }()
+  var id: Self { self }
 
-  private var shouldAnimate: Bool {
-    state.isVisible && state.settings.ambientAnimationEnabled && !accessibilityReduceMotion
+  var title: String {
+    switch self {
+    case .screenRest: "前台屏保"
+    case .timedBreak: "定时休息"
+    case .dim: "低亮时钟"
+    }
   }
 
-  private var theme: SmartBreakOverlayTheme {
-    state.settings.overlayTheme
+  var subtitle: String {
+    switch self {
+    case .screenRest: "时钟与已静默时长"
+    case .timedBreak: "剩余时长与进度"
+    case .dim: "暗色背景与本地时间"
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .screenRest: "display"
+    case .timedBreak: "leaf"
+    case .dim: "moon"
+    }
+  }
+}
+
+enum SmartBreakRestAppearanceKey {
+  static let date = "devpilot.smartBreak.appearance.v1.date"
+  static let elapsed = "devpilot.smartBreak.appearance.v1.elapsed"
+  static let footer = "devpilot.smartBreak.appearance.v1.footer"
+  static let dim = "devpilot.smartBreak.appearance.v1.dim"
+  static let background = "devpilot.smartBreak.appearance.v1.background"
+}
+
+enum SmartBreakRestBackground: String {
+  case automatic, lake, ambient
+
+  static let legacyDefault: Self = .ambient
+
+  func usesAmbientTheme(_ theme: SmartBreakOverlayTheme) -> Bool {
+    switch self {
+    case .automatic: theme != .breathingHalo
+    case .lake: false
+    case .ambient: true
+    }
+  }
+}
+
+struct SmartBreakRestScreen: View {
+  let scene: SmartBreakRestScene
+  let snapshot: SmartBreakSnapshot
+  let settings: SmartBreakSettings
+  let date: Date
+  var showDate = true
+  var showElapsed = true
+  var showFooter = true
+  var ambient = false
+  var animationElapsed: TimeInterval = 0
+  var animate = false
+  var exitHint: String?
+  var escapePrompt: String?
+  var decorates = true
+
+  private var timed: Bool { scene == .timedBreak }
+  private var dim: Bool { scene == .dim }
+  private var ink: Color { Self.rgb(dim ? 0x8EAFA7 : 0xEFF9F3) }
+  private var secondaryInk: Color { Self.rgb(dim ? 0x6C8B84 : 0xBDD6CF) }
+  private var mint: Color { Self.rgb(0x91DDC6) }
+  private var duration: TimeInterval {
+    snapshot.elapsedBreakSeconds + snapshot.remainingBreakSeconds
+  }
+
+  private static func rgb(_ hex: UInt32) -> Color {
+    Color(
+      red: Double((hex >> 16) & 255) / 255,
+      green: Double((hex >> 8) & 255) / 255,
+      blue: Double(hex & 255) / 255)
+  }
+
+  static func remainingFraction(remaining: TimeInterval, elapsed: TimeInterval) -> CGFloat {
+    let total = remaining + elapsed
+    guard remaining.isFinite, elapsed.isFinite, total.isFinite, total > 0 else { return 0 }
+    return CGFloat(min(1, max(0, remaining / total)))
   }
 
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !shouldAnimate)) { timeline in
-      let animationElapsed =
-        shouldAnimate
-        ? max(0, timeline.date.timeIntervalSince(state.sessionAnchorDate))
-        : theme.previewTime
-      GeometryReader { geometry in
-        ZStack {
-          SmartBreakAmbientCanvas(
-            theme: theme,
-            isManualScreensaver: isManualScreensaver,
-            elapsed: animationElapsed,
-            progress: Double(scheduledProgress),
-            reducedMotion: !shouldAnimate
-          )
-          .ignoresSafeArea()
-
-          // Soft central contrast scrim ensures >= 7:1 text legibility over any ambient theme.
-          RadialGradient(
-            colors: [.black.opacity(0.28), .clear],
-            center: .center,
-            startRadius: 0,
-            endRadius: min(360, max(geometry.size.width, geometry.size.height) * 0.42)
-          )
-          .ignoresSafeArea()
-          .allowsHitTesting(false)
-
-          VStack(spacing: 0) {
-            header
-              .padding(.top, max(32, geometry.size.height * 0.08))
-            Spacer(minLength: 28)
-            if isManualScreensaver {
-              manualScreensaverBody(width: geometry.size.width)
-            } else {
-              scheduledBreakBody(width: geometry.size.width, animationElapsed: animationElapsed)
-            }
-            Spacer(minLength: 28)
-            footer
-              .padding(.horizontal, 24)
-              .padding(.bottom, max(28, geometry.size.height * 0.06))
-          }
-          .offset(
-            x: antiBurnInOffset(at: animationElapsed).width,
-            y: antiBurnInOffset(at: animationElapsed).height
-          )
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .foregroundStyle(.white)
+    GeometryReader { geometry in
+      let size = geometry.size
+      let scale = min(size.width / 550, size.height / 810)
+      let centerY = size.height * (timed ? 367 : dim ? 390 : 341) / 810
+      let offset = burnInOffset(scale: scale)
+      let x = size.width / 2 + offset.width
+      ZStack {
+        background(in: size)
+          .accessibilityHidden(true)
+        if !dim {
+          Label(scene.title, systemImage: scene.symbol)
+            .font(.system(size: 14 * scale))
+            .tracking(3 * scale)
+            .foregroundStyle(secondaryInk)
+            .position(x: x, y: size.height * 61 / 810)
         }
+
+        if timed {
+          timedContent(at: CGPoint(x: x, y: centerY + offset.height), in: size, scale: scale)
+        } else {
+          clockContent(at: CGPoint(x: x, y: centerY + offset.height), scale: scale)
+        }
+
+        footer(scale: scale)
+          .frame(maxWidth: size.width - 16)
+          .position(x: size.width / 2, y: size.height * (timed ? 738 : 745) / 810)
       }
+      .clipped()
     }
-    .preferredColorScheme(.dark)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.smartBreak.overlay")
   }
 
-  private var isManualScreensaver: Bool {
-    state.snapshot.sessionKind == .manualScreensaver
-  }
-
-  private func antiBurnInOffset(at elapsed: TimeInterval) -> CGSize {
-    if shouldAnimate {
-      return CGSize(
-        width: CGFloat(sin(elapsed / 180.0) * 8.0),
-        height: CGFloat(cos(elapsed / 240.0) * 5.0)
-      )
-    }
-    let step = CGFloat((Int(state.snapshot.elapsedBreakSeconds) / 60) % 3 - 1) * 6
-    return CGSize(width: step, height: step / 2)
-  }
-
-  private var header: some View {
-    HStack(spacing: 8) {
-      Image(systemName: isManualScreensaver ? "sparkles.tv" : "leaf")
-        .font(.system(size: 14))
-      Text(isManualScreensaver ? "SCREEN REST · 前台屏保" : "SMART BREAK · 定时休息")
-        .font(.system(size: 12, weight: .medium))
-        .tracking(3)
-    }
-    .foregroundStyle(.white.opacity(0.56))
-  }
-
-  private func manualScreensaverBody(width: CGFloat) -> some View {
-    let _ = Int(state.snapshot.elapsedBreakSeconds)
-    let wallClock = Self.clockFormatter.string(from: Date())
-    return VStack(spacing: 22) {
-      Text(wallClock)
-        .font(.system(size: min(124, width / 6.2), weight: .ultraLight, design: .rounded))
-        .monospacedDigit()
-        .tracking(2)
-        .accessibilityLabel("当前时间 \(wallClock)")
-        .accessibilityIdentifier("devpilot.smartBreak.overlay.wallClock")
-      Text("已开启 \(SmartBreakTime.clock(state.snapshot.elapsedBreakSeconds))")
-        .font(.system(size: 14, weight: .medium))
-        .monospacedDigit()
-        .foregroundStyle(theme.accentColor)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 7)
-        .background(.white.opacity(0.08), in: Capsule())
-        .accessibilityIdentifier("devpilot.smartBreak.overlay.elapsed")
-      Text("屏幕已静默 · 后台任务继续运行")
-        .font(.system(size: 15, weight: .regular))
-        .foregroundStyle(.white.opacity(0.72))
-    }
-    .frame(maxWidth: 640)
-  }
-
-  private func scheduledBreakBody(width: CGFloat, animationElapsed: TimeInterval) -> some View {
-    VStack(spacing: 24) {
-      Image(systemName: "leaf.circle")
-        .font(.system(size: 44, weight: .ultraLight))
-        .foregroundStyle(theme.accentColor)
-      VStack(spacing: 12) {
-        Text("该休息一下了")
-          .font(.system(size: 30, weight: .light))
-          .tracking(2)
-        Text(suggestion)
-          .font(.system(size: 15, weight: .regular))
-          .foregroundStyle(.white.opacity(0.70))
+  @ViewBuilder
+  private func background(in size: CGSize) -> some View {
+    if dim {
+      ZStack {
+        Self.rgb(0x050A0C)
+        let scale = min(size.width / 550, size.height / 810)
+        RadialGradient(
+          colors: [Self.rgb(0x24514A).opacity(0.23), .clear],
+          center: .center, startRadius: 0, endRadius: 430 * scale
+        )
+        .frame(width: 860 * scale, height: 860 * scale)
+        .scaleEffect(x: 522.0 / 430, y: 1)
+        .position(x: size.width / 2, y: size.height * 395 / 810)
+        Circle()
+          .stroke(Self.rgb(0x75938D).opacity(0.07), lineWidth: 0.9 * scale)
+          .frame(width: 464 * scale, height: 464 * scale)
+          .position(x: size.width / 2, y: size.height * 394 / 810)
       }
-      if state.settings.showCountdown {
-        Text(SmartBreakTime.clock(state.snapshot.remainingBreakSeconds))
-          .font(.system(size: min(110, width / 7), weight: .ultraLight, design: .rounded))
-          .monospacedDigit()
-          .tracking(2)
-          .accessibilityLabel("休息剩余 \(SmartBreakTime.clock(state.snapshot.remainingBreakSeconds))")
-          .accessibilityIdentifier("devpilot.smartBreak.overlay.countdown")
+    } else if ambient {
+      SmartBreakAmbientCanvas(
+        theme: settings.overlayTheme, isManualScreensaver: !timed, elapsed: animationElapsed,
+        progress: 1 - remainingFraction, reducedMotion: !animate)
+    } else {
+      ZStack {
+        Self.rgb(0x050A0C)
+        Image("StillLake")
+          .resizable()
+          .scaledToFill()
+          .frame(width: size.width, height: size.height)
+          .clipped()
+        if timed { Self.rgb(0x000B11).opacity(0.32) }
+      }
+    }
+  }
+
+  private func clockContent(at center: CGPoint, scale: CGFloat) -> some View {
+    let calendar = Calendar(identifier: .gregorian)
+    let day = calendar.component(.day, from: date)
+    let month = calendar.component(.month, from: date)
+    let weekday = date.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "zh_CN")))
+    let localDate = "\(month) 月 \(day) 日     \(weekday)"
+    let clock = date.formatted(
+      .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(
+        Locale(identifier: "en_GB")))
+    return ZStack {
+      if showDate {
+        Text(localDate)
+          .font(.system(size: (dim ? 15 : 18) * scale))
+          .tracking(2 * scale)
+          .foregroundStyle(secondaryInk)
+          .position(x: center.x, y: center.y - (dim ? 79 : 110) * scale)
+      }
+      RestScreenDigits(value: clock, scale: (dim ? 0.78 : 1.03) * scale, ink: ink)
+        .accessibilityLabel("当前时间 \(clock)")
+        .accessibilityIdentifier("devpilot.smartBreak.overlay.wallClock")
+        .position(center)
+      if dim {
+        Text("前台屏保")
+          .font(.system(size: 13 * scale)).tracking(3 * scale)
+          .foregroundStyle(secondaryInk)
+          .position(x: center.x, y: center.y + 91 * scale)
+      } else if showElapsed {
+        Label("已静默  \(SmartBreakTime.clock(snapshot.elapsedBreakSeconds))", systemImage: "moon")
+          .font(.system(size: 16 * scale)).monospacedDigit()
+          .tracking(scale)
+          .foregroundStyle(secondaryInk)
+          .accessibilityIdentifier("devpilot.smartBreak.overlay.elapsed")
+          .position(x: center.x, y: center.y + 110 * scale)
+      }
+    }
+  }
+
+  private func timedContent(at center: CGPoint, in size: CGSize, scale: CGFloat) -> some View {
+    let radius = min(size.width, size.height) * 181 / 810
+    let time = SmartBreakTime.clock(snapshot.remainingBreakSeconds)
+    let angle = Double(remainingFraction) * .pi * 2 - .pi / 2
+    let displayedMinutes =
+      duration.isFinite && duration > 0
+      ? Int(min(1440, (duration / 60).rounded())) : settings.breakDurationMinutes
+    return ZStack {
+      if !ambient {
+        RadialGradient(
+          colors: [Self.rgb(0x427E78).opacity(0.15), .clear],
+          center: .center, startRadius: 0, endRadius: 300 * scale
+        )
+        .frame(width: 600 * scale, height: 600 * scale)
+        .position(center)
+        .accessibilityHidden(true)
+      }
+      Circle()
+        .stroke(secondaryInk.opacity(0.25), lineWidth: 2 * scale)
+        .frame(width: radius * 2, height: radius * 2)
+        .position(center)
+        .accessibilityHidden(true)
+      if remainingFraction > 0 {
+        Circle()
+          .trim(from: 0, to: remainingFraction)
+          .stroke(mint.opacity(0.86), style: StrokeStyle(lineWidth: 3 * scale, lineCap: .round))
+          .rotationEffect(.degrees(-90))
+          .frame(width: radius * 2, height: radius * 2)
+          .position(center)
+          .accessibilityHidden(true)
+        ZStack {
+          RadialGradient(
+            colors: [mint.opacity(0.65), .clear], center: .center, startRadius: 0,
+            endRadius: 19 * scale)
+          Circle().fill(ink).frame(width: 11 * scale, height: 11 * scale)
+        }
+        .frame(width: 38 * scale, height: 38 * scale)
+        .position(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
+        .accessibilityHidden(true)
+      }
+      if settings.showCountdown {
+        Text("剩余休息时间")
+          .font(.system(size: 16 * scale)).tracking(2 * scale)
+          .foregroundStyle(secondaryInk)
+          .position(x: center.x, y: center.y - 79 * scale)
+        RestScreenDigits(
+          value: time, scale: 0.683 * scale, ink: ink, maxWidth: radius * 2 - 12 * scale
+        )
+        .accessibilityLabel("休息剩余 \(time)")
+        .accessibilityIdentifier("devpilot.smartBreak.overlay.countdown")
+        .position(center)
+        Text("共 \(displayedMinutes) 分钟")
+          .font(.system(size: 15 * scale)).tracking(scale)
+          .foregroundStyle(secondaryInk)
+          .position(x: center.x, y: center.y + 80 * scale)
       } else {
         Text("给自己一段安静的时间")
-          .font(.system(size: 24, weight: .light))
-          .foregroundStyle(.white.opacity(0.82))
-          .padding(.vertical, 24)
+          .font(.system(size: 24 * scale, weight: .light))
+          .foregroundStyle(ink)
+          .position(center)
       }
-      if theme == .breathingHalo && shouldAnimate {
+      if ambient && settings.overlayTheme == .breathingHalo && animate {
         let cue = SmartBreakOverlayTheme.breathingCue(at: animationElapsed)
         Text("\(cue.label) · \(cue.remaining)s")
-          .font(.system(size: 13, weight: .medium, design: .rounded))
-          .monospacedDigit()
-          .tracking(1.5)
-          .foregroundStyle(theme.accentColor)
-          .padding(.horizontal, 16)
-          .padding(.vertical, 6)
-          .background(.white.opacity(0.08), in: Capsule())
+          .font(.system(size: 13 * scale, weight: .medium)).monospacedDigit()
+          .foregroundStyle(mint)
           .accessibilityIdentifier("devpilot.smartBreak.overlay.breathCue")
-      }
-      VStack(spacing: 12) {
-        GeometryReader { bar in
-          ZStack(alignment: .leading) {
-            Capsule().fill(.white.opacity(0.14))
-            Capsule()
-              .fill(theme.accentColor.opacity(0.78))
-              .frame(width: bar.size.width * scheduledProgress)
-          }
-        }
-        .frame(width: 240, height: 3)
-        Text("放松眼睛  ·  调整坐姿  ·  适当活动")
-          .font(.system(size: 12))
-          .tracking(1)
-          .foregroundStyle(.white.opacity(0.50))
+          .position(x: center.x, y: center.y + radius * 0.73)
       }
     }
-    .frame(maxWidth: 620)
   }
 
-  private var footer: some View {
-    VStack(spacing: 10) {
-      if let prompt = state.escapePrompt {
-        Text(prompt)
-          .font(.system(size: 12, weight: .medium))
-          .foregroundStyle(.white.opacity(0.86))
-          .padding(.horizontal, 14)
-          .padding(.vertical, 6)
-          .background(.white.opacity(0.10), in: Capsule())
+  private var remainingFraction: CGFloat {
+    Self.remainingFraction(
+      remaining: snapshot.remainingBreakSeconds, elapsed: snapshot.elapsedBreakSeconds)
+  }
+
+  private func footer(scale: CGFloat) -> some View {
+    VStack(spacing: 8 * scale) {
+      if let escapePrompt {
+        Text(escapePrompt)
+          .font(.system(size: 12 * scale, weight: .medium))
+          .foregroundStyle(ink)
+          .padding(.horizontal, 14 * scale)
+          .padding(.vertical, 6 * scale)
+          .background(.black.opacity(0.45), in: Capsule())
           .accessibilityIdentifier("devpilot.smartBreak.overlay.escapePrompt")
+      } else if showFooter && !dim {
+        Text(timed ? "放松肩膀，看看远处" : "后台任务继续运行")
+          .font(.system(size: (timed ? 16 : 14) * scale))
+          .tracking(3 * scale)
+          .foregroundStyle(secondaryInk)
+          .accessibilityIdentifier(
+            timed
+              ? "devpilot.smartBreak.overlay.footer" : "devpilot.smartBreak.overlay.backgroundTasks"
+          )
       }
-      if isManualScreensaver {
-        Text(
-          state.settings.shortcutEnabled
-            ? "手动唤起仅限手动退出 · 按 \(state.settings.shortcut.displayTitle) 恢复桌面"
-            : "请在菜单栏退出前台屏保，或连按两次 Esc 退出"
-        )
-        .font(.system(size: 12))
-        .foregroundStyle(.white.opacity(0.46))
-        .accessibilityIdentifier("devpilot.smartBreak.overlay.footer")
-      } else if state.escapePrompt == nil {
-        Text("让眼睛离开屏幕 · 静待休息完成")
-          .font(.system(size: 12))
-          .foregroundStyle(.white.opacity(0.46))
+      if let exitHint {
+        Text(exitHint)
+          .font(.system(size: 12 * scale))
+          .foregroundStyle(secondaryInk.opacity(0.82))
+          .multilineTextAlignment(.center)
           .accessibilityIdentifier("devpilot.smartBreak.overlay.footer")
       }
     }
   }
 
-  private var scheduledProgress: CGFloat {
-    let total = max(1, state.snapshot.elapsedBreakSeconds + state.snapshot.remainingBreakSeconds)
-    return CGFloat(min(1, max(0, state.snapshot.elapsedBreakSeconds / total)))
+  private func burnInOffset(scale: CGFloat) -> CGSize {
+    guard decorates else { return .zero }
+    if animate {
+      return CGSize(
+        width: sin(animationElapsed / 180) * 8 * scale,
+        height: cos(animationElapsed / 240) * 5 * scale)
+    }
+    let elapsed = snapshot.elapsedBreakSeconds
+    guard elapsed.isFinite, elapsed >= 0 else { return .zero }
+    let step =
+      (CGFloat((elapsed / 60).truncatingRemainder(dividingBy: 3).rounded(.down)) - 1) * 6 * scale
+    return CGSize(width: step, height: step / 2)
+  }
+}
+
+private struct RestScreenDigits: View {
+  let value: String
+  let scale: CGFloat
+  let ink: Color
+  var maxWidth: CGFloat? = nil
+
+  private static let digitAdvance: CGFloat = 88
+  private static let separatorAdvance: CGFloat = 38
+  private static let glyphHeight: CGFloat = 102
+
+  var body: some View {
+    let width = value.reduce(CGFloat.zero) { width, character in
+      width + (character == ":" ? Self.separatorAdvance : Self.digitAdvance)
+    }
+    let drawingScale = min(scale, (maxWidth ?? width * scale) / max(1, width))
+    Canvas { context, _ in
+      var context = context
+      context.scaleBy(x: drawingScale, y: drawingScale)
+      for character in value {
+        if character == ":" {
+          for centerY: CGFloat in [33, 70] {
+            context.fill(
+              Path(ellipseIn: CGRect(x: 14.1, y: centerY - 4.9, width: 9.8, height: 9.8)),
+              with: .color(ink))
+          }
+          context.translateBy(x: Self.separatorAdvance, y: 0)
+        } else if let digit = character.wholeNumberValue, Self.outlines.indices.contains(digit) {
+          let outline = Self.outlines[digit].offsetBy(dx: 8, dy: 0)
+          context.stroke(
+            outline, with: .color(ink),
+            style: StrokeStyle(lineWidth: 6.3, lineCap: .round, lineJoin: .round))
+          context.translateBy(x: Self.digitAdvance, y: 0)
+        }
+      }
+    }
+    .frame(width: width * drawingScale, height: Self.glyphHeight * drawingScale)
+    .accessibilityElement(children: .ignore)
   }
 
-  private var suggestion: String {
-    if state.settings.breakDurationMinutes >= 5 { return "起身走一走，让身体也换个节奏。" }
-    if state.settings.breakDurationMinutes >= 3 { return "看看远处，放松肩颈，调整一下坐姿。" }
-    return "让眼睛离开屏幕，看看远处。"
+  // The ten digit outlines share the coordinate system of the supplied R01–R03 vectors.
+  private static let outlines: [Path] = [
+    outline {
+      $0.move(36, 3)
+      $0.curve(4, 51, 14, 3, 4, 20)
+      $0.curve(36, 99, 4, 82, 14, 99)
+      $0.curve(68, 51, 58, 99, 68, 82)
+      $0.curve(36, 3, 68, 20, 58, 3)
+      $0.path.closeSubpath()
+    },
+    outline {
+      $0.move(13, 20)
+      $0.line(38, 4)
+      $0.line(38, 98)
+    },
+    outline {
+      $0.move(6, 29)
+      $0.curve(36, 3, 8, 11, 20, 3)
+      $0.curve(65, 29, 53, 3, 65, 13)
+      $0.curve(47, 59, 65, 41, 58, 49)
+      $0.line(6, 97)
+      $0.line(68, 97)
+    },
+    outline {
+      $0.move(7, 26)
+      $0.curve(36, 3, 10, 11, 21, 3)
+      $0.curve(64, 26, 53, 3, 64, 12)
+      $0.curve(39, 49, 64, 40, 55, 48)
+      $0.line(29, 49)
+      $0.move(39, 49)
+      $0.curve(67, 74, 57, 49, 67, 59)
+      $0.curve(36, 99, 67, 89, 54, 99)
+      $0.curve(5, 76, 20, 99, 8, 91)
+    },
+    outline {
+      $0.move(54, 98)
+      $0.line(54, 4)
+      $0.line(50, 4)
+      $0.line(3, 68)
+      $0.line(3, 70)
+      $0.line(71, 70)
+    },
+    outline {
+      $0.move(64, 5)
+      $0.line(13, 5)
+      $0.line(9, 49)
+      $0.curve(36, 38, 14, 42, 24, 38)
+      $0.curve(67, 68, 54, 38, 67, 50)
+      $0.curve(35, 99, 67, 86, 53, 99)
+      $0.curve(5, 77, 19, 99, 8, 90)
+    },
+    outline {
+      $0.move(64, 24)
+      $0.curve(36, 3, 59, 8, 48, 3)
+      $0.curve(5, 54, 13, 3, 5, 24)
+      $0.path.addQuadCurve(to: CGPoint(x: 37, y: 99), control: CGPoint(x: 5, y: 99))
+      $0.curve(67, 68, 54, 99, 67, 87)
+      $0.curve(38, 38, 67, 50, 55, 38)
+      $0.curve(6, 68, 20, 38, 7, 50)
+    },
+    outline {
+      $0.move(4, 5)
+      $0.line(68, 5)
+      $0.line(24, 98)
+    },
+    outline {
+      $0.move(36, 49)
+      $0.curve(5, 74, 18, 49, 5, 58)
+      $0.curve(36, 99, 5, 90, 18, 99)
+      $0.curve(67, 74, 54, 99, 67, 90)
+      $0.curve(36, 49, 67, 58, 54, 49)
+      $0.curve(9, 26, 18, 49, 9, 40)
+      $0.curve(36, 3, 9, 12, 20, 3)
+      $0.curve(63, 26, 52, 3, 63, 12)
+      $0.curve(36, 49, 63, 40, 54, 49)
+      $0.path.closeSubpath()
+    },
+    outline {
+      $0.move(8, 78)
+      $0.curve(36, 99, 12, 92, 23, 99)
+      $0.curve(67, 48, 58, 99, 67, 80)
+      $0.path.addQuadCurve(to: CGPoint(x: 35, y: 3), control: CGPoint(x: 67, y: 3))
+      $0.curve(5, 34, 17, 3, 5, 16)
+      $0.curve(34, 64, 5, 52, 17, 64)
+      $0.curve(66, 36, 52, 64, 65, 53)
+    },
+  ]
+
+  private static func outline(_ draw: (inout Outline) -> Void) -> Path {
+    var outline = Outline()
+    draw(&outline)
+    return outline.path
+  }
+
+  private struct Outline {
+    var path = Path()
+
+    mutating func move(_ x: CGFloat, _ y: CGFloat) {
+      path.move(to: CGPoint(x: x, y: y))
+    }
+
+    mutating func line(_ x: CGFloat, _ y: CGFloat) {
+      path.addLine(to: CGPoint(x: x, y: y))
+    }
+
+    mutating func curve(
+      _ x: CGFloat, _ y: CGFloat,
+      _ firstX: CGFloat, _ firstY: CGFloat, _ secondX: CGFloat, _ secondY: CGFloat
+    ) {
+      path.addCurve(
+        to: CGPoint(x: x, y: y), control1: CGPoint(x: firstX, y: firstY),
+        control2: CGPoint(x: secondX, y: secondY))
+    }
+  }
+}
+
+private struct BreakOverlayView: View {
+  @ObservedObject var state: BreakOverlayState
+  @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+  @AppStorage(SmartBreakRestAppearanceKey.date) private var showDate = true
+  @AppStorage(SmartBreakRestAppearanceKey.elapsed) private var showElapsed = true
+  @AppStorage(SmartBreakRestAppearanceKey.footer) private var showFooter = true
+  @AppStorage(SmartBreakRestAppearanceKey.dim) private var dim = false
+  @AppStorage(SmartBreakRestAppearanceKey.background) private var background =
+    SmartBreakRestBackground.legacyDefault
+
+  private var isManual: Bool { state.snapshot.sessionKind == .manualScreensaver }
+
+  private var scene: SmartBreakRestScene {
+    isManual ? (dim ? .dim : .screenRest) : .timedBreak
+  }
+
+  private var exitHint: String? {
+    guard isManual else { return nil }
+    if state.settings.shortcutEnabled {
+      return "按 \(state.settings.shortcut.displayTitle) 恢复桌面"
+    }
+    return "在菜单栏退出前台屏保，或连按两次 Esc"
+  }
+
+  var body: some View {
+    let ambient = scene != .dim && background.usesAmbientTheme(state.settings.overlayTheme)
+    let animate =
+      ambient && state.isVisible && state.settings.ambientAnimationEnabled
+      && !accessibilityReduceMotion
+    TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !animate)) { timeline in
+      SmartBreakRestScreen(
+        scene: scene, snapshot: state.snapshot, settings: state.settings, date: Date(),
+        showDate: showDate, showElapsed: showElapsed, showFooter: showFooter,
+        ambient: ambient,
+        animationElapsed: max(0, timeline.date.timeIntervalSince(state.sessionAnchorDate)),
+        animate: animate, exitHint: exitHint, escapePrompt: state.escapePrompt
+      )
+      .ignoresSafeArea()
+    }
+    .preferredColorScheme(.dark)
   }
 }
 

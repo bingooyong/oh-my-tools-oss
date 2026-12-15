@@ -13,22 +13,28 @@ private actor HarnessCatalogRuntime: ServiceCatalogControlling {
   private var serviceStates: [String: Bool] = [:]
   private var statusOverride: ServiceStatus?
   private var httpStatusOverride: Int?
+  private var conflictingPorts: [UInt16] = []
 
   init(running: Bool = true, httpStatus: Int? = nil) {
     self.running = running
     self.httpStatus = httpStatus
   }
   func updateConfiguration(_ snapshot: ConfigSnapshot?) async {}
-  func setStatus(_ status: ServiceStatus?, httpStatus: Int? = nil) {
+  func setStatus(
+    _ status: ServiceStatus?, httpStatus: Int? = nil, conflictingPorts: [UInt16] = []
+  ) {
     statusOverride = status
     httpStatusOverride = httpStatus
+    self.conflictingPorts = conflictingPorts
   }
   func observe(service: ServiceDefinition, snapshot: ConfigSnapshot) async
     -> CatalogServiceObservation
   {
     probeCalls += 1
     if let statusOverride {
-      return .init(status: statusOverride, http: httpStatusOverride.map { .init(statusCode: $0) })
+      return .init(
+        status: statusOverride, conflictingPorts: conflictingPorts,
+        http: httpStatusOverride.map { .init(statusCode: $0) })
     }
     if service.id == "dsh.web", let httpStatus {
       return .init(
@@ -61,6 +67,62 @@ private actor HarnessCatalogRuntime: ServiceCatalogControlling {
     return .init(succeeded: true, message: "Synthetic stop")
   }
   func cancelStop(_ proposal: CatalogStopProposal) async { cancelCalls += 1 }
+}
+
+private struct HarnessPortListeners: ListenerScanning, KnownServiceResolving,
+  ProcessDetailsProviding, PortAuditRecording
+{
+  static let conflictPort: UInt16 = 30_080
+  private let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+  func scan(scope: PortScanScope) async -> ListenerScanResult {
+    let rows: [(UInt16, Int32, String)] = [
+      (Self.conflictPort, 42_080, "ConflictListener"),
+      (30_081, 42_081, "PriorListener"),
+      (30_080 + 1_000, 42_082, "Process-30080"),
+    ]
+    let sockets = rows.compactMap { port, pid, name -> PortSocketObservation? in
+      switch scope {
+      case .allVisible: break
+      case .port(let expected) where expected == port: break
+      case .process(let expected) where expected == pid: break
+      default: return nil
+      }
+      return PortSocketObservation(
+        pid: pid, uid: getuid(), processName: name, fileDescriptor: "21",
+        address: "127.0.0.1", port: port, family: .ipv4, identity: processIdentity(pid))
+    }
+    return ListenerScanResult(
+      scope: scope, observedAt: Date(), elapsed: .zero, sockets: sockets, status: .ready)
+  }
+
+  func resolve(snapshot: PortScanSnapshot, configuration: DshLaunchConfiguration?) async
+    -> ServiceAssociationResult
+  {
+    .init(
+      snapshotID: snapshot.snapshotID, generation: snapshot.generation,
+      configurationSignature: "synthetic-settings-route", associations: [:], isComplete: true)
+  }
+
+  func identity(for pid: Int32) async throws -> ProcessIdentity { processIdentity(pid) }
+
+  func details(identity: ProcessIdentity, includeArguments: Bool) async -> ProcessDetailsResult {
+    .init(identity: identity, observedAt: Date())
+  }
+
+  func validatedDirectory(identity: ProcessIdentity) async throws -> URL {
+    throw ProcessDetailsIssue.invalidDirectory
+  }
+
+  func append(_ event: PortAuditEvent) async throws {
+    throw HarnessFailure.assertion("Navigation must not produce a port audit event")
+  }
+
+  private func processIdentity(_ pid: Int32) -> ProcessIdentity {
+    .init(
+      pid: pid, uid: getuid(), startedAt: start,
+      executableURL: URL(fileURLWithPath: "/synthetic/settings-route/listener"))
+  }
 }
 
 @MainActor private final class HarnessLogin: LoginItemControlling {
@@ -167,11 +229,13 @@ private enum HarnessFailure: Error { case assertion(String) }
     try await waitUntil("settings opens visible and key") {
       presenter.window?.isVisible == true && presenter.window?.isKeyWindow == true
     }
-    guard let original = presenter.window, original.contentLayoutRect.width == 800,
+    guard let original = presenter.window, original.contentLayoutRect.width <= 1280,
+      original.contentLayoutRect.width >= original.contentMinSize.width,
+      original.styleMask.contains(.resizable),
       NSApplication.shared.isActive, original.identifier?.rawValue == "devpilot.settingsWindow",
       original.contentView is NSHostingView<SettingsView>
     else {
-      throw HarnessFailure.assertion("Settings window is not visible, key, active and 800pt wide")
+      throw HarnessFailure.assertion("Settings window is not visible, key, active and resizable")
     }
     try catalog.setPreference(ServiceCatalogPreferences(visible: false), for: "colima.default")
     original.close()
@@ -196,6 +260,9 @@ private enum HarnessFailure: Error { case assertion(String) }
     original.close()
     try await verifyLifecycleNavigation(
       repository: repository, preferences: preferences, ports: portsPreferences,
+      uiPreferences: uiPreferences, login: login)
+    try await verifyConflictPortRoundTrip(
+      temporary: temporary, preferences: preferences, ports: portsPreferences,
       uiPreferences: uiPreferences, login: login)
     try await verifyStopConfirmation(catalog: catalog, runtime: runtime, openSettings: openSettings)
     try await verifyBrowserShortcuts(temporary: temporary, output: output)
@@ -229,14 +296,14 @@ private enum HarnessFailure: Error { case assertion(String) }
       }
       try render(
         ServiceMenuView(model: model, onOpenSettings: openSettings),
-        size: NSSize(width: 370, height: 700),
+        size: NSSize(width: 480, height: 640),
         scheme: color, destination: output.appendingPathComponent(name + ".png"))
     }
     try catalog.setPreference(ServiceCatalogPreferences(visible: false), for: "colima.default")
     try catalog.setPreference(ServiceCatalogPreferences(visible: false), for: "dsh.web")
     try render(
       ServiceMenuView(model: catalog, onOpenSettings: openSettings),
-      size: NSSize(width: 370, height: 700),
+      size: NSSize(width: 480, height: 640),
       scheme: .light, destination: output.appendingPathComponent("menu-all-hidden.png"))
     try catalog.setPreference(ServiceCatalogPreferences(), for: "colima.default")
     try catalog.setPreference(ServiceCatalogPreferences(), for: "dsh.web")
@@ -270,6 +337,10 @@ private enum HarnessFailure: Error { case assertion(String) }
       "menuClickAutomated": false, "previewsUseSyntheticData": true,
       "httpAuthenticationDiagnosticsVerified": true,
       "serviceTargetNavigationVerified": true,
+      "serviceConflictPortRoundTripVerified": true,
+      "narrowServiceInspectorNavigationVerified": true,
+      "disabledPortsServiceReturnVerified": true,
+      "removedServicePortReturnVerified": true,
       "settingsLifecycleActionsVerified": true,
       "settingsTrustAndDraftGatesVerified": true,
       "confirmationSurfaceIsolationVerified": true,
@@ -283,6 +354,8 @@ private enum HarnessFailure: Error { case assertion(String) }
       "namedClipboardPanelCopyAndCloseVerified": true,
       "namedClipboardSelectionSurvivesNewCapture": true,
       "namedClipboardImagePanelCopyAndCloseVerified": true,
+      "namedClipboardSessionAndPersistedImagePixelsVerified": true,
+      "namedClipboardRapidImageSelectionVerified": true,
       "namedClipboardMarkedTextKeysVerified": true,
       "namedClipboardSameAppFocusReturnVerified": true,
       "previewCount": try FileManager.default.contentsOfDirectory(atPath: output.path)
@@ -613,8 +686,9 @@ private enum HarnessFailure: Error { case assertion(String) }
     else {
       throw HarnessFailure.assertion("Split-pane clipboard panel did not open with expected layout")
     }
-    panelContent.layoutSubtreeIfNeeded()
-    try await Task.sleep(for: .milliseconds(50))
+    try await waitUntil("image pixels appear in both clipboard preview and thumbnail") {
+      self.hasRenderedClipboardImage(in: panelContent)
+    }
     panelContent.layoutSubtreeIfNeeded()
     guard let panelBitmap = panelContent.bitmapImageRepForCachingDisplay(in: panelContent.bounds)
     else {
@@ -697,9 +771,123 @@ private enum HarnessFailure: Error { case assertion(String) }
     try await waitUntil("global Cmd-1 hands focus back to the original window") {
       hasForegroundFocus(returnFocusWindow)
     }
+
+    let persistedDirectory = temporary.appendingPathComponent("persisted-clipboard")
+    guard let alternatePNG = makeSyntheticPNG(width: 192, height: 120, alternate: true),
+      let sanitizedAlternate = ClipboardImageSanitizer.strippingTextChunks(alternatePNG)
+    else { throw HarnessFailure.assertion("Could not encode the alternate preview") }
+    do {
+      let writer = ClipboardHistoryRepository(directory: persistedDirectory)
+      try await writer.setMode(.disk)
+      try await writer.record(
+        image: ClipboardImage(pngData: sanitizedPNG, pixelWidth: 160, pixelHeight: 100))
+      try await writer.record(
+        image: ClipboardImage(pngData: sanitizedAlternate, pixelWidth: 192, pixelHeight: 120))
+    }
+    guard
+      ClipboardPreferences(defaults: defaults).save(
+        ClipboardSettings(storageMode: .disk, shortcut: nil))
+    else { throw HarnessFailure.assertion("Could not configure persisted image fixture") }
+    let restored = ClipboardController(
+      directory: persistedDirectory,
+      defaults: defaults, pasteboard: SystemClipboardPasteboard(pasteboard: { board }),
+      frontmost: { "com.devpilot.synthetic-editor" }, automaticMonitoring: false)
+    let restoredPresenter = ClipboardPanelController(model: restored)
+    defer {
+      restoredPresenter.close()
+      restored.shutdown()
+    }
+    restored.start()
+    try await waitUntil("fresh history controller loads persisted PNG") {
+      Set(restored.entries.compactMap { $0.image?.pixelWidth }) == [160, 192]
+        && restored.entries.count == 2 && restored.entries.allSatisfy(\.isPersisted)
+    }
+    let firstIsAlternate = restored.entries.first?.image?.pixelWidth == 192
+    for _ in 0..<2 {
+      restoredPresenter.show()
+      try await waitUntil("persisted clipboard panel opens with keyboard focus") {
+        restoredPresenter.window?.isKeyWindow == true
+      }
+      guard let persistedWindow = restoredPresenter.window,
+        let content = persistedWindow.contentView
+      else {
+        throw HarnessFailure.assertion("Persisted image panel did not open")
+      }
+      do {
+        try await waitUntil("persisted previews render when opening the clipboard panel") {
+          self.hasRenderedClipboardImage(
+            in: content, alternate: firstIsAlternate, expectBothThumbnails: true)
+        }
+        try key("\u{F701}", code: UInt16(kVK_DownArrow), to: persistedWindow)
+        try await waitUntil("down arrow changes the rendered preview") {
+          self.hasRenderedClipboardImage(
+            in: content, alternate: !firstIsAlternate, expectBothThumbnails: true)
+        }
+        try key("\u{F700}", code: UInt16(kVK_UpArrow), to: persistedWindow)
+        try key("\u{F701}", code: UInt16(kVK_DownArrow), to: persistedWindow)
+        try key("\u{F700}", code: UInt16(kVK_UpArrow), to: persistedWindow)
+        try await waitUntil("preview shows the final selection after rapid arrow keys") {
+          self.hasRenderedClipboardImage(
+            in: content, alternate: firstIsAlternate, expectBothThumbnails: true)
+        }
+      } catch {
+        if let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+          content.cacheDisplay(in: content.bounds, to: bitmap)
+          try bitmap.representation(using: .png, properties: [:])?.write(
+            to: output.appendingPathComponent("clipboard-rapid-selection-failure.png"))
+        }
+        throw error
+      }
+      restoredPresenter.close()
+    }
   }
 
-  private func makeSyntheticPNG(width: Int, height: Int) -> Data? {
+  private func hasRenderedClipboardImage(
+    in content: NSView, alternate: Bool = false, expectBothThumbnails: Bool = false
+  ) -> Bool {
+    content.layoutSubtreeIfNeeded()
+    guard let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
+      return false
+    }
+    content.cacheDisplay(in: content.bounds, to: bitmap)
+    // Sample both halves of the thumbnail column and the right preview. Channel ratios
+    // tolerate display profile conversion while identifying the fixture's distinct quadrant.
+    func containsFixturePixels(
+      alternate: Bool, within columns: Range<Int>, minimum: Int
+    ) -> Bool {
+      var count = 0
+      let rows = Int(Double(bitmap.pixelsHigh) * 0.16)..<Int(Double(bitmap.pixelsHigh) * 0.84)
+      for y in stride(from: rows.lowerBound, to: rows.upperBound, by: 3) {
+        for x in stride(from: columns.lowerBound, to: columns.upperBound, by: 3) {
+          guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+            color.alphaComponent > 0.95
+          else { continue }
+          let red = color.redComponent
+          let green = color.greenComponent
+          let blue = color.blueComponent
+          let matches =
+            alternate
+            ? blue > 0.7 && blue > green * 2.35 && blue > red * 2.35
+            : red > 0.72 && red > green * 1.5 && red > blue * 1.6
+          guard matches else { continue }
+          count += 1
+          if count >= minimum { return true }
+        }
+      }
+      return false
+    }
+
+    let scale = Double(bitmap.pixelsWide) / content.bounds.width
+    let thumbnailColumns = Int(46 * scale)..<Int(74 * scale)
+    let previewColumns =
+      Int(Double(bitmap.pixelsWide) * 0.65)..<Int(Double(bitmap.pixelsWide) * 0.95)
+    return containsFixturePixels(alternate: alternate, within: thumbnailColumns, minimum: 4)
+      && (!expectBothThumbnails
+        || containsFixturePixels(alternate: !alternate, within: thumbnailColumns, minimum: 4))
+      && containsFixturePixels(alternate: alternate, within: previewColumns, minimum: 120)
+  }
+
+  private func makeSyntheticPNG(width: Int, height: Int, alternate: Bool = false) -> Data? {
     guard
       let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
@@ -715,9 +903,10 @@ private enum HarnessFailure: Error { case assertion(String) }
         let red: UInt8 = isTopHalf ? (isLeftHalf ? 38 : 232) : (isLeftHalf ? 42 : 244)
         let green: UInt8 = isTopHalf ? (isLeftHalf ? 114 : 92) : (isLeftHalf ? 168 : 196)
         let blue: UInt8 = isTopHalf ? (isLeftHalf ? 228 : 74) : (isLeftHalf ? 118 : 66)
-        bytes[offset] = red
-        bytes[offset + 1] = green
-        bytes[offset + 2] = blue
+        let alternateQuadrant = alternate && isTopHalf && !isLeftHalf
+        bytes[offset] = alternateQuadrant ? 30 : red
+        bytes[offset + 1] = alternateQuadrant ? 43 : green
+        bytes[offset + 2] = alternateQuadrant ? 235 : blue
         bytes[offset + 3] = 255
       }
     }
@@ -781,16 +970,18 @@ private enum HarnessFailure: Error { case assertion(String) }
       .disabled(true))
     window.makeKeyAndOrderFront(nil)
     defer { window.close() }
+    let disabledChromeButton = "devpilot.browser.disabledFixture"
+    let chromeButton = "devpilot.service.browser.web.openChrome"
     try await waitUntil("ancestor-disabled browser button stays disabled") {
-      self.alertButton("Chrome ↗", window: window)?.isEnabled == false
+      self.nativeButton(disabledChromeButton, window: window)?.isEnabled == false
     }
-    alertButton("Chrome ↗", window: window)?.performClick(nil)
+    nativeButton(disabledChromeButton, window: window)?.performClick(nil)
     guard disabledClicks == 0 else {
       throw HarnessFailure.assertion("Disabled browser button dispatched its action")
     }
     window.contentView = NSHostingView(
       rootView: ServiceMenuView(model: catalog, onOpenSettings: {}, browser: browser))
-    try await press("Chrome ↗", in: window)
+    try await press(chromeButton, in: window)
     try await waitUntil("Chrome button passes the exact configured origin") {
       opener.urls == [URL(string: "http://127.0.0.1:8091/")!]
         && browser.openingServiceIDs.isEmpty
@@ -799,13 +990,13 @@ private enum HarnessFailure: Error { case assertion(String) }
       throw HarnessFailure.assertion("Browser action mutated service trust or failed")
     }
     opener.mode = .missing
-    try await press("Chrome ↗", in: window)
+    try await press(chromeButton, in: window)
     try await waitUntil("missing Chrome has a fixed message") {
       browser.messages["browser.web"] == "未找到 Google Chrome，请先安装后重试。"
         && browser.openingServiceIDs.isEmpty
     }
     opener.mode = .failure
-    try await press("Chrome ↗", in: window)
+    try await press(chromeButton, in: window)
     try await waitUntil("Chrome open failure has a fixed message") {
       browser.messages["browser.web"] == "无法在 Chrome 中打开此地址，请重试。"
         && browser.openingServiceIDs.isEmpty
@@ -821,7 +1012,7 @@ private enum HarnessFailure: Error { case assertion(String) }
           && catalog.observations["browser.web"]?.http?.statusCode == httpStatus
       }
       let countBeforeOpen = opener.urls.count
-      try await press("Chrome ↗", in: window)
+      try await press(chromeButton, in: window)
       try await waitUntil("manual browser navigation works without successful health") {
         opener.urls.count == countBeforeOpen + 1
           && opener.urls.last?.absoluteString == "http://127.0.0.1:8091/"
@@ -841,7 +1032,7 @@ private enum HarnessFailure: Error { case assertion(String) }
     catalog.refresh(serviceID: "browser.web")
     try await waitUntil("conflict disables browser button") {
       catalog.observations["browser.web"]?.status == .portConflict
-        && self.alertButton("Chrome ↗", window: window)?.isEnabled == false
+        && self.nativeButton(chromeButton, window: window)?.isEnabled == false
     }
     guard
       browser.open(serviceID: "browser.web", url: url, revision: oldRevision, catalog: catalog)
@@ -856,7 +1047,7 @@ private enum HarnessFailure: Error { case assertion(String) }
     await catalog.reload()
     try await waitUntil("read-only last-good card disables browser button") {
       catalog.isReadOnly && catalog.activeSnapshot == nil
-        && self.alertButton("Chrome ↗", window: window)?.isEnabled == false
+        && self.nativeButton(chromeButton, window: window)?.isEnabled == false
     }
     guard
       browser.open(
@@ -1025,10 +1216,10 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     await editor.prepareStop(owner: presenter.navigation.stopOwner)?.value
     try await waitUntil("settings owns visible stop confirmation") {
-      model.pendingStop != nil && self.alertButton("停止服务", window: settingsWindow) != nil
+      model.pendingStop != nil && self.nativeButton("停止服务", window: settingsWindow) != nil
     }
     guard model.stopConfirmationOwner == presenter.navigation.stopOwner,
-      self.alertButton("停止服务", window: menuWindow) == nil
+      self.nativeButton("停止服务", window: menuWindow) == nil
     else { throw HarnessFailure.assertion("Settings Stop leaked into hidden menu") }
     try await press("取消", in: settingsWindow)
     try await waitUntil("settings cancel retains running service") {
@@ -1073,14 +1264,187 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
   }
 
-  private func press(_ title: String, in window: NSWindow) async throws {
-    try await waitUntil("native confirmation button \(title) is enabled") {
-      self.alertButton(title, window: window)?.isEnabled == true
+  private func press(_ label: String, in window: NSWindow) async throws {
+    try await waitUntil("native button \(label) is enabled") {
+      self.nativeButton(label, window: window)?.isEnabled == true
     }
-    guard let button = alertButton(title, window: window) else {
-      throw HarnessFailure.assertion("Native confirmation button disappeared: \(title)")
+    guard let button = nativeButton(label, window: window) else {
+      throw HarnessFailure.assertion("Native button disappeared: \(label)")
     }
     button.performClick(nil)
+  }
+
+  private func verifyConflictPortRoundTrip(
+    temporary: URL, preferences: MaintenancePreferencesStore,
+    ports: PortsPreferencesStore, uiPreferences: ServiceCatalogPreferencesStore,
+    login: LoginItemModel
+  ) async throws {
+    let repository = try ConfigRepository(directory: temporary.appendingPathComponent("conflict"))
+    try await repository.initializeIfMissing(syntheticConfiguration())
+    let runtime = HarnessCatalogRuntime()
+    let conflictPort = HarnessPortListeners.conflictPort
+    await runtime.setStatus(.portConflict, conflictingPorts: [conflictPort])
+    let catalog = ServiceCatalogModel(
+      repository: repository, preferences: uiPreferences, runtime: runtime)
+    await catalog.load()
+    let fixtures = HarnessPortListeners()
+    let portsModel = PortsViewModel(
+      services: LocalPortsServices(
+        inventory: PortInventoryService(scanner: fixtures), associations: fixtures,
+        details: fixtures, audit: fixtures),
+      preferences: ports, generalTerminator: nil, serviceTerminator: nil, configuration: { nil })
+    let presenter = SettingsWindowController(
+      preferences: preferences, login: login, portsPreferences: ports, catalog: catalog)
+    presenter.portsModel = portsModel
+    presenter.showPane(.ports)
+    guard let window = presenter.window, let editor = presenter.servicesEditor else {
+      throw HarnessFailure.assertion("Settings route fixture has no window or service editor")
+    }
+    defer { window.close() }
+    window.setContentSize(NSSize(width: 850, height: 720))
+    try await waitUntil("normal settings Ports pane owns inventory") {
+      portsModel.isPresenting(.management)
+    }
+    portsModel.query = "PriorListener"
+    portsModel.filter = .currentUser
+    await portsModel.refresh()?.value
+    guard portsModel.rows.map(\.port) == [30_081] else {
+      throw HarnessFailure.assertion("Normal Ports query did not isolate the synthetic prior row")
+    }
+
+    editor.select("colima.default")
+    editor.update(.text("Independent unsaved draft"), for: .name)
+    editor.select("dsh.web")
+    editor.update(.text("Selected unsaved draft"), for: .name)
+    presenter.showPane(.general)
+    try await waitUntil("General is mounted before the service deep link") {
+      self.settingsRouteTarget("devpilot.settings.manageServices", in: window) != nil
+        && !portsModel.isPresenting(.management)
+    }
+    let narrowBack = "devpilot.services.backToList"
+    let conflictAction = "devpilot.services.viewConflictPort"
+    let returnAction = "devpilot.ports.clearOccupants"
+    presenter.showService("dsh.web")
+    let originalRevision = catalog.revision
+    catalog.refresh(serviceID: "dsh.web")
+    try await waitUntil("service conflict is visible in the selected settings pane") {
+      window.isKeyWindow && self.settingsRouteTarget(narrowBack, in: window) != nil
+        && catalog.observations["dsh.web"]?.conflictingPorts == [conflictPort]
+    }
+    try await clickSettings(narrowBack, in: window)
+    try await waitUntil("narrow inspector returns to the list without losing selection") {
+      self.settingsRouteTarget(narrowBack, in: window) == nil
+        && editor.selectedID == "dsh.web"
+    }
+    presenter.showService("dsh.web")
+    try await waitUntil("same-service deep link reopens the narrow inspector") {
+      self.settingsRouteTarget(narrowBack, in: window) != nil
+    }
+    try await clickSettings(conflictAction, in: window)
+    try await waitUntil("service action opens exact Ports route with listener details") {
+      presenter.navigation.pane == .ports && presenter.navigation.isShowingServiceOccupants
+        && portsModel.isPresenting(.management) && portsModel.occupantPort == conflictPort
+        && portsModel.rows.map(\.port) == [conflictPort]
+        && portsModel.detailsResult?.identity?.pid == 42_080
+    }
+    guard portsModel.query == String(conflictPort), portsModel.filter == .all,
+      !presenter.navigation.showsPortsPreferences
+    else {
+      throw HarnessFailure.assertion("Exact route kept the prior query, filter or preferences")
+    }
+
+    try await clickSettings(returnAction, in: window)
+    try await waitUntil("Ports return restores the original Settings context") {
+      presenter.navigation.pane == .services && !presenter.navigation.isShowingServiceOccupants
+        && !portsModel.isPresenting(.management) && portsModel.occupantPort == nil
+        && portsModel.query == "PriorListener" && portsModel.filter == .currentUser
+        && portsModel.rows.map(\.port) == [30_081] && portsModel.selectedRow == nil
+        && self.settingsRouteTarget(narrowBack, in: window) != nil
+    }
+
+    let savedPorts = ports.values
+    var disabledPorts = savedPorts
+    disabledPorts.enabled = false
+    try ports.save(disabledPorts)
+    try await clickSettings(conflictAction, in: window)
+    try await waitUntil("disabled Ports retains the service return action") {
+      presenter.navigation.pane == .ports && presenter.navigation.isShowingServiceOccupants
+        && window.isKeyWindow && portsModel.isPresenting(.management)
+        && !portsModel.settings.enabled && portsModel.rows.isEmpty
+        && self.settingsRouteTarget(returnAction, in: window) != nil
+    }
+    try await clickSettings(returnAction, in: window)
+    try await waitUntil("disabled Ports returns to the narrow service inspector") {
+      presenter.navigation.pane == .services && !presenter.navigation.isShowingServiceOccupants
+        && portsModel.occupantPort == nil
+        && self.settingsRouteTarget(narrowBack, in: window) != nil
+    }
+    try ports.save(savedPorts)
+
+    guard presenter.window === window, editor.selectedID == "dsh.web", editor.hasChanges,
+      editor.selectedDraft?.name == "Selected unsaved draft", catalog.revision == originalRevision,
+      await runtime.startCalls == 0, await runtime.stopCalls == 0
+    else { throw HarnessFailure.assertion("Port round trip lost the draft or changed the catalog") }
+    editor.select("colima.default")
+    guard editor.hasChanges, editor.selectedDraft?.name == "Independent unsaved draft" else {
+      throw HarnessFailure.assertion("Port round trip discarded the other service draft")
+    }
+
+    presenter.showService("dsh.web")
+    try await clickSettings(conflictAction, in: window)
+    try await waitUntil("the conflict route has captured the source service before removal") {
+      presenter.navigation.isShowingServiceOccupants && portsModel.occupantPort == conflictPort
+        && portsModel.isPresenting(.management)
+    }
+    try await catalog.remove(serviceID: "dsh.web", expectedRevision: originalRevision)
+    editor.select("colima.default")
+    try await clickSettings(returnAction, in: window)
+    try await waitUntil("return explains the removed service and shows the service list") {
+      presenter.navigation.pane == .services && !presenter.navigation.isShowingServiceOccupants
+        && editor.showsList && editor.selectedID == nil
+        && self.settingsRouteTarget("devpilot.services.portConflictSourceRemoved", in: window)
+          != nil
+        && self.settingsRouteTarget(narrowBack, in: window) == nil
+    }
+    guard
+      editor.drafts.contains(where: { $0.id == "dsh.web" && $0.name == "Selected unsaved draft" }),
+      editor.drafts.contains(where: {
+        $0.id == "colima.default" && $0.name == "Independent unsaved draft"
+      }),
+      portsModel.query == "PriorListener", portsModel.filter == .currentUser,
+      await runtime.startCalls == 0, await runtime.stopCalls == 0
+    else {
+      throw HarnessFailure.assertion(
+        "Removed-service return lost a draft, filters or runtime isolation")
+    }
+  }
+
+  private func settingsRouteTarget(_ identifier: String, in window: NSWindow) -> NSView? {
+    func find(_ view: NSView) -> NSView? {
+      if view.identifier?.rawValue == identifier, !view.bounds.isEmpty { return view }
+      return view.subviews.lazy.compactMap(find).first
+    }
+    window.contentView?.layoutSubtreeIfNeeded()
+    return window.contentView.flatMap(find)
+  }
+
+  private func clickSettings(_ identifier: String, in window: NSWindow) async throws {
+    var target: NSView?
+    try await waitUntil("Settings route action \(identifier) is visible") {
+      target = self.settingsRouteTarget(identifier, in: window)
+      return target != nil
+    }
+    guard let target else { throw HarnessFailure.assertion("Settings route click has no target") }
+    let point = target.convert(NSPoint(x: target.bounds.midX, y: target.bounds.midY), to: nil)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      guard
+        let event = NSEvent.mouseEvent(
+          with: type, location: point, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+      else { throw HarnessFailure.assertion("Could not construct local Settings route click") }
+      window.sendEvent(event)
+    }
   }
 
   private func verifyStopConfirmation(
@@ -1102,9 +1466,9 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     await prepare.value
     try await waitUntil("Stop panel presents native button") {
-      self.alertButton("停止服务", window: window) != nil
+      self.nativeButton("停止服务", window: window) != nil
     }
-    guard let stop = alertButton("停止服务", window: window) else {
+    guard let stop = nativeButton("停止服务", window: window) else {
       throw HarnessFailure.assertion("Stop button disappeared")
     }
     stop.performClick(nil)
@@ -1112,13 +1476,13 @@ private enum HarnessFailure: Error { case assertion(String) }
       await runtime.stopCalls == initialStopCalls + 1
         && catalog.pendingStop == nil && catalog.busyServiceIDs.isEmpty
     }
-    try await waitUntil("Stop panel dismisses") { self.alertButton("停止服务", window: window) == nil }
+    try await waitUntil("Stop panel dismisses") { self.nativeButton("停止服务", window: window) == nil }
     guard let secondPreparation = catalog.prepareStop(serviceID: "dsh.web") else {
       throw HarnessFailure.assertion("Second Stop preparation failed")
     }
     await secondPreparation.value
     try await waitUntil("Cancel button receives initial keyboard focus") {
-      guard let cancel = self.alertButton("取消", window: window) else { return false }
+      guard let cancel = self.nativeButton("取消", window: window) else { return false }
       return window.firstResponder === cancel
     }
     try key("\r", code: 36, to: window)
@@ -1133,7 +1497,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       await thirdPreparation.value
     }
     try await waitUntil("Escape cancel button appears") {
-      self.alertButton("取消", window: window) != nil
+      self.nativeButton("取消", window: window) != nil
     }
     try key("\u{1b}", code: 53, to: window)
     try await waitUntil("Escape cancels pending confirmation") { catalog.pendingStop == nil }
@@ -1154,10 +1518,11 @@ private enum HarnessFailure: Error { case assertion(String) }
     if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
   }
 
-  private func alertButton(_ title: String, window: NSWindow) -> NSButton? {
+  private func nativeButton(_ label: String, window: NSWindow) -> NSButton? {
     func search(_ view: NSView) -> NSButton? {
       if let button = view as? NSButton,
-        button.title == title || button.accessibilityLabel() == title
+        button.accessibilityIdentifier() == label || button.title == label
+          || button.accessibilityLabel() == label
       {
         return button
       }

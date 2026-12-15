@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import DevPilotCore
 import SwiftUI
 
@@ -116,6 +117,24 @@ final class QuickCommandHUDState: ObservableObject {
   @Published var streamError: String?
   @Published var clipboardLocked: Bool = false
   @Published var clipboardShortcutIndex: Int?
+  @Published var historyEntries: [ClipboardEntry] = []
+  @Published var modeLabel = QuickCommandMode.clipboardSearch.title
+  @Published var isTargetMode = false
+  @Published var isInputEmpty = true
+  @Published var inputHasSelection = false
+  @Published var inputHasMarkedText = false
+  var onShowCommands: (() -> Void)?
+  var onShowClipboard: (() -> Void)?
+  var onOpenShortcuts: (() -> Void)?
+  var onSubmit: (() -> Void)?
+  let appCache = ClipboardAppMetadataCache()
+
+  var selectionCount: Int { clipboardLocked ? historyEntries.count : candidates.count }
+
+  var selectedCandidate: CommandCandidateItem? {
+    guard !clipboardLocked, candidates.indices.contains(selectedIndex) else { return nil }
+    return candidates[selectedIndex]
+  }
 
   var onSelectRow: (@MainActor (Int) -> Void)?
   var onActivateRow: (@MainActor (Int) -> Void)?
@@ -132,6 +151,8 @@ final class QuickCommandHUDState: ObservableObject {
 @MainActor
 final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, NSTextViewDelegate {
   var onSearch: @MainActor (String) -> Void = { _ in }
+  var onOpenHistoryEntry: (@MainActor (String, UUID) -> Void)?
+  var onOpenShortcutSettings: (@MainActor () -> Void)?
   var onTargetSubmit: @MainActor (QuickCommandRoute) -> Void = { _ in }
   var onLiveQueryChange: @MainActor (QuickCommandMode, String, Bool) -> Void = { _, _, _ in }
   /// Returns an optional command text to insert into the editor (for catalog rows) or `nil`.
@@ -148,9 +169,11 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   var isChoosingDirectory: @MainActor () -> Bool = { false }
   private var clipboardSearchLocked = false
   private weak var editor: NSTextView?
-  private weak var placeholderLabel: NSTextField?
-  private weak var modeButton: NSButton?
+  private weak var clipboard: ClipboardController?
+  private var historyObservation: AnyCancellable?
   private var previousFocus: PanelFocusTarget?
+  private var isPresentingPanel = false
+  private var shouldRestoreAfterDirectoryPicker = false
 
   private var route: QuickCommandRoute {
     QuickCommandRouter.route(
@@ -169,7 +192,8 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     }
   }
 
-  init(extensionsApproved: Bool = false) {
+  init(extensionsApproved: Bool = false, clipboard: ClipboardController? = nil) {
+    self.clipboard = clipboard
     featureFlags = PanelFeatureFlags(
       fileSearchEnabled: extensionsApproved, workflowEnabled: extensionsApproved)
     super.init(window: nil)
@@ -179,9 +203,20 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     hudState.onActivateRow = { [weak self] idx in
       self?.activateCandidate(at: idx)
     }
-    hudState.onStopStream = { [weak self] in
-      self?.onCancelStream?()
+    hudState.onStopStream = { [weak self] in self?.onCancelStream?() }
+    hudState.onShowCommands = { [weak self] in self?.showCommandsMode() }
+    hudState.onShowClipboard = { [weak self] in
+      guard let self, self.editor?.hasMarkedText() != true else { return }
+      self.forceClipboardSearch()
+      self.window?.makeFirstResponder(self.editor)
     }
+    hudState.onSubmit = { [weak self] in self?.submit() }
+    historyObservation = clipboard?.$entries
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in
+        guard let self, self.clipboardSearchLocked else { return }
+        self.updateHistoryResults(resetSelection: false)
+      }
   }
 
   required init?(coder: NSCoder) { nil }
@@ -236,11 +271,13 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     panel.orderOut(nil)
     window = nil
     editor = nil
-    placeholderLabel = nil
-    modeButton = nil
+    shouldRestoreAfterDirectoryPicker = false
     mode = .clipboardSearch
     clipboardSearchLocked = false
     hudState.clipboardLocked = false
+    hudState.historyEntries = []
+    hudState.inputHasSelection = false
+    hudState.inputHasMarkedText = false
     hudState.statusBanner = nil
   }
 
@@ -276,15 +313,25 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   func windowDidResignKey(_ notification: Notification) {
-    guard let panel = notification.object as? NSWindow, panel === window,
-      !isChoosingDirectory()
-    else { return }
+    guard let panel = notification.object as? NSWindow, panel === window else { return }
+    if isChoosingDirectory() {
+      shouldRestoreAfterDirectoryPicker = true
+      return
+    }
+    guard !isPresentingPanel else { return }
     // The user already chose the next window. Do not steal focus on dismissal.
     close()
   }
 
+  func textViewDidChangeSelection(_ notification: Notification) {
+    guard let editor, notification.object as? NSTextView === editor else { return }
+    hudState.inputHasSelection = editor.selectedRange().length > 0
+    hudState.inputHasMarkedText = editor.hasMarkedText()
+  }
+
   func textDidChange(_ notification: Notification) {
     guard let editor, notification.object as? NSTextView === editor else { return }
+    hudState.inputHasMarkedText = editor.hasMarkedText()
     guard !editor.hasMarkedText() else { return }
     if mode == .clipboardSearch {
       let routed = QuickCommandRouter.route(
@@ -329,21 +376,36 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   private func moveSelection(delta: Int) {
-    guard !hudState.candidates.isEmpty else {
+    let count = hudState.selectionCount
+    guard count > 0 else {
       hudState.selectedIndex = 0
       return
     }
-    let count = hudState.candidates.count
     hudState.selectedIndex = (hudState.selectedIndex + delta + count) % count
   }
 
   private func notifyLiveQuery() {
     let current = editor?.string ?? ""
-    placeholderLabel?.stringValue =
-      mode == .fileSearch
-      ? "输入文件名，或用 / 浏览已添加的目录" : "搜索剪贴板、/find 文件、b64、pwd、tr 翻译、= 计算、@bot…"
-    placeholderLabel?.isHidden = !current.isEmpty
+    hudState.isInputEmpty = current.isEmpty
+    updateModeButton()
     onLiveQueryChange(mode, current, clipboardSearchLocked)
+    updateHistoryResults(resetSelection: true)
+  }
+
+  private func updateHistoryResults(resetSelection: Bool) {
+    guard clipboardSearchLocked else {
+      if !hudState.historyEntries.isEmpty { hudState.historyEntries = [] }
+      return
+    }
+    let old = hudState.historyEntries
+    let selectedID =
+      old.indices.contains(hudState.selectedIndex)
+      ? old[hudState.selectedIndex].id : nil
+    let entries = clipboard?.filteredEntries(query: editor?.string ?? "", pinnedOnly: false) ?? []
+    if old != entries { hudState.historyEntries = entries }
+    hudState.selectedIndex =
+      resetSelection
+      ? 0 : (entries.firstIndex(where: { $0.id == selectedID }) ?? 0)
   }
 
   private func positionPanel(_ panel: NSPanel) {
@@ -352,18 +414,21 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
       panel.center()
       return
     }
+    panel.setContentSize(NSSize(width: min(854, frame.width), height: min(698, frame.height)))
     let x = frame.midX - panel.frame.width * 0.5
-    let y = frame.maxY - panel.frame.height - max(80, frame.height * 0.14)
-    panel.setFrameOrigin(NSPoint(x: x.rounded(), y: max(frame.minY + 40, y.rounded())))
+    let y = frame.maxY - panel.frame.height - max(30, (frame.height - panel.frame.height) * 0.3)
+    panel.setFrameOrigin(NSPoint(x: x.rounded(), y: max(frame.minY, y.rounded())))
   }
 
-  private func makePanel() -> NSPanel {
+  private func makePanel(appearanceDefaults: UserDefaults = .standard) -> NSPanel {
     let panel = QuickCommandPanelWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 680, height: 472),
-      styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+      contentRect: NSRect(x: 0, y: 0, width: 854, height: 698),
+      styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered,
+      defer: false)
     panel.title = "DevPilot"
     panel.titleVisibility = .hidden
     panel.titlebarAppearsTransparent = true
+    panel.titlebarSeparatorStyle = .none
     panel.isMovableByWindowBackground = true
     panel.identifier = NSUserInterfaceItemIdentifier("devpilot.quickCommand")
     panel.level = .floating
@@ -375,29 +440,10 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     panel.hasShadow = true
     panel.delegate = self
 
-    let visual = NSVisualEffectView()
-    visual.material = .hudWindow
-    visual.blendingMode = .behindWindow
-    visual.state = .active
-    visual.wantsLayer = true
-    visual.layer?.cornerRadius = 14
-    visual.layer?.masksToBounds = true
-    visual.layer?.borderWidth = 1
-    visual.layer?.borderColor = NSColor.separatorColor.cgColor
-
-    let modeButton = NSButton(
-      title: mode.title, target: self, action: #selector(toggleClipboardMode))
-    modeButton.bezelStyle = .recessed
-    modeButton.controlSize = .small
-    modeButton.font = .systemFont(ofSize: 12, weight: .medium)
-    modeButton.translatesAutoresizingMaskIntoConstraints = false
-    modeButton.setAccessibilityIdentifier("devpilot.quickCommand.mode")
-    self.modeButton = modeButton
-
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 30))
     editor.isRichText = false
     editor.drawsBackground = false
-    editor.font = .systemFont(ofSize: 16, weight: .regular)
+    editor.font = .systemFont(ofSize: 20, weight: .regular)
     editor.textColor = .labelColor
     editor.insertionPointColor = .controlAccentColor
     editor.delegate = self
@@ -410,7 +456,8 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     editor.maxSize = NSSize(width: 10_000, height: 30)
     editor.textContainer?.widthTracksTextView = false
     editor.textContainer?.containerSize = NSSize(width: 10_000, height: 30)
-    editor.textContainerInset = NSSize(width: 2, height: 5)
+    editor.textContainerInset = NSSize(width: 0, height: 2)
+    editor.textContainer?.lineFragmentPadding = 0
     editor.setAccessibilityLabel("命令或剪贴板搜索")
     editor.setAccessibilityIdentifier("devpilot.quickCommand.input")
     self.editor = editor
@@ -425,74 +472,91 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     scroll.documentView = editor
     scroll.translatesAutoresizingMaskIntoConstraints = false
 
-    let placeholder = NSTextField(labelWithString: "")
-    placeholder.font = .systemFont(ofSize: 15, weight: .regular)
-    placeholder.textColor = .placeholderTextColor
-    placeholder.lineBreakMode = .byTruncatingTail
-    placeholder.translatesAutoresizingMaskIntoConstraints = false
-    self.placeholderLabel = placeholder
-
-    let escHint = NSTextField(labelWithString: "⌃Tab 剪贴板 · Esc")
-    escHint.font = .systemFont(ofSize: 11)
-    escHint.textColor = .tertiaryLabelColor
-    escHint.translatesAutoresizingMaskIntoConstraints = false
-
-    let divider = NSBox()
-    divider.boxType = .separator
-    divider.translatesAutoresizingMaskIntoConstraints = false
-
-    let bodyHost = NSHostingView(rootView: QuickCommandHUDContentView(state: hudState))
-    bodyHost.translatesAutoresizingMaskIntoConstraints = false
-
-    visual.addSubview(modeButton)
-    visual.addSubview(placeholder)
-    visual.addSubview(scroll)
-    visual.addSubview(escHint)
-    visual.addSubview(divider)
-    visual.addSubview(bodyHost)
+    hudState.onOpenShortcuts = onOpenShortcutSettings.map { action in
+      { [weak self] in
+        self?.close()
+        action()
+      }
+    }
+    let chrome = NSHostingView(
+      rootView: QuickCommandHUDContentView(state: hudState)
+        .background {
+          DevPilotPanelColorBridge { [weak editor] palette in
+            editor?.textColor = NSColor(palette.text)
+            editor?.insertionPointColor = NSColor(palette.accent)
+          }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .devPilotAppearance()
+        .defaultAppStorage(appearanceDefaults))
+    chrome.safeAreaRegions = []
+    chrome.translatesAutoresizingMaskIntoConstraints = false
+    let content = NSView()
+    content.addSubview(chrome)
+    content.addSubview(scroll)
 
     NSLayoutConstraint.activate([
-      modeButton.leadingAnchor.constraint(equalTo: visual.leadingAnchor, constant: 14),
-      modeButton.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
-      scroll.topAnchor.constraint(equalTo: visual.topAnchor, constant: 12),
-      scroll.leadingAnchor.constraint(equalTo: modeButton.trailingAnchor, constant: 10),
-      scroll.trailingAnchor.constraint(equalTo: escHint.leadingAnchor, constant: -8),
+      scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 85),
+      scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -260),
+      scroll.topAnchor.constraint(equalTo: content.topAnchor, constant: 26),
       scroll.heightAnchor.constraint(equalToConstant: 30),
-      placeholder.leadingAnchor.constraint(equalTo: scroll.leadingAnchor, constant: 6),
-      placeholder.trailingAnchor.constraint(lessThanOrEqualTo: scroll.trailingAnchor),
-      placeholder.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
-      escHint.trailingAnchor.constraint(equalTo: visual.trailingAnchor, constant: -14),
-      escHint.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
-      divider.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 10),
-      divider.leadingAnchor.constraint(equalTo: visual.leadingAnchor),
-      divider.trailingAnchor.constraint(equalTo: visual.trailingAnchor),
-      bodyHost.topAnchor.constraint(equalTo: divider.bottomAnchor),
-      bodyHost.leadingAnchor.constraint(equalTo: visual.leadingAnchor),
-      bodyHost.trailingAnchor.constraint(equalTo: visual.trailingAnchor),
-      bodyHost.bottomAnchor.constraint(equalTo: visual.bottomAnchor),
+      chrome.topAnchor.constraint(equalTo: content.topAnchor),
+      chrome.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+      chrome.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+      chrome.bottomAnchor.constraint(equalTo: content.bottomAnchor),
     ])
 
-    panel.contentView = visual
+    panel.contentView = content
     panel.initialFirstResponder = editor
     panel.makeFirstResponder(editor)
     panel.handleKey = { [weak self] event in self?.handleKey(event) ?? false }
     return panel
   }
 
+  #if DEV_PILOT_UI_FIXTURES
+    func fixtureWindow(defaults: UserDefaults, history: Bool) -> NSWindow {
+      close()
+      let panel = makePanel(appearanceDefaults: defaults)
+      if history {
+        forceClipboardSearch()
+      } else {
+        notifyLiveQuery()
+      }
+      return DevPilotPanelFixture.detachedContent(
+        from: panel, size: NSSize(width: 854, height: 698))
+    }
+  #endif
+
   private func orderFront(_ panel: NSWindow) {
-    NSApp.activate(ignoringOtherApps: true)
-    panel.makeKeyAndOrderFront(nil)
+    isPresentingPanel = true
+    defer { isPresentingPanel = false }
+    panel.orderFrontRegardless()
+    panel.makeKey()
     panel.makeFirstResponder(editor)
   }
 
-  @objc private func toggleClipboardMode() {
-    editor?.string = ""
-    forceClipboardSearch()
+  private func restoreAfterDirectoryPicker() {
+    guard shouldRestoreAfterDirectoryPicker, !isChoosingDirectory(), let panel = window else {
+      return
+    }
+    shouldRestoreAfterDirectoryPicker = false
+    orderFront(panel)
+  }
+
+  private func showCommandsMode() {
+    guard let editor, !editor.hasMarkedText() else { return }
+    if clipboardSearchLocked { applyInputText(editor.string) }
     window?.makeFirstResponder(editor)
   }
 
   private func activateCandidate(at index: Int) {
-    guard let editor else { return }
+    guard let editor, !editor.hasMarkedText() else { return }
+    defer { restoreAfterDirectoryPicker() }
+    if clipboardSearchLocked {
+      hudState.selectedIndex = index
+      submit()
+      return
+    }
     if mode == .clipboardSearch, hudState.candidates.indices.contains(index),
       hudState.candidates[index].id == "clip.search"
     {
@@ -510,7 +574,8 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   private func submit() {
-    guard let editor else { return }
+    guard let editor, !editor.hasMarkedText() else { return }
+    defer { restoreAfterDirectoryPicker() }
     let currentText = editor.string
     let routed = QuickCommandRouter.route(
       submittedText: currentText, currentMode: mode, featureFlags: featureFlags,
@@ -529,7 +594,14 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
 
     switch routed.mode {
     case .clipboardSearch:
-      onSearch(routed.remainder)
+      let index = hudState.selectedIndex
+      if clipboardSearchLocked, hudState.historyEntries.indices.contains(index),
+        let onOpenHistoryEntry
+      {
+        onOpenHistoryEntry(routed.remainder, hudState.historyEntries[index].id)
+      } else {
+        onSearch(routed.remainder)
+      }
       close()
     default:
       if let onExecutePrimary {
@@ -551,7 +623,8 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   private func updateModeButton() {
-    modeButton?.title = clipboardSearchLocked ? "纯剪贴板" : mode.title
+    hudState.modeLabel = mode.title
+    hudState.isTargetMode = mode.isTargetMode
   }
 
   private func handleKey(_ event: NSEvent) -> Bool {
@@ -566,22 +639,24 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
       return true
     }
     if modifiers == .command, event.keyCode == UInt16(kVK_Return) {
-      onExecuteSecondary?(hudState.selectedIndex)
+      if !event.isARepeat { onExecuteSecondary?(hudState.selectedIndex) }
       return true
     }
     if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c",
-      editor?.selectedRange().length == 0
+      (window?.firstResponder as? NSTextView)?.selectedRange().length ?? 0 == 0
     {
-      onCopySelected?(hudState.selectedIndex)
+      if !event.isARepeat { onCopySelected?(hudState.selectedIndex) }
       return true
     }
     if modifiers == .command, let chars = event.charactersIgnoringModifiers,
       let digit = Int(chars), (1...9).contains(digit)
     {
       let idx = digit - 1
-      if hudState.candidates.indices.contains(idx) {
-        hudState.selectedIndex = idx
-        activateCandidate(at: idx)
+      if (0..<hudState.selectionCount).contains(idx) {
+        if !event.isARepeat {
+          hudState.selectedIndex = idx
+          activateCandidate(at: idx)
+        }
         return true
       }
     }
@@ -593,146 +668,355 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 }
 
-private struct QuickCommandHUDContentView: View {
+struct QuickCommandHUDContentView: View {
   @ObservedObject var state: QuickCommandHUDState
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.devPilotDesign) private var design
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
+      header
+      divider
       if let banner = state.statusBanner, !banner.isEmpty {
-        HStack(spacing: 6) {
-          Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-          Text(verbatim: banner).font(.caption).lineLimit(1)
-          Spacer()
-        }
-        .padding(.horizontal, 14).padding(.vertical, 6)
-        .background(.green.opacity(0.10))
+        Label(banner, systemImage: banner == "复制失败" ? "exclamationmark.circle" : "info.circle")
+          .font(.system(size: 12)).lineLimit(2)
+          .foregroundStyle(banner == "复制失败" ? palette.warning : palette.sub)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 26).padding(.vertical, 7)
+          .background(palette.raised)
       }
 
       if state.streamTitle != nil || !state.streamOutput.isEmpty || state.streamError != nil {
         streamDrawer
-        Divider()
+        divider
       }
 
-      ScrollViewReader { proxy in
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 3) {
-            ForEach(Array(state.candidates.enumerated()), id: \.element.id) { idx, item in
-              candidateRow(item, index: idx, isSelected: idx == state.selectedIndex)
-                .id(item.id)
-                .onTapGesture {
-                  state.onSelectRow?(idx)
-                  state.onActivateRow?(idx)
-                }
-            }
-          }
-          .padding(.horizontal, 8).padding(.vertical, 8)
-        }
-        .onChange(of: state.selectedIndex) { _, next in
-          if state.candidates.indices.contains(next) {
-            proxy.scrollTo(state.candidates[next].id, anchor: .center)
-          }
-        }
-      }
-
-      Divider()
-      HStack(spacing: 12) {
-        Text("↑↓ 选择")
-        Text("↩ 复制 / 执行")
-        Text("⌘↩ 次级动作")
-        Text("⌘C 复制")
-        Spacer()
-        Text("支持 /find · /wf · b64 · pwd · tr · = · @bot")
-          .lineLimit(1)
-      }
-      .font(.system(size: 10.5))
-      .foregroundStyle(.secondary)
-      .padding(.horizontal, 14).padding(.vertical, 7)
+      resultsHeader
+      results
+      divider
+      footer
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background {
+      if design.usesDecoration {
+        LinearGradient(
+          colors: [palette.sidebar, palette.window], startPoint: .top, endPoint: .bottom)
+      } else {
+        palette.window
+      }
+    }
+    .overlay {
+      RoundedRectangle(cornerRadius: 24).strokeBorder(palette.separator, lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+  }
+
+  private var divider: some View {
+    Rectangle().fill(palette.separator).frame(height: 1)
+  }
+
+  private var placeholder: String {
+    if state.clipboardLocked { return "搜索剪贴板历史" }
+    if state.isTargetMode, state.modeLabel == "文件" {
+      return "输入文件名，或用 / 浏览已添加的目录"
+    }
+    return "搜索命令、工具或关键词"
+  }
+
+  private var header: some View {
+    HStack(spacing: 17) {
+      DevPilotGlider().frame(width: 44, height: 29)
+      Text(state.isInputEmpty ? placeholder : "")
+        .font(.system(size: 20))
+        .foregroundStyle(palette.muted)
+        .lineLimit(1)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+      Spacer(minLength: 10)
+      HStack(spacing: 0) {
+        modeTab(state.isTargetMode ? state.modeLabel : "快捷命令", selected: !state.clipboardLocked) {
+          state.onShowCommands?()
+        }
+        modeTab("剪贴板", selected: state.clipboardLocked) { state.onShowClipboard?() }
+          .accessibilityIdentifier("devpilot.quickCommand.mode")
+      }
+      .padding(3)
+      .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+      if let open = state.onOpenShortcuts {
+        Button(action: open) {
+          Image(systemName: "gearshape").font(.system(size: 19)).frame(width: 28, height: 33)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("快捷键设置")
+      }
+    }
+    .padding(.leading, 25)
+    .padding(.trailing, 22)
+    .frame(height: 82)
+  }
+
+  private func modeTab(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Text(title).font(.system(size: 12.5, weight: selected ? .semibold : .regular))
+        .foregroundStyle(selected ? palette.text : palette.muted)
+        .frame(width: 90, height: 27)
+        .background(selected ? palette.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+
+  private var resultsHeader: some View {
+    HStack {
+      Text(state.clipboardLocked ? "历史记录" : state.isInputEmpty ? "常用命令" : "结果")
+        .fontWeight(.semibold)
+      Spacer()
+      Text("\(state.selectionCount) 项")
+    }
+    .font(.system(size: 12.5)).foregroundStyle(palette.sub)
+    .padding(.horizontal, 27)
+    .frame(height: 41)
+  }
+
+  private var selectedRowID: String? {
+    guard state.selectedIndex >= 0 else { return nil }
+    if state.clipboardLocked {
+      guard state.historyEntries.indices.contains(state.selectedIndex) else { return nil }
+      return state.historyEntries[state.selectedIndex].id.uuidString
+    }
+    return state.selectedCandidate?.id
+  }
+
+  private var results: some View {
+    ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 0) {
+          if state.clipboardLocked {
+            ForEach(Array(state.historyEntries.enumerated()), id: \.element.id) { index, entry in
+              historyRow(entry, index: index).id(entry.id.uuidString)
+            }
+          } else {
+            ForEach(Array(state.candidates.enumerated()), id: \.element.id) { index, item in
+              candidateRow(item, index: index).id(item.id)
+            }
+          }
+        }
+        .padding(.horizontal, 13)
+      }
+      .onChange(of: selectedRowID) { _, next in
+        if let next { proxy.scrollTo(next) }
+      }
+    }
+    .overlay {
+      if state.clipboardLocked, state.historyEntries.isEmpty {
+        Text(state.isInputEmpty ? "还没有剪贴板历史" : "没有匹配的历史")
+          .font(.system(size: 15)).foregroundStyle(palette.muted)
+      }
+    }
+  }
+
+  private var opensHistory: Bool {
+    state.clipboardLocked || state.selectedCandidate?.id == "clip.search"
+  }
+
+  private var primaryTitle: String {
+    if opensHistory { return "打开历史" }
+    if state.selectedCandidate?.copyValue != nil, state.selectedCandidate?.fileResult == nil,
+      state.selectedCandidate?.id.hasPrefix("tr.run.") != true
+    {
+      return "复制"
+    }
+    return state.selectedCandidate?.insertCommandText != nil ? "打开命令" : "执行"
+  }
+
+  private var footer: some View {
+    HStack(spacing: 18) {
+      HStack(spacing: 6) {
+        Image(systemName: "arrow.up.arrow.down")
+          .accessibilityHidden(true)
+        Text("选择")
+      }
+      keyHint("↩", opensHistory ? "查看历史" : primaryTitle, width: 31)
+      if let item = state.selectedCandidate, item.secondaryAction != .none || item.fileResult != nil
+      {
+        keyHint("⌘↩", "次级动作")
+      }
+      if !state.inputHasSelection,
+        state.selectedCandidate?.copyValue != nil || state.selectedCandidate?.fileResult != nil
+          || !state.streamOutput.isEmpty
+      {
+        keyHint("⌘C", "复制")
+      }
+      keyHint("⌃ Tab", "剪贴板搜索", width: 62)
+        .accessibilityLabel("Control Tab，进入剪贴板搜索")
+      keyHint("Esc", state.isStreaming ? "停止输出" : "关闭", width: 37)
+      Spacer(minLength: 0)
+      if let open = state.onOpenShortcuts {
+        Button(action: open) { Label("快捷键", systemImage: "keyboard") }
+          .buttonStyle(.plain)
+      }
+      Button {
+        state.onSubmit?()
+      } label: {
+        Label(primaryTitle, systemImage: "return")
+          .frame(minWidth: 106, minHeight: 34)
+      }
+      .buttonStyle(DevPilotButtonStyle(prominent: true))
+      .disabled(state.inputHasMarkedText || (!opensHistory && state.selectionCount == 0))
+    }
+    .lineLimit(1)
+    .font(.system(size: 12)).foregroundStyle(palette.sub)
+    .padding(.leading, 25)
+    .padding(.trailing, 22)
+    .frame(height: 60)
+  }
+
+  private func keyHint(_ key: String, _ description: String, width: CGFloat? = nil) -> some View {
+    HStack(spacing: 9) {
+      Text(key)
+        .font(.system(size: 12, weight: .medium, design: .monospaced))
+        .padding(.horizontal, width == nil ? 7 : 0)
+        .frame(width: width, height: 21)
+        .background(palette.raised, in: RoundedRectangle(cornerRadius: 5))
+      Text(description)
+    }
   }
 
   private var streamDrawer: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
         if state.isStreaming {
           ProgressView().controlSize(.small)
         } else {
-          Image(systemName: state.streamError == nil ? "sparkles" : "exclamationmark.triangle.fill")
-            .foregroundStyle(state.streamError == nil ? Color.accentColor : Color.orange)
+          Image(systemName: state.streamError == nil ? "sparkles" : "exclamationmark.triangle")
+            .foregroundStyle(state.streamError == nil ? palette.accent : palette.warning)
         }
         Text(verbatim: state.streamTitle ?? "输出")
-          .font(.system(size: 12, weight: .semibold))
+          .font(.system(size: 13, weight: .semibold))
         Spacer()
         if state.isStreaming {
-          Button("停止") { state.onStopStream?() }.font(.caption)
+          Button("停止") { state.onStopStream?() }
         } else {
           if !state.streamOutput.isEmpty {
-            Button("复制") { state.copyStreamOutput() }.font(.caption)
+            Button("复制") { state.copyStreamOutput() }
           }
-          Button("收起") { state.onClearStream?() }.font(.caption)
+          Button("收起") { state.onClearStream?() }
         }
       }
       if let err = state.streamError {
         Text(verbatim: err)
-          .font(.caption).foregroundStyle(.orange)
+          .font(.system(size: 12)).foregroundStyle(palette.warning)
       }
       if !state.streamOutput.isEmpty {
         ScrollView {
           Text(verbatim: state.streamOutput)
-            .font(.system(size: 12.5, design: .monospaced))
+            .font(.system(size: 13, design: .monospaced))
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxHeight: 140)
       }
     }
-    .padding(.horizontal, 14).padding(.vertical, 10)
-    .background(.quaternary.opacity(0.28))
+    .padding(.horizontal, 26).padding(.vertical, 10)
+    .background(palette.panel)
   }
 
-  private func candidateRow(_ item: CommandCandidateItem, index: Int, isSelected: Bool) -> some View
-  {
-    HStack(spacing: 10) {
-      ZStack {
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-          .fill(isSelected ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.12))
-          .frame(width: 28, height: 28)
-        Image(systemName: item.icon)
-          .font(.system(size: 13, weight: .medium))
-          .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+  private func historyRow(_ entry: ClipboardEntry, index: Int) -> some View {
+    let source = state.appCache.displayName(for: entry.sourceBundleID) ?? entry.sourceBundleID
+    let time = entry.copiedAt.formatted(.relative(presentation: .named))
+    let label = ClipboardPanelDisplayTitle.title(for: entry)
+    let badge = ClipboardPanelDisplayTitle.format(for: entry)
+    return row(
+      index: index, title: label,
+      subtitle: [source, time].compactMap { $0 }.joined(separator: " · "),
+      badge: badge, prefix: nil, icon: entry.kind == .image ? "photo" : "doc.text",
+      colors: entry.kind == .image ? [0x4EDEC4, 0x0D8E83] : [0x609AFF, 0x344BE7])
+  }
+
+  private func candidateRow(_ item: CommandCandidateItem, index: Int) -> some View {
+    let catalog = item.id.hasPrefix("cat.") ? item.title.components(separatedBy: " — ") : []
+    let colors: [UInt32] =
+      switch catalog.first ?? item.badge {
+      case "/find": [0x4BA7FF, 0x204EDE]
+      case "tr / yd", "json", "翻译", "工具": [0x4EDEC4, 0x0D8E83]
+      case "pwd", "隐私": [0xFFAF4D, 0xB85524]
+      case "b64 / b64d", "编码": [0xAD82FF, 0x6543DE]
+      case "url / urld": [0x45B5FA, 0x2264C6]
+      case "=", "计算": [0xFF8769, 0xD64633]
+      default: [0x609AFF, 0x344BE7]
       }
-      VStack(alignment: .leading, spacing: 2) {
-        Text(verbatim: item.title)
-          .font(.system(size: 13, weight: .medium))
-          .lineLimit(1)
-        Text(verbatim: item.subtitle)
-          .font(.system(size: 11))
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-      }
-      Spacer(minLength: 8)
-      if let badge = item.badge {
-        Text(verbatim: badge)
-          .font(.system(size: 10, weight: .medium))
-          .padding(.horizontal, 6).padding(.vertical, 2)
+    return row(
+      index: index, title: catalog.count == 2 ? catalog[1] : item.title,
+      subtitle: item.subtitle, badge: item.badge, prefix: catalog.count == 2 ? catalog[0] : nil,
+      icon: item.icon, colors: colors)
+  }
+
+  private func row(
+    index: Int, title: String, subtitle: String, badge: String?, prefix: String?, icon: String,
+    colors: [UInt32]
+  ) -> some View {
+    let selected = index == state.selectedIndex
+    return Button {
+      state.onSelectRow?(index)
+      state.onActivateRow?(index)
+    } label: {
+      HStack(spacing: 16) {
+        Image(systemName: icon)
+          .font(.system(size: 18, weight: .medium))
+          .foregroundStyle(.white)
+          .frame(width: 36, height: 36)
           .background(
-            (item.isSecretTransient ? Color.orange : Color.accentColor).opacity(0.15),
-            in: Capsule()
+            LinearGradient(
+              colors: colors.map(DevPilotPalette.rgb), startPoint: .topLeading,
+              endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 9)
           )
-          .foregroundStyle(item.isSecretTransient ? Color.orange : Color.accentColor)
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(verbatim: title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+          Text(verbatim: subtitle).font(.system(size: 12.5)).foregroundStyle(palette.sub)
+            .lineLimit(1)
+        }
+        Spacer(minLength: 6)
+        if let prefix {
+          Text(verbatim: prefix)
+            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+            .foregroundStyle(palette.accent)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(palette.raised, in: RoundedRectangle(cornerRadius: 6))
+        }
+        if let badge {
+          Text(verbatim: badge)
+            .font(.system(size: 12.5)).foregroundStyle(palette.sub)
+            .lineLimit(1).frame(minWidth: 78)
+        }
+        if selected {
+          DevPilotKeycap(title: "↩").frame(width: 38)
+        } else if index < 9, index != state.clipboardShortcutIndex {
+          DevPilotKeycap(title: "⌘\(index + 1)").frame(width: 38)
+        } else {
+          Spacer(minLength: 0).frame(width: 38)
+        }
       }
-      if index < 9, index != state.clipboardShortcutIndex {
-        Text("⌘\(index + 1)")
-          .font(.system(size: 10, design: .monospaced))
-          .foregroundStyle(.tertiary)
+      .padding(.horizontal, 14)
+      .frame(height: 60)
+      .background(selected ? palette.selection : .clear, in: RoundedRectangle(cornerRadius: 11))
+      .overlay {
+        RoundedRectangle(cornerRadius: 11)
+          .strokeBorder(selected ? palette.primary.opacity(0.65) : .clear)
+          .allowsHitTesting(false)
       }
+      .contentShape(Rectangle())
     }
-    .padding(.horizontal, 10).padding(.vertical, 7)
-    .background(
-      RoundedRectangle(cornerRadius: 8, style: .continuous)
-        .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
-    )
-    .contentShape(Rectangle())
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(selected ? .isSelected : [])
+    .frame(height: 63)
+    .overlay(alignment: .bottom) {
+      if !selected { divider.padding(.horizontal, 14) }
+    }
   }
 }
 

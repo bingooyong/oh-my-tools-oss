@@ -48,6 +48,7 @@ def main():
     }
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     sources = [
+        root / "Apps/MacDevPilot/DevPilotAppearance.swift",
         root / "Apps/MacDevPilot/ServiceMenuView.swift",
         root / "Apps/MacDevPilot/ClipboardController.swift",
         root / "Apps/MacDevPilot/ClipboardPreferences.swift",

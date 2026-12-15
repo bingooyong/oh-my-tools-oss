@@ -24,22 +24,22 @@ struct PanelFocusTarget {
   func restore() {
     if let window, window.isVisible {
       window.makeKey()
-    } else if let application, !application.isTerminated {
+    } else if NSApp.isActive, let application, !application.isTerminated {
+      // An explicit action such as a directory picker may have activated DevPilot.
       NSApp.yieldActivation(to: application)
       _ = application.activate(from: .current, options: [])
     }
   }
 
   static func canRestore(from panel: NSWindow) -> Bool {
-    panel.isKeyWindow && NSApp.isActive
-      && NSWorkspace.shared.frontmostApplication?.processIdentifier
-        == NSRunningApplication.current.processIdentifier
+    panel.isKeyWindow
   }
 }
 
 @MainActor
-final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
+final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
   var onOpenSettings: @MainActor () -> Void = {}
+  var onOpenQuickCommand: (@MainActor () -> Void)?
 
   private let model: ClipboardController
   private let selection = ClipboardPanelSelection()
@@ -62,16 +62,18 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
     return true
   }
 
-  func show(query: String? = nil, returningTo target: PanelFocusTarget? = nil) {
+  func show(
+    query: String? = nil, selecting entryID: UUID? = nil,
+    returningTo target: PanelFocusTarget? = nil
+  ) {
     if let window, window.isVisible {
       if !window.isKeyWindow { previousFocus = target ?? PanelFocusTarget() }
       guard let query else {
         orderFront(window)
         return
       }
-      selection.query = query
-      searchField?.stringValue = query
-      selectFirstResult()
+      setQuery(query)
+      selectEntry(entryID)
       orderFront(window)
       reloadHistoryAndSelect(panel: window)
       return
@@ -82,7 +84,9 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
     selection.reset(selecting: model.entries.first?.id)
     if let query {
       selection.query = query
+      selectFirstResult()
     }
+    selectEntry(entryID)
 
     let panel = makePanel()
     if let query {
@@ -124,10 +128,9 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
 
   func windowDidResignKey(_ notification: Notification) {
     guard let panel = notification.object as? NSWindow, window === panel else { return }
-    // The activation transition may not have finished when the key-window notification arrives.
+    // AppKit can briefly resign the existing key window while ordering it forward.
     Task { [weak self, weak panel] in
-      guard let self, let panel, self.window === panel, !panel.isKeyWindow, !NSApp.isActive
-      else { return }
+      guard let self, let panel, self.window === panel, !panel.isKeyWindow else { return }
       self.close()
     }
   }
@@ -138,24 +141,38 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
     selectFirstResult()
   }
 
-  private func makePanel() -> ClipboardHistoryPanel {
+  private func makePanel(appearanceDefaults: UserDefaults = .standard) -> ClipboardHistoryPanel {
     let panel = ClipboardHistoryPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 780, height: 520),
-      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+      contentRect: NSRect(x: 0, y: 0, width: 1100, height: 740),
+      styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
+      backing: .buffered,
+      defer: false)
     panel.title = "剪贴板历史"
+    panel.titleVisibility = .hidden
+    panel.titlebarAppearsTransparent = true
+    panel.titlebarSeparatorStyle = .none
+    panel.isMovableByWindowBackground = true
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
     panel.identifier = NSUserInterfaceItemIdentifier("devpilot.clipboard.window")
     panel.isReleasedWhenClosed = false
     panel.animationBehavior = .none
-    panel.hidesOnDeactivate = true
+    panel.hidesOnDeactivate = false
+    panel.level = .floating
     panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
     panel.contentMinSize = NSSize(width: 560, height: 360)
+    if let frame = NSScreen.main?.visibleFrame {
+      panel.setContentSize(NSSize(width: min(1100, frame.width), height: min(740, frame.height)))
+    }
     panel.delegate = self
     panel.handleKey = { [weak self] in self?.handleKey($0) ?? false }
 
-    let field = NSTextField(string: "")
-    field.placeholderString = "搜索剪贴板历史"
-    field.font = .systemFont(ofSize: 15)
+    let field = NSSearchField(string: "")
+    field.placeholderString = "搜索剪贴板历史、内容或来源"
+    field.font = .systemFont(ofSize: 13)
     field.delegate = self
+    field.target = self
+    field.action = #selector(submitSearchField(_:))
     field.translatesAutoresizingMaskIntoConstraints = false
     field.setAccessibilityLabel("搜索剪贴板历史")
     field.setAccessibilityIdentifier("devpilot.clipboard.search")
@@ -166,16 +183,32 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
         model: model, selection: selection, imageCache: imageCache, appCache: appCache,
         onCopy: { [weak self] in self?.copySelected() },
         onFilterChanged: { [weak self] in self?.selectFirstResult() },
-        onOpenSettings: { [weak self] in self?.openSettings() }))
+        onClearSearch: { [weak self] in self?.setQuery("") },
+        onClose: { [weak self] in self?.dismiss(restoringFocus: true) },
+        onOpenSettings: { [weak self] in self?.openSettings() },
+        onOpenQuickCommand: onOpenQuickCommand
+      )
+      .background {
+        DevPilotPanelColorBridge { [weak field] palette in
+          field?.textColor = NSColor(palette.text)
+          field?.backgroundColor = NSColor(palette.well)
+          field?.appearance = NSAppearance(named: palette.isLight ? .aqua : .darkAqua)
+        }
+      }
+      .clipShape(RoundedRectangle(cornerRadius: 18))
+      .devPilotAppearance()
+      .defaultAppStorage(appearanceDefaults))
+    history.safeAreaRegions = []
     history.translatesAutoresizingMaskIntoConstraints = false
     let content = NSView()
-    content.addSubview(field)
     content.addSubview(history)
+    content.addSubview(field)
     NSLayoutConstraint.activate([
-      field.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
-      field.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
-      field.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-      history.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 10),
+      field.topAnchor.constraint(equalTo: content.topAnchor, constant: 74),
+      field.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+      field.widthAnchor.constraint(equalTo: content.widthAnchor, multiplier: 0.55, constant: -9),
+      field.heightAnchor.constraint(equalToConstant: 40),
+      history.topAnchor.constraint(equalTo: content.topAnchor),
       history.leadingAnchor.constraint(equalTo: content.leadingAnchor),
       history.trailingAnchor.constraint(equalTo: content.trailingAnchor),
       history.bottomAnchor.constraint(equalTo: content.bottomAnchor),
@@ -185,9 +218,52 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
     return panel
   }
 
+  @objc private func submitSearchField(_ field: NSTextField) {
+    guard !hasMarkedText, field.stringValue != selection.query else { return }
+    setQuery(field.stringValue)
+  }
+
+  private func setQuery(_ query: String) {
+    selection.query = query
+    searchField?.stringValue = query
+    selectFirstResult()
+  }
+
+  #if DEV_PILOT_UI_FIXTURES
+    func fixtureWindow(
+      defaults: UserDefaults, entryID: UUID?, query: String = "", pinnedOnly: Bool = false,
+      kind: ClipboardEntryKind? = nil, raw: Bool = false
+    ) -> NSWindow {
+      close()
+      selection.reset(selecting: entryID)
+      selection.query = query
+      selection.kindFilter = kind
+      selection.pinnedOnly = pinnedOnly
+      selection.showRaw = raw
+      let panel = makePanel(appearanceDefaults: defaults)
+      searchField?.stringValue = query
+      return DevPilotPanelFixture.detachedContent(
+        from: panel, size: NSSize(width: 1100, height: 740))
+
+    }
+
+    static func fixtureMarkdownPreviewChecks() -> Bool {
+      let blocks = ClipboardMarkdownPreview.parse(
+        "# Heading\n\n> [Local label](https://sample.invalid)\n```\ncode  \n```")
+      guard blocks.count == 4,
+        case .heading(1, "Heading") = blocks[0],
+        case .quote(let quote) = blocks[2],
+        String(quote.characters) == "Local label",
+        quote.runs.allSatisfy({ $0.link == nil }),
+        case .code("code  ") = blocks[3]
+      else { return false }
+      return true
+    }
+  #endif
+
   private func orderFront(_ panel: NSWindow) {
-    NSApp.activate(ignoringOtherApps: true)
-    panel.makeKeyAndOrderFront(nil)
+    panel.orderFrontRegardless()
+    panel.makeKey()
     if let searchField { panel.makeFirstResponder(searchField) }
   }
 
@@ -224,6 +300,11 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
 
   private func selectFirstResult() { selection.id = results.first?.id }
 
+  private func selectEntry(_ id: UUID?) {
+    guard let id, results.contains(where: { $0.id == id }) else { return }
+    selection.select(id, showCompactPreview: true)
+  }
+
   private var hasMarkedText: Bool {
     (searchField?.currentEditor() as? NSTextView)?.hasMarkedText() == true
   }
@@ -238,8 +319,9 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
   private func handleKey(_ event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
     let editor = searchField?.currentEditor() as? NSTextView
+    let focusedText = window?.firstResponder as? NSTextView
     // Let the active input method consume its candidate navigation and commit keys.
-    guard !hasMarkedText else { return false }
+    guard focusedText?.hasMarkedText() != true else { return false }
 
     if modifiers.isEmpty, event.keyCode == kVK_Escape {
       dismiss(restoringFocus: true)
@@ -247,7 +329,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
     }
 
     if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c" {
-      copySelected()
+      if let focusedText, focusedText.selectedRange().length > 0 { return false }
+      if !event.isARepeat { copySelected() }
       return true
     }
     if modifiers == .command, let index = Self.quickCopyIndex(for: event) {
@@ -264,6 +347,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
       if !event.isARepeat { copySelected() }
       return true
     case UInt16(kVK_DownArrow), UInt16(kVK_UpArrow):
+      if let focusedText, focusedText !== editor { return false }
       moveSelection(by: event.keyCode == kVK_DownArrow ? 1 : -1)
       return true
     default:
@@ -316,6 +400,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSTe
 private final class ClipboardHistoryPanel: NSPanel {
   var handleKey: ((NSEvent) -> Bool)?
 
+  override var canBecomeMain: Bool { false }
+
   override func sendEvent(_ event: NSEvent) {
     if isKeyWindow, event.type == .keyDown, handleKey?(event) == true { return }
     super.sendEvent(event)
@@ -337,12 +423,21 @@ private final class ClipboardPanelSelection: ObservableObject {
   @Published var pinnedOnly = false
   @Published var kindFilter: ClipboardEntryKind?
   @Published var id: UUID?
+  @Published var compactPreview = false
+  @Published var showRaw = false
+
+  func select(_ entryID: UUID, showCompactPreview: Bool) {
+    id = entryID
+    if showCompactPreview { compactPreview = true }
+  }
 
   func reset(selecting entryID: UUID?) {
     if !query.isEmpty { query = "" }
     if pinnedOnly { pinnedOnly = false }
     if kindFilter != nil { kindFilter = nil }
     if id != entryID { id = entryID }
+    if compactPreview { compactPreview = false }
+    if showRaw { showRaw = false }
   }
 }
 
@@ -383,7 +478,8 @@ enum ClipboardImageDecoder {
       kCGImageSourceCreateThumbnailWithTransform: true,
       kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
     ]
-    guard let source = CGImageSourceCreateWithData(pngData as CFData, nil),
+    guard !Task.isCancelled,
+      let source = CGImageSourceCreateWithData(pngData as CFData, nil),
       let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     else { return nil }
     return thumbnail
@@ -391,107 +487,188 @@ enum ClipboardImageDecoder {
 }
 
 @MainActor
-final class ClipboardImageCache: ObservableObject {
-  private let previews = NSCache<NSUUID, NSImage>()
-  private let thumbnails = NSCache<NSUUID, NSImage>()
-  private var pendingThumbnails: [NSUUID: Task<CGImage?, Never>] = [:]
-  private var pendingPreviews: [NSUUID: Task<CGImage?, Never>] = [:]
-  private var undecodableThumbnails: Set<NSUUID> = []
+final class ClipboardImageCache {
+  enum Rendition: Hashable, Sendable {
+    case preview
+    case thumbnail
+  }
 
-  /// Bumped when a decoded image lands so the rows and the preview pane redraw.
-  @Published private var revision = 0
+  struct Request: Hashable {
+    let entryID: UUID
+    let digest: String
+    let rendition: Rendition
 
-  /// Invalidates in-flight preview decodes so a dismissed panel does not repopulate the cache.
-  private var previewGeneration = 0
+    init(entry: ClipboardEntry, rendition: Rendition) {
+      entryID = entry.id
+      digest = entry.image?.sha256Hex ?? ""
+      self.rendition = rendition
+    }
 
-  init(previewLimit: Int = 16, thumbnailLimit: Int = 120) {
+    var cacheKey: NSString { "\(entryID.uuidString)/\(digest)" as NSString }
+  }
+
+  private struct Pending {
+    let id = UUID()
+    let bytes: Data
+    var waiters: [UUID: CheckedContinuation<NSImage?, Never>] = [:]
+  }
+
+  private struct Decode {
+    let id: UUID
+    let task: Task<Void, Never>
+  }
+
+  private let previews = NSCache<NSString, NSImage>()
+  private let thumbnails = NSCache<NSString, NSImage>()
+  private let decode: @Sendable (Data, Rendition) async -> CGImage?
+  private var pending: [Request: Pending] = [:]
+  private var queue: [Request] = []
+  private var running: [Rendition: Decode] = [:]
+
+  init(
+    previewLimit: Int = 16,
+    thumbnailLimit: Int = 120,
+    decode: @escaping @Sendable (Data, Rendition) async -> CGImage? = { bytes, rendition in
+      switch rendition {
+      case .preview:
+        ClipboardImageDecoder.decode(pngData: bytes)
+      case .thumbnail:
+        ClipboardImageDecoder.decodeThumbnail(pngData: bytes, maxPixelSize: 64)
+      }
+    }
+  ) {
     previews.countLimit = previewLimit
     thumbnails.countLimit = thumbnailLimit
+    self.decode = decode
   }
 
-  /// Returns the full-size preview, decoding it on a background executor on a cache miss.
-  func image(for entry: ClipboardEntry) -> NSImage? {
-    guard let clipboardImage = entry.image else { return nil }
-    let key = entry.id as NSUUID
-    if let cached = previews.object(forKey: key) {
-      return cached
-    }
-    decodePreview(for: entry, key: key, pngData: clipboardImage.pngData)
-    return nil
+  func cachedImage(for request: Request) -> NSImage? {
+    cache(for: request.rendition).object(forKey: request.cacheKey)
   }
 
-  /// Returns the row thumbnail and starts an off-main decode when the bytes are not cached.
-  func thumbnail(for entry: ClipboardEntry) -> NSImage? {
-    guard let clipboardImage = entry.image else { return nil }
-    let key = entry.id as NSUUID
-    if let cached = thumbnails.object(forKey: key) {
-      return cached
-    }
-    guard !undecodableThumbnails.contains(key) else { return nil }
-    decodeThumbnail(for: entry, key: key, pngData: clipboardImage.pngData)
-    return nil
-  }
+  /// Concurrent callers share the decode, and each can stop waiting independently.
+  func image(for entry: ClipboardEntry, rendition: Rendition = .preview) async -> NSImage? {
+    guard !Task.isCancelled, let clipboardImage = entry.image else { return nil }
+    let request = Request(entry: entry, rendition: rendition)
+    if let cached = cachedImage(for: request) { return cached }
 
-  /// Decodes the full-size image on a background executor and publishes it on the main thread.
-  private func decodePreview(for entry: ClipboardEntry, key: NSUUID, pngData: Data) {
-    guard pendingPreviews[key] == nil else { return }
-    let generation = previewGeneration
-    let task = Task.detached(priority: .userInitiated) {
-      ClipboardImageDecoder.decode(pngData: pngData)
-    }
-    pendingPreviews[key] = task
-    Task { @MainActor [weak self] in
-      let decoded = await task.value
-      guard let self else { return }
-      guard generation == self.previewGeneration else { return }
-      self.pendingPreviews[key] = nil
-      guard let decoded else { return }
-      let preview = NSImage(
-        cgImage: decoded, size: NSSize(width: decoded.width, height: decoded.height))
-      self.previews.setObject(preview, forKey: key)
-      // A row whose thumbnail could not be decoded falls back to the full image.
-      if self.undecodableThumbnails.contains(key), self.thumbnails.object(forKey: key) == nil {
-        self.thumbnails.setObject(preview, forKey: key)
+    let waiterID = UUID()
+    let image: NSImage? = await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        guard !Task.isCancelled else {
+          continuation.resume(returning: nil)
+          return
+        }
+        if pending[request] == nil {
+          pending[request] = Pending(bytes: clipboardImage.pngData)
+          queue.append(request)
+        }
+        pending[request]?.waiters[waiterID] = continuation
+        startNext(for: rendition)
       }
-      self.revision &+= 1
-    }
-  }
-
-  /// Decodes on a background executor and publishes the finished thumbnail on the main thread.
-  private func decodeThumbnail(for entry: ClipboardEntry, key: NSUUID, pngData: Data) {
-    guard pendingThumbnails[key] == nil else { return }
-    let task = Task.detached(priority: .userInitiated) {
-      ClipboardImageDecoder.decodeThumbnail(pngData: pngData, maxPixelSize: 64)
-    }
-    pendingThumbnails[key] = task
-    Task { @MainActor [weak self] in
-      let decoded = await task.value
-      guard let self else { return }
-      self.pendingThumbnails[key] = nil
-      guard let decoded else {
-        // Fall back to the full image, matching the previous synchronous behaviour.
-        self.undecodableThumbnails.insert(key)
-        self.decodePreview(for: entry, key: key, pngData: pngData)
-        self.revision &+= 1
-        return
+    } onCancel: {
+      Task { @MainActor in
+        self.cancelWaiter(waiterID, for: request)
       }
-      let thumbnail = NSImage(
-        cgImage: decoded, size: NSSize(width: decoded.width, height: decoded.height))
-      self.thumbnails.setObject(thumbnail, forKey: key)
-      self.revision &+= 1
     }
+    return Task.isCancelled ? nil : image
   }
 
   func clearPreviews() {
-    previewGeneration &+= 1
-    for task in pendingPreviews.values { task.cancel() }
-    pendingPreviews.removeAll()
+    for request in Array(pending.keys) {
+      guard let cancelled = removeRequest(request) else { continue }
+      for waiter in cancelled.waiters.values { waiter.resume(returning: nil) }
+    }
     previews.removeAllObjects()
+  }
+
+  private func cache(for rendition: Rendition) -> NSCache<NSString, NSImage> {
+    rendition == .preview ? previews : thumbnails
+  }
+
+  private func startNext(for rendition: Rendition) {
+    // ImageIO may finish a blocking call after cancellation. Keep its slot occupied until
+    // it returns, so rapid selection cannot accumulate concurrent full-size bitmaps.
+    guard running[rendition] == nil,
+      let index = queue.firstIndex(where: { $0.rendition == rendition })
+    else { return }
+    let request = queue.remove(at: index)
+    guard let job = pending[request] else { return }
+    let id = job.id
+    let bytes = job.bytes
+    let task = Task.detached(priority: .userInitiated) { [weak self, decode] in
+      let image = await decode(bytes, rendition)
+      await self?.finish(request, id: id, decoded: image)
+    }
+    running[rendition] = Decode(id: id, task: task)
+  }
+
+  private func finish(_ request: Request, id: UUID, decoded: CGImage?) {
+    running[request.rendition] = nil
+    defer { startNext(for: request.rendition) }
+    guard pending[request]?.id == id, let job = pending.removeValue(forKey: request) else {
+      return
+    }
+
+    let image = decoded.map {
+      NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height))
+    }
+    if let image { cache(for: request.rendition).setObject(image, forKey: request.cacheKey) }
+    for waiter in job.waiters.values { waiter.resume(returning: image) }
+  }
+
+  private func cancelWaiter(_ id: UUID, for request: Request) {
+    guard let waiter = pending[request]?.waiters.removeValue(forKey: id) else { return }
+    if pending[request]?.waiters.isEmpty == true { _ = removeRequest(request) }
+    waiter.resume(returning: nil)
+  }
+
+  private func removeRequest(_ request: Request) -> Pending? {
+    guard let job = pending.removeValue(forKey: request) else { return nil }
+    if let active = running[request.rendition], active.id == job.id {
+      active.task.cancel()
+    } else {
+      queue.removeAll { $0 == request }
+    }
+    return job
+  }
+}
+
+private enum ClipboardRenderedImageState {
+  case loading
+  case ready(NSImage)
+  case failed
+}
+
+private struct ClipboardRenderedImage<Content: View>: View {
+  let entry: ClipboardEntry
+  let cache: ClipboardImageCache
+  let rendition: ClipboardImageCache.Rendition
+  var retry = 0
+  @ViewBuilder let content: (ClipboardRenderedImageState) -> Content
+  @State private var rendered: (Attempt, ClipboardRenderedImageState)?
+
+  private struct Attempt: Hashable {
+    let request: ClipboardImageCache.Request
+    let retry: Int
+  }
+
+  var body: some View {
+    let request = ClipboardImageCache.Request(entry: entry, rendition: rendition)
+    let attempt = Attempt(request: request, retry: retry)
+    let cached = cache.cachedImage(for: request).map(ClipboardRenderedImageState.ready)
+    let current = rendered.flatMap { $0.0 == attempt ? $0.1 : nil }
+    content(cached ?? current ?? .loading)
+      .task(id: attempt) {
+        let image = await cache.image(for: entry, rendition: rendition)
+        guard !Task.isCancelled else { return }
+        rendered = (attempt, image.map(ClipboardRenderedImageState.ready) ?? .failed)
+      }
   }
 }
 
 @MainActor
-private final class ClipboardAppMetadataCache {
+final class ClipboardAppMetadataCache {
   private let icons = NSCache<NSString, NSImage>()
   private var names: [String: String] = [:]
   private var missingBundleIDs: Set<String> = []
@@ -548,23 +725,22 @@ private enum ClipboardKindFilter: Hashable, CaseIterable {
     }
   }
 
-  init(kind: ClipboardEntryKind?) {
-    switch kind {
-    case nil: self = .all
-    case .text: self = .text
-    case .image: self = .image
-    }
-  }
 }
 
 private struct ClipboardHistoryView: View {
   @ObservedObject var model: ClipboardController
   @ObservedObject var selection: ClipboardPanelSelection
-  @ObservedObject var imageCache: ClipboardImageCache
+  let imageCache: ClipboardImageCache
   let appCache: ClipboardAppMetadataCache
   let onCopy: () -> Void
   let onFilterChanged: () -> Void
+  let onClearSearch: () -> Void
+  let onClose: () -> Void
   let onOpenSettings: () -> Void
+  let onOpenQuickCommand: (() -> Void)?
+
+  @Environment(\.devPilotPalette) private var palette
+  @State private var captureRetryCooldown = false
 
   private var entries: [ClipboardEntry] {
     model.filteredEntries(
@@ -576,161 +752,264 @@ private struct ClipboardHistoryView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      filterBar.padding(.horizontal, 16)
-
-      if model.captureStatus != .monitoring {
-        statusRow.padding(.horizontal, 16)
-      }
-
-      Divider()
-
-      if entries.isEmpty {
-        emptyState
-      } else {
-        HStack(spacing: 0) {
-          resultsList.frame(width: 310)
-          Divider()
-          previewPane.frame(maxWidth: .infinity, maxHeight: .infinity)
+    GeometryReader { geometry in
+      let width = geometry.size.width
+      let compact = width < 800
+      let listWidth = width < 960 ? 312.0 : 375.0
+      VStack(alignment: .leading, spacing: 0) {
+        header(compact: compact, listWidth: listWidth)
+        filterBar(width: width)
+        divider
+        if model.captureStatus != .monitoring {
+          statusRow
+          divider
         }
+        if entries.isEmpty {
+          emptyState
+        } else if compact {
+          if selection.compactPreview {
+            previewPane(compact: true)
+          } else {
+            resultsList(compact: true)
+          }
+        } else {
+          HStack(spacing: 0) {
+            resultsList(compact: false).frame(width: listWidth)
+            Rectangle().fill(palette.separator).frame(width: 1)
+            previewPane(compact: false)
+          }
+        }
+        divider
+        actionRow(compact: compact)
       }
-
-      Divider()
-      actionRow.padding(.horizontal, 16).padding(.bottom, 8)
+      .background(palette.window)
     }
-    .font(.system(size: 12))
+    .font(.system(size: 13))
     .accessibilityIdentifier("devpilot.clipboard.history")
     .onChange(of: entries.map(\.id)) { _, ids in
-      if selection.id.map(ids.contains) != true {
-        onFilterChanged()
-      }
+      if selection.id.map(ids.contains) != true { onFilterChanged() }
+    }
+    .task(id: captureRetryCooldown) {
+      guard captureRetryCooldown else { return }
+      try? await Task.sleep(for: .seconds(1))
+      if !Task.isCancelled { captureRetryCooldown = false }
     }
   }
 
-  private var filterBar: some View {
+  private var divider: some View {
+    Rectangle().fill(palette.separator).frame(height: 1)
+  }
+
+  private func header(compact: Bool, listWidth: CGFloat) -> some View {
     HStack(spacing: 12) {
-      Picker(
-        "类型筛选",
-        selection: Binding(
-          get: { ClipboardKindFilter(kind: selection.kindFilter) },
-          set: { filter in
-            if selection.kindFilter != filter.entryKind {
-              selection.kindFilter = filter.entryKind
-              onFilterChanged()
-            }
-          })
-      ) {
+      Label {
+        Text("剪贴板历史")
+      } icon: {
+        Image(systemName: "list.clipboard").foregroundStyle(palette.accent)
+      }
+      .font(.system(size: 16, weight: .semibold))
+      .accessibilityAddTraits(.isHeader)
+      Text("\(entries.count) 项")
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(palette.accent)
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .background(palette.selection, in: RoundedRectangle(cornerRadius: 6))
+      Spacer(minLength: 4)
+      if let onOpenQuickCommand {
+        Button(action: onOpenQuickCommand) {
+          Label("快捷命令", systemImage: "command")
+            .frame(minWidth: compact ? 0 : 110)
+        }
+        .buttonStyle(DevPilotButtonStyle())
+      }
+      Button(action: onOpenSettings) {
+        Label("剪贴板设置", systemImage: "gearshape")
+          .frame(minWidth: compact ? 0 : 112)
+      }
+      .buttonStyle(DevPilotButtonStyle())
+      .accessibilityIdentifier("devpilot.clipboard.openSettings")
+    }
+    .padding(.leading, 94)
+    .padding(.trailing, 20)
+    .frame(height: 56)
+    .background(alignment: .leading) {
+      if !compact { palette.sidebar.frame(width: listWidth) }
+    }
+    .overlay(alignment: .bottom) { divider }
+  }
+
+  private func filterBar(width: CGFloat) -> some View {
+    HStack(spacing: width >= 960 ? 16 : 12) {
+      Spacer(minLength: 0).frame(width: width * 0.55 - 9)
+      HStack(spacing: 2) {
         ForEach(ClipboardKindFilter.allCases, id: \.self) { filter in
-          Text(filter.title).tag(filter)
+          let selected = selection.kindFilter == filter.entryKind
+          Button {
+            guard !selected else { return }
+            selection.kindFilter = filter.entryKind
+            onFilterChanged()
+          } label: {
+            Text(filter.title)
+              .font(.system(size: 13, weight: selected ? .semibold : .regular))
+              .foregroundStyle(selected ? palette.text : palette.sub)
+              .frame(maxWidth: .infinity)
+              .frame(height: 32)
+              .background(selected ? palette.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityAddTraits(selected ? .isSelected : [])
         }
       }
-      .pickerStyle(.segmented)
-      .labelsHidden()
-      .frame(width: 156)
+      .padding(3)
+      .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+      .overlay {
+        RoundedRectangle(cornerRadius: 8).strokeBorder(palette.separator).allowsHitTesting(false)
+      }
+      .accessibilityElement(children: .contain)
       .accessibilityLabel("类型筛选")
       .accessibilityIdentifier("devpilot.clipboard.kindFilter")
 
-      Toggle("只看固定", isOn: $selection.pinnedOnly)
-        .toggleStyle(.checkbox)
-        .accessibilityIdentifier("devpilot.clipboard.pinnedOnly")
-        .onChange(of: selection.pinnedOnly) { _, _ in onFilterChanged() }
-
-      Spacer()
-
-      Button("剪贴板设置", action: onOpenSettings)
-        .accessibilityIdentifier("devpilot.clipboard.openSettings")
+      Toggle(isOn: $selection.pinnedOnly) {
+        HStack(spacing: 6) {
+          if width >= 960 { Image(systemName: "pin").accessibilityHidden(true) }
+          Text("只看固定")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .toggleStyle(ClipboardSettingsSwitch())
+      .accessibilityIdentifier("devpilot.clipboard.pinnedOnly")
+      .onChange(of: selection.pinnedOnly) { _, _ in onFilterChanged() }
+      .padding(.horizontal, width >= 960 ? 16 : 6)
+      .frame(width: width >= 960 ? 185 : width >= 800 ? 149 : 105)
+      .frame(height: 38)
+      .background(palette.panel, in: RoundedRectangle(cornerRadius: 9))
+      .overlay {
+        RoundedRectangle(cornerRadius: 9).strokeBorder(palette.separator).allowsHitTesting(false)
+      }
     }
+    .padding(.horizontal, 20)
+    .frame(height: 73)
   }
 
   private var statusRow: some View {
     HStack {
-      Text(model.captureStatusMessage).foregroundStyle(.secondary)
+      Label(model.captureStatusMessage, systemImage: "info.circle")
+        .foregroundStyle(palette.sub)
       Spacer(minLength: 4)
       switch model.captureStatus {
       case .paused:
         Button("恢复采集", action: model.retryCapture)
       case .permissionDenied, .readUnavailable:
         Button("系统设置", action: model.openPermissionSettings)
-        Button("重试", action: model.retryCapture)
+        Button("重试") {
+          captureRetryCooldown = true
+          model.retryCapture()
+        }
+        .disabled(captureRetryCooldown)
       case .disabled, .sessionUnavailable, .storageUnavailable, .settingsUnavailable, .monitoring:
         EmptyView()
       }
     }
-    .font(.caption)
+    .font(.system(size: 12))
+    .padding(.horizontal, 20)
+    .padding(.vertical, 5)
     .accessibilityIdentifier("devpilot.clipboard.captureStatus")
   }
 
   private var emptyState: some View {
     let isUnfiltered =
       selection.query.isEmpty && !selection.pinnedOnly && selection.kindFilter == nil
-    return VStack(spacing: 5) {
+    return VStack(spacing: 9) {
+      Image(systemName: isUnfiltered ? "list.clipboard" : "magnifyingglass")
+        .font(.system(size: 27)).foregroundStyle(palette.muted)
       Text(isUnfiltered ? "还没有剪贴板历史" : "没有匹配的历史")
         .font(.headline)
       if isUnfiltered, model.captureStatus == .disabled {
-        Text("可在设置中启用历史采集。").foregroundStyle(.secondary)
+        Text("可在设置中启用历史采集。").foregroundStyle(palette.sub)
+      } else if !isUnfiltered {
+        Button("查看全部记录") {
+          selection.pinnedOnly = false
+          selection.kindFilter = nil
+          selection.compactPreview = false
+          onClearSearch()
+        }
+        .buttonStyle(DevPilotButtonStyle())
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .accessibilityIdentifier("devpilot.clipboard.empty")
   }
 
-  private var resultsList: some View {
-    ScrollViewReader { reader in
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 3) {
-          ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-            row(entry, index: index).id(entry.id)
+  private func resultsList(compact: Bool) -> some View {
+    VStack(spacing: 0) {
+      HStack {
+        Text(selection.pinnedOnly ? "固定记录" : "最近复制")
+          .fontWeight(.semibold)
+        Spacer()
+        Text("按时间排序")
+      }
+      .font(.system(size: 12)).foregroundStyle(palette.muted)
+      .padding(.horizontal, 22)
+      .frame(height: 46)
+
+      ScrollViewReader { reader in
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+              row(entry, index: index, compact: compact).id(entry.id)
+            }
           }
+          .padding(.horizontal, 12)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .defaultScrollAnchor(.top)
+        .onChange(of: selection.id) { _, id in
+          if let id { reader.scrollTo(id) }
+        }
+        .accessibilityIdentifier("devpilot.clipboard.results")
       }
-      .onChange(of: selection.id) { _, id in
-        if let id { reader.scrollTo(id) }
-      }
-      .accessibilityIdentifier("devpilot.clipboard.results")
     }
+    .background(palette.list)
   }
 
-  private func row(_ entry: ClipboardEntry, index: Int) -> some View {
+  private func row(_ entry: ClipboardEntry, index: Int, compact: Bool) -> some View {
     let isSelected = selection.id == entry.id
     return Button {
-      selection.id = entry.id
+      selection.select(entry.id, showCompactPreview: compact)
     } label: {
-      HStack(alignment: .center, spacing: 8) {
+      HStack(spacing: 14) {
         rowSourceIcon(for: entry)
-        if entry.kind == .image {
-          imageRowSummary(for: entry)
-        } else {
-          textRowSummary(for: entry)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(verbatim: ClipboardPanelDisplayTitle.title(for: entry))
+            .font(.system(size: 14.5, weight: .semibold))
+            .lineLimit(1)
+          rowMetadataSubtitle(for: entry)
         }
         Spacer(minLength: 4)
-        HStack(spacing: 5) {
-          if entry.isPinned {
-            Image(systemName: "pin.fill")
-              .font(.system(size: 10))
-              .foregroundStyle(.secondary)
-              .accessibilityLabel("已固定")
-          }
-          if isSelected {
-            Text("↩")
-              .font(.system(size: 11, weight: .medium, design: .monospaced))
-              .foregroundStyle(.secondary)
-          } else if index < 9 {
-            Text("⌘\(index + 1)")
-              .font(.system(size: 10, weight: .regular, design: .monospaced))
-              .foregroundStyle(.tertiary)
-          }
+        if entry.isPinned {
+          Image(systemName: "pin")
+            .font(.system(size: 13))
+            .foregroundStyle(palette.accent)
+            .accessibilityLabel("已固定")
+        }
+        if index < 9 {
+          DevPilotKeycap(title: "⌘\(index + 1)")
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, 8)
-      .padding(.vertical, 6)
-      .contentShape(Rectangle())
+      .padding(.horizontal, 12)
+      .frame(height: 58)
       .background(
-        isSelected ? Color.accentColor.opacity(0.18) : .clear,
-        in: RoundedRectangle(cornerRadius: 6))
+        isSelected ? palette.selection : .clear, in: RoundedRectangle(cornerRadius: 10)
+      )
+      .overlay {
+        RoundedRectangle(cornerRadius: 10)
+          .strokeBorder(isSelected ? palette.primary.opacity(0.55) : .clear)
+          .allowsHitTesting(false)
+      }
+      .contentShape(Rectangle())
     }
+    .frame(height: 62)
     .buttonStyle(.plain)
     .simultaneousGesture(
       TapGesture(count: 2).onEnded {
@@ -745,171 +1024,301 @@ private struct ClipboardHistoryView: View {
 
   @ViewBuilder
   private func rowSourceIcon(for entry: ClipboardEntry) -> some View {
-    if let appIcon = appCache.icon(for: entry.sourceBundleID) {
-      Image(nsImage: appIcon)
-        .resizable()
-        .interpolation(.high)
-        .frame(width: 20, height: 20)
-    } else {
-      Image(systemName: entry.kind == .image ? "photo" : "doc.text")
-        .font(.system(size: 13))
-        .foregroundStyle(.secondary)
-        .frame(width: 20, height: 20)
-    }
-  }
-
-  private func imageRowSummary(for entry: ClipboardEntry) -> some View {
-    HStack(alignment: .center, spacing: 7) {
-      rowThumbnail(for: entry)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(verbatim: entry.displayTitle)
-          .font(.system(size: 12, weight: .medium))
-          .lineLimit(1)
-          .foregroundStyle(.primary)
-        rowMetadataSubtitle(for: entry)
+    if entry.kind == .image {
+      ClipboardRenderedImage(entry: entry, cache: imageCache, rendition: .thumbnail) { state in
+        switch state {
+        case .ready(let thumbnail):
+          Image(nsImage: thumbnail)
+            .resizable()
+            .interpolation(.medium)
+            .aspectRatio(contentMode: .fill)
+            .frame(width: 36, height: 36)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        case .loading:
+          rowGlyph("photo", color: palette.raised)
+        case .failed:
+          rowGlyph("photo.badge.exclamationmark", color: palette.raised)
+            .accessibilityLabel("无法预览缩略图")
+        }
       }
-    }
-  }
-
-  /// Keeps the thumbnail slot reserved so the row does not reflow when the decode lands.
-  @ViewBuilder
-  private func rowThumbnail(for entry: ClipboardEntry) -> some View {
-    if let thumbnail = imageCache.thumbnail(for: entry) {
-      Image(nsImage: thumbnail)
-        .resizable()
-        .interpolation(.medium)
-        .aspectRatio(contentMode: .fill)
-        .frame(width: 28, height: 22)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .overlay(
-          RoundedRectangle(cornerRadius: 4)
-            .stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
     } else {
-      Color.clear.frame(width: 28, height: 22)
+      rowGlyph("doc.text", color: palette.primary)
     }
   }
 
-  private func textRowSummary(for entry: ClipboardEntry) -> some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(verbatim: String(entry.text.prefix(220)))
-        .lineLimit(2)
-        .foregroundStyle(.primary)
-      rowMetadataSubtitle(for: entry)
-    }
+  private func rowGlyph(_ symbol: String, color: Color) -> some View {
+    Image(systemName: symbol)
+      .font(.system(size: 17, weight: .medium))
+      .foregroundStyle(color == palette.raised ? palette.sub : .white)
+      .frame(width: 36, height: 36)
+      .background(color.gradient, in: RoundedRectangle(cornerRadius: 8))
   }
 
   private func rowMetadataSubtitle(for entry: ClipboardEntry) -> some View {
-    HStack(spacing: 6) {
-      Text(entry.copiedAt, style: .relative)
-      if entry.isPersisted {
-        Text("已保存在本机")
+    HStack(spacing: 5) {
+      if let source = appCache.displayName(for: entry.sourceBundleID) ?? entry.sourceBundleID {
+        Text(verbatim: source).lineLimit(1)
+        Text("·")
       }
+      Text(entry.copiedAt, style: .relative)
     }
-    .font(.caption)
-    .foregroundStyle(.secondary)
+    .font(.system(size: 12)).foregroundStyle(palette.muted)
   }
 
   @ViewBuilder
-  private var previewPane: some View {
+  private func previewPane(compact: Bool) -> some View {
     if let entry = selectedEntry {
-      VStack(alignment: .leading, spacing: 0) {
-        switch entry.kind {
-        case .image:
-          imagePreviewContent(for: entry)
-        case .text:
-          textPreviewContent(for: entry)
-        }
-        Divider()
-        previewFooter(for: entry)
-      }
+      ClipboardHistoryPreview(
+        entry: entry, imageCache: imageCache, appCache: appCache, model: model,
+        showRaw: $selection.showRaw, onBack: compact ? { selection.compactPreview = false } : nil
+      )
+      .id(entry.id)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-    } else {
-      emptyState
     }
   }
 
-  private func imagePreviewContent(for entry: ClipboardEntry) -> some View {
-    ZStack {
-      RoundedRectangle(cornerRadius: 8)
-        .fill(Color(nsColor: .underPageBackgroundColor))
-      if let nsImage = imageCache.image(for: entry) {
-        Image(nsImage: nsImage)
+  private func actionRow(compact: Bool) -> some View {
+    HStack(spacing: 12) {
+      if let status = model.operationStatus, status.isError {
+        Label(status.message, systemImage: "exclamationmark.circle")
+          .foregroundStyle(palette.warning).lineLimit(2)
+          .accessibilityIdentifier("devpilot.clipboard.operationStatus")
+      } else {
+        HStack(spacing: 9) {
+          Label("选择", systemImage: "arrow.up.arrow.down")
+          Label("复制", systemImage: "return")
+          if !compact {
+            DevPilotKeycap(title: "⌘1–9")
+            Text("快速复制")
+          }
+          Button(action: onClose) {
+            HStack(spacing: 5) {
+              DevPilotKeycap(title: "Esc")
+              Text("关闭")
+            }
+          }
+          .buttonStyle(.plain)
+        }
+        .foregroundStyle(palette.muted)
+        .font(.system(size: 12))
+      }
+      Spacer(minLength: 0)
+      if let entry = selectedEntry {
+        Menu {
+          Button(entry.isPinned ? "取消固定" : "固定") {
+            Task { await model.setPinned(!entry.isPinned, id: entry.id) }
+          }
+          if model.settings.storageMode == .disk, !entry.isPersisted {
+            Button("保存到本机") { Task { await model.saveToDisk(id: entry.id) } }
+          }
+          Button("删除此条", role: .destructive) { Task { await model.delete(id: entry.id) } }
+        } label: {
+          Image(systemName: "ellipsis.circle")
+        }
+        .fixedSize()
+        .disabled(model.isHistoryBusy)
+        .accessibilityLabel("管理所选历史")
+        .accessibilityIdentifier("devpilot.clipboard.manage")
+
+        if entry.isPinned, !compact {
+          Button {
+            Task { await model.setPinned(false, id: entry.id) }
+          } label: {
+            Label("取消固定", systemImage: "pin.slash").frame(minWidth: 100)
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(model.isHistoryBusy)
+        }
+
+        Button(action: onCopy) {
+          Label("复制", systemImage: "document.on.document").frame(minWidth: compact ? 0 : 71)
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: true))
+        .disabled(model.isHistoryBusy || (entry.kind == .image && entry.image == nil))
+        .help(entry.kind == .image && entry.image == nil ? "原始图片数据不可用" : "复制原始内容")
+        .accessibilityIdentifier("devpilot.clipboard.copy")
+      }
+    }
+    .padding(.horizontal, 20)
+    .frame(height: 58)
+  }
+}
+
+private struct ClipboardHistoryPreview: View {
+  let entry: ClipboardEntry
+  let imageCache: ClipboardImageCache
+  let appCache: ClipboardAppMetadataCache
+  @ObservedObject var model: ClipboardController
+  @Binding var showRaw: Bool
+  let onBack: (() -> Void)?
+
+  @Environment(\.devPilotPalette) private var palette
+  @State private var imageRetries = 0
+
+  private var formatName: String { ClipboardPanelDisplayTitle.format(for: entry) }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      toolbar
+      divider
+      if entry.kind == .image {
+        imageContent
+      } else if showRaw || formatName == "文本" {
+        ClipboardRawText(text: entry.text, monospaced: showRaw)
+          .accessibilityIdentifier("devpilot.clipboard.preview.text")
+      } else {
+        ClipboardMarkdownPreview(text: entry.text)
+          .accessibilityIdentifier("devpilot.clipboard.preview.text")
+      }
+      divider
+      footer
+    }
+    .padding(.horizontal, 26)
+  }
+
+  private var divider: some View {
+    Rectangle().fill(palette.separator).frame(height: 1)
+  }
+
+  private var toolbar: some View {
+    HStack(spacing: 10) {
+      if let onBack {
+        Button(action: onBack) { Label("列表", systemImage: "chevron.left") }
+          .buttonStyle(DevPilotButtonStyle())
+      }
+      Label(formatName, systemImage: entry.kind == .image ? "photo" : "doc.text")
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(palette.accent)
+        .padding(.horizontal, 9)
+        .frame(height: 28)
+        .background(palette.selection, in: RoundedRectangle(cornerRadius: 6))
+
+      HStack(spacing: 5) {
+        if let source = appCache.displayName(for: entry.sourceBundleID) ?? entry.sourceBundleID {
+          Text(verbatim: source).lineLimit(1)
+          Text("·")
+        }
+        Text(entry.copiedAt, style: .relative)
+      }
+      .lineLimit(1)
+      .font(.system(size: 12)).foregroundStyle(palette.muted)
+      Spacer(minLength: 0)
+
+      if entry.kind == .text {
+        Picker(
+          "文本显示方式", selection: $showRaw,
+          content: {
+            Text("预览").tag(false)
+            Text("原文").tag(true)
+          }
+        )
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 164)
+      }
+      Button {
+        Task { await model.setPinned(!entry.isPinned, id: entry.id) }
+      } label: {
+        Image(systemName: entry.isPinned ? "pin.slash" : "pin")
+      }
+      .buttonStyle(DevPilotButtonStyle())
+      .disabled(model.isHistoryBusy)
+      .help(entry.isPinned ? "取消固定" : "固定")
+      .accessibilityLabel(entry.isPinned ? "取消固定" : "固定")
+
+      Button(role: .destructive) {
+        Task { await model.delete(id: entry.id) }
+      } label: {
+        Image(systemName: "trash")
+      }
+      .buttonStyle(DevPilotButtonStyle())
+      .disabled(model.isHistoryBusy)
+      .help("删除此条")
+      .accessibilityLabel("删除此条")
+    }
+    .frame(height: 62)
+  }
+
+  private var imageContent: some View {
+    ClipboardRenderedImage(
+      entry: entry, cache: imageCache, rendition: .preview, retry: imageRetries
+    ) { state in
+      switch state {
+      case .loading:
+        ProgressView().controlSize(.small).accessibilityLabel("正在加载图片预览")
+      case .ready(let image):
+        Image(nsImage: image)
           .resizable()
           .interpolation(.high)
           .aspectRatio(contentMode: .fit)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .padding(12)
-      } else {
-        VStack(spacing: 6) {
-          Image(systemName: "photo")
-            .font(.system(size: 28))
-            .foregroundStyle(.secondary)
-          Text("无法预览图片")
-            .foregroundStyle(.secondary)
+          .clipShape(RoundedRectangle(cornerRadius: 13))
+          .padding(.horizontal, 14)
+          .padding(.vertical, 17)
+      case .failed:
+        VStack(spacing: 16) {
+          Image(systemName: "photo.badge.exclamationmark")
+            .font(.system(size: 42)).foregroundStyle(palette.muted)
+          Text("暂时无法预览图片").font(.system(size: 19, weight: .semibold))
+          if entry.image == nil {
+            Text("原始图片数据已不可用。").foregroundStyle(palette.sub)
+          } else {
+            Text("这条记录仍在列表中。可重新加载预览，或选取其他记录。")
+              .foregroundStyle(palette.sub)
+            Button {
+              imageRetries += 1
+            } label: {
+              Label("重试预览", systemImage: "arrow.clockwise").frame(minWidth: 112)
+            }
+            .buttonStyle(DevPilotButtonStyle())
+            .disabled(imageRetries >= 2)
+            .help(imageRetries >= 2 ? "已达到重试上限。可重新选择此记录。" : "重新加载图片预览")
+          }
         }
+        .padding(12)
       }
     }
-    .overlay(
-      RoundedRectangle(cornerRadius: 8)
-        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-    )
-    .padding(14)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .accessibilityIdentifier("devpilot.clipboard.preview.image")
   }
 
-  private func textPreviewContent(for entry: ClipboardEntry) -> some View {
-    ScrollView {
-      Text(verbatim: entry.text)
-        .font(.system(size: 13))
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+  private var metadata: String {
+    switch entry.kind {
+    case .image:
+      guard let image = entry.image else { return "PNG" }
+      return "\(image.pixelWidth) × \(image.pixelHeight)  ·  PNG  ·  "
+        + ClipboardEntry.formattedByteSize(image.pngData.count)
+    case .text:
+      return "\(entry.text.count) 字符  ·  \(Self.lineCount(of: entry.text)) 行"
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .accessibilityIdentifier("devpilot.clipboard.preview.text")
   }
 
-  private func previewFooter(for entry: ClipboardEntry) -> some View {
-    let sourceName = appCache.displayName(for: entry.sourceBundleID) ?? entry.sourceBundleID
-    let timestamp = entry.copiedAt.formatted(date: .abbreviated, time: .standard)
-    return VStack(alignment: .leading, spacing: 3) {
-      HStack(spacing: 6) {
-        Text("Copied \(timestamp)")
-        if let sourceName {
-          Text("·")
-          Text(verbatim: sourceName)
-            .lineLimit(1)
+  private var footer: some View {
+    HStack(spacing: 10) {
+      Text(verbatim: metadata).lineLimit(1)
+      Menu {
+        Text(entry.copiedAt.formatted(date: .abbreviated, time: .standard))
+        if let source = entry.sourceBundleID {
+          Text(verbatim: appCache.displayName(for: source) ?? source)
+          Text(verbatim: source)
         }
-      }
-      HStack(spacing: 6) {
-        switch entry.kind {
-        case .image:
-          if let image = entry.image {
-            Text("\(image.pixelWidth) × \(image.pixelHeight)")
-            Text("·")
-            Text(ClipboardEntry.formattedByteSize(image.pngData.count))
-            Text("·")
-            Text("PNG")
-          }
-        case .text:
-          Text("\(entry.text.count) 字符")
-          Text("·")
+        if entry.kind == .text {
           Text(ClipboardEntry.formattedByteSize(entry.text.utf8.count))
-          Text("·")
-          Text("\(Self.lineCount(of: entry.text)) 行")
         }
-        if entry.isPersisted {
-          Text("·")
-          Text("已保存在本机")
-        }
+      } label: {
+        Image(systemName: "info.circle")
       }
+      .menuStyle(.borderlessButton)
+      .fixedSize()
+      .accessibilityLabel("复制时间、来源与大小详情")
+      Spacer(minLength: 4)
+      Label(
+        entry.isPersisted ? "已保存在本机" : "仅本次运行",
+        systemImage: entry.isPersisted ? "externaldrive" : "clock"
+      )
+      .lineLimit(1)
     }
-    .font(.caption)
-    .foregroundStyle(.secondary)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.horizontal, 14)
-    .padding(.vertical, 10)
+    .font(.system(size: 12)).foregroundStyle(palette.muted)
+    .frame(height: 60)
   }
 
   private static func lineCount(of text: String) -> Int {
@@ -929,39 +1338,250 @@ private struct ClipboardHistoryView: View {
     }
     return lines
   }
+}
 
-  private var actionRow: some View {
-    HStack(spacing: 8) {
-      if let status = model.operationStatus, status.isError {
-        Label(status.message, systemImage: "exclamationmark.circle")
-          .foregroundStyle(.orange).lineLimit(2)
-          .accessibilityIdentifier("devpilot.clipboard.operationStatus")
+private struct ClipboardRawText: NSViewRepresentable {
+  let text: String
+  let monospaced: Bool
+  @Environment(\.devPilotPalette) private var palette
+
+  func makeNSView(context: Context) -> NSScrollView {
+    let scroll = NSTextView.scrollableTextView()
+    if let view = scroll.documentView as? NSTextView {
+      view.isEditable = false
+      view.isSelectable = true
+      view.isRichText = false
+      view.drawsBackground = false
+      view.isAutomaticLinkDetectionEnabled = false
+      view.isAutomaticDataDetectionEnabled = false
+      view.textContainerInset = NSSize(width: 0, height: 15)
+      view.textContainer?.lineFragmentPadding = 0
+    }
+    scroll.drawsBackground = false
+    return scroll
+  }
+
+  func updateNSView(_ scroll: NSScrollView, context: Context) {
+    guard let view = scroll.documentView as? NSTextView else { return }
+    if view.string != text { view.string = text }
+    view.font =
+      monospaced
+      ? .monospacedSystemFont(ofSize: 13, weight: .regular) : .systemFont(ofSize: 15)
+    view.textColor = NSColor(palette.sub)
+  }
+}
+
+private struct ClipboardMarkdownPreview: View {
+  let text: String
+  @Environment(\.devPilotPalette) private var palette
+  @State private var blocks: [Block] = []
+  @State private var useRawFallback = false
+
+  enum Block: Sendable {
+    case heading(Int, String)
+    case quote(AttributedString)
+    case paragraph(AttributedString)
+    case code(String)
+    case gap
+  }
+
+  var body: some View {
+    Group {
+      if useRawFallback {
+        ClipboardRawText(text: text, monospaced: false)
+      } else if blocks.isEmpty {
+        ProgressView().controlSize(.small)
+          .accessibilityLabel("正在排版文本")
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
-        Text("↑↓ 选择  ·  ↩ / ⌘C / ⌘1-9 复制  ·  Esc 关闭")
-          .foregroundStyle(.secondary).lineLimit(1)
-      }
-      Spacer(minLength: 0)
-      if let entry = selectedEntry {
-        Menu {
-          Button(entry.isPinned ? "取消固定" : "固定") {
-            Task { await model.setPinned(!entry.isPinned, id: entry.id) }
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+              line(block)
+            }
           }
-          if model.settings.storageMode == .disk, !entry.isPersisted {
-            Button("保存到本机") { Task { await model.saveToDisk(id: entry.id) } }
-          }
-          Button("删除此条", role: .destructive) { Task { await model.delete(id: entry.id) } }
-        } label: {
-          Image(systemName: "ellipsis.circle")
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.vertical, 16)
+          .textSelection(.enabled)
         }
-        .fixedSize()
-        .disabled(model.isHistoryBusy)
-        .accessibilityLabel("管理所选历史")
-        .accessibilityIdentifier("devpilot.clipboard.manage")
-        Button("复制", action: onCopy)
-          .disabled(model.isHistoryBusy)
-          .accessibilityIdentifier("devpilot.clipboard.copy")
       }
     }
-    .frame(minHeight: 28)
+    .task(id: text) {
+      let job = Task.detached(priority: .userInitiated) { Self.parse(text) }
+      let parsed = await withTaskCancellationHandler {
+        await job.value
+      } onCancel: {
+        job.cancel()
+      }
+      guard !Task.isCancelled else { return }
+      blocks = parsed
+      useRawFallback = parsed.isEmpty
+    }
+  }
+
+  @ViewBuilder
+  private func line(_ block: Block) -> some View {
+    switch block {
+    case .heading(let level, let title):
+      Text(verbatim: title)
+        .font(.system(size: level == 1 ? 24 : 17, weight: .semibold))
+        .accessibilityAddTraits(.isHeader)
+    case .quote(let quote):
+      HStack(spacing: 12) {
+        Rectangle().fill(palette.accent).frame(width: 3)
+        Text(quote).font(.system(size: 14, weight: .medium))
+          .foregroundStyle(palette.accent)
+          .padding(.vertical, 10)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(palette.selection, in: RoundedRectangle(cornerRadius: 7))
+      .fixedSize(horizontal: false, vertical: true)
+    case .paragraph(let paragraph):
+      Text(paragraph)
+        .font(.system(size: 15))
+        .foregroundStyle(palette.sub)
+        .lineSpacing(5)
+    case .code(let code):
+      ScrollView(.horizontal) {
+        Text(verbatim: code)
+          .font(.system(size: 13, design: .monospaced))
+          .foregroundStyle(palette.success)
+          .padding(12)
+      }
+      .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+    case .gap:
+      Color.clear.frame(height: 3).accessibilityHidden(true)
+    }
+  }
+
+  nonisolated static func looksFormatted(_ text: String) -> Bool {
+    let sample = text.prefix(4096)
+    return sample.contains("**") || sample.contains("](")
+      || sample.split(whereSeparator: \.isNewline).contains {
+        $0.hasPrefix("# ") || $0.hasPrefix("## ") || $0.hasPrefix("> ")
+          || $0.hasPrefix("```") || $0.hasPrefix("- ")
+      }
+  }
+
+  nonisolated static func parse(_ text: String) -> [Block] {
+    guard text.utf8.count <= ClipboardCapturePolicy.maximumTextBytes else { return [] }
+    var blocks: [Block] = []
+    var code: [String]? = nil
+    for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+      guard !Task.isCancelled else { return [] }
+      if line.hasPrefix("```") {
+        if let contents = code {
+          blocks.append(.code(contents.joined(separator: "\n")))
+          code = nil
+        } else {
+          code = []
+        }
+      } else if code != nil {
+        code?.append(String(line))
+      } else if line.isEmpty {
+        blocks.append(.gap)
+      } else if line.hasPrefix("> ") {
+        blocks.append(.quote(inline(String(line.dropFirst(2)))))
+      } else {
+        let hashes = line.prefix(while: { $0 == "#" }).count
+        let suffix = line.dropFirst(hashes)
+        if (1...6).contains(hashes), suffix.first == " " {
+          blocks.append(.heading(hashes, String(suffix.dropFirst())))
+        } else if line.hasPrefix("- ") {
+          blocks.append(.paragraph(inline("• " + line.dropFirst(2))))
+        } else {
+          blocks.append(.paragraph(inline(String(line))))
+        }
+      }
+    }
+    if let code { blocks.append(.code(code.joined(separator: "\n"))) }
+    return blocks
+  }
+
+  private nonisolated static func inline(_ text: String) -> AttributedString {
+    var rendered =
+      (try? AttributedString(
+        markdown: text,
+        options: .init(
+          allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace)
+      )) ?? AttributedString(text)
+    // The preview has no WebKit, attachment loader or active link destinations.
+    rendered.link = nil
+    return rendered
+  }
+}
+
+#if DEV_PILOT_UI_FIXTURES
+  @MainActor
+  enum DevPilotPanelFixture {
+    // Capture the same AppKit and SwiftUI content independently of titlebar occlusion.
+    static func detachedContent(from panel: NSWindow, size: NSSize) -> NSWindow {
+      let host = NSWindow(
+        contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+        backing: .buffered, defer: false)
+      host.isReleasedWhenClosed = false
+      let content = panel.contentView
+      panel.contentView = nil
+      panel.close()
+      host.contentView = content
+      host.setContentSize(size)
+      return host
+    }
+  }
+#endif
+
+struct DevPilotPanelColorBridge: NSViewRepresentable {
+  @Environment(\.devPilotPalette) private var palette
+  let apply: (DevPilotPalette) -> Void
+
+  func makeNSView(context: Context) -> NSView { NSView() }
+  func updateNSView(_ view: NSView, context: Context) { apply(palette) }
+}
+
+enum ClipboardPanelDisplayTitle {
+  static func format(for entry: ClipboardEntry) -> String {
+    if entry.kind == .image { return "PNG" }
+    return ClipboardMarkdownPreview.looksFormatted(entry.text) ? "Markdown" : "文本"
+  }
+
+  static func title(for entry: ClipboardEntry) -> String {
+    guard entry.kind == .text else { return entry.displayTitle }
+    let first = entry.text.prefix(220).split(whereSeparator: \.isNewline).first ?? ""
+    let hashes = first.prefix(while: { $0 == "#" }).count
+    let suffix = first.dropFirst(hashes)
+    if (1...6).contains(hashes), suffix.first == " " {
+      return String(suffix.dropFirst())
+    }
+    return first.isEmpty ? "文本" : String(first)
+  }
+}
+
+struct ClipboardSettingsSwitch: ToggleStyle {
+  var showsLabel = true
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.devPilotDesign) private var design
+
+  func makeBody(configuration: Configuration) -> some View {
+    Button {
+      withAnimation(design.reduceMotion ? nil : .easeInOut(duration: 0.14)) {
+        configuration.isOn.toggle()
+      }
+    } label: {
+      HStack(spacing: 10) {
+        if showsLabel { configuration.label }
+        Capsule()
+          .fill(configuration.isOn ? palette.primary : palette.raised)
+          .frame(width: 34, height: 21)
+          .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+            Circle().fill(.white).frame(width: 15, height: 15).padding(.horizontal, 3)
+          }
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityRepresentation {
+      Toggle(isOn: configuration.$isOn) { configuration.label }
+        .toggleStyle(.switch)
+    }
   }
 }
