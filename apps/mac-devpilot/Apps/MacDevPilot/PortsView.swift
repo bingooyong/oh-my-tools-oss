@@ -3,6 +3,11 @@ import Combine
 import DevPilotCore
 import SwiftUI
 
+struct ServiceConflictListenerEvidence: Equatable {
+  let rows: [PortRow]
+  let observedAt: Date
+}
+
 /// Display state is never action authority. Controllers own fresh, one-use proofs.
 @MainActor
 final class PortsViewModel: ObservableObject {
@@ -169,6 +174,27 @@ final class PortsViewModel: ObservableObject {
       case .knownServiceUnverified, nil: return "服务归属未核验 · 受保护"
       }
     }
+  }
+
+  /// Join display records from a scan at or after the service's conflict observation.
+  /// Matching ports and PIDs can describe listeners, but cannot prove service ownership.
+  func conflictListeners(for observation: CatalogServiceObservation)
+    -> ServiceConflictListenerEvidence?
+  {
+    guard settings.enabled, observation.status == .portConflict, let snapshot,
+      snapshot.result.scope == .allVisible, snapshot.result.isReady, !snapshot.isStale,
+      snapshot.result.observedAt >= observation.checkedAt,
+      !observation.conflictingPorts.isEmpty, !observation.listenerPIDs.isEmpty
+    else { return nil }
+    let ports = Set(observation.conflictingPorts)
+    let pids = Set(observation.listenerPIDs)
+    let matches = snapshot.rows.filter { ports.contains($0.port) && pids.contains($0.pid) }
+    let rows = PortsFiltering.apply(
+      to: matches,
+      options: PortsFilterOptions(
+        currentUserID: getuid(), showSystemProcesses: settings.showSystemProcesses,
+        showIPv6: settings.showIPv6, showLoopback: settings.showLoopback))
+    return ServiceConflictListenerEvidence(rows: rows, observedAt: snapshot.result.observedAt)
   }
 
   func isPresenting(_ presentation: PortsPresentation) -> Bool {
@@ -663,6 +689,7 @@ struct PortsView: View {
   var returnTitle: String?
   var onReturn: (@MainActor () -> Void)?
   var conflictingPorts: Set<UInt16> = []
+  var conflictingServices: [UInt16: [String]] = [:]
   @State private var scrollTarget: ScrollTarget?
   @State private var savedScrollTarget: ScrollTarget?
   @State private var width: CGFloat = 840
@@ -676,7 +703,8 @@ struct PortsView: View {
     onOpenPreferences: (@MainActor () -> Void)? = nil,
     returnTitle: String? = nil,
     onReturn: (@MainActor () -> Void)? = nil,
-    conflictingPorts: Set<UInt16> = []
+    conflictingPorts: Set<UInt16> = [],
+    conflictingServices: [UInt16: [String]] = [:]
   ) {
     self.model = model
     self.presentsConfirmation = presentsConfirmation
@@ -686,6 +714,7 @@ struct PortsView: View {
     self.returnTitle = returnTitle
     self.onReturn = onReturn
     self.conflictingPorts = conflictingPorts
+    self.conflictingServices = conflictingServices
     _scrollTarget = State(
       initialValue: Self.initialScrollTarget(model: model, presentation: presentation))
   }
@@ -1119,8 +1148,9 @@ struct PortsView: View {
     let favorite = model.settings.favorites.contains(row.port)
     let detailID = "devpilot.ports.details.\(row.pid).\(row.port)"
     let status = model.rowStatus(for: row)
+    let conflictTitle = conflictTitle(for: row)
     let conflict =
-      model.occupantPort == row.port || (!isManagement && conflictingPorts.contains(row.port))
+      model.occupantPort == row.port || conflictingPorts.contains(row.port) || conflictTitle != nil
     let favoriteButton = Button {
       model.toggleFavorite(row.port)
     } label: {
@@ -1135,12 +1165,14 @@ struct PortsView: View {
         port: HStack(spacing: 4) {
           Text(String(row.port)).font(
             .system(size: isManagement ? 15 : 13.6, weight: .semibold, design: .monospaced))
-          if conflict && !isManagement {
+          if conflict {
             Image(systemName: "exclamationmark.triangle").font(.system(size: 11))
               .accessibilityHidden(true)
           }
         }
-        .foregroundStyle(conflict ? palette.warning : selected ? palette.accent : palette.text),
+        .foregroundStyle(conflict ? palette.warning : selected ? palette.accent : palette.text)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(conflict ? "端口 \(String(row.port))，有冲突" : String(row.port)),
         process: Button {
           select(row, selected: selected)
         } label: {
@@ -1183,7 +1215,8 @@ struct PortsView: View {
       {
         PortDetailsSheet(
           row: detail, model: model, management: false,
-          condensesProcessMetadata: presentation == .menu
+          condensesProcessMetadata: presentation == .menu,
+          conflictTitle: isManagement ? conflictTitle : nil
         )
         .padding(.horizontal, isManagement ? 0 : 3)
         .padding(.top, 7).padding(.bottom, 10)
@@ -1192,6 +1225,13 @@ struct PortsView: View {
         Divider().opacity(0.55).padding(.horizontal, isManagement ? 0 : 8)
       }
     }
+  }
+
+  private func conflictTitle(for row: PortRow) -> String? {
+    if let services = conflictingServices[row.port], !services.isEmpty {
+      return "\(services.joined(separator: "、")) 端口冲突"
+    }
+    return model.occupantPort == row.port ? "端口 \(String(row.port)) 冲突" : nil
   }
 
   private func detailButton(_ row: PortRow, selected: Bool, identifier: String) -> some View {
@@ -1275,7 +1315,8 @@ struct PortsView: View {
       .padding(.bottom, 22)
       if let row = model.selectedRow {
         ScrollView {
-          PortDetailsSheet(row: row, model: model, management: true)
+          PortDetailsSheet(
+            row: row, model: model, management: true, conflictTitle: conflictTitle(for: row))
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
@@ -1415,6 +1456,7 @@ private struct PortDetailsSheet: View {
   @ObservedObject var model: PortsViewModel
   let management: Bool
   var condensesProcessMetadata = false
+  var conflictTitle: String?
   @State private var showsMoreProcessInfo = false
 
   var body: some View {
@@ -1584,10 +1626,13 @@ private struct PortDetailsSheet: View {
         }
         Spacer(minLength: 0)
         if !model.canAct(on: row) {
+          let tint = conflictTitle == nil ? palette.sub : palette.warning
           Label("只读", systemImage: "lock")
-            .font(.system(size: 11)).foregroundStyle(palette.sub)
+            .font(.system(size: 11)).foregroundStyle(tint)
             .padding(.horizontal, 7).padding(.vertical, 4)
-            .background(palette.raised, in: RoundedRectangle(cornerRadius: 6))
+            .background(
+              conflictTitle == nil ? palette.raised : tint.opacity(0.115),
+              in: RoundedRectangle(cornerRadius: 6))
         }
         Button(action: model.closeDetails) {
           Image(systemName: "xmark").frame(width: 28, height: 28)
@@ -1596,24 +1641,29 @@ private struct PortDetailsSheet: View {
         .help("返回列表").accessibilityLabel("返回列表")
         .accessibilityIdentifier("devpilot.ports.details.back")
       }
-      Divider()
-      ForEach(row.sockets, id: \.self) { socket in
-        detailValue("监听地址", socket.endpoint)
-        detailValue("地址族", socket.family == .ipv4 ? "IPv4" : "IPv6")
-        if management { detailValue("文件描述符", socket.fileDescriptor) }
+      if let conflictTitle {
+        conflictMetadata
+        conflictNotice(conflictTitle)
+      } else {
+        Divider()
+        ForEach(row.sockets, id: \.self) { socket in
+          detailValue("监听地址", socket.endpoint)
+          detailValue("地址族", socket.family == .ipv4 ? "IPv4" : "IPv6")
+          if management { detailValue("文件描述符", socket.fileDescriptor) }
+        }
+        detailValue("所属用户", row.uid == getuid() ? "当前用户 · UID \(row.uid)" : "UID \(row.uid)")
+        protectionStatus
       }
-      detailValue("所属用户", row.uid == getuid() ? "当前用户 · UID \(row.uid)" : "UID \(row.uid)")
-      Divider()
-      Label(model.rowStatus(for: row), systemImage: "shield")
-        .font(.system(size: 12)).foregroundStyle(palette.sub)
-        .fixedSize(horizontal: false, vertical: true)
       actions
       lifecycleAction
+      if conflictTitle != nil { protectionStatus }
       if model.isLoadingDetails { ProgressView("读取进程详情…").controlSize(.small) }
       if !management {
         detailValue("进程", row.processName)
-        ForEach(row.sockets, id: \.self) { socket in
-          detailValue("文件描述符", socket.fileDescriptor)
+        if conflictTitle == nil {
+          ForEach(row.sockets, id: \.self) { socket in
+            detailValue("文件描述符", socket.fileDescriptor)
+          }
         }
       }
       processDetails
@@ -1630,6 +1680,56 @@ private struct PortDetailsSheet: View {
       RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator).allowsHitTesting(false)
     }
     .accessibilityIdentifier("devpilot.ports.details")
+  }
+
+  private var protectionStatus: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Divider()
+      Label(model.rowStatus(for: row), systemImage: "shield")
+        .font(.system(size: 12)).foregroundStyle(palette.sub)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private var conflictMetadata: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Divider()
+      ForEach(row.sockets, id: \.self) { socket in
+        detailValue("监听地址", socket.endpoint).frame(minHeight: 38)
+        Divider()
+        detailValue("协议族", socket.family == .ipv4 ? "IPv4" : "IPv6").frame(minHeight: 38)
+        Divider()
+      }
+      detailValue("UID", String(row.uid)).frame(minHeight: 38)
+      Divider()
+      ForEach(row.sockets, id: \.self) { socket in
+        detailValue("文件描述符", socket.fileDescriptor).frame(minHeight: 38)
+        Divider()
+      }
+      detailValue("冲突服务归属", "未核验", valueColor: palette.warning).frame(minHeight: 38)
+    }
+    .padding(.top, 12)
+  }
+
+  private func conflictNotice(_ title: String) -> some View {
+    HStack(alignment: .top, spacing: 10) {
+      Image(systemName: "exclamationmark.triangle")
+        .font(.system(size: 16)).foregroundStyle(palette.warning).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 6) {
+        Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.warning)
+        Text("仅凭端口号无法确认服务归属。")
+          .font(.system(size: 12)).foregroundStyle(palette.sub)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
+    .background(palette.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 11))
+    .overlay {
+      RoundedRectangle(cornerRadius: 11).strokeBorder(palette.warning.opacity(0.2))
+        .allowsHitTesting(false)
+    }
+    .accessibilityIdentifier("devpilot.ports.details.serviceConflict")
   }
 
   @ViewBuilder private var processDetails: some View {
@@ -1690,11 +1790,13 @@ private struct PortDetailsSheet: View {
     }
   }
 
-  private func detailValue(_ label: String, _ value: String) -> some View {
+  private func detailValue(_ label: String, _ value: String, valueColor: Color? = nil) -> some View
+  {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Text(label).foregroundStyle(palette.muted)
       Spacer(minLength: 0)
-      Text(value).monospacedDigit().textSelection(.enabled).multilineTextAlignment(.trailing)
+      Text(value).foregroundStyle(valueColor ?? palette.text)
+        .monospacedDigit().textSelection(.enabled).multilineTextAlignment(.trailing)
     }
     .font(.system(size: 12))
   }

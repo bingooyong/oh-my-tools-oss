@@ -623,7 +623,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     panel.isChoosingDirectory = { coordinator.isChoosingFileSearchRoot }
     try await verifyPanelFocus(
       from: original, panel: panel, defaults: defaults, coordinator: coordinator,
-      openWorkbench: { workbenchKey.trigger?() })
+      openWorkbench: { workbenchKey.trigger?() }, openFileSearch: { fileKey.trigger?() })
     original.close()
     coordinator.shutdown()
     try check(!fileKey.isRegistered && !workbenchKey.isRegistered, "shutdown releases both hotkeys")
@@ -1145,7 +1145,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
 
   private func verifyPanelFocus(
     from original: NSWindow, panel: QuickCommandPanelController, defaults: UserDefaults,
-    coordinator: AlfredCommandCoordinator, openWorkbench: () -> Void
+    coordinator: AlfredCommandCoordinator, openWorkbench: () -> Void, openFileSearch: () -> Void
   ) async throws {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
@@ -1154,7 +1154,13 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       pasteboard: SystemClipboardPasteboard(pasteboard: { board }),
       hotKey: HarnessClipboardKey([]), automaticMonitoring: false)
     let history = ClipboardPanelController(model: clipboard)
+    let fileSearchAction = coordinator.onToggleFileSearch
+    coordinator.onToggleFileSearch = {
+      panel.hudState.clipboardShortcutIndex = clipboard.activeShortcut?.quickCopyIndex
+      panel.toggleFileSearch(returningTo: history.closeForPanelSwitch())
+    }
     defer {
+      coordinator.onToggleFileSearch = fileSearchAction
       history.close()
       clipboard.shutdown()
     }
@@ -1273,6 +1279,24 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     try sendKey("\u{1B}", keyCode: kVK_Escape, to: directWindow)
     try await waitFor("Escape after the picker restores the fixture with Settings behind it") {
       panel.window == nil && hasWindowOrder()
+        && NSWorkspace.shared.frontmostApplication?.processIdentifier == foreground
+    }
+
+    openFileSearch()
+    let fileWindow = try require(panel.window, "file search from its own shortcut")
+    try await checkSettledOrder(
+      fileWindow, "direct file search sits above the fixture and Settings")
+    try check(
+      panel.mode == .fileSearch && (fileWindow.firstResponder as? NSTextView)?.string == ""
+        && coordinator.candidates.first?.id == "fs.chooseRoot",
+      "the direct file shortcut starts with an empty file search and a focused editor")
+    try sendKey("r", keyCode: kVK_ANSI_R, to: fileWindow)
+    try check(
+      panel.mode == .fileSearch && (fileWindow.firstResponder as? NSTextView)?.string == "r",
+      "the direct file search accepts keyboard input and stays in file mode")
+    try sendKey("\u{1B}", keyCode: kVK_Escape, to: fileWindow)
+    try await waitFor("file search Escape returns to the fixture with Settings behind it") {
+      panel.window == nil && !fileWindow.isVisible && hasWindowOrder()
         && NSWorkspace.shared.frontmostApplication?.processIdentifier == foreground
     }
 

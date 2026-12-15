@@ -428,6 +428,22 @@ struct SettingsView: View {
   }
 }
 
+private struct SettingsPortConflicts<Content: View>: View {
+  @ObservedObject var catalog: ServiceCatalogModel
+  let content: ([UInt16: [String]]) -> Content
+
+  var body: some View {
+    var conflicts: [UInt16: Set<String>] = [:]
+    for service in catalog.services where service.enabled {
+      guard let observation = catalog.observations[service.id],
+        observation.status == .portConflict
+      else { continue }
+      for port in observation.conflictingPorts { conflicts[port, default: []].insert(service.name) }
+    }
+    return content(conflicts.mapValues { $0.sorted() })
+  }
+}
+
 private struct SettingsContent: View {
   @Environment(\.devPilotPalette) private var palette
   @Environment(\.devPilotDesign) private var design
@@ -673,7 +689,7 @@ private struct SettingsContent: View {
       if let catalog {
         ServicesSettingsView(
           catalog: catalog, editor: servicesEditor, stopOwner: navigation.stopOwner,
-          confirmationStore: confirmationStore,
+          confirmationStore: confirmationStore, portsModel: portsModel,
           onShowPort: portsModel.map { model in
             { @MainActor @Sendable serviceID, port in
               navigation.showServiceOccupants(of: port, serviceID: serviceID, in: model)
@@ -698,6 +714,8 @@ private struct SettingsContent: View {
       } else {
         ContentUnavailableView("快捷键设置暂不可用", systemImage: "keyboard")
       }
+    case .pet:
+      detailContent
     default:
       ScrollView {
         detailContent
@@ -763,14 +781,27 @@ private struct SettingsContent: View {
     }
   }
 
-  private func managedPorts(_ model: PortsViewModel) -> some View {
+  @ViewBuilder private func managedPorts(_ model: PortsViewModel) -> some View {
+    if let catalog {
+      SettingsPortConflicts(catalog: catalog) { conflicts in
+        managedPorts(model, conflictingServices: conflicts)
+      }
+    } else {
+      managedPorts(model, conflictingServices: [:])
+    }
+  }
+
+  private func managedPorts(
+    _ model: PortsViewModel, conflictingServices: [UInt16: [String]]
+  ) -> some View {
     PortsView(
       model: model, confirmationStore: confirmationStore, presentation: .management,
       returnTitle: navigation.isShowingServiceOccupants ? "返回服务" : nil,
       onReturn: navigation.isShowingServiceOccupants
         ? { @MainActor @Sendable in
           navigation.returnToService(in: servicesEditor)
-        } : nil)
+        } : nil,
+      conflictingServices: conflictingServices)
   }
 
   private var generalSettings: some View {
@@ -1238,17 +1269,6 @@ struct ShortcutRecordingActivePreference: PreferenceKey {
 
   static func reduce(value: inout Bool, nextValue: () -> Bool) {
     value = value || nextValue()
-  }
-}
-
-private struct DevPilotSettingsGutterKey: EnvironmentKey {
-  static let defaultValue: CGFloat = 42
-}
-
-extension EnvironmentValues {
-  var devPilotSettingsGutter: CGFloat {
-    get { self[DevPilotSettingsGutterKey.self] }
-    set { self[DevPilotSettingsGutterKey.self] = newValue }
   }
 }
 

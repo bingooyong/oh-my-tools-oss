@@ -69,15 +69,16 @@ struct SmartBreakSettingsView: View {
             .accessibilityIdentifier("devpilot.smartBreak.settings.error")
         }
         ViewThatFits(in: .horizontal) {
-          HStack(alignment: .top, spacing: 24) {
-            timingSection.frame(minWidth: 350)
-            cycleSection.frame(width: 358)
+          HStack(alignment: .top, spacing: 26) {
+            timingSection.frame(minWidth: 350, maxWidth: .infinity)
+            cycleSection.frame(width: 356)
           }
           VStack(alignment: .leading, spacing: 24) {
             timingSection
             cycleSection
           }
         }
+        .padding(.top, 22)
         VStack(alignment: .leading, spacing: 12) {
           screensaverSection
           rhythm
@@ -266,10 +267,13 @@ struct SmartBreakSettingsView: View {
             .frame(width: 176)
         }
         .buttonStyle(SmartBreakControlStyle(prominent: true, height: 38))
+        .padding(.top, 18)
       }
       .frame(maxWidth: .infinity)
-      .frame(minHeight: 363)
-      .padding(24)
+      .frame(minHeight: 362)
+      .padding(.horizontal, 24)
+      .padding(.top, 44)
+      .padding(.bottom, 49)
     }
   }
 
@@ -286,8 +290,8 @@ struct SmartBreakSettingsView: View {
   private func paneGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content)
     -> some View
   {
-    VStack(alignment: .leading, spacing: 16) {
-      Text(title).font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+    VStack(alignment: .leading, spacing: 19) {
+      Text(title).font(.system(size: 16, weight: .semibold)).accessibilityAddTraits(.isHeader)
       content()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
@@ -296,7 +300,7 @@ struct SmartBreakSettingsView: View {
   }
 
   private func preferenceRow<Control: View>(
-    _ title: String, subtitle: String, symbol: String, height: CGFloat = 89,
+    _ title: String, subtitle: String, symbol: String, height: CGFloat = 90,
     @ViewBuilder control: () -> Control
   ) -> some View {
     HStack(spacing: 16) {

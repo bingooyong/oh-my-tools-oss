@@ -4,6 +4,96 @@ import DevPilotCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+private struct ServiceConflictListeners: View {
+  @ObservedObject var model: PortsViewModel
+  let observation: CatalogServiceObservation
+
+  var body: some View {
+    ServiceConflictListenerCard(evidence: model.conflictListeners(for: observation))
+  }
+}
+
+private struct ServiceConflictListenerCard: View {
+  @Environment(\.devPilotPalette) private var palette
+  let evidence: ServiceConflictListenerEvidence?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      details
+      HStack(spacing: 8) {
+        Label("此处仅显示观察到的监听信息。", systemImage: "lock")
+        Spacer(minLength: 0)
+        if let observedAt = evidence?.observedAt {
+          Text("扫描于 \(observedAt.formatted(date: .numeric, time: .standard))")
+            .monospacedDigit()
+        }
+      }
+      .font(.system(size: 12)).foregroundStyle(palette.sub)
+      .padding(.horizontal, 12).padding(.top, 5)
+    }
+  }
+
+  private var details: some View {
+    VStack(spacing: 0) {
+      if let rows = evidence?.rows, !rows.isEmpty {
+        let visibleRows = rows.prefix(3)
+        let addresses = visibleRows.flatMap { $0.sockets.prefix(3).map(\.endpoint) }
+        let processes = visibleRows.map { "\($0.processName) · PID \(String($0.pid))" }
+        row(
+          "监听地址", symbol: "network",
+          value: summary(
+            addresses, hasMore: rows.count > 3 || visibleRows.contains { $0.sockets.count > 3 }))
+        Divider().padding(.horizontal, 14)
+        row("进程", symbol: "terminal", value: summary(processes, hasMore: rows.count > 3))
+        Divider().padding(.horizontal, 14)
+        row("服务归属", symbol: "shield", value: "未核验", isOwnership: true)
+      } else {
+        Label(
+          evidence == nil ? "暂无可用于此次冲突的监听快照。" : "当前显示范围内没有匹配的监听记录。",
+          systemImage: "network"
+        )
+        .font(.system(size: 13)).foregroundStyle(palette.sub)
+        .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
+        .padding(.horizontal, 18)
+      }
+    }
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+    .overlay {
+      RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator).allowsHitTesting(false)
+    }
+    .accessibilityIdentifier("devpilot.services.conflictListeners")
+  }
+
+  private func summary(_ values: [String], hasMore: Bool) -> String {
+    let distinct = Array(Set(values)).sorted()
+    return distinct.prefix(3).joined(separator: "\n") + (hasMore || distinct.count > 3 ? " …" : "")
+  }
+
+  private func row(_ title: String, symbol: String, value: String, isOwnership: Bool = false)
+    -> some View
+  {
+    HStack(spacing: 9) {
+      Label {
+        Text(title)
+      } icon: {
+        Image(systemName: symbol).foregroundStyle(palette.muted).frame(width: 22)
+      }
+      Spacer(minLength: 0)
+      if isOwnership {
+        Text(value).font(.system(size: 12)).foregroundStyle(palette.warning)
+          .padding(.horizontal, 10).frame(height: 24)
+          .background(palette.warning.opacity(0.115), in: RoundedRectangle(cornerRadius: 7))
+      } else {
+        Text(value).font(.system(size: 13, design: .monospaced))
+          .textSelection(.enabled).multilineTextAlignment(.trailing)
+          .lineLimit(3).padding(.vertical, 6)
+      }
+    }
+    .font(.system(size: 13))
+    .padding(.horizontal, 18).frame(minHeight: 47)
+  }
+}
+
 private struct ServiceSettingsEntry {
   var draft: ServiceEditorDraft
   var baseline: ServiceEditorDraft
@@ -362,6 +452,7 @@ struct ServicesSettingsView: View {
   @StateObject private var editor: ServicesSettingsEditor
   let stopOwner: UUID
   let confirmationStore: ConfirmationArbiterStore?
+  let portsModel: PortsViewModel?
   let onShowPort: (@MainActor (String, UInt16) -> Void)?
   let presentsStopConfirmation: Bool
   @State private var inspectorTab: InspectorTab = .overview
@@ -383,11 +474,13 @@ struct ServicesSettingsView: View {
   init(
     catalog: ServiceCatalogModel, editor: ServicesSettingsEditor? = nil, stopOwner: UUID = UUID(),
     confirmationStore: ConfirmationArbiterStore? = nil,
+    portsModel: PortsViewModel? = nil,
     onShowPort: (@MainActor (String, UInt16) -> Void)? = nil, presentsStopConfirmation: Bool = true
   ) {
     self.catalog = catalog
     self.stopOwner = stopOwner
     self.confirmationStore = confirmationStore
+    self.portsModel = portsModel
     self.onShowPort = onShowPort
     self.presentsStopConfirmation = presentsStopConfirmation
     let resolvedEditor = editor ?? ServicesSettingsEditor(catalog: catalog)
@@ -929,12 +1022,9 @@ struct ServicesSettingsView: View {
 
   private func runInformation(_ draft: ServiceEditorDraft, saved: ServiceDefinition?) -> some View {
     let observation = catalog.observations[draft.id]
-    let hasPortConflict = observation?.status == .portConflict
-    let rowHeight = design.rowHeight - (isCompact && hasPortConflict ? 2 : 0)
-    let access = saved.map(ServiceAccessInfo.init)
     return VStack(alignment: .leading, spacing: 10) {
       HStack {
-        Text(hasPortConflict ? "端口详情" : "运行信息")
+        Text(observation?.status == .portConflict ? "端口详情" : "运行信息")
           .font(.system(size: 15, weight: .semibold))
         Spacer()
         Button {
@@ -949,47 +1039,66 @@ struct ServicesSettingsView: View {
         )
         .accessibilityIdentifier("devpilot.services.lifecycle.refresh")
       }
-      VStack(spacing: 0) {
-        informationRow("服务 ID", icon: "touchid", value: draft.id, minHeight: rowHeight)
-        if let access, !access.configuredPorts.isEmpty {
-          Divider().padding(.horizontal, 14)
-          informationRow(
-            "配置端口", icon: "network",
-            value: access.configuredPorts.map(String.init).joined(separator: "、"),
-            minHeight: rowHeight)
+      if let observation, observation.status == .portConflict {
+        if let portsModel {
+          ServiceConflictListeners(model: portsModel, observation: observation)
+        } else {
+          ServiceConflictListenerCard(evidence: nil)
         }
-        if let url = access?.browserURL {
-          Divider().padding(.horizontal, 14)
-          informationRow("网页地址", icon: "link", value: url.absoluteString, minHeight: rowHeight)
-        }
-        if let saved {
-          Divider().padding(.horizontal, 14)
-          switch saved.config {
-          case .tmuxProcess(let configuration):
-            informationRow(
-              "工作目录", icon: "folder", value: configuration.workingDirectory, minHeight: rowHeight)
-          case .colima(let configuration):
-            informationRow(
-              "Profile", icon: "shippingbox", value: configuration.profile, minHeight: rowHeight)
-          }
-        }
-        if let observation, observation.status == .portConflict, let onShowPort {
+        if let onShowPort {
           ForEach(observation.conflictingPorts, id: \.self) { port in
-            Divider().padding(.horizontal, 14)
             Button {
               onShowPort(draft.id, port)
             } label: {
               Label("查看端口 \(String(port)) 的占用进程", systemImage: "arrow.up.right.square")
-                .frame(maxWidth: .infinity, minHeight: 43, alignment: .leading)
+                .frame(minHeight: 28)
             }
-            .buttonStyle(.borderless).foregroundStyle(palette.accent).padding(.horizontal, 14)
+            .buttonStyle(.borderless).foregroundStyle(palette.accent).padding(.horizontal, 12)
           }
         }
+        DisclosureGroup("已保存的运行信息") {
+          savedRunInformation(draft, saved: saved).padding(.top, 8)
+        }
+        .font(.system(size: 13)).foregroundStyle(palette.sub)
+      } else {
+        savedRunInformation(draft, saved: saved)
       }
-      .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
-      .overlay {
-        RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator).allowsHitTesting(false)
+    }
+  }
+
+  private func savedRunInformation(_ draft: ServiceEditorDraft, saved: ServiceDefinition?)
+    -> some View
+  {
+    let access = saved.map(ServiceAccessInfo.init)
+    let rowHeight = design.rowHeight
+    return VStack(spacing: 0) {
+      informationRow("服务 ID", icon: "touchid", value: draft.id, minHeight: rowHeight)
+      if let access, !access.configuredPorts.isEmpty {
+        Divider().padding(.horizontal, 14)
+        informationRow(
+          "配置端口", icon: "network",
+          value: access.configuredPorts.map(String.init).joined(separator: "、"),
+          minHeight: rowHeight)
       }
+      if let url = access?.browserURL {
+        Divider().padding(.horizontal, 14)
+        informationRow("网页地址", icon: "link", value: url.absoluteString, minHeight: rowHeight)
+      }
+      if let saved {
+        Divider().padding(.horizontal, 14)
+        switch saved.config {
+        case .tmuxProcess(let configuration):
+          informationRow(
+            "工作目录", icon: "folder", value: configuration.workingDirectory, minHeight: rowHeight)
+        case .colima(let configuration):
+          informationRow(
+            "Profile", icon: "shippingbox", value: configuration.profile, minHeight: rowHeight)
+        }
+      }
+    }
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+    .overlay {
+      RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator).allowsHitTesting(false)
     }
   }
 

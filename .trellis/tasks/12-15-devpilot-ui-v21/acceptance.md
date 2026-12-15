@@ -1,17 +1,42 @@
 # DevPilot V2.1 原生界面重构验收
 
-2026 年 12 月 15 日在 Apple Silicon、macOS 27.3（26C5056a）、Xcode 27.2（27B52）复核。行为基线为 `main` 的 `379a639` 和开工前工作树。独立复核用临时索引重建基线，树 ID 为 `a10db015ad00ac4f2bdfe3c21fa49cf64e3de3ae`。基线构建见 `ui-v21-native-final/baseline-build.log`。下文证据路径相对 `apps/mac-devpilot/build/evidence/`。
+2026 年 12 月 15 日最新一轮在 Apple Silicon、macOS 27.3（26C60）、Xcode 27.2（27B52）、Swift 6.4.2 复核。此前轮次使用的系统构建为 26C5056a。行为基线为 `main` 的 `379a639` 和开工前工作树。独立复核用临时索引重建基线，树 ID 为 `a10db015ad00ac4f2bdfe3c21fa49cf64e3de3ae`。基线构建见 `ui-v21-native-final/baseline-build.log`。下文证据路径相对 `apps/mac-devpilot/build/evidence/`。
 
 ## 交付
 
-- 本地通用 Release 位于 `apps/mac-devpilot/build/MacDevPilot.app`。App 和 Runner 均含 `arm64` 与 `x86_64`，部署目标 macOS 14。Debug 和 Release 构建、ad-hoc 签名及包结构检查均通过。包记录沿用应用版本 0.1.1（2）。
+- 本地通用 Release 位于 `apps/mac-devpilot/build/MacDevPilot.app`，已安装并启动于 `/Applications/MacDevPilot.app`。App 和 Runner 均含 `arm64` 与 `x86_64`，部署目标 macOS 14。最终 Debug 和 Release 双架构构建、Release ad-hoc 签名及包结构检查均通过。本地验证和安装沿用版本 0.1.7（8）。本轮构建及安装记录见 `ui-v21-resume/bundle-final.json`、`ui-v21-resume/installation.json`。
 - 菜单三页、服务管理、监听检查器、设置、工作流编辑器、网关与有道、文件、剪贴板、快捷命令、智能休息和桌宠使用原生 SwiftUI。主要变更在 `Apps/MacDevPilot` 下的 `*View*.swift`、`ClipboardPanel.swift`、`QuickCommandPanel.swift`、`SettingsWindowController.swift`、`BreakOverlayCoordinator.swift` 和 `DevPilotAppearance.swift`。窗口和焦点仍由 AppKit 管理。隔离截图脚本与 Swift 夹具、原生回归和 Trellis 规范随源码交付。
-- 开工前修改保留在工作树，补丁 SHA-256 为 `aa72623bea00f5ac471472ef950ac2278f525ba94333cd46fc5afd363241f4c8`。Core、PetKit 和 Runner 源码沿用行为基线。前次异步图片预览、取消过期请求以及非激活面板保留回归用例。新外观偏好使用独立键，旧智能休息动态主题在缺少新键时仍生效。
+- 开工前修改保留在工作树，补丁 SHA-256 为 `aa72623bea00f5ac471472ef950ac2278f525ba94333cd46fc5afd363241f4c8`。本轮继续验收未修改 Core、PetKit 和 Runner 源码。前次异步图片预览、取消过期请求以及非激活面板保留回归用例。新外观偏好使用独立键，旧智能休息动态主题在缺少新键时仍生效。
 - 设计 ZIP SHA-256 为 `725238acd11fe1912391debe6b1e68005a83e2df555144bdcc03f7affcf64aee`。已审阅任务书、审阅报告、55 份 PNG 与同号 SVG、令牌、设计参数和 HTML 原型。ZIP 缺少任务书命名的两份 CSV。从审阅报告重建 52 条核对项，新增 4 条表外既有能力，并用图号、任务书尺寸和原图哈希登记截图。
+
+## 2026-12-15 继续验收结果
+
+S02 与 S12 已显示端口冲突和未核验归属。服务页从共享 Ports 模型读取监听事实，要求扫描已启用、全部可见范围、ready、非 stale、采样时间不早于服务观测，并匹配端口与 PID、遵循显示过滤。没有可用扫描时显示明确说明。已保存的运行信息和精确端口跳转继续可用。S07 与 S08 精修双栏及卡片间距，桌宠页改用自有单一滚动容器，保留角色库跳转。C06 捕获使用真实键窗口及搜索 field editor，并断言焦点和查询。
+
+| 检查 | 最新结果 | 证据 |
+| --- | --- | --- |
+| Debug 与 Release | App、Runner 两架构构建均通过，Release 严格签名与 bundle-only 冒烟通过 | `ui-v21-resume/debug-universal-final.json`、`universal-final.json`、`smoke-final.json`、`bundle-final.json` |
+| Core 与 PetKit | 699 项 / 63 套及 18 项 / 2 套通过。Core 含三份固定原始 Alfred 归档 | `ui-v21-resume/core-final.json`、`pet-kit.json` |
+| Ports | 12 项模型检查及原生确认、取消和焦点检查通过，含扫描匹配、时间、范围、过期与隐藏策略 | `ui-v21-resume/ports/ports-native-result.json` |
+| Alfred | 三份原始归档下 199 条断言通过，含直接文件快捷入口的跨应用窗序、空查询、编辑焦点、输入和 Esc 返回 | `ui-v21-resume/alfred-archives-direct/result.json` |
+| Settings | 最终源码通过 34 预览及全部声明的功能断言。新增焦点时序，三次先行串行诊断运行也通过 | `ui-v21-resume/settings-final.json`、`settings-final/settings-window-result.json`、`settings-final/clipboard-focus.txt` |
+| 本地安装 | 精确进程正常退出、回退备份、原子交换、安装后严格签名和摘要、唯一路径实例均通过。完整偏好摘要一致，托管会话前后均为 0 | `ui-v21-resume/installation.json` |
+| 独立检查 | App+Visual、Alfred、Ports、Settings 四组 Swift 6 完全并发及 warnings-as-errors 通过。严格格式、作用域空白、Python 语法及 11 项 provenance 合成测试通过 | `ui-v21-resume/final-review/report.md` |
+| 全部设计状态 | 55 张同尺寸参考对照及 3 张补图，夹具失败和尺寸错误均为 0。逐图保留差异 | `ui-v21-resume/visual-final/`、[55 状态登记](research/screens.csv)、[独立视觉报告](research/continuation-visual-review.md) |
+
+最终捕获完成于 `2026-12-15T13:57:04Z`，完整命令见 `ui-v21-resume/visual-final.json`。自动收据 `visual-final/provenance.json` 绑定 108 组输入及所有输出，涵盖原始与暂存 Swift、生成入口、显式静态库、模块、资源、原始设计和尺寸清单。运行前后输入一致，七条编译、签名、捕获及工具链命令均退出 0。原始 `capture-manifest.csv` 随收据保留，当前逐图登记已更新为此批次。收据状态为 `capture-and-dimensions-verified`，视觉审批保留 `review-pending`。
+
+最终 55 态平均 RGB 绝对误差为 9.0656，采用逐图误差的等权平均，通道范围 0–255。S02、S12、S07、S08、C06、S09 分别为 8.3802、10.8333、6.9175、6.5466、11.1105、8.0788。指标记录渲染差值。全图严格视觉通过仍为 0，53 个生产状态和 2 个隔离诊断预览均已对照并保留差异。C06 已取得真实键盘焦点，缓存绘制图仍缺原型蓝色外描边。系统控件、字体、滚动条、实际功能字段和示例内容的差异见逐图记录。S09 样式预览文案的调整也已登记。11 项侧栏对应 V2.1 参考基线，生产新增 ToolDock 的第 12 项沿用独立工具箱证据。
+
+此前三次 Settings 运行在剪贴板输入前失去预期焦点，失败收据仍保存在 `ui-v21-resume/settings.json`、`settings-retry.json` 和 `settings-direct.json`。随后三次串行诊断和最终源码复测通过，时序中的 resignKey 与预期关闭顺序一致。此前失败的根因仍未确认。本轮保留原有前台断言及诊断记录。
+
+本地候选和安装副本的 App 可执行文件 SHA-256 均为 `437340e7ef7cf114d66fca486a9b67c7b92c2283e860906466748436d319f2f4`，Runner 均为 `cc89a68d425be9839035a6637cdc2ece5c816575b2b631dc1ab9c4eb2e8bb344`。安装于 `2026-12-15T14:18:55Z` 完成，沿用用户此前更换运行版本的授权。旧进程 2264 正常退出后执行原子交换，LaunchServices 刷新后观测到唯一的新进程 70412，包路径和可执行文件路径均来自 `/Applications/MacDevPilot.app`。安装前、退出后和启动后的完整偏好摘要一致，剪贴板设置摘要一致，托管 tmux 会话均为 0。原安装 App 摘要为 `1c1fded9996f487ee9bd2e62562f20cd048f68a9b55ee1bd84fa52a6f231f65d`，回退包保存于 `apps/mac-devpilot/build/rollback-v21-20261215T141840Z/MacDevPilot.app`。安装脚本及独立核验记录随 `ui-v21-resume/installation.json` 保留。
+
+该安装包含已提交的 Command + Grave 绑定支持及本轮界面修正。功能交互结论依据前述隔离夹具，安装记录覆盖包身份、正常启动、偏好和会话。物理快捷键与硬件验收仍按后文逐项登记。
 
 ## 功能验收
 
-[56 条功能映射](research/feature-matrix.csv) 记录原入口、状态与副作用、新操作位置、回归以及覆盖范围。当前夹具使用独立偏好域、临时资料和模拟服务。前台结果按各轮的代码和实际执行范围记录。
+[56 条功能映射](research/feature-matrix.csv) 记录原入口、状态与副作用、新操作位置、回归以及覆盖范围。当前夹具使用独立偏好域、临时资料和模拟服务。以下保留前轮结果，最新复测见上节。前台结果按各轮的代码和实际执行范围记录。
 
 | 检查 | 当前结果 | 证据 |
 | --- | --- | --- |
@@ -45,7 +70,7 @@ W400、W540 智能休息主按钮色块离参考边界最多 1.5 pt，M08 内联
 
 2026 年 12 月 15 日在上述本机运行 `verify-alfred-assistant.py --workflow-window-only --alfred-packages`，传入 Base64、UUID 和 Password Generator 的原始包。最终源码连续两轮各通过 25 条专项断言。设置从手动缩小的 840 × 570 pt 扩至 1472 × 860 pt，复用同一窗口，保留用户手动放大的尺寸。920 × 712 pt 窗口中的画布为 540 × 446 pt，扩展后为 848 × 594 pt。独立窗口的画布从 1046 × 671 pt 增至全屏的 1366 × 816 pt。两个窗口通过原生绿色按钮进入全屏并收到退出通知。测试重新聚焦窗口后继续操作，返回内嵌编辑时保留同一个未保存名称。报告和截图见 `ui-v21-workflow-window/focused-final/` 与 `ui-v21-workflow-window/focused-final-repeat/`。
 
-本地通用 Release 已重新打包，App 与 Runner 的双架构和严格签名复查通过，`smoke.py --bundle-only` 通过。当前 `/Applications` 安装副本的可执行文件哈希与新包不同。此次在隔离前台夹具验证窗口行为，实体多屏仍待测。全量 Alfred 复跑未通过跨应用激活检查，独立 Settings 套件复跑未通过剪贴板回焦检查。见 `ui-v21-workflow-window/full-release-source/result.json` 和 `ui-v21-workflow-window/settings-r2/stderr.txt`。
+该轮本地通用 Release 重新打包，App 与 Runner 的双架构和严格签名复查通过，`smoke.py --bundle-only` 通过。当时 `/Applications` 安装副本的可执行文件哈希与新包不同。该轮在隔离前台夹具验证窗口行为，实体多屏仍待测。全量 Alfred 复跑未通过跨应用激活检查，独立 Settings 套件复跑未通过剪贴板回焦检查。见 `ui-v21-workflow-window/full-release-source/result.json` 和 `ui-v21-workflow-window/settings-r2/stderr.txt`。最新复测和安装结果见上文。
 
 ## 当前界面与快捷唤起复验
 

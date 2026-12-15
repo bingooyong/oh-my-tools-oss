@@ -232,7 +232,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   #if DEV_PILOT_UI_FIXTURES
     func fixtureWindow(
       defaults: UserDefaults, entryID: UUID?, query: String = "", pinnedOnly: Bool = false,
-      kind: ClipboardEntryKind? = nil, raw: Bool = false
+      kind: ClipboardEntryKind? = nil, raw: Bool = false, focusSearch: Bool = false
     ) -> NSWindow {
       close()
       selection.reset(selecting: entryID)
@@ -242,9 +242,15 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
       selection.showRaw = raw
       let panel = makePanel(appearanceDefaults: defaults)
       searchField?.stringValue = query
-      return DevPilotPanelFixture.detachedContent(
-        from: panel, size: NSSize(width: 1100, height: 740))
-
+      let size = NSSize(width: 1100, height: 740)
+      guard focusSearch else {
+        return DevPilotPanelFixture.detachedContent(from: panel, size: size)
+      }
+      window = panel
+      panel.setContentSize(size)
+      panel.center()
+      orderFront(panel)
+      return panel
     }
 
     static func fixtureMarkdownPreviewChecks() -> Bool {

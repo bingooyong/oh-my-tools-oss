@@ -30,6 +30,7 @@ struct PetSettingsView: View {
 
   @Environment(\.devPilotPalette) private var palette
   @Environment(\.devPilotDesign) private var design
+  @Environment(\.devPilotSettingsGutter) private var settingsGutter
 
   var body: some View {
     ScrollViewReader { reader in
@@ -41,14 +42,17 @@ struct PetSettingsView: View {
               reader.scrollTo("devpilot.settings.pet.library", anchor: .top)
             }
           }
+          .padding(.top, 20)
           packAndMarketCard.id("devpilot.settings.pet.library")
           preferencesCard
           radarCard
           recoveryCard
         }
         .frame(maxWidth: 996, alignment: .leading)
+        .padding(.horizontal, settingsGutter)
+        .padding(.top, 33)
+        .padding(.bottom, 32)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 2)
       }
     }
     .foregroundStyle(palette.text)
@@ -79,9 +83,9 @@ struct PetSettingsView: View {
 
   private func overview(openLibrary: @escaping () -> Void) -> some View {
     ViewThatFits(in: .horizontal) {
-      HStack(alignment: .top, spacing: 24) {
-        displayCard(openLibrary: openLibrary).frame(minWidth: 365)
-        previewCard(openLibrary: openLibrary).frame(width: 358)
+      HStack(alignment: .top, spacing: 26) {
+        displayCard(openLibrary: openLibrary).frame(minWidth: 365, maxWidth: .infinity)
+        previewCard(openLibrary: openLibrary).frame(width: 356)
       }
       VStack(alignment: .leading, spacing: 24) {
         displayCard(openLibrary: openLibrary)
@@ -158,10 +162,13 @@ struct PetSettingsView: View {
             .background(palette.primary, in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
+        .padding(.top, 18)
       }
       .frame(maxWidth: .infinity)
-      .frame(minHeight: 363)
-      .padding(24)
+      .frame(minHeight: 364)
+      .padding(.horizontal, 24)
+      .padding(.top, 42)
+      .padding(.bottom, 49)
     }
   }
 
@@ -189,8 +196,8 @@ struct PetSettingsView: View {
   private func paneGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content)
     -> some View
   {
-    VStack(alignment: .leading, spacing: 16) {
-      Text(title).font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+    VStack(alignment: .leading, spacing: 19) {
+      Text(title).font(.system(size: 16, weight: .semibold)).accessibilityAddTraits(.isHeader)
       content()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
@@ -213,7 +220,7 @@ struct PetSettingsView: View {
       Spacer(minLength: 8)
       control()
     }
-    .frame(minHeight: 89)
+    .frame(minHeight: 90)
   }
 
   @ViewBuilder

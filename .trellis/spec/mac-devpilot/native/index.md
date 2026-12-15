@@ -27,9 +27,21 @@ in a window harness when focus, input, or confirmation ownership matters. Record
 when they follow from a preserved behavior or from system rendering. Keep capture-only proposals in
 the harness target and retain read-only previews for proposals that lack a production action.
 
+`verify-ui-v21.py` persists `provenance.json` and the input `capture-manifest.csv` for each
+fresh capture. Bind the original and staged Swift, generated entry point, explicitly linked
+static libraries, modules, resources, reference images and output files by SHA-256. Verify
+input stability through capture and comparison, and retain failed receipts. A successful
+capture and dimension check leaves visual approval pending. Updating the live screenshot
+registry afterward must preserve the captured manifest and receipt. `--compare-only` retains
+the original capture receipt.
+
 Settings panes with their own toolbar and action footer, such as Services and Workflows, own
 those regions inside the common navigation rail. Generic panes inherit the shared toolbar and
-footer. The shortcut recorder publishes its presentation from the visible row to the full Settings
+footer. The Pet pane owns its ScrollView and library scroll target. Route it directly without
+an enclosing Settings ScrollView, applying the shared horizontal gutter and content insets
+inside its own scroll content. Keep the shared gutter environment definition in
+DevPilotAppearance.swift so standalone Pet harnesses can compile without the Settings host.
+The shortcut recorder publishes its presentation from the visible row to the full Settings
 surface. Keep key capture and registration in the row's recorder and show invalid chord feedback
 inside the recording overlay. While the overlay is visible, the background Settings controls
 are disabled and hidden from accessibility. Escape dismisses both the recording and the conflict

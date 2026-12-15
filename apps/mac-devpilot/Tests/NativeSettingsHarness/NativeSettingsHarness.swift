@@ -137,6 +137,60 @@ private struct HarnessPortListeners: ListenerScanning, KnownServiceResolving,
 
 private enum HarnessFailure: Error { case assertion(String) }
 
+@MainActor private final class ClipboardFocusTrace: NSObject {
+  private let presenter: ClipboardPanelController
+  private let startedAt = ProcessInfo.processInfo.systemUptime
+  private(set) var events: [String] = []
+
+  init(presenter: ClipboardPanelController) {
+    self.presenter = presenter
+    super.init()
+    for name in [
+      NSApplication.didBecomeActiveNotification, NSApplication.willResignActiveNotification,
+      NSApplication.didResignActiveNotification, NSWindow.didBecomeKeyNotification,
+      NSWindow.didResignKeyNotification, NSWindow.willCloseNotification,
+    ] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(observed(_:)), name: name, object: nil)
+    }
+    for name in [
+      NSWorkspace.didActivateApplicationNotification,
+      NSWorkspace.didDeactivateApplicationNotification,
+    ] {
+      NSWorkspace.shared.notificationCenter.addObserver(
+        self, selector: #selector(observed(_:)), name: name, object: nil)
+    }
+    record("begin")
+  }
+
+  func stop() {
+    NotificationCenter.default.removeObserver(self)
+    NSWorkspace.shared.notificationCenter.removeObserver(self)
+  }
+
+  func record(_ stage: String) {
+    let panel = presenter.window
+    let frontmost = NSWorkspace.shared.frontmostApplication
+    let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
+    events.append(
+      "\(elapsed) \(stage) panel=\(panel?.windowNumber ?? -1) "
+        + "visible=\(panel?.isVisible == true) key=\(panel?.isKeyWindow == true) "
+        + "appKey=\(NSApp.keyWindow?.windowNumber ?? -1) active=\(NSApp.isActive) "
+        + "frontmost=\(frontmost?.bundleIdentifier ?? "none")/\(frontmost?.processIdentifier ?? -1)"
+    )
+  }
+
+  @objc private func observed(_ notification: Notification) {
+    let window = notification.object as? NSWindow
+    let application =
+      notification.userInfo?[NSWorkspace.applicationUserInfoKey]
+      as? NSRunningApplication
+    record(
+      "\(notification.name.rawValue) window=\(window?.windowNumber ?? -1) "
+        + "application=\(application?.bundleIdentifier ?? "none")")
+  }
+}
+
 @MainActor private final class HarnessChromeOpener: ChromeOpening {
   enum Mode { case success, missing, failure }
   var mode = Mode.success
@@ -567,7 +621,12 @@ private enum HarnessFailure: Error { case assertion(String) }
       defaults: defaults, pasteboard: SystemClipboardPasteboard(pasteboard: { board }),
       frontmost: { "com.devpilot.synthetic-editor" }, automaticMonitoring: false)
     let presenter = ClipboardPanelController(model: clipboard)
+    let focusTrace = ClipboardFocusTrace(presenter: presenter)
     defer {
+      focusTrace.record("end")
+      focusTrace.stop()
+      try? Data(focusTrace.events.joined(separator: "\n").utf8).write(
+        to: output.appendingPathComponent("clipboard-focus.txt"))
       presenter.close()
       clipboard.shutdown()
     }
@@ -601,6 +660,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       hasForegroundFocus(returnFocusWindow)
     }
     presenter.show()
+    focusTrace.record("initial show")
     try await waitUntil("clip panel opens visible and key") {
       presenter.window?.isVisible == true && presenter.window?.isKeyWindow == true
     }
@@ -612,6 +672,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       _ code: UInt16, _ characters: String, modifiers: NSEvent.ModifierFlags = [],
       to target: NSWindow, line: Int = #line
     ) async throws {
+      focusTrace.record("before key \(code) at line \(line)")
       // AppKit and the workspace publish activation changes on different run-loop turns.
       for _ in 0..<10 {
         if presenter.window !== target || hasForegroundFocus(target) { break }
@@ -636,6 +697,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       } else {
         target.sendEvent(event)
       }
+      focusTrace.record("after key \(code) at line \(line)")
     }
 
     guard let editor = window.firstResponder as? NSTextView else {
@@ -682,6 +744,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       throw HarnessFailure.assertion("Named clipboard could not add a newer item")
     }
     await clipboard.pollNow()
+    focusTrace.record("new text poll completed")
     guard clipboard.entries.count == 3, clipboard.entries.first?.text == newerText else {
       throw HarnessFailure.assertion("Expected a newer clipboard entry while the panel was open")
     }
