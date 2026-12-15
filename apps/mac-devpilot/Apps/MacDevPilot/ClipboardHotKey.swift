@@ -21,6 +21,9 @@ struct ClipboardHotKey: Codable, Equatable {
       !modifiers.intersection([.command, .option, .control]).isEmpty
     else { return false }
 
+    // Let users explicitly assign plain Command-Grave to clipboard history.
+    if keyCode == UInt16(kVK_ANSI_Grave), modifiers == .command { return true }
+
     let commonCommandKeys: Set<UInt16> = [
       UInt16(kVK_Tab), UInt16(kVK_Space), UInt16(kVK_ANSI_Grave),
       UInt16(kVK_ANSI_X), UInt16(kVK_ANSI_C), UInt16(kVK_ANSI_V), UInt16(kVK_ANSI_Q),
