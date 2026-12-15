@@ -377,6 +377,7 @@ struct DevPilotSettingsCard: ViewModifier {
 }
 
 struct DevPilotAppearanceSettings: View {
+  var onOpenToolbox: (@MainActor () -> Void)?
   @Environment(\.devPilotPalette) private var palette
   @AppStorage(DevPilotAppearanceKey.theme) private var theme = DevPilotTheme.midnight
   @AppStorage(DevPilotAppearanceKey.mode) private var mode = DevPilotAppearanceMode.system
@@ -542,7 +543,7 @@ struct DevPilotAppearanceSettings: View {
             HStack(spacing: 5) {
               Circle().fill(palette.success).frame(width: 6, height: 6)
                 .accessibilityHidden(true)
-              Text("运行中").font(.system(size: 13)).foregroundStyle(palette.success)
+              Text("运行中 · 样式示意").font(.system(size: 13)).foregroundStyle(palette.success)
             }
           }
           Spacer()
@@ -555,15 +556,20 @@ struct DevPilotAppearanceSettings: View {
         previewSetting("自动启动", enabled: false)
         appearanceDivider
         HStack(spacing: 10) {
-          previewAction("打开网页", symbol: "safari", prominent: true)
-          previewAction("停止", symbol: "stop", prominent: false)
+          if let onOpenToolbox {
+            Button(action: onOpenToolbox) {
+              Label("打开内置工具箱设置", systemImage: "wrench.and.screwdriver")
+            }
+            .buttonStyle(DevPilotButtonStyle())
+            .accessibilityIdentifier("devpilot.appearance.openToolboxSettings")
+          }
         }
         .frame(minHeight: 76)
       }
       .padding(.horizontal, 20)
       .frame(maxWidth: .infinity, minHeight: 260, alignment: .leading)
       .modifier(DevPilotSettingsCard())
-      .accessibilityElement(children: .combine)
+      .accessibilityElement(children: .contain)
     }
   }
 
@@ -580,15 +586,6 @@ struct DevPilotAppearanceSettings: View {
         .accessibilityHidden(true)
     }
     .frame(minHeight: 43)
-  }
-
-  private func previewAction(_ title: String, symbol: String, prominent: Bool) -> some View {
-    Label(title, systemImage: symbol)
-      .font(.system(size: 13, weight: .medium))
-      .frame(width: prominent ? 114 : 85, height: 34)
-      .foregroundStyle(prominent ? .white : palette.sub)
-      .background(
-        prominent ? palette.primary : palette.raised, in: RoundedRectangle(cornerRadius: 8))
   }
 
   private func restoreDefaults() {

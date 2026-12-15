@@ -106,6 +106,7 @@ tools:
       loadError: Saved accounts could not be loaded. The original browser data was left unchanged.
       reset: Reset saved data
       warning: Accounts are stored in this browser. Clearing site data, changing the app origin, or uninstalling the app can remove them; export a backup when needed.
+      temporary: Accounts are available until you leave or reload this page. Export a backup if you need to use them again.
     table:
       account: Account
       secret: Secret
@@ -127,6 +128,7 @@ tools:
     deleteAll:
       title: Delete all accounts?
       warning: This removes every saved 2FA account from this browser.
+      temporary: This removes every 2FA account from this page.
       confirm: Delete all
     messages:
       imported: '{count} imported'

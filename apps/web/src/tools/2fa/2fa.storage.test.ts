@@ -34,6 +34,20 @@ describe('2FA local storage and backup', () => {
     expect(loadAccounts(storage)).toEqual({ ok: true, accounts: [account] });
   });
 
+  it('keeps bundled ToolDock accounts in the page and ignores browser storage', () => {
+    const storage = memoryStorage('{"version":1,"accounts":[]}');
+    vi.stubEnv('MODE', 'tooldock-bundled');
+    try {
+      expect(loadAccounts(storage)).toEqual({ ok: true, accounts: [] });
+      expect(saveAccounts([account], storage)).toEqual([account]);
+      expect(storage.getItem).not.toHaveBeenCalled();
+      expect(storage.setItem).not.toHaveBeenCalled();
+    }
+    finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('returns the exact normalized state that was persisted', () => {
     const storage = memoryStorage();
     const oversized = {

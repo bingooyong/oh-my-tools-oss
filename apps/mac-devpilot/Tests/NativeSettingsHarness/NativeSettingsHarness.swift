@@ -222,8 +222,10 @@ private enum HarnessFailure: Error { case assertion(String) }
         }), expectedRevision: uiPreferences.revision)
     let loginController = HarnessLogin()
     let login = LoginItemModel(controller: loginController)
+    let toolbox = try await verifyBundledToolbox(defaults: defaults, directory: temporary)
     let presenter = SettingsWindowController(
-      preferences: preferences, login: login, portsPreferences: portsPreferences, catalog: catalog)
+      preferences: preferences, login: login, portsPreferences: portsPreferences, catalog: catalog,
+      toolbox: toolbox)
     let openSettings = presenter.showSettings
     openSettings()
     try await waitUntil("settings opens visible and key") {
@@ -248,6 +250,11 @@ private enum HarnessFailure: Error { case assertion(String) }
       throw HarnessFailure.assertion("Reopening did not reuse the window and preferences")
     }
     try catalog.setPreference(ServiceCatalogPreferences(), for: "colima.default")
+    presenter.showPane(.toolbox)
+    guard presenter.navigation.pane == .toolbox, presenter.window === original else {
+      throw HarnessFailure.assertion("ToolDock did not open in the retained Settings window")
+    }
+    presenter.showPane(.services)
     try await verifyEditor(
       catalog: catalog, repository: repository, runtime: runtime, window: original,
       preferences: preferences, ports: portsPreferences, login: login)
@@ -312,7 +319,8 @@ private enum HarnessFailure: Error { case assertion(String) }
         try render(
           SettingsView(
             preferences: preferences, login: login, portsPreferences: portsPreferences,
-            catalog: catalog, initialPane: pane), size: NSSize(width: 800, height: 680),
+            catalog: catalog, initialPane: pane, toolbox: toolbox),
+          size: NSSize(width: 800, height: 680),
           scheme: scheme,
           destination: output.appendingPathComponent("settings-\(pane.rawValue)-\(suffix).png"))
       }
@@ -350,6 +358,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       "browserParentDisableVerified": true,
       "browserFailureMessagesVerified": true,
       "browserConflictReadOnlyAndStaleGatesVerified": true,
+      "bundledToolboxLifecycleAndBrowserDispatchVerified": true,
       "realBrowserActions": false,
       "namedClipboardPanelCopyAndCloseVerified": true,
       "namedClipboardSelectionSurvivesNewCapture": true,
@@ -482,6 +491,67 @@ private enum HarnessFailure: Error { case assertion(String) }
       try await Task.sleep(for: .seconds(600))
       withExtendedLifetime((interactiveClipboard, clipboardPanel, interactiveSettings)) {}
     }
+  }
+
+  private func verifyBundledToolbox(defaults: UserDefaults, directory: URL) async throws
+    -> BundledToolbox
+  {
+    let root = directory.appendingPathComponent("ToolDock", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    let payload = Data("<!doctype html><title>Synthetic ToolDock</title>".utf8)
+    try payload.write(to: root.appendingPathComponent("index.html"))
+    var opened: [URL] = []
+    let toolbox = BundledToolbox(defaults: defaults, root: root) { url in
+      opened.append(url)
+      return true
+    }
+    let occupant = BundledToolboxServer()
+    defer { occupant.stop() }
+    let port = try await occupant.start(root: root, port: 0)
+    let address = BundledToolbox.address(for: port)
+    toolbox.savePort(port)
+    toolbox.savePort(6000)
+    toolbox.start(openWhenReady: true)
+    try await waitUntil("occupied ToolDock port fails without opening browser") {
+      toolbox.state == .stopped && toolbox.message != nil
+    }
+    guard opened.isEmpty, BundledToolbox(defaults: defaults, root: root).port == port,
+      BundledToolbox.parsePort("65536") == nil, BundledToolbox.parsePort("80") == nil,
+      BundledToolbox.parsePort("6000") == nil, BundledToolbox.parsePort("6679") == nil,
+      BundledToolbox.parsePort("17653") == 17653
+    else {
+      throw HarnessFailure.assertion("ToolDock port validation, persistence or open gate failed")
+    }
+    occupant.stop()
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+    try await waitUntil("test-owned ToolDock port releases") {
+      (try? await session.data(from: address)) == nil
+    }
+    toolbox.start(openWhenReady: true)
+    try await waitUntil("ToolDock settles after start", attempts: 260) {
+      toolbox.state != .starting
+    }
+    guard toolbox.state == .running(address), opened == [address] else {
+      throw HarnessFailure.assertion(
+        "ToolDock did not open after startup. State: \(toolbox.state). Error: \(toolbox.message ?? "none")"
+      )
+    }
+    let (data, response) = try await session.data(from: address)
+    guard data == payload, (response as? HTTPURLResponse)?.statusCode == 200 else {
+      throw HarnessFailure.assertion("ToolDock did not serve its synthetic bundle index")
+    }
+    toolbox.stop()
+    try await waitUntil("stopped ToolDock refuses connections") {
+      (try? await session.data(from: address)) == nil
+    }
+    toolbox.start()
+    try await waitUntil("ToolDock restarts on saved port") { toolbox.state == .running(address) }
+    guard opened == [address] else {
+      throw HarnessFailure.assertion("Starting without explicit open launched a browser")
+    }
+    toolbox.stop()
+    return toolbox
   }
 
   private func verifyClipboard(
@@ -1534,8 +1604,10 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     return window.contentView.flatMap(search)
   }
-  private func waitUntil(_ label: String, _ condition: @MainActor () async -> Bool) async throws {
-    for _ in 0..<100 {
+  private func waitUntil(
+    _ label: String, attempts: Int = 100, _ condition: @MainActor () async -> Bool
+  ) async throws {
+    for _ in 0..<attempts {
       if await condition() { return }
       try await Task.sleep(for: .milliseconds(25))
     }
@@ -1556,7 +1628,7 @@ private enum HarnessFailure: Error { case assertion(String) }
         + (window.contentView.map(describe) ?? "nil")
     }.joined(separator: "\n")
     throw HarnessFailure.assertion(
-      "\(label) did not settle within 2.5 seconds; active=\(NSApplication.shared.isActive), "
+      "\(label) did not settle within \(Double(attempts) * 0.025) seconds; active=\(NSApplication.shared.isActive), "
         + "policy=\(NSRunningApplication.current.activationPolicy.rawValue)\n\(windows)"
     )
   }

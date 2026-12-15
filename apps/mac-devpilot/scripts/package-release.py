@@ -262,6 +262,11 @@ def main():
                 "Tagged releases require a clean checkout at the exact tag commit"
             )
     executables = verify_bundle(app, args.signing_profile)
+    run([
+        sys.executable,
+        str(APP_ROOT / "scripts/verify-tooldock-assets.py"),
+        str(app / "Contents/Resources/ToolDock"),
+    ])
     run([sys.executable, str(APP_ROOT / "scripts/smoke.py"), "--bundle-only", str(app)])
     destination.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix="devpilot-release-", dir=destination.parent))
@@ -316,6 +321,7 @@ def main():
             "verification": {
                 "signature": True,
                 "universalArchitectures": True,
+                "bundledToolDockResources": True,
                 "helperRefusesUnsupportedRequests": True,
                 "dmgReadOnlyMount": True,
                 "mountedPayloadMatchesSource": True,

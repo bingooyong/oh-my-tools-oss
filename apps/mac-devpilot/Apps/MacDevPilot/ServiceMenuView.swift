@@ -10,6 +10,7 @@ struct ServiceMenuView: View {
   @ObservedObject var model: ServiceCatalogModel
   let onOpenSettings: @MainActor () -> Void
   let onOpenPortsPreferences: (@MainActor () -> Void)?
+  let onOpenToolbox: (@MainActor () -> Void)?
   let onConfigureService: @MainActor (String) -> Void
   let onOpenClipboard: (@MainActor () -> Void)?
   let onOpenQuickCommand: (@MainActor () -> Void)?
@@ -39,7 +40,8 @@ struct ServiceMenuView: View {
     onOpenQuickCommand: (@MainActor () -> Void)? = nil,
     confirmationStore: ConfirmationArbiterStore? = nil, petQuickBar: (() -> AnyView)? = nil,
     onOpenPortsPreferences: (@MainActor () -> Void)? = nil, initialTab: MenuTab = .services,
-    initialServiceID: String? = nil, initialPortRoute: MenuPortRoute? = nil
+    initialServiceID: String? = nil, initialPortRoute: MenuPortRoute? = nil,
+    onOpenToolbox: (@MainActor () -> Void)? = nil
   ) {
     let resolvedStore = confirmationStore ?? model.confirmationStoreForUI
     self.model = model
@@ -48,6 +50,7 @@ struct ServiceMenuView: View {
     _portRoute = State(initialValue: initialPortRoute)
     self.onOpenSettings = onOpenSettings
     self.onOpenPortsPreferences = onOpenPortsPreferences
+    self.onOpenToolbox = onOpenToolbox
     self.onConfigureService = onConfigureService ?? { _ in onOpenSettings() }
     self.ports = ports
     self.smartBreak = smartBreak
@@ -696,6 +699,10 @@ struct ServiceMenuView: View {
           .buttonStyle(.borderless).foregroundStyle(palette.warning)
         }
         Spacer(minLength: 0)
+        if let onOpenToolbox {
+          iconButton("wrench.and.screwdriver", title: "内置工具箱", action: onOpenToolbox)
+            .accessibilityIdentifier("devpilot.footer.openToolbox")
+        }
         iconButton("gearshape", title: "设置", action: onOpenSettings)
           .accessibilityIdentifier("devpilot.footer.openSettings")
         Divider().frame(height: 20)

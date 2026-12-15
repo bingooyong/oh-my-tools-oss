@@ -59,6 +59,13 @@ jobs:
           PY
       - name: Record toolchain
         run: apps/mac-devpilot/scripts/doctor.sh
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
       - name: Prepare isolated-test tools
         shell: bash
         run: |
@@ -143,7 +150,7 @@ jobs:
           fi
           notes="$RUNNER_TEMP/mac-devpilot-release-notes.md"
           cat > "$notes" <<EOF
-          DevPilot ${RELEASE_VERSION} is a native macOS menu-bar service manager, independent of ToolDock.
+          DevPilot ${RELEASE_VERSION} is a native macOS menu-bar service manager with bundled ToolDock web tools.
 
           - Manage Colima, DeepSeek Harness and additional Node/Python services from a configuration-driven Services page.
           - Start services, inspect health, confirm owned-service stops, and choose per-service menu visibility and startup preferences.
