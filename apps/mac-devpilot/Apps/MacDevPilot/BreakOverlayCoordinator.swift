@@ -585,11 +585,12 @@ struct SmartBreakAmbientCanvas: View {
     context.drawLayer { layerCtx in
       layerCtx.blendMode = .plusLighter
       for i in 0..<3 {
-        let yBase =
+        let verticalFraction: Double =
           isManualScreensaver
-          ? (0.34 + 0.14 * Double(i)) * h
-          : (0.58 - 0.20 * progress + 0.09 * Double(i)) * h
-        let amp = amps[i] * h
+          ? 0.34 + 0.14 * Double(i)
+          : 0.58 - 0.20 * progress + 0.09 * Double(i)
+        let yBase = CGFloat(verticalFraction) * h
+        let amp = CGFloat(amps[i]) * h
         let freq = freqs[i]
         let period = periods[i]
         let phase = phases[i]
@@ -597,10 +598,11 @@ struct SmartBreakAmbientCanvas: View {
         pts.reserveCapacity(samples)
         for n in 0..<samples {
           let u = Double(n) / Double(samples - 1)
-          let x = w * u
-          let w1 = sin(2.0 * .pi * freq * u + 2.0 * .pi * st / period + phase)
-          let w2 = sin(4.0 * .pi * freq * u - 1.2 * .pi * st / period)
-          let y = yBase + amp * (w1 + 0.45 * w2)
+          let x = w * CGFloat(u)
+          let firstAngle = 2.0 * Double.pi * freq * u + 2.0 * Double.pi * st / period + phase
+          let secondAngle = 4.0 * Double.pi * freq * u - 1.2 * Double.pi * st / period
+          let wave = CGFloat(sin(firstAngle) + 0.45 * sin(secondAngle))
+          let y = yBase + amp * wave
           pts.append(CGPoint(x: x, y: y))
         }
 
@@ -624,18 +626,17 @@ struct SmartBreakAmbientCanvas: View {
           peakAlpha = 0.22 * alphaScale
         }
         let c = ribbonColors[i]
-        layerCtx.fill(
-          path,
-          with: .linearGradient(
-            Gradient(stops: [
-              .init(color: c.opacity(peakAlpha), location: 0.0),
-              .init(color: c.opacity(peakAlpha * 0.24), location: 0.45),
-              .init(color: .clear, location: 1.0),
-            ]),
-            startPoint: CGPoint(x: w * 0.5, y: max(0, yBase - amp * 1.6)),
-            endPoint: CGPoint(x: w * 0.5, y: h)
-          )
+        let gradient = Gradient(stops: [
+          .init(color: c.opacity(peakAlpha), location: 0.0),
+          .init(color: c.opacity(peakAlpha * 0.24), location: 0.45),
+          .init(color: .clear, location: 1.0),
+        ])
+        let gradientTop = CGPoint(x: w * 0.5, y: max(0, yBase - amp * 1.6))
+        let gradientBottom = CGPoint(x: w * 0.5, y: h)
+        let shading = GraphicsContext.Shading.linearGradient(
+          gradient, startPoint: gradientTop, endPoint: gradientBottom
         )
+        layerCtx.fill(path, with: shading)
       }
     }
   }
@@ -961,7 +962,7 @@ struct SmartBreakRestScreen: View {
     } else if ambient {
       SmartBreakAmbientCanvas(
         theme: settings.overlayTheme, isManualScreensaver: !timed, elapsed: animationElapsed,
-        progress: 1 - remainingFraction, reducedMotion: !animate)
+        progress: 1 - Double(remainingFraction), reducedMotion: !animate)
     } else {
       ZStack {
         Self.rgb(0x050A0C)
