@@ -2,6 +2,7 @@ import DevPilotCore
 import Foundation
 
 struct ClipboardSettings: Codable, Equatable {
+  var diskLimitMiB = ClipboardHistoryRepository.defaultDiskLimitMiB
   var captureEnabled = false
   var captureImages = true
   var storageMode = ClipboardStorageMode.session
@@ -27,6 +28,9 @@ struct ClipboardSettings: Codable, Equatable {
 
   init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    diskLimitMiB =
+      try container.decodeIfPresent(Int.self, forKey: .diskLimitMiB)
+      ?? ClipboardHistoryRepository.defaultDiskLimitMiB
     captureEnabled = try container.decodeIfPresent(Bool.self, forKey: .captureEnabled) ?? false
     captureImages = try container.decodeIfPresent(Bool.self, forKey: .captureImages) ?? true
     storageMode =
@@ -72,6 +76,7 @@ struct ClipboardSettings: Codable, Equatable {
 
     let settings = payload.settings
     guard
+      ClipboardHistoryRepository.diskLimitMiBRange.contains(settings.diskLimitMiB),
       settings.userExcludedBundleIDs
         == ClipboardSettings.normalizedExclusions(
           settings.userExcludedBundleIDs),
@@ -82,7 +87,8 @@ struct ClipboardSettings: Codable, Equatable {
   }
 
   func save(_ settings: ClipboardSettings) -> Bool {
-    guard let bytes = try? JSONEncoder().encode(Payload(version: 1, settings: settings)),
+    guard ClipboardHistoryRepository.diskLimitMiBRange.contains(settings.diskLimitMiB),
+      let bytes = try? JSONEncoder().encode(Payload(version: 1, settings: settings)),
       bytes.count <= 64 * 1024
     else {
       return false

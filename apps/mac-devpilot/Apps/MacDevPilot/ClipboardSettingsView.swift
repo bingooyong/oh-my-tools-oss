@@ -13,6 +13,11 @@ struct ClipboardSettingsView: View {
   @State private var removalIDs: Set<UUID> = []
   @State private var removalBytes = 0
   @State private var retentionPreview: ClipboardRetentionPreview?
+  @State private var diskLimitDraft: String?
+  @State private var cleanupExpanded = false
+  @State private var cleanupSourceKey: String?
+  @State private var cleanupCategory: ClipboardContentCategory?
+  @State private var cleanupIncludesPinned = false
   @State private var exclusionDraft = ""
   @State private var addingExclusion = false
   @FocusState private var exclusionFocused: Bool
@@ -25,7 +30,12 @@ struct ClipboardSettingsView: View {
     .frame(maxWidth: 996, alignment: .leading)
     .accessibilityIdentifier("devpilot.clipboard.settings")
     .alert(item: $confirmation) { request in
-      Alert(
+      if case .diskCleanup(let preview) = request, preview.rows.isEmpty {
+        return Alert(
+          title: Text("没有符合条件的本机历史"), message: Text(preview.scope),
+          dismissButton: .default(Text("好")))
+      }
+      return Alert(
         title: Text(request.title),
         message: Text(confirmationMessage(request)),
         primaryButton: request.isDestructive
@@ -120,9 +130,10 @@ struct ClipboardSettingsView: View {
           .accessibilityIdentifier("devpilot.clipboard.captureEnabled")
         }
         separator
-        settingsRow("记录图片", detail: "以 PNG 保存，单张上限 10 MB。", icon: "photo") {
+        let imageLimit = ClipboardEntry.formattedByteSize(ClipboardCapturePolicy.maximumImageBytes)
+        settingsRow("记录图片", detail: "以 PNG 保存，单张上限 \(imageLimit)。", icon: "photo") {
           Toggle(
-            "记录复制的图片（PNG，单张上限 10 MB）",
+            "记录复制的图片（PNG，单张上限 \(imageLimit)）",
             isOn: Binding(
               get: { model.settings.captureImages },
               set: { model.setCaptureImagesEnabled($0) })
@@ -197,6 +208,8 @@ struct ClipboardSettingsView: View {
           .accessibilityIdentifier("devpilot.clipboard.diskEnabled")
         }
         separator
+        diskLimitRow
+        separator
         settingsRow("普通历史保留时间", detail: retentionDetail, icon: "calendar") {
           Picker(
             "普通历史保留时间",
@@ -242,6 +255,10 @@ struct ClipboardSettingsView: View {
           .disabled(model.storageFault)
           .foregroundStyle(palette.danger)
         }
+        if model.settings.storageMode == .disk, !model.storageFault {
+          separator
+          diskCleanupSection
+        }
         if model.storagePreferencesPending {
           separator
           HStack {
@@ -269,6 +286,115 @@ struct ClipboardSettingsView: View {
       }
       .disabled(model.isHistoryBusy)
     }
+  }
+
+  private var proposedDiskLimit: Int? {
+    guard let draft = diskLimitDraft,
+      let value = Int(draft.trimmingCharacters(in: .whitespacesAndNewlines)),
+      ClipboardHistoryRepository.diskLimitMiBRange.contains(value)
+    else { return nil }
+    return value
+  }
+
+  private var diskLimitRow: some View {
+    let range = ClipboardHistoryRepository.diskLimitMiBRange
+    let hasInvalidDraft = diskLimitDraft != nil && proposedDiskLimit == nil
+    return settingsRow(
+      "磁盘容量上限", detail: "输入 \(range.lowerBound)–\(range.upperBound) MiB 之间的整数。",
+      icon: "gauge.with.dots.needle.67percent"
+    ) {
+      VStack(alignment: .trailing, spacing: 4) {
+        HStack(spacing: 8) {
+          TextField(
+            "磁盘容量上限（MiB）",
+            text: Binding(
+              get: { diskLimitDraft ?? String(model.settings.diskLimitMiB) },
+              set: { diskLimitDraft = $0 })
+          )
+          .multilineTextAlignment(.trailing)
+          .monospacedDigit()
+          .frame(width: 64)
+          .accessibilityIdentifier("devpilot.clipboard.diskLimitMiB")
+          .onSubmit(saveDiskLimit)
+          Text("MiB").foregroundStyle(palette.sub)
+          Button("应用", action: saveDiskLimit)
+            .buttonStyle(DevPilotButtonStyle())
+            .disabled(proposedDiskLimit == nil || proposedDiskLimit == model.settings.diskLimitMiB)
+            .accessibilityIdentifier("devpilot.clipboard.applyDiskLimit")
+        }
+        if hasInvalidDraft {
+          Text("请输入范围内的整数").font(.caption).foregroundStyle(palette.warning)
+        }
+      }
+      .disabled(model.storageFault)
+    }
+  }
+
+  private func saveDiskLimit() {
+    guard !model.storageFault, !model.isHistoryBusy,
+      let value = proposedDiskLimit, value != model.settings.diskLimitMiB
+    else { return }
+    let submittedDraft = diskLimitDraft
+    Task {
+      await model.setDiskLimitMiB(value)
+      if diskLimitDraft == submittedDraft, model.settings.diskLimitMiB == value {
+        diskLimitDraft = nil
+      }
+    }
+  }
+
+  private var diskCleanupSection: some View {
+    DisclosureGroup("按来源和类型清理本机历史", isExpanded: $cleanupExpanded) {
+      if cleanupExpanded {
+        VStack(alignment: .leading, spacing: 10) {
+          Picker("来源应用", selection: $cleanupSourceKey) {
+            Text("全部来源").tag(nil as String?)
+            ForEach(cleanupSourceKeys, id: \.self) { key in
+              Text(Self.sourceTitle(key)).tag(Optional(key))
+            }
+          }
+          .accessibilityIdentifier("devpilot.clipboard.cleanupSource")
+          Picker("内容类型", selection: $cleanupCategory) {
+            Text("全部类型").tag(nil as ClipboardContentCategory?)
+            ForEach(ClipboardContentCategory.allCases, id: \.self) { category in
+              Text(category.title).tag(Optional(category))
+            }
+          }
+          .accessibilityIdentifier("devpilot.clipboard.cleanupCategory")
+          Toggle("包括固定项", isOn: $cleanupIncludesPinned)
+            .accessibilityIdentifier("devpilot.clipboard.cleanupIncludesPinned")
+          Button("预览清理…", action: previewDiskCleanup)
+            .buttonStyle(DevPilotButtonStyle())
+            .accessibilityIdentifier("devpilot.clipboard.previewDiskCleanup")
+        }
+        .padding(.top, 10)
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+    .accessibilityIdentifier("devpilot.clipboard.diskCleanup")
+  }
+
+  private var cleanupSourceKeys: [String] {
+    var keys = Set(model.entries.lazy.filter(\.isPersisted).map(\.sourceKey))
+    if let cleanupSourceKey { keys.insert(cleanupSourceKey) }
+    return keys.sorted()
+  }
+
+  nonisolated private static func sourceTitle(_ key: String) -> String {
+    key.isEmpty ? "未知来源" : key
+  }
+
+  private func previewDiskCleanup() {
+    let rows = model.cleanupRows(
+      sourceKey: cleanupSourceKey, category: cleanupCategory, includingPinned: cleanupIncludesPinned
+    )
+    let contentBytes = rows.reduce(0) { $0 + $1.contentBytes }
+    confirmation = .diskCleanup(
+      DiskCleanupPreview(
+        sourceKey: cleanupSourceKey, category: cleanupCategory,
+        includingPinned: cleanupIncludesPinned, contentBytes: contentBytes,
+        rows: rows))
   }
 
   private func retentionTitle(_ retention: ClipboardRetention) -> String {
@@ -304,6 +430,8 @@ struct ClipboardSettingsView: View {
               Button("在访达中显示") { model.revealHistory() }
                 .accessibilityIdentifier("devpilot.clipboard.reveal")
             }
+            let used = bytes(disk.fileBytes - disk.reusableBytes)
+            Text("库内已用 \(used) / \(model.settings.diskLimitMiB) MiB")
             Text("数据库 \(bytes(disk.fileBytes)) · 库内可复用 \(bytes(disk.reusableBytes))")
               .foregroundStyle(palette.sub)
             Text("已保存 \(usage.saved.count) 条 · 内容 \(bytes(usage.saved.bytes))")
@@ -314,6 +442,12 @@ struct ClipboardSettingsView: View {
             Text("正在读取磁盘统计…")
           } else {
             Text("仅本次运行 · 当前未使用磁盘库")
+          }
+          if let warning = model.capacityWarning {
+            Label(warning, systemImage: "exclamationmark.triangle")
+              .foregroundStyle(palette.warning)
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityIdentifier("devpilot.clipboard.capacityWarning")
           }
           Text(
             "全部 \(usage.all.count) 条 · \(bytes(usage.all.bytes)) · 固定 \(usage.pinned.count) 条 · 仅会话 \(usage.all.count - usage.saved.count) 条"
@@ -329,7 +463,7 @@ struct ClipboardSettingsView: View {
               LazyVStack(spacing: 10) {
                 ForEach(usage.sources.keys.sorted(), id: \.self) { key in
                   if let total = usage.sources[key] {
-                    usageRow(key.isEmpty ? "未知来源" : key, total, of: usage.all.bytes)
+                    usageRow(Self.sourceTitle(key), total, of: usage.all.bytes)
                   }
                 }
               }.padding(.top, 8)
@@ -557,17 +691,47 @@ struct ClipboardSettingsView: View {
       Task { [removalIDs] in await model.clear(keepingPinned: true, confirming: removalIDs) }
     case .clearAll:
       Task { [removalIDs] in await model.clear(keepingPinned: false, confirming: removalIDs) }
+    case .diskCleanup(let preview):
+      Task {
+        await model.cleanDisk(
+          sourceKey: preview.sourceKey, category: preview.category,
+          includingPinned: preview.includingPinned, confirming: preview.rows)
+      }
     case .resetPreferences: model.resetPreferences()
     case .resetDisk: Task { await model.resetDisk() }
     }
   }
 
-  private enum Confirmation: String, Identifiable {
+  private struct DiskCleanupPreview {
+    let id = UUID()
+    let sourceKey: String?
+    let category: ClipboardContentCategory?
+    let includingPinned: Bool
+    let contentBytes: Int
+    let rows: [ClipboardEntry]
+
+    var scope: String {
+      let source = sourceKey.map(ClipboardSettingsView.sourceTitle) ?? "全部来源"
+      let content = category?.title ?? "全部类型"
+      return "\(source) · \(content) · \(includingPinned ? "包括固定项" : "保留固定项")"
+    }
+
+    var message: String {
+      let bytes = ClipboardEntry.formattedByteSize(contentBytes)
+      return "\(scope)\n将删除 \(rows.count) 条本机历史，内容大小 \(bytes)。"
+    }
+  }
+
+  private enum Confirmation: Identifiable {
     case permanent, changeRetention
     case enableCapture, enableDisk, returnToSession, clearRegular, clearAll, resetPreferences,
       resetDisk
+    case diskCleanup(DiskCleanupPreview)
 
-    var id: Self { self }
+    var id: String {
+      if case .diskCleanup(let preview) = self { return preview.id.uuidString }
+      return title
+    }
 
     var title: String {
       switch self {
@@ -578,6 +742,7 @@ struct ClipboardSettingsView: View {
       case .returnToSession: "切换为会话模式？"
       case .clearRegular: "清空普通历史？"
       case .clearAll: "清空全部历史？"
+      case .diskCleanup: "删除这些本机历史？"
       case .resetPreferences: "重置剪贴板设置？"
       case .resetDisk: "重置本机历史？"
       }
@@ -597,6 +762,7 @@ struct ClipboardSettingsView: View {
         "会删除会话中和磁盘上的普通历史，保留固定项。"
       case .clearAll:
         "会删除会话中和磁盘上的所有历史，包括固定项。"
+      case .diskCleanup(let preview): preview.message
       case .resetPreferences:
         "会清除无法读取的剪贴板设置并恢复默认。采集将保持关闭。"
       case .resetDisk:
@@ -610,6 +776,7 @@ struct ClipboardSettingsView: View {
       case .enableCapture, .enableDisk, .permanent: "开启"
       case .returnToSession: "清除并切换"
       case .clearRegular, .clearAll: "清空"
+      case .diskCleanup: "删除"
       case .resetPreferences, .resetDisk: "重置"
       }
     }

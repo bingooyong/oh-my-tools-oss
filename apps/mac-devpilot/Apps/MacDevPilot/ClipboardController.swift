@@ -131,6 +131,7 @@ struct ClipboardOperationStatus: Equatable {
         }
       }
       do {
+        try await self.repository.setDiskLimitMiB(self.settings.diskLimitMiB)
         try await self.repository.setRetention(self.settings.retention)
         try Task.checkCancellation()
         try await self.repository.setMode(self.settings.storageMode)
@@ -291,9 +292,54 @@ struct ClipboardOperationStatus: Equatable {
     }
   }
 
+  func page(
+    offset: Int, limit: Int, query: String, pinnedOnly: Bool, kind: ClipboardEntryKind?,
+    category: ClipboardContentCategory?, sourceKey: String?, since: Date?
+  ) async -> (entries: [ClipboardEntry], total: Int, revision: UInt64)? {
+    guard running, !Task.isCancelled else { return nil }
+    let generation = workspaceGeneration
+    do {
+      let page = try await repository.page(
+        offset: offset, limit: limit, query: query, pinnedOnly: pinnedOnly, kind: kind,
+        category: category, sourceKey: sourceKey, since: since)
+      guard running, generation == workspaceGeneration, !Task.isCancelled else { return nil }
+      return page
+    } catch {
+      if running, generation == workspaceGeneration, !(error is CancellationError) {
+        handleHistoryError(error)
+      }
+      return nil
+    }
+  }
+
+  func image(for entry: ClipboardEntry) async -> ClipboardImage? {
+    guard running, entry.kind == .image, !Task.isCancelled else { return nil }
+    if let image = entry.image { return image }
+    let generation = workspaceGeneration
+    do {
+      let image = try await repository.image(id: entry.id)
+      guard running, generation == workspaceGeneration, !Task.isCancelled,
+        entries.contains(where: { $0.id == entry.id && $0.contentHashHex == entry.contentHashHex })
+      else { return nil }
+      return image
+    } catch {
+      if running, generation == workspaceGeneration, !(error is CancellationError) {
+        handleHistoryError(error)
+      }
+      return nil
+    }
+  }
+
   @discardableResult func copy(id: UUID) -> Bool {
-    guard running, sessionAvailable, !isHistoryBusy,
-      let entry = entries.first(where: { $0.id == id }),
+    guard let entry = entries.first(where: { $0.id == id }) else {
+      setOperation(ClipboardOperationStatus("这条历史已不可用。", isError: true))
+      return false
+    }
+    return copyResolved(entry, image: entry.image)
+  }
+
+  @discardableResult func copyResolved(_ entry: ClipboardEntry, image: ClipboardImage?) -> Bool {
+    guard running, sessionAvailable, !isHistoryBusy, entries.contains(entry),
       entry.isPinned || settings.retention == .forever
         || entry.copiedAt > retentionClock().addingTimeInterval(-settings.retention.interval)
     else {
@@ -306,7 +352,7 @@ struct ClipboardOperationStatus: Equatable {
     case .text:
       restoredCount = pasteboard.restore(text: entry.text, marker: marker)
     case .image:
-      guard let image = entry.image else {
+      guard let image else {
         setOperation(ClipboardOperationStatus("这条历史已不可用。", isError: true))
         return false
       }
@@ -329,6 +375,7 @@ struct ClipboardOperationStatus: Equatable {
     sessionSettings.storageMode = .session
     if sessionSettings.retention == .forever { sessionSettings.retention = .week }
     await mutateHistory(saveFirst: mode == .session ? sessionSettings : nil) {
+      if mode == .disk { try await self.repository.setDiskLimitMiB(self.settings.diskLimitMiB) }
       try await self.repository.setMode(mode, confirming: savedIDs)
       let retention = await self.repository.retention
       self.applyStorageSettings(mode, retention: retention)
@@ -340,6 +387,53 @@ struct ClipboardOperationStatus: Equatable {
     // A failed open still selects disk so the user can retry or explicitly reset it.
     if mode == .disk, storageFault, settings.storageMode != .disk {
       applyStorageSettings(.disk, retention: settings.retention)
+    }
+  }
+
+  var capacityWarning: String? {
+    guard settings.storageMode == .disk, !storageFault, let diskUsage else { return nil }
+    let limit = settings.diskLimitMiB * 1_048_576
+    let used = max(0, diskUsage.fileBytes - diskUsage.reusableBytes)
+    if used >= limit { return "已达到磁盘上限，请清理历史或提高上限。" }
+    if used * 10 >= limit * 9 { return "磁盘用量已达上限的 90%，请留意剩余空间。" }
+    if diskUsage.fileBytes > limit {
+      return "文件已超过新上限，清理后的空闲页可在库内复用。"
+    }
+    return nil
+  }
+
+  func setDiskLimitMiB(_ value: Int) async {
+    guard !preferencesNeedReset, !storageFault, value != settings.diskLimitMiB else { return }
+    guard ClipboardHistoryRepository.diskLimitMiBRange.contains(value) else {
+      setOperation(ClipboardOperationStatus("请输入 16 到 1024 之间的整数。", isError: true))
+      return
+    }
+    var next = settings
+    next.diskLimitMiB = value
+    await mutateHistory(success: "已更新磁盘上限。", saveFirst: next) {
+      try await self.repository.setDiskLimitMiB(value)
+    }
+  }
+
+  func cleanupRows(
+    sourceKey: String?, category: ClipboardContentCategory?, includingPinned: Bool
+  ) -> [ClipboardEntry] {
+    entries.filter { entry in
+      entry.isPersisted && (includingPinned || !entry.isPinned)
+        && (sourceKey == nil || entry.sourceKey == sourceKey)
+        && (category == nil || entry.category == category)
+    }
+  }
+
+  func cleanDisk(
+    sourceKey: String?, category: ClipboardContentCategory?, includingPinned: Bool,
+    confirming rows: [ClipboardEntry]
+  ) async {
+    guard !storageFault, settings.storageMode == .disk, !rows.isEmpty else { return }
+    await mutateHistory(success: "已清理所选磁盘历史。") {
+      try await self.repository.cleanDisk(
+        sourceKey: sourceKey, category: category, includingPinned: includingPinned, confirming: rows
+      )
     }
   }
 
@@ -427,6 +521,7 @@ struct ClipboardOperationStatus: Equatable {
     guard running, !isHistoryBusy else { return }
     let original = settings
     if let saveFirst, !updateSettings(saveFirst) {
+      if saveFirst.diskLimitMiB != original.diskLimitMiB { return }
       let message =
         saveFirst.storageMode == .session
         ? "无法保存设置，仍在使用本机保留。请重试。" : "无法保存设置，仍在使用原保留时间。请重试。"
@@ -444,7 +539,14 @@ struct ClipboardOperationStatus: Equatable {
       try await work()
     } catch {
       if saveFirst != nil {
-        applyStorageSettings(original.storageMode, retention: original.retention)
+        var restored = settings
+        restored.storageMode = original.storageMode
+        restored.retention = original.retention
+        restored.diskLimitMiB = original.diskLimitMiB
+        if !updateSettings(restored) {
+          settings = restored
+          storagePreferencesPending = true
+        }
       }
       guard running, !(error is CancellationError) else { return }
       handleHistoryError(error)
@@ -480,7 +582,7 @@ struct ClipboardOperationStatus: Equatable {
     let message: String
     switch error as? ClipboardHistoryError {
     case .stalePreview: message = "历史已发生变化，请重新检查清理范围。"
-    case .capacityExceeded: message = "剪贴板历史已达容量上限。请删除条目后再试。"
+    case .capacityExceeded: message = "请检查历史容量上限和磁盘剩余空间。批量清理也需要临时日志空间。"
     case .entryNotFound: message = "这条历史已不可用。"
     case .diskModeRequired: message = "请先开启本机保留。"
     case .invalidText: message = "这条文本无法收录。"

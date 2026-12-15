@@ -47,6 +47,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   private let appCache = ClipboardAppMetadataCache()
   private weak var searchField: NSTextField?
   private var previousFocus: PanelFocusTarget?
+  private var copyTask: Task<Void, Never>?
 
   init(model: ClipboardController) {
     self.model = model
@@ -76,34 +77,29 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
         orderFront(window)
         return
       }
-      selection.reset(selecting: nil)
-      setQuery(query ?? "")
-      selectEntry(entryID)
+      startBrowsing(query: query ?? "", selecting: entryID)
       orderFront(window)
-      reloadHistoryAndSelect(panel: window)
       return
     }
 
     close()
     previousFocus = target ?? PanelFocusTarget()
-    selection.reset(selecting: nil)
-    setQuery(query ?? "")
-    selectEntry(entryID)
-
+    startBrowsing(query: query ?? "", selecting: entryID)
     let panel = makePanel()
-    searchField?.stringValue = selection.query
+    searchField?.stringValue = selection.filters.query
     window = panel
     panel.center()
     orderFront(panel)
-    reloadHistoryAndSelect(panel: panel)
+    Task { [weak model] in await model?.reloadHistory() }
   }
 
-  private func reloadHistoryAndSelect(panel: NSWindow) {
-    Task { [weak self, weak panel] in
-      await self?.model.reloadHistory()
-      guard let self, let panel, self.window === panel else { return }
-      self.repairSelection()
-    }
+  private func startBrowsing(query: String, selecting entryID: UUID?) {
+    copyTask?.cancel()
+    selection.stop()
+    selection.reset(
+      filters: .init(query: query), selecting: entryID, compactPreview: entryID != nil)
+    updateSearchField(query)
+    selection.start(model: model)
   }
 
   func closeForPanelSwitch() -> PanelFocusTarget? {
@@ -131,9 +127,9 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   func controlTextDidChange(_ notification: Notification) {
-    guard let field = notification.object as? NSTextField, field === searchField else { return }
-    selection.query = field.stringValue
-    repairSelection()
+    guard let field = notification.object as? NSTextField, field === searchField, !hasMarkedText
+    else { return }
+    updateQuery(field.stringValue)
   }
 
   private func makePanel(appearanceDefaults: UserDefaults = .standard) -> ClipboardHistoryPanel {
@@ -213,26 +209,27 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   @objc private func submitSearchField(_ field: NSTextField) {
-    guard !hasMarkedText, field.stringValue != selection.query else { return }
-    selection.query = field.stringValue
-    repairSelection()
+    guard !hasMarkedText else { return }
+    updateQuery(field.stringValue)
   }
 
-  private func setQuery(_ query: String) {
+  private func updateQuery(_ query: String) {
+    if selection.filters.query != query { selection.filters.query = query }
+  }
+
+  private func updateSearchField(_ query: String) {
     if let field = searchField, field.stringValue != query || hasMarkedText {
       let wasEditing = field.currentEditor() != nil
       if wasEditing { field.abortEditing() }
       field.stringValue = query
       if wasEditing { window?.makeFirstResponder(field) }
     }
-    selection.query = query
-    repairSelection()
   }
 
   private func clearFilters() {
-    selection.clearFilters()
     selection.compactPreview = false
-    setQuery("")
+    selection.filters = .init()
+    updateSearchField("")
   }
 
   #if DEV_PILOT_UI_FIXTURES
@@ -241,15 +238,12 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
       kind: ClipboardEntryKind? = nil, raw: Bool = false, focusSearch: Bool = false
     ) -> NSWindow {
       close()
-      selection.reset(selecting: entryID)
-      selection.query = query
-      if kind == .image {
-        selection.category = .image
-      } else {
-        selection.fixtureKind = kind
-      }
-      selection.pinnedOnly = pinnedOnly
-      selection.showRaw = raw
+      selection.reset(
+        filters: .init(
+          query: query, pinnedOnly: pinnedOnly, kind: kind == .image ? nil : kind,
+          category: kind == .image ? .image : nil),
+        selecting: entryID, showRaw: raw)
+      selection.start(model: model)
       let panel = makePanel(appearanceDefaults: defaults)
       searchField?.stringValue = query
       let size = NSSize(width: 1100, height: 740)
@@ -285,6 +279,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
 
   private func dismiss(restoringFocus: Bool) {
     guard let panel = window else {
+      selection.stop()
       imageCache.clearPreviews()
       return
     }
@@ -300,25 +295,16 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     searchField = nil
     panel.contentView = nil
     panel.close()
-    selection.reset(selecting: nil)
-    selection.display([])
+    copyTask?.cancel()
+    copyTask = nil
+    selection.stop()
+    selection.reset()
     imageCache.clearPreviews()
   }
 
   private func openSettings() {
     dismiss(restoringFocus: false)
     onOpenSettings()
-  }
-
-  private var results: [ClipboardEntry] {
-    selection.results(in: model)
-  }
-
-  private func repairSelection() { selection.repairSelection(in: results.map(\.id)) }
-
-  private func selectEntry(_ id: UUID?) {
-    guard let id, results.contains(where: { $0.id == id }) else { return }
-    selection.select(id, showCompactPreview: true)
   }
 
   private var hasMarkedText: Bool {
@@ -337,6 +323,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     let focusedText = window?.firstResponder as? NSTextView
     // Let the active input method consume its candidate navigation and commit keys.
     guard !hasMarkedText else { return false }
+    if let editor { updateQuery(editor.string) }
 
     if modifiers.isEmpty, event.keyCode == kVK_Escape {
       dismiss(restoringFocus: true)
@@ -363,7 +350,13 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
       return true
     case UInt16(kVK_DownArrow), UInt16(kVK_UpArrow):
       if let focusedText, focusedText !== editor { return false }
-      moveSelection(by: event.keyCode == kVK_DownArrow ? 1 : -1)
+      selection.move(by: event.keyCode == kVK_DownArrow ? 1 : -1)
+      return true
+    case UInt16(kVK_PageDown), UInt16(kVK_PageUp):
+      if let focusedText, focusedText !== editor { return false }
+      selection.move(
+        by: event.keyCode == kVK_PageDown
+          ? ClipboardPanelSelection.pageSize : -ClipboardPanelSelection.pageSize)
       return true
     default:
       return false
@@ -390,26 +383,37 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     }
   }
 
-  private func moveSelection(by direction: Int) {
-    let entries = results
-    guard !entries.isEmpty else { return }
-    guard let current = entries.firstIndex(where: { $0.id == selection.id }) else {
-      selection.id = direction > 0 ? entries.first?.id : entries.last?.id
-      return
-    }
-    let next = min(max(0, current + direction), entries.count - 1)
-    selection.id = entries[next].id
-  }
-
   private func copySelected() {
-    guard let id = selection.id else { return }
+    guard let id = selection.selectedIDForCopy else { return }
     copy(id: id)
   }
 
   private func copy(id: UUID) {
-    guard !hasMarkedText, results.contains(where: { $0.id == id }), model.copy(id: id) else {
+    guard !hasMarkedText, !model.isHistoryBusy,
+      let panel = window, let entry = selection.entries.first(where: { $0.id == id })
+    else { return }
+    copyTask?.cancel()
+    if entry.kind != .image || entry.image != nil {
+      finishCopy(entry, image: entry.image)
       return
     }
+
+    let revision = selection.interactionRevision
+    copyTask = Task { [weak self, weak panel, weak model] in
+      let image = await model?.image(for: entry)
+      guard !Task.isCancelled, let self, let panel, self.window === panel, panel.isKeyWindow,
+        !self.hasMarkedText, self.selection.interactionRevision == revision,
+        self.selection.entries.contains(where: {
+          $0.id == id && $0.contentHashHex == entry.contentHashHex
+        })
+      else { return }
+      self.copyTask = nil
+      self.finishCopy(entry, image: image)
+    }
+  }
+
+  private func finishCopy(_ entry: ClipboardEntry, image: ClipboardImage?) {
+    guard model.copyResolved(entry, image: image) else { return }
     dismiss(restoringFocus: true)
     NSAccessibility.post(
       element: NSApp as Any, notification: .announcementRequested,
@@ -438,82 +442,265 @@ private final class ClipboardHistoryPanel: NSPanel {
 }
 
 @MainActor
-private final class ClipboardPanelSelection: ObservableObject {
-  @Published var query = ""
-  @Published var pinnedOnly = false
-  @Published var category: ClipboardContentCategory?
-  @Published var sourceKey: String?
-  @Published var recency = ClipboardRecency.all {
-    didSet { updateRecencyReference() }
+final class ClipboardPanelSelection: ObservableObject {
+  struct Filters: Equatable {
+    var query = ""
+    var pinnedOnly = false
+    var kind: ClipboardEntryKind?
+    var category: ClipboardContentCategory?
+    var sourceKey: String?
+    var recency = ClipboardRecency.all
   }
-  @Published var id: UUID?
+
+  static let pageSize = 50
+
+  @Published var filters = Filters() {
+    didSet {
+      guard filters != oldValue, let model else { return }
+      destinationID = manuallySelected ? destinationID ?? id : nil
+      pendingKeyboardIndex = nil
+      interactionRevision &+= 1
+      recencyReference = Date()
+      displayedShortcutIDs = []
+      publishResults([], total: 0, provisional: true)
+      seedSmallLibrary(from: model)
+      load(replacing: true)
+    }
+  }
+  @Published private(set) var entries: [ClipboardEntry] = []
+  @Published private(set) var total = 0
+  @Published private(set) var isLoading = false
+  @Published private(set) var pageFailed = false
+  @Published private(set) var id: UUID?
   @Published var compactPreview = false
   @Published var showRaw = false
-  @Published private var recencyReference = Date()
+  private(set) var interactionRevision: UInt64 = 0
+
+  private weak var model: ClipboardController?
+  private var changes: AnyCancellable?
+  private var pageTask: Task<Void, Never>?
+  private var recencyReference = Date()
+  private var destinationID: UUID?
+  private var manuallySelected = false
+  private var loadedRevision: UInt64?
+  private var pendingKeyboardIndex: Int?
   private var displayedShortcutIDs: [UUID] = []
 
-  #if DEV_PILOT_UI_FIXTURES
-    var fixtureKind: ClipboardEntryKind?
-  #endif
+  var isFiltered: Bool { filters != Filters() }
+  var selectedIDForCopy: UUID? { pendingKeyboardIndex == nil ? id : nil }
 
-  var isFiltered: Bool {
-    #if DEV_PILOT_UI_FIXTURES
-      if fixtureKind != nil { return true }
-    #endif
-    return !query.isEmpty || pinnedOnly || category != nil || sourceKey != nil || recency != .all
+  private var since: Date? {
+    filters.recency.interval.map { recencyReference.addingTimeInterval(-$0) }
   }
 
-  func results(in model: ClipboardController) -> [ClipboardEntry] {
-    let cutoff = recency.interval.map { recencyReference.addingTimeInterval(-$0) }
-    #if DEV_PILOT_UI_FIXTURES
-      let kind = fixtureKind
-    #else
-      let kind: ClipboardEntryKind? = nil
-    #endif
-    return model.filteredEntries(
-      query: query, pinnedOnly: pinnedOnly, kind: kind,
-      category: category, sourceKey: sourceKey, since: cutoff)
+  func reset(
+    filters: Filters = .init(), selecting entryID: UUID? = nil,
+    compactPreview: Bool = false, showRaw: Bool = false
+  ) {
+    self.filters = filters
+    recencyReference = Date()
+    destinationID = entryID
+    manuallySelected = entryID != nil
+    pendingKeyboardIndex = nil
+    displayedShortcutIDs = []
+    interactionRevision &+= 1
+    if !entries.isEmpty { entries = [] }
+    if total != 0 { total = 0 }
+    setSelection(nil)
+    if self.compactPreview != compactPreview { self.compactPreview = compactPreview }
+    if self.showRaw != showRaw { self.showRaw = showRaw }
   }
 
-  func updateRecencyReference() { recencyReference = Date() }
-
-  func display(_ entryIDs: [UUID]) {
-    displayedShortcutIDs = Array(entryIDs.prefix(9))
-    repairSelection(in: entryIDs)
+  func start(model: ClipboardController) {
+    self.model = model
+    changes = model.$entries.dropFirst().sink { [weak self] _ in
+      self?.load(replacing: true, minimumCount: self?.entries.count ?? 0)
+    }
+    seedSmallLibrary(from: model)
+    load(replacing: true)
   }
+
+  func stop() {
+    model = nil
+    changes = nil
+    pageTask?.cancel()
+    pageTask = nil
+    if isLoading { isLoading = false }
+    if pageFailed { pageFailed = false }
+  }
+
+  private func seedSmallLibrary(from model: ClipboardController) {
+    // A complete, already published one-page snapshot lets the first key event operate
+    // on the same UUIDs the panel displays while the authoritative page is loading.
+    guard model.entries.count <= Self.pageSize else { return }
+    let seed = model.filteredEntries(
+      query: filters.query, pinnedOnly: filters.pinnedOnly, kind: filters.kind,
+      category: filters.category, sourceKey: filters.sourceKey, since: since)
+    publishResults(seed, total: seed.count, provisional: true)
+    displayShortcuts(seed.prefix(9).map(\.id))
+  }
+
+  func updateRecencyReference() {
+    recencyReference = Date()
+    load(replacing: true, minimumCount: entries.count)
+  }
+
+  func requestMore(after count: Int) {
+    guard !isLoading, !pageFailed, count == entries.count, count < total else { return }
+    load(replacing: false)
+  }
+
+  func retry() { load(replacing: true, minimumCount: entries.count) }
 
   func shortcutEntryID(at index: Int) -> UUID? {
-    guard displayedShortcutIDs.indices.contains(index) else { return nil }
-    return displayedShortcutIDs[index]
+    displayedShortcutIDs.indices.contains(index) ? displayedShortcutIDs[index] : nil
   }
 
-  func repairSelection(in entryIDs: [UUID]) {
-    guard id.map(entryIDs.contains) != true else { return }
-    if id != entryIDs.first { id = entryIDs.first }
-    if compactPreview { compactPreview = false }
+  func displayShortcuts(_ ids: [UUID]) { displayedShortcutIDs = ids }
+
+  func shortcutIndex(for id: UUID) -> Int? {
+    entries.prefix(9).firstIndex { $0.id == id }
   }
 
   func select(_ entryID: UUID, showCompactPreview: Bool) {
-    id = entryID
+    pendingKeyboardIndex = nil
+    destinationID = nil
+    manuallySelected = true
+    setSelection(entryID)
     if showCompactPreview { compactPreview = true }
   }
 
-  func clearFilters() {
-    if pinnedOnly { pinnedOnly = false }
-    if category != nil { category = nil }
-    if sourceKey != nil { sourceKey = nil }
-    if recency != .all { recency = .all }
-    #if DEV_PILOT_UI_FIXTURES
-      fixtureKind = nil
-    #endif
+  func move(by distance: Int) {
+    guard total > 0 else { return }
+    let current = pendingKeyboardIndex ?? entries.firstIndex { $0.id == id } ?? 0
+    let next = min(max(0, current + distance), total - 1)
+    if let id = rowID(at: next) {
+      select(id, showCompactPreview: false)
+    } else {
+      pendingKeyboardIndex = next
+      interactionRevision &+= 1
+      if !isLoading { load(replacing: pageFailed, minimumCount: entries.count) }
+    }
   }
 
-  func reset(selecting entryID: UUID?) {
-    if !query.isEmpty { query = "" }
-    clearFilters()
-    if id != entryID { id = entryID }
-    if compactPreview { compactPreview = false }
-    if showRaw { showRaw = false }
+  private func rowID(at index: Int) -> UUID? {
+    entries.indices.contains(index) ? entries[index].id : nil
+  }
+
+  private func load(replacing: Bool, minimumCount: Int = 0) {
+    guard let model else { return }
+    pageTask?.cancel()
+    if !isLoading { isLoading = true }
+    if pageFailed { pageFailed = false }
+    let filters = filters
+    let cutoff = since
+    let prefix = replacing ? [] : entries
+    let expectedTotal = replacing ? nil : total
+    let expectedRevision = replacing ? nil : loadedRevision
+    // Bound each actor request even when restoring a deep selection after capture.
+    let refreshLimit = 500
+    let firstLimit = replacing ? min(refreshLimit, max(Self.pageSize, minimumCount)) : Self.pageSize
+
+    pageTask = Task { [weak self, weak model] in
+      guard let self, let model, !Task.isCancelled else { return }
+      var loaded = prefix
+      var loadedIDs = Set(prefix.map(\.id))
+      var knownTotal = expectedTotal
+      var revision = expectedRevision
+      var checkedDestination: UUID?
+      var matchesDestination = false
+      var requestLimit = firstLimit
+      while !Task.isCancelled {
+        let page = await model.page(
+          offset: loaded.count, limit: requestLimit, query: filters.query,
+          pinnedOnly: filters.pinnedOnly, kind: filters.kind,
+          category: filters.category, sourceKey: filters.sourceKey, since: cutoff)
+        guard !Task.isCancelled else { return }
+        guard let page else {
+          self.finishLoading(failed: true)
+          return
+        }
+        // An insertion or expiry can move offset boundaries while a page is in flight.
+        if let knownTotal, knownTotal != page.total || revision != page.revision {
+          self.load(replacing: true, minimumCount: self.entries.count)
+          return
+        }
+        let freshIDs = Set(page.entries.map(\.id))
+        if !loadedIDs.isDisjoint(with: freshIDs) {
+          self.load(replacing: true, minimumCount: self.entries.count)
+          return
+        }
+        knownTotal = page.total
+        revision = page.revision
+        loaded.append(contentsOf: page.entries)
+        loadedIDs.formUnion(freshIDs)
+        let retainID = self.destinationID ?? self.id
+        if let retainID, !loadedIDs.contains(retainID), checkedDestination != retainID {
+          checkedDestination = retainID
+          matchesDestination = model.entries.contains { row in
+            row.id == retainID && (!filters.pinnedOnly || row.isPinned)
+              && (filters.kind == nil || filters.kind == row.kind)
+              && (filters.category == nil || filters.category == row.category)
+              && (filters.sourceKey == nil || filters.sourceKey == row.sourceKey)
+              && (cutoff.map { row.copiedAt >= $0 } ?? true)
+              && ClipboardCapturePolicy.matchesSearch(row.searchableText, query: filters.query)
+          }
+        }
+        let needsDestination =
+          matchesDestination && retainID.map { !loadedIDs.contains($0) } == true
+        let needsKeyboardRow = self.pendingKeyboardIndex.map { $0 >= loaded.count } ?? false
+        let needsDepth = loaded.count < minimumCount
+        if !page.entries.isEmpty, loaded.count < page.total,
+          needsDestination || needsKeyboardRow || needsDepth
+        {
+          requestLimit = needsDestination || needsDepth ? refreshLimit : Self.pageSize
+          continue
+        }
+        self.loadedRevision = page.revision
+        self.publishResults(loaded, total: page.total)
+        self.finishLoading(failed: false)
+        return
+      }
+    }
+  }
+
+  private func finishLoading(failed: Bool) {
+    pageTask = nil
+    isLoading = false
+    pageFailed = failed
+  }
+
+  private func publishResults(_ rows: [ClipboardEntry], total: Int, provisional: Bool = false) {
+    if entries != rows { entries = rows }
+    if self.total != total { self.total = total }
+
+    if let index = pendingKeyboardIndex, !provisional {
+      let target = min(index, rows.count - 1)
+      if let rowID = rowID(at: target) {
+        select(rowID, showCompactPreview: false)
+        return
+      }
+      pendingKeyboardIndex = nil
+    }
+    if let wantedID = destinationID ?? id,
+      rows.contains(where: { $0.id == wantedID })
+    {
+      setSelection(wantedID)
+      if !provisional { destinationID = nil }
+    } else {
+      setSelection(rows.first?.id)
+      if !provisional {
+        destinationID = nil
+        manuallySelected = false
+        compactPreview = false
+      }
+    }
+  }
+
+  private func setSelection(_ newID: UUID?) {
+    guard newID != id else { return }
+    id = newID
+    interactionRevision &+= 1
   }
 }
 
@@ -523,13 +710,25 @@ private final class ClipboardPanelSelection: ObservableObject {
 /// executor. `CGImage` is immutable and `Sendable`, so the decoded image can cross the thread
 /// boundary and only the `NSImage` wrapper is built on the main actor.
 enum ClipboardImageDecoder {
-  /// Decodes the full-size image for the right-hand preview pane.
+  private static func sourceInfo(_ data: Data) -> (source: CGImageSource, bytes: Int)? {
+    guard !Task.isCancelled, let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = properties[kCGImagePropertyPixelWidth] as? Int,
+      let height = properties[kCGImagePropertyPixelHeight] as? Int,
+      ClipboardCapturePolicy.permitsImage(pngData: data, pixelWidth: width, pixelHeight: height)
+    else { return nil }
+    let depth = properties[kCGImagePropertyDepth] as? Int ?? 16
+    return (source, width * height * (depth > 8 ? 8 : 4))
+  }
+
+  /// Keep native precision when the decoded bitmap fits the preview budget.
   static func decode(pngData: Data) -> CGImage? {
+    guard let info = sourceInfo(pngData) else { return nil }
+    if info.bytes > 64 * 1024 * 1024 {
+      return thumbnail(source: info.source, maxPixelSize: 2048)
+    }
     let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
-    guard !Task.isCancelled,
-      let source = CGImageSourceCreateWithData(pngData as CFData, nil),
-      CGImageSourceGetCount(source) > 0,
-      let image = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+    guard let image = CGImageSourceCreateImageAtIndex(info.source, 0, options as CFDictionary)
     else { return nil }
     // ImageIO may return a lazy provider even after creating a CGImage. Materialize its pixels
     // here so the first AppKit/SwiftUI draw cannot move PNG decoding back to the main actor.
@@ -549,13 +748,17 @@ enum ClipboardImageDecoder {
 
   /// Decodes a scaled-down row thumbnail without decoding the full-size image.
   static func decodeThumbnail(pngData: Data, maxPixelSize: Int) -> CGImage? {
+    guard let info = sourceInfo(pngData) else { return nil }
+    return thumbnail(source: info.source, maxPixelSize: maxPixelSize)
+  }
+
+  private static func thumbnail(source: CGImageSource, maxPixelSize: Int) -> CGImage? {
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
       kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
     ]
     guard !Task.isCancelled,
-      let source = CGImageSourceCreateWithData(pngData as CFData, nil),
       let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     else { return nil }
     return thumbnail
@@ -576,7 +779,7 @@ final class ClipboardImageCache {
 
     init(entry: ClipboardEntry, rendition: Rendition) {
       entryID = entry.id
-      digest = entry.image?.sha256Hex ?? ""
+      digest = entry.contentHashHex
       self.rendition = rendition
     }
 
@@ -585,7 +788,7 @@ final class ClipboardImageCache {
 
   private struct Pending {
     let id = UUID()
-    let bytes: Data
+    let loadImage: @MainActor @Sendable () async -> ClipboardImage?
     var waiters: [UUID: CheckedContinuation<RenderedImage?, Never>] = [:]
   }
 
@@ -605,6 +808,7 @@ final class ClipboardImageCache {
 
   private let previews = NSCache<NSString, RenderedImage>()
   private let thumbnails = NSCache<NSString, RenderedImage>()
+  private let previewCostLimit = 64 * 1024 * 1024
   private let decode: @Sendable (Data, Rendition) async -> CGImage?
   private var pending: [Request: Pending] = [:]
   private var queue: [Request] = []
@@ -623,7 +827,9 @@ final class ClipboardImageCache {
     }
   ) {
     previews.countLimit = previewLimit
+    previews.totalCostLimit = previewCostLimit
     thumbnails.countLimit = thumbnailLimit
+    thumbnails.totalCostLimit = 4 * 1024 * 1024
     self.decode = decode
   }
 
@@ -632,8 +838,11 @@ final class ClipboardImageCache {
   }
 
   /// Concurrent callers share the decode, and each can stop waiting independently.
-  func image(for entry: ClipboardEntry, rendition: Rendition = .preview) async -> NSImage? {
-    guard !Task.isCancelled, let clipboardImage = entry.image else { return nil }
+  func image(
+    for entry: ClipboardEntry, rendition: Rendition = .preview,
+    loadImage: @escaping @MainActor @Sendable () async -> ClipboardImage? = { nil }
+  ) async -> NSImage? {
+    guard !Task.isCancelled, entry.kind == .image else { return nil }
     let request = Request(entry: entry, rendition: rendition)
     if let cached = cachedImage(for: request) { return cached }
 
@@ -645,7 +854,10 @@ final class ClipboardImageCache {
           return
         }
         if pending[request] == nil {
-          pending[request] = Pending(bytes: clipboardImage.pngData)
+          pending[request] = Pending {
+            if let image = entry.image { return image }
+            return await loadImage()
+          }
           queue.append(request)
         }
         pending[request]?.waiters[waiterID] = continuation
@@ -680,9 +892,12 @@ final class ClipboardImageCache {
     let request = queue.remove(at: index)
     guard let job = pending[request] else { return }
     let id = job.id
-    let bytes = job.bytes
-    let task = Task.detached(priority: .userInitiated) { [weak self, decode] in
-      let image = await decode(bytes, rendition)
+    let task = Task.detached(priority: .userInitiated) {
+      [weak self, decode, loadImage = job.loadImage] in
+      var image: CGImage?
+      if !Task.isCancelled, let source = await loadImage(), !Task.isCancelled {
+        image = await decode(source.pngData, rendition)
+      }
       await self?.finish(request, id: id, decoded: image)
     }
     running[rendition] = Decode(id: id, task: task)
@@ -696,7 +911,12 @@ final class ClipboardImageCache {
     }
 
     let image = decoded.map { RenderedImage($0) }
-    if let image { cache(for: request.rendition).setObject(image, forKey: request.cacheKey) }
+    if let decoded, let image {
+      let cost = decoded.bytesPerRow * decoded.height
+      if request.rendition == .thumbnail || cost <= previewCostLimit {
+        cache(for: request.rendition).setObject(image, forKey: request.cacheKey, cost: cost)
+      }
+    }
     for waiter in job.waiters.values { waiter.resume(returning: image) }
   }
 
@@ -725,6 +945,7 @@ private enum ClipboardRenderedImageState {
 
 private struct ClipboardRenderedImage<Content: View>: View {
   let entry: ClipboardEntry
+  let model: ClipboardController
   let cache: ClipboardImageCache
   let rendition: ClipboardImageCache.Rendition
   var retry = 0
@@ -743,10 +964,13 @@ private struct ClipboardRenderedImage<Content: View>: View {
     let current = rendered.flatMap { $0.0 == attempt ? $0.1 : nil }
     content(cached ?? current ?? .loading)
       .task(id: attempt) {
-        let image = await cache.image(for: entry, rendition: rendition)
+        let image = await cache.image(for: entry, rendition: rendition) {
+          await model.image(for: entry)
+        }
         guard !Task.isCancelled else { return }
         rendered = (attempt, image.map(ClipboardRenderedImageState.ready) ?? .failed)
       }
+      .onDisappear { rendered = nil }
   }
 }
 
@@ -789,7 +1013,7 @@ final class ClipboardAppMetadataCache {
   }
 }
 
-private enum ClipboardRecency: CaseIterable {
+enum ClipboardRecency: CaseIterable {
   case all, day, week, month
 
   var title: String {
@@ -826,14 +1050,14 @@ private struct ClipboardHistoryView: View {
   @State private var captureRetryCooldown = false
 
   var body: some View {
-    let entries = selection.results(in: model)
+    let entries = selection.entries
     let selectedEntry = entries.first { $0.id == selection.id }
     GeometryReader { geometry in
       let width = geometry.size.width
       let compact = width < 800
       let listWidth = width < 960 ? 312.0 : 375.0
       VStack(alignment: .leading, spacing: 0) {
-        header(compact: compact, listWidth: listWidth, count: entries.count)
+        header(compact: compact, listWidth: listWidth, count: selection.total)
         // The native NSSearchField is overlaid on this space by the panel controller.
         Color.clear.frame(height: 65).accessibilityHidden(true)
         filterBar
@@ -842,7 +1066,14 @@ private struct ClipboardHistoryView: View {
           statusRow
           divider
         }
-        if entries.isEmpty {
+        if entries.isEmpty && selection.isLoading {
+          ProgressView()
+            .controlSize(.small)
+            .accessibilityLabel("正在加载剪贴板历史")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if entries.isEmpty && selection.pageFailed {
+          pageRetry.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if entries.isEmpty {
           emptyState
         } else if compact {
           if selection.compactPreview {
@@ -864,11 +1095,11 @@ private struct ClipboardHistoryView: View {
     }
     .font(.system(size: 13))
     .accessibilityIdentifier("devpilot.clipboard.history")
-    .onChange(of: entries.map(\.id), initial: true) { _, ids in
-      selection.display(ids)
+    .onChange(of: entries.prefix(9).map(\.id), initial: true) { _, ids in
+      selection.displayShortcuts(ids)
     }
-    .task(id: selection.recency) {
-      guard selection.recency != .all else { return }
+    .task(id: selection.filters.recency) {
+      guard selection.filters.recency != .all else { return }
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(30))
         if !Task.isCancelled { selection.updateRecencyReference() }
@@ -925,12 +1156,12 @@ private struct ClipboardHistoryView: View {
 
   private var filterBar: some View {
     HStack(spacing: 12) {
-      let selectedSource = selection.sourceKey.map(sourceName)
+      let selectedSource = selection.filters.sourceKey.map(sourceName)
       filterMenu(
         "来源", value: selectedSource ?? "全部来源",
         active: selectedSource != nil, id: "sourceFilter"
       ) {
-        Picker("来源", selection: $selection.sourceKey) {
+        Picker("来源", selection: $selection.filters.sourceKey) {
           Text("全部来源（\(model.entries.count)）").tag(nil as String?)
           ForEach(sourceChoices, id: \.key) { choice in
             Text("\(choice.name)（\(choice.count)）").tag(Optional(choice.key))
@@ -941,10 +1172,10 @@ private struct ClipboardHistoryView: View {
       .frame(maxWidth: 250)
 
       filterMenu(
-        "类型", value: selection.category?.title ?? "全部类型",
-        active: selection.category != nil, id: "kindFilter"
+        "类型", value: selection.filters.category?.title ?? "全部类型",
+        active: selection.filters.category != nil, id: "kindFilter"
       ) {
-        Picker("类型", selection: $selection.category) {
+        Picker("类型", selection: $selection.filters.category) {
           Text("全部类型（\(model.entries.count)）").tag(nil as ClipboardContentCategory?)
           ForEach(ClipboardContentCategory.allCases, id: \.self) { category in
             Text("\(category.title)（\(model.usage.categories[category]?.count ?? 0)）").tag(
@@ -956,10 +1187,10 @@ private struct ClipboardHistoryView: View {
       .fixedSize()
 
       filterMenu(
-        "时间", value: selection.recency.title,
-        active: selection.recency != .all, id: "timeFilter"
+        "时间", value: selection.filters.recency.title,
+        active: selection.filters.recency != .all, id: "timeFilter"
       ) {
-        Picker("时间", selection: $selection.recency) {
+        Picker("时间", selection: $selection.filters.recency) {
           ForEach(ClipboardRecency.allCases, id: \.self) { recency in
             Text(recency.title).tag(recency)
           }
@@ -968,7 +1199,7 @@ private struct ClipboardHistoryView: View {
       }
       .fixedSize()
 
-      Toggle("只看固定", isOn: $selection.pinnedOnly)
+      Toggle("只看固定", isOn: $selection.filters.pinnedOnly)
         .fixedSize()
         .toggleStyle(ClipboardSettingsSwitch())
         .accessibilityIdentifier("devpilot.clipboard.pinnedOnly")
@@ -1003,7 +1234,7 @@ private struct ClipboardHistoryView: View {
   private var sourceChoices: [(key: String, name: String, count: Int)] {
     var counts = model.usage.sources.mapValues(\.count)
     let unknownCount = counts.removeValue(forKey: "") ?? 0
-    if let key = selection.sourceKey, !key.isEmpty, counts[key] == nil { counts[key] = 0 }
+    if let key = selection.filters.sourceKey, !key.isEmpty, counts[key] == nil { counts[key] = 0 }
 
     let names = counts.keys.map { (key: $0, name: sourceName($0)) }
     let repeatedNames = Dictionary(grouping: names, by: { $0.name.lowercased() })
@@ -1070,7 +1301,7 @@ private struct ClipboardHistoryView: View {
   private func resultsList(_ entries: [ClipboardEntry], compact: Bool) -> some View {
     VStack(spacing: 0) {
       HStack {
-        Text(selection.pinnedOnly ? "固定记录" : "最近复制")
+        Text(selection.filters.pinnedOnly ? "固定记录" : "最近复制")
           .fontWeight(.semibold)
         Spacer()
         Text("按时间排序")
@@ -1082,15 +1313,35 @@ private struct ClipboardHistoryView: View {
       ScrollViewReader { reader in
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-              row(entry, index: index, compact: compact).id(entry.id)
+            ForEach(entries) { entry in
+              row(entry, compact: compact).id(entry.id)
+            }
+            if selection.pageFailed {
+              pageRetry.frame(maxWidth: .infinity).padding(.vertical, 12)
+            } else if entries.count < selection.total {
+              if selection.isLoading {
+                ProgressView()
+                  .controlSize(.small)
+                  .accessibilityLabel("正在加载更多历史")
+                  .frame(maxWidth: .infinity)
+                  .padding(.vertical, 12)
+              } else {
+                Color.clear
+                  .frame(height: 1)
+                  .accessibilityHidden(true)
+                  .task(id: entries.count) { selection.requestMore(after: entries.count) }
+              }
             }
           }
           .padding(.horizontal, 12)
         }
         .defaultScrollAnchor(.top)
-        .onChange(of: selection.id) { _, id in
-          if let id { reader.scrollTo(id) }
+        .onChange(of: selection.id, initial: true) { _, id in
+          if let id, id != entries.first?.id {
+            reader.scrollTo(id)
+          } else if let id {
+            reader.scrollTo(id, anchor: .top)
+          }
         }
         .accessibilityIdentifier("devpilot.clipboard.results")
       }
@@ -1098,7 +1349,12 @@ private struct ClipboardHistoryView: View {
     .background(palette.list)
   }
 
-  private func row(_ entry: ClipboardEntry, index: Int, compact: Bool) -> some View {
+  private var pageRetry: some View {
+    Button("重试加载历史", action: selection.retry)
+      .buttonStyle(DevPilotButtonStyle())
+  }
+
+  private func row(_ entry: ClipboardEntry, compact: Bool) -> some View {
     let isSelected = selection.id == entry.id
     return Button {
       selection.select(entry.id, showCompactPreview: compact)
@@ -1118,7 +1374,7 @@ private struct ClipboardHistoryView: View {
             .foregroundStyle(palette.accent)
             .accessibilityLabel("已固定")
         }
-        if index < 9 {
+        if let index = selection.shortcutIndex(for: entry.id) {
           DevPilotKeycap(title: "⌘\(index + 1)")
         }
       }
@@ -1150,7 +1406,8 @@ private struct ClipboardHistoryView: View {
   @ViewBuilder
   private func rowSourceIcon(for entry: ClipboardEntry) -> some View {
     if entry.kind == .image {
-      ClipboardRenderedImage(entry: entry, cache: imageCache, rendition: .thumbnail) { state in
+      ClipboardRenderedImage(entry: entry, model: model, cache: imageCache, rendition: .thumbnail) {
+        state in
         switch state {
         case .ready(let thumbnail):
           Image(nsImage: thumbnail)
@@ -1261,8 +1518,8 @@ private struct ClipboardHistoryView: View {
           Label("复制", systemImage: "document.on.document").frame(minWidth: compact ? 0 : 71)
         }
         .buttonStyle(DevPilotButtonStyle(prominent: true))
-        .disabled(model.isHistoryBusy || (entry.kind == .image && entry.image == nil))
-        .help(entry.kind == .image && entry.image == nil ? "原始图片数据不可用" : "复制原始内容")
+        .disabled(model.isHistoryBusy)
+        .help("复制原始内容")
         .accessibilityIdentifier("devpilot.clipboard.copy")
       }
     }
@@ -1368,7 +1625,7 @@ private struct ClipboardHistoryPreview: View {
 
   private var imageContent: some View {
     ClipboardRenderedImage(
-      entry: entry, cache: imageCache, rendition: .preview, retry: imageRetries
+      entry: entry, model: model, cache: imageCache, rendition: .preview, retry: imageRetries
     ) { state in
       switch state {
       case .loading:
@@ -1386,7 +1643,7 @@ private struct ClipboardHistoryPreview: View {
           Image(systemName: "photo.badge.exclamationmark")
             .font(.system(size: 42)).foregroundStyle(palette.muted)
           Text("暂时无法预览图片").font(.system(size: 19, weight: .semibold))
-          if entry.image == nil {
+          if entry.contentBytes == 0 {
             Text("原始图片数据已不可用。").foregroundStyle(palette.sub)
           } else {
             Text("这条记录仍在列表中。可重新加载预览，或选取其他记录。")
@@ -1411,9 +1668,9 @@ private struct ClipboardHistoryPreview: View {
   private var metadata: String {
     switch entry.kind {
     case .image:
-      guard let image = entry.image else { return "PNG" }
-      return "\(image.pixelWidth) × \(image.pixelHeight)  ·  PNG  ·  "
-        + ClipboardEntry.formattedByteSize(image.pngData.count)
+      guard entry.contentBytes > 0 else { return "PNG" }
+      return "\(entry.imageWidth) × \(entry.imageHeight)  ·  PNG  ·  "
+        + ClipboardEntry.formattedByteSize(entry.contentBytes)
     case .text:
       return "\(entry.text.count) 字符  ·  \(Self.lineCount(of: entry.text)) 行"
     }

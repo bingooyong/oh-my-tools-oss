@@ -81,6 +81,9 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
   public let kind: ClipboardEntryKind
   public let text: String
   public let image: ClipboardImage?
+  public let contentBytes: Int
+  public let imageWidth: Int
+  public let imageHeight: Int
   public internal(set) var copiedAt: Date
   public internal(set) var sourceBundleID: String?
   public internal(set) var isPinned: Bool
@@ -97,6 +100,21 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
     isPinned: Bool = false,
     isPersisted: Bool = false
   ) {
+    self.init(
+      id: id, kind: kind, text: text, image: image, copiedAt: copiedAt,
+      sourceBundleID: sourceBundleID, isPinned: isPinned, isPersisted: isPersisted,
+      contentBytes: image?.pngData.count ?? text.utf8.count,
+      imageWidth: image?.pixelWidth ?? 0, imageHeight: image?.pixelHeight ?? 0,
+      contentHashHex: kind == .text
+        ? Self.contentHashHex(forText: text)
+        : Self.contentHashHex(forImageData: image?.pngData ?? Data()))
+  }
+
+  init(
+    id: UUID, kind: ClipboardEntryKind, text: String, image: ClipboardImage?, copiedAt: Date,
+    sourceBundleID: String?, isPinned: Bool, isPersisted: Bool, contentBytes: Int,
+    imageWidth: Int, imageHeight: Int, contentHashHex: String
+  ) {
     self.id = id
     self.category = kind == .image ? .image : .classify(text)
     self.kind = kind
@@ -106,12 +124,22 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
     self.sourceBundleID = sourceBundleID
     self.isPinned = isPinned
     self.isPersisted = isPersisted
-    switch kind {
-    case .text:
-      cachedContentHashHex = Self.contentHashHex(forText: text)
-    case .image:
-      cachedContentHashHex = Self.contentHashHex(forImageData: image?.pngData ?? Data())
-    }
+    self.contentBytes = contentBytes
+    self.imageWidth = imageWidth
+    self.imageHeight = imageHeight
+    self.cachedContentHashHex = contentHashHex
+  }
+
+  func withImage(_ image: ClipboardImage?) -> Self {
+    Self(
+      id: id, kind: kind, text: text, image: image, copiedAt: copiedAt,
+      sourceBundleID: sourceBundleID, isPinned: isPinned, isPersisted: isPersisted,
+      contentBytes: contentBytes, imageWidth: imageWidth, imageHeight: imageHeight,
+      contentHashHex: contentHashHex)
+  }
+
+  func withoutPersistedImage() -> Self {
+    isPersisted && image != nil ? withImage(nil) : self
   }
 
   public var displayTitle: String {
@@ -119,8 +147,8 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
     case .text:
       text
     case .image:
-      if let image {
-        "Image: \(image.pixelWidth)×\(image.pixelHeight) (\(Self.formattedByteSize(image.pngData.count)))"
+      if imageWidth > 0 && imageHeight > 0 {
+        "Image: \(imageWidth)×\(imageHeight) (\(Self.formattedByteSize(contentBytes)))"
       } else {
         "Image"
       }
@@ -173,6 +201,8 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
   public static func == (left: Self, right: Self) -> Bool {
     left.id == right.id && left.kind == right.kind
       && left.text.utf8.elementsEqual(right.text.utf8) && left.image == right.image
+      && left.contentBytes == right.contentBytes && left.imageWidth == right.imageWidth
+      && left.imageHeight == right.imageHeight && left.contentHashHex == right.contentHashHex
       && left.copiedAt == right.copiedAt && left.sourceBundleID == right.sourceBundleID
       && left.isPinned == right.isPinned && left.isPersisted == right.isPersisted
   }
@@ -186,16 +216,22 @@ public actor ClipboardHistoryRepository {
   static let maximumImageEntries = 100
   static let maximumTotalImageBytes = 64 * 1024 * 1024
 
-  public static let libraryEntries = 10_000
-  public static let libraryTextBytes = 24 * 1024 * 1024
-  public static let libraryImageBytes = 80 * 1024 * 1024
+  public static let libraryEntries = 50_000
+  public static let libraryTextBytes = 64 * 1024 * 1024
+  public static let libraryImageBytes = 1024 * 1024 * 1024
+  public static let defaultDiskLimitMiB = 128
+  public static let diskLimitMiBRange = 16...1024
 
   private let directory: URL
   private let now: @Sendable () -> Date
   private let newID: @Sendable () -> UUID
   private var mode = ClipboardStorageMode.session
   public private(set) var retention = ClipboardRetention.week
-  private var entries: [ClipboardEntry] = []
+  private var revision: UInt64 = 0
+  private var entries: [ClipboardEntry] = [] {
+    didSet { revision &+= 1 }
+  }
+  private var diskLimitMiB = defaultDiskLimitMiB
   private var storage: ClipboardDiskStorage?
   private var storageFault: ClipboardHistoryError?
 
@@ -228,7 +264,7 @@ public actor ClipboardHistoryRepository {
       }
       try performStorageOperation {
         guard let storage else { throw ClipboardHistoryError.storageUnavailable }
-        try storage.apply(from: entries.filter(\.isPersisted), to: [])
+        try storage.applyHistory(from: entries, to: [])
       }
       entries = remaining
       storage = nil
@@ -238,17 +274,29 @@ public actor ClipboardHistoryRepository {
     case .disk:
       guard mode != .disk || storageFault != nil else { return }
       let priorMode = mode
+      let priorRetention = retention
       mode = .disk
       // Release a failed connection before re-opening its exclusive database.
       storage = nil
       do {
         try performStorageOperation {
-          let database = try ClipboardDiskStorage(directory: directory)
+          let database = try ClipboardDiskStorage(directory: directory, limitMiB: diskLimitMiB)
           let saved = try database.readEntries()
           // A restored preferences file must never expire a permanent library.
           if database.isPermanent { retention = .forever }
           let date = now()
           let activeSaved = trimmed(saved, date: date)
+          // Verify only the disk payloads that would displace a live session image.
+          let sessionImages = entries.filter { !$0.isPersisted && $0.kind == .image }
+          if !sessionImages.isEmpty {
+            let hashes = Set(sessionImages.map(\.contentHashHex))
+            for row in activeSaved where row.kind == .image && hashes.contains(row.contentHashHex) {
+              let stored = try database.image(for: row)
+              guard sessionImages.contains(where: { $0.image == stored }) else {
+                throw ClipboardHistoryError.storageUnavailable
+              }
+            }
+          }
           let persistedHashes = Set(activeSaved.map(\.contentHashHex))
           let memory = entries.filter {
             !$0.isPersisted && !persistedHashes.contains($0.contentHashHex)
@@ -263,14 +311,19 @@ public actor ClipboardHistoryRepository {
           }
           let retained = trimmed(merged, date: date)
           try validateLibraryCapacity(retained)
-          try database.apply(
-            from: saved, to: retained.filter(\.isPersisted), permanent: retention == .forever)
+          try database.startPaging(saved)
+          try database.applyHistory(
+            from: saved, to: retained, permanent: retention == .forever)
           entries = retained
           storage = database
         }
       } catch let cancellation as CancellationError {
         mode = priorMode
+        retention = priorRetention
         throw cancellation
+      } catch {
+        retention = priorRetention
+        throw error
       }
     }
   }
@@ -281,6 +334,19 @@ public actor ClipboardHistoryRepository {
     let remaining = trimmed(entries.filter { !$0.isPersisted }, date: now(), policy: sessionPolicy)
     let ids = Set(remaining.map(\.id))
     return entries.filter { !ids.contains($0.id) }
+  }
+
+  public func setDiskLimitMiB(_ value: Int) throws {
+    try Task.checkCancellation()
+    guard Self.diskLimitMiBRange.contains(value) else {
+      throw ClipboardHistoryError.capacityExceeded
+    }
+    guard value != diskLimitMiB else { return }
+    if let storage {
+      try checkStorage()
+      try performStorageOperation { try storage.setLimitMiB(value) }
+    }
+    diskLimitMiB = value
   }
 
   public func diskUsage() throws -> ClipboardDiskUsage? {
@@ -335,21 +401,70 @@ public actor ClipboardHistoryRepository {
     entries: [ClipboardEntry], disk: ClipboardDiskUsage?, retention: ClipboardRetention,
     usage: ClipboardUsage
   ) {
-    let rows = try list()
+    try expireTimedEntries()
+    let rows = entries
     return (rows, try diskUsage(), retention, ClipboardUsage(rows))
   }
 
   public func list(
     query: String = "", pinnedOnly: Bool = false, kind: ClipboardEntryKind? = nil
   ) throws -> [ClipboardEntry] {
+    try expireTimedEntries()
+    let filter = ClipboardPageFilter(query: query, pinnedOnly: pinnedOnly, kind: kind)
+    let matching = entries.filter(filter.matches)
+    guard storageFault == nil, let storage else { return matching }
+    return try performStorageOperation {
+      try matching.map { entry in
+        if entry.isPersisted && entry.kind == .image {
+          return entry.withImage(try storage.image(for: entry))
+        }
+        return entry
+      }
+    }
+  }
+
+  public func page(
+    offset: Int, limit: Int, query: String, pinnedOnly: Bool, kind: ClipboardEntryKind?,
+    category: ClipboardContentCategory?, sourceKey: String?, since: Date?
+  ) throws -> (entries: [ClipboardEntry], total: Int, revision: UInt64) {
+    try Task.checkCancellation()
+    try expireTimedEntries()
+    let filter = ClipboardPageFilter(
+      query: query, pinnedOnly: pinnedOnly, kind: kind, category: category,
+      sourceKey: sourceKey, since: since)
+    let start = max(0, offset)
+    let count = max(0, limit)
+    if storageFault == nil, let storage {
+      return try performStorageOperation {
+        let result = try storage.page(offset: start, limit: count, filter: filter)
+        return (result.entries, result.total, revision)
+      }
+    }
+    let matching = entries.filter(filter.matches)
+    return (Array(matching.dropFirst(start).prefix(count)), matching.count, revision)
+  }
+
+  public func image(id: UUID) throws -> ClipboardImage {
+    try Task.checkCancellation()
+    try expireTimedEntries()
+    let entry = entries[try indexOf(id, in: entries)]
+    guard entry.kind == .image,
+      entry.isPinned || retention == .forever
+        || entry.copiedAt > now().addingTimeInterval(-retention.interval)
+    else { throw ClipboardHistoryError.entryNotFound }
+    return try resolveImage(entry)
+  }
+
+  private func resolveImage(_ entry: ClipboardEntry) throws -> ClipboardImage {
+    if let image = entry.image { return image }
+    try checkStorage()
+    guard let storage else { throw ClipboardHistoryError.storageUnavailable }
+    return try performStorageOperation { try storage.image(for: entry) }
+  }
+
+  private func expireTimedEntries() throws {
     if storageFault == nil && retention != .forever {
       try commit(trimmed(entries, date: now()))
-    }
-    if query.isEmpty && !pinnedOnly && kind == nil { return entries }
-    return entries.filter {
-      (!pinnedOnly || $0.isPinned)
-        && (kind == nil || $0.kind == kind)
-        && ClipboardCapturePolicy.matchesSearch($0.searchableText, query: query)
     }
   }
 
@@ -396,11 +511,14 @@ public actor ClipboardHistoryRepository {
     let date = now()
     var next = trimmed(entries, date: date)
     let contentHash = ClipboardEntry.contentHashHex(forImageData: canonicalImage.pngData)
-    let existing = next.firstIndex {
-      $0.kind == .image && $0.contentHashHex == contentHash
-        && $0.image?.pngData == canonicalImage.pngData
-    }
+    let existing = next.firstIndex { $0.kind == .image && $0.contentHashHex == contentHash }
     let previous = existing.map { next.remove(at: $0) }
+    if let previous {
+      let priorImage = try resolveImage(previous)
+      guard priorImage.pngData == canonicalImage.pngData else {
+        throw ClipboardHistoryError.storageUnavailable
+      }
+    }
     let id = previous?.id ?? newID()
     guard !next.contains(where: { $0.id == id }), date.timeIntervalSinceReferenceDate.isFinite
     else {
@@ -426,11 +544,11 @@ public actor ClipboardHistoryRepository {
       if next.lazy.filter(\.isPinned).count >= Self.maximumPinnedEntries {
         throw ClipboardHistoryError.capacityExceeded
       }
-      if let image = next[index].image {
+      if next[index].kind == .image {
         let pinnedImageBytes = next.reduce(0) { total, entry in
-          entry.isPinned ? total + (entry.image?.pngData.count ?? 0) : total
+          entry.isPinned && entry.kind == .image ? total + entry.contentBytes : total
         }
-        if pinnedImageBytes + image.pngData.count > Self.maximumTotalImageBytes {
+        if pinnedImageBytes + next[index].contentBytes > Self.maximumTotalImageBytes {
           throw ClipboardHistoryError.capacityExceeded
         }
       }
@@ -448,6 +566,24 @@ public actor ClipboardHistoryRepository {
       throw ClipboardHistoryError.stalePreview
     }
     try commit(keepingPinned ? entries.filter(\.isPinned) : [], verifyingDisk: true)
+  }
+
+  public func cleanDisk(
+    sourceKey: String?, category: ClipboardContentCategory?, includingPinned: Bool,
+    confirming: [ClipboardEntry]
+  ) throws {
+    try Task.checkCancellation()
+    guard mode == .disk else { throw ClipboardHistoryError.diskModeRequired }
+    try checkStorage()
+    let matching = entries.filter {
+      $0.isPersisted && (includingPinned || !$0.isPinned)
+        && (sourceKey == nil || $0.sourceKey == sourceKey)
+        && (category == nil || $0.category == category)
+    }
+    let confirmed = confirming.map { $0.withoutPersistedImage() }.sorted(by: Self.ordered)
+    guard matching == confirmed else { throw ClipboardHistoryError.stalePreview }
+    let ids = Set(matching.map(\.id))
+    try commit(entries.filter { !ids.contains($0.id) }, verifyingDisk: true)
   }
 
   public func saveToDisk(id: UUID) throws {
@@ -468,9 +604,13 @@ public actor ClipboardHistoryRepository {
     }
     storage = nil
     try performStorageOperation {
-      storage = try ClipboardDiskStorage.reset(directory: directory)
-      if retention == .forever { try storage?.apply(from: [], to: [], permanent: true) }
-      entries.removeAll(where: \.isPersisted)
+      let database = try ClipboardDiskStorage.reset(directory: directory)
+      try database.setLimitMiB(diskLimitMiB)
+      let session = entries.filter { !$0.isPersisted }
+      if retention == .forever { try database.applyHistory(from: [], to: [], permanent: true) }
+      try database.startPaging(session)
+      storage = database
+      entries = session
     }
   }
 
@@ -498,7 +638,7 @@ public actor ClipboardHistoryRepository {
 
   private static func pinsFit(_ rows: [ClipboardEntry]) -> Bool {
     let pins = rows.filter(\.isPinned)
-    let bytes = pins.reduce(0) { $0 + ($1.image?.pngData.count ?? 0) }
+    let bytes = pins.lazy.filter { $0.kind == .image }.reduce(0) { $0 + $1.contentBytes }
     return pins.count <= maximumPinnedEntries && bytes <= maximumTotalImageBytes
   }
 
@@ -534,7 +674,7 @@ public actor ClipboardHistoryRepository {
       case .text:
         remainingTextBytes -= entry.text.utf8.count
       case .image:
-        remainingImageBytes -= entry.image?.pngData.count ?? 0
+        remainingImageBytes -= entry.contentBytes
       }
     }
     return candidates.sorted(by: Self.ordered).filter { entry in
@@ -556,7 +696,7 @@ public actor ClipboardHistoryRepository {
         guard regularImageCount < Self.maximumImageEntries else {
           return false
         }
-        let imageBytes = entry.image?.pngData.count ?? 0
+        let imageBytes = entry.contentBytes
         guard imageBytes <= remainingImageBytes else {
           // Once this image must be evicted, all older regular images go with it.
           remainingImageBytes = 0
@@ -577,22 +717,22 @@ public actor ClipboardHistoryRepository {
     try validateLibraryCapacity(next)
     if let storage {
       try performStorageOperation {
-        try storage.apply(
-          from: entries.filter(\.isPersisted), to: next.filter(\.isPersisted),
-          permanent: retention == .forever)
+        try storage.applyHistory(
+          from: entries, to: next, permanent: retention == .forever)
       }
     }
-    entries = next
+    entries = next.map { $0.withoutPersistedImage() }
   }
 
   private func checkStorage() throws {
     if let storageFault { throw storageFault }
   }
 
-  private func performStorageOperation(_ action: () throws -> Void) throws {
+  private func performStorageOperation<T>(_ action: () throws -> T) throws -> T {
     do {
-      try action()
+      let result = try action()
       storageFault = nil
+      return result
     } catch let cancellation as CancellationError {
       throw cancellation
     } catch {

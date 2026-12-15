@@ -32,8 +32,12 @@ enum V21ClipboardFixtures {
     try require(clipboard.entries.allSatisfy(\.isPersisted), "Fixture lost its disk state")
 
     let text = try requireEntry(clipboard.entries) { $0.text.hasPrefix("# 并发任务") }
-    let image = try requireEntry(clipboard.entries) { $0.image?.pngData == storedPNG }
-    let broken = try requireEntry(clipboard.entries) { $0.image?.pngData == corruptPNG }
+    var payloads: [UUID: ClipboardImage] = [:]
+    for row in clipboard.entries where row.kind == .image {
+      payloads[row.id] = await clipboard.image(for: row)
+    }
+    let image = try requireEntry(clipboard.entries) { payloads[$0.id]?.pngData == storedPNG }
+    let broken = try requireEntry(clipboard.entries) { payloads[$0.id]?.pngData == corruptPNG }
     try require(
       ClipboardPanelController.fixtureMarkdownPreviewChecks(), "Markdown safety check failed")
     try require(ClipboardImageDecoder.decode(pngData: corruptPNG) == nil, "Corrupt PNG decoded")
@@ -41,7 +45,9 @@ enum V21ClipboardFixtures {
     try require(
       board.string(forType: .string)?.utf8.elementsEqual(text.text.utf8) == true,
       "Copied buffer differs from original UTF-8")
-    try require(clipboard.copy(id: broken.id), "Retained PNG bytes cannot be copied")
+    try require(
+      clipboard.copyResolved(broken, image: payloads[broken.id]),
+      "Retained PNG bytes cannot be copied")
     try require(board.data(forType: .png) == Data(corruptPNG), "Copy replaced original PNG bytes")
 
     let history = ClipboardPanelController(model: clipboard)
@@ -70,7 +76,6 @@ enum V21ClipboardFixtures {
     try await captureHistory("C03", entry: image, kind: .image)
     try await captureHistory("C04", entry: broken, kind: .image)
     try await captureHistory("C05", entry: text, pinned: true)
-    try await captureHistory("C06", entry: text, query: "并发任务", focusSearch: true)
     try await captureHistory("C07", entry: text, light: true)
 
     func captureCommands(_ id: String, historyMode: Bool = false, light: Bool = false) async throws
@@ -105,6 +110,8 @@ enum V21ClipboardFixtures {
         gatewaySettingsBuilder: { AnyView(EmptyView()) },
         shortcutSettingsBuilder: { _ in AnyView(ClipboardShortcutSettingsRow(model: clipboard)) })
     }
+    // Run the key-window check after collecting the independent offscreen states.
+    try await captureHistory("C06", entry: text, query: "并发任务", focusSearch: true)
   }
 
   private static func seedHistory(in directory: URL, image: Data, corrupt: Data.SubSequence)
