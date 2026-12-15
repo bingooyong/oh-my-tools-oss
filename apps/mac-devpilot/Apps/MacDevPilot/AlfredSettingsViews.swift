@@ -95,7 +95,7 @@ struct FileSearchSettingsView: View {
             "启用 /find 文件搜索",
             isOn: Binding(
               get: { coordinator.commandFlags.fileSearchEnabled },
-              set: coordinator.setFileSearchEnabled)
+              set: { coordinator.setFileSearchEnabled($0) })
           )
           .toggleStyle(ClipboardSettingsSwitch(showsLabel: false))
           .accessibilityIdentifier("devpilot.fileSearch.enabled")
@@ -369,7 +369,8 @@ struct WorkflowSettingsView: View {
         Toggle(
           "启用 /wf 工作流命令",
           isOn: Binding(
-            get: { coordinator.commandFlags.workflowEnabled }, set: coordinator.setWorkflowEnabled)
+            get: { coordinator.commandFlags.workflowEnabled },
+            set: { coordinator.setWorkflowEnabled($0) })
         )
         .accessibilityIdentifier("devpilot.workflow.enabled")
         Label("工作流模板", systemImage: "flowchart")

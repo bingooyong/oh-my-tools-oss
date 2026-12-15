@@ -749,7 +749,7 @@ struct SmartBreakSettingsView: View {
   }
 
   private var enabled: Binding<Bool> {
-    Binding(get: { controller.settings.enabled }, set: controller.setEnabled)
+    Binding(get: { controller.settings.enabled }, set: { controller.setEnabled($0) })
   }
 
   private func setting<Value>(_ keyPath: WritableKeyPath<SmartBreakSettings, Value>) -> Binding<
@@ -960,7 +960,7 @@ struct SmartBreakMenuView: View {
       Spacer(minLength: 4)
       Toggle(
         "开启智能休息",
-        isOn: Binding(get: { controller.settings.enabled }, set: controller.setEnabled)
+        isOn: Binding(get: { controller.settings.enabled }, set: { controller.setEnabled($0) })
       )
       .labelsHidden().toggleStyle(SmartBreakMenuToggleStyle(color: mint))
       .disabled(controller.store.requiresRecovery)
