@@ -67,12 +67,17 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     returningTo target: PanelFocusTarget? = nil
   ) {
     if let window, window.isVisible {
-      if !window.isKeyWindow { previousFocus = target ?? PanelFocusTarget() }
-      guard let query else {
+      if let target {
+        previousFocus = target
+      } else if !window.isKeyWindow {
+        previousFocus = PanelFocusTarget()
+      }
+      guard query != nil || entryID != nil || target != nil else {
         orderFront(window)
         return
       }
-      setQuery(query)
+      selection.reset(selecting: nil)
+      setQuery(query ?? "")
       selectEntry(entryID)
       orderFront(window)
       reloadHistoryAndSelect(panel: window)
@@ -81,17 +86,12 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
 
     close()
     previousFocus = target ?? PanelFocusTarget()
-    selection.reset(selecting: model.entries.first?.id)
-    if let query {
-      selection.query = query
-      selectFirstResult()
-    }
+    selection.reset(selecting: nil)
+    setQuery(query ?? "")
     selectEntry(entryID)
 
     let panel = makePanel()
-    if let query {
-      searchField?.stringValue = query
-    }
+    searchField?.stringValue = selection.query
     window = panel
     panel.center()
     orderFront(panel)
@@ -102,12 +102,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     Task { [weak self, weak panel] in
       await self?.model.reloadHistory()
       guard let self, let panel, self.window === panel else { return }
-      if let selected = self.selection.id,
-        self.results.contains(where: { $0.id == selected })
-      {
-        return
-      }
-      self.selectFirstResult()
+      self.repairSelection()
     }
   }
 
@@ -138,7 +133,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   func controlTextDidChange(_ notification: Notification) {
     guard let field = notification.object as? NSTextField, field === searchField else { return }
     selection.query = field.stringValue
-    selectFirstResult()
+    repairSelection()
   }
 
   private func makePanel(appearanceDefaults: UserDefaults = .standard) -> ClipboardHistoryPanel {
@@ -181,9 +176,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     let history = NSHostingView(
       rootView: ClipboardHistoryView(
         model: model, selection: selection, imageCache: imageCache, appCache: appCache,
-        onCopy: { [weak self] in self?.copySelected() },
-        onFilterChanged: { [weak self] in self?.selectFirstResult() },
-        onClearSearch: { [weak self] in self?.setQuery("") },
+        onCopy: { [weak self] id in self?.copy(id: id) },
+        onClear: { [weak self] in self?.clearFilters() },
         onClose: { [weak self] in self?.dismiss(restoringFocus: true) },
         onOpenSettings: { [weak self] in self?.openSettings() },
         onOpenQuickCommand: onOpenQuickCommand
@@ -206,7 +200,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     NSLayoutConstraint.activate([
       field.topAnchor.constraint(equalTo: content.topAnchor, constant: 74),
       field.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-      field.widthAnchor.constraint(equalTo: content.widthAnchor, multiplier: 0.55, constant: -9),
+      field.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
       field.heightAnchor.constraint(equalToConstant: 40),
       history.topAnchor.constraint(equalTo: content.topAnchor),
       history.leadingAnchor.constraint(equalTo: content.leadingAnchor),
@@ -220,13 +214,25 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
 
   @objc private func submitSearchField(_ field: NSTextField) {
     guard !hasMarkedText, field.stringValue != selection.query else { return }
-    setQuery(field.stringValue)
+    selection.query = field.stringValue
+    repairSelection()
   }
 
   private func setQuery(_ query: String) {
+    if let field = searchField, field.stringValue != query || hasMarkedText {
+      let wasEditing = field.currentEditor() != nil
+      if wasEditing { field.abortEditing() }
+      field.stringValue = query
+      if wasEditing { window?.makeFirstResponder(field) }
+    }
     selection.query = query
-    searchField?.stringValue = query
-    selectFirstResult()
+    repairSelection()
+  }
+
+  private func clearFilters() {
+    selection.clearFilters()
+    selection.compactPreview = false
+    setQuery("")
   }
 
   #if DEV_PILOT_UI_FIXTURES
@@ -237,7 +243,11 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
       close()
       selection.reset(selecting: entryID)
       selection.query = query
-      selection.kindFilter = kind
+      if kind == .image {
+        selection.category = .image
+      } else {
+        selection.fixtureKind = kind
+      }
       selection.pinnedOnly = pinnedOnly
       selection.showRaw = raw
       let panel = makePanel(appearanceDefaults: defaults)
@@ -291,6 +301,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     panel.contentView = nil
     panel.close()
     selection.reset(selecting: nil)
+    selection.display([])
     imageCache.clearPreviews()
   }
 
@@ -300,11 +311,10 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   private var results: [ClipboardEntry] {
-    model.filteredEntries(
-      query: selection.query, pinnedOnly: selection.pinnedOnly, kind: selection.kindFilter)
+    selection.results(in: model)
   }
 
-  private func selectFirstResult() { selection.id = results.first?.id }
+  private func repairSelection() { selection.repairSelection(in: results.map(\.id)) }
 
   private func selectEntry(_ id: UUID?) {
     guard let id, results.contains(where: { $0.id == id }) else { return }
@@ -312,14 +322,13 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   private var hasMarkedText: Bool {
-    (searchField?.currentEditor() as? NSTextView)?.hasMarkedText() == true
+    (window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+      || (searchField?.currentEditor() as? NSTextView)?.hasMarkedText() == true
   }
 
   private func quickCopy(at index: Int) {
-    let entries = results
-    guard entries.indices.contains(index) else { return }
-    selection.id = entries[index].id
-    copySelected()
+    guard let id = selection.shortcutEntryID(at: index) else { return }
+    copy(id: id)
   }
 
   private func handleKey(_ event: NSEvent) -> Bool {
@@ -327,7 +336,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     let editor = searchField?.currentEditor() as? NSTextView
     let focusedText = window?.firstResponder as? NSTextView
     // Let the active input method consume its candidate navigation and commit keys.
-    guard focusedText?.hasMarkedText() != true else { return false }
+    guard !hasMarkedText else { return false }
 
     if modifiers.isEmpty, event.keyCode == kVK_Escape {
       dismiss(restoringFocus: true)
@@ -393,9 +402,14 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   private func copySelected() {
-    guard let id = selection.id,
-      results.contains(where: { $0.id == id }), model.copy(id: id)
-    else { return }
+    guard let id = selection.id else { return }
+    copy(id: id)
+  }
+
+  private func copy(id: UUID) {
+    guard !hasMarkedText, results.contains(where: { $0.id == id }), model.copy(id: id) else {
+      return
+    }
     dismiss(restoringFocus: true)
     NSAccessibility.post(
       element: NSApp as Any, notification: .announcementRequested,
@@ -427,20 +441,76 @@ private final class ClipboardHistoryPanel: NSPanel {
 private final class ClipboardPanelSelection: ObservableObject {
   @Published var query = ""
   @Published var pinnedOnly = false
-  @Published var kindFilter: ClipboardEntryKind?
+  @Published var category: ClipboardContentCategory?
+  @Published var sourceKey: String?
+  @Published var recency = ClipboardRecency.all {
+    didSet { updateRecencyReference() }
+  }
   @Published var id: UUID?
   @Published var compactPreview = false
   @Published var showRaw = false
+  @Published private var recencyReference = Date()
+  private var displayedShortcutIDs: [UUID] = []
+
+  #if DEV_PILOT_UI_FIXTURES
+    var fixtureKind: ClipboardEntryKind?
+  #endif
+
+  var isFiltered: Bool {
+    #if DEV_PILOT_UI_FIXTURES
+      if fixtureKind != nil { return true }
+    #endif
+    return !query.isEmpty || pinnedOnly || category != nil || sourceKey != nil || recency != .all
+  }
+
+  func results(in model: ClipboardController) -> [ClipboardEntry] {
+    let cutoff = recency.interval.map { recencyReference.addingTimeInterval(-$0) }
+    #if DEV_PILOT_UI_FIXTURES
+      let kind = fixtureKind
+    #else
+      let kind: ClipboardEntryKind? = nil
+    #endif
+    return model.filteredEntries(
+      query: query, pinnedOnly: pinnedOnly, kind: kind,
+      category: category, sourceKey: sourceKey, since: cutoff)
+  }
+
+  func updateRecencyReference() { recencyReference = Date() }
+
+  func display(_ entryIDs: [UUID]) {
+    displayedShortcutIDs = Array(entryIDs.prefix(9))
+    repairSelection(in: entryIDs)
+  }
+
+  func shortcutEntryID(at index: Int) -> UUID? {
+    guard displayedShortcutIDs.indices.contains(index) else { return nil }
+    return displayedShortcutIDs[index]
+  }
+
+  func repairSelection(in entryIDs: [UUID]) {
+    guard id.map(entryIDs.contains) != true else { return }
+    if id != entryIDs.first { id = entryIDs.first }
+    if compactPreview { compactPreview = false }
+  }
 
   func select(_ entryID: UUID, showCompactPreview: Bool) {
     id = entryID
     if showCompactPreview { compactPreview = true }
   }
 
+  func clearFilters() {
+    if pinnedOnly { pinnedOnly = false }
+    if category != nil { category = nil }
+    if sourceKey != nil { sourceKey = nil }
+    if recency != .all { recency = .all }
+    #if DEV_PILOT_UI_FIXTURES
+      fixtureKind = nil
+    #endif
+  }
+
   func reset(selecting entryID: UUID?) {
     if !query.isEmpty { query = "" }
-    if pinnedOnly { pinnedOnly = false }
-    if kindFilter != nil { kindFilter = nil }
+    clearFilters()
     if id != entryID { id = entryID }
     if compactPreview { compactPreview = false }
     if showRaw { showRaw = false }
@@ -719,25 +789,26 @@ final class ClipboardAppMetadataCache {
   }
 }
 
-private enum ClipboardKindFilter: Hashable, CaseIterable {
-  case all, text, image
+private enum ClipboardRecency: CaseIterable {
+  case all, day, week, month
 
   var title: String {
     switch self {
-    case .all: "全部"
-    case .text: "文本"
-    case .image: "图片"
+    case .all: "不限时间"
+    case .day: "最近 24 小时"
+    case .week: "最近 7 天"
+    case .month: "最近 30 天"
     }
   }
 
-  var entryKind: ClipboardEntryKind? {
+  var interval: TimeInterval? {
     switch self {
     case .all: nil
-    case .text: .text
-    case .image: .image
+    case .day: 86_400
+    case .week: 7 * 86_400
+    case .month: 30 * 86_400
     }
   }
-
 }
 
 private struct ClipboardHistoryView: View {
@@ -745,9 +816,8 @@ private struct ClipboardHistoryView: View {
   @ObservedObject var selection: ClipboardPanelSelection
   let imageCache: ClipboardImageCache
   let appCache: ClipboardAppMetadataCache
-  let onCopy: () -> Void
-  let onFilterChanged: () -> Void
-  let onClearSearch: () -> Void
+  let onCopy: (UUID) -> Void
+  let onClear: () -> Void
   let onClose: () -> Void
   let onOpenSettings: () -> Void
   let onOpenQuickCommand: (() -> Void)?
@@ -755,23 +825,18 @@ private struct ClipboardHistoryView: View {
   @Environment(\.devPilotPalette) private var palette
   @State private var captureRetryCooldown = false
 
-  private var entries: [ClipboardEntry] {
-    model.filteredEntries(
-      query: selection.query, pinnedOnly: selection.pinnedOnly, kind: selection.kindFilter)
-  }
-
-  private var selectedEntry: ClipboardEntry? {
-    entries.first(where: { $0.id == selection.id }) ?? entries.first
-  }
-
   var body: some View {
+    let entries = selection.results(in: model)
+    let selectedEntry = entries.first { $0.id == selection.id }
     GeometryReader { geometry in
       let width = geometry.size.width
       let compact = width < 800
       let listWidth = width < 960 ? 312.0 : 375.0
       VStack(alignment: .leading, spacing: 0) {
-        header(compact: compact, listWidth: listWidth)
-        filterBar(width: width)
+        header(compact: compact, listWidth: listWidth, count: entries.count)
+        // The native NSSearchField is overlaid on this space by the panel controller.
+        Color.clear.frame(height: 65).accessibilityHidden(true)
+        filterBar
         divider
         if model.captureStatus != .monitoring {
           statusRow
@@ -781,26 +846,33 @@ private struct ClipboardHistoryView: View {
           emptyState
         } else if compact {
           if selection.compactPreview {
-            previewPane(compact: true)
+            previewPane(selectedEntry, compact: true)
           } else {
-            resultsList(compact: true)
+            resultsList(entries, compact: true)
           }
         } else {
           HStack(spacing: 0) {
-            resultsList(compact: false).frame(width: listWidth)
+            resultsList(entries, compact: false).frame(width: listWidth)
             Rectangle().fill(palette.separator).frame(width: 1)
-            previewPane(compact: false)
+            previewPane(selectedEntry, compact: false)
           }
         }
         divider
-        actionRow(compact: compact)
+        actionRow(selectedEntry, compact: compact)
       }
       .background(palette.window)
     }
     .font(.system(size: 13))
     .accessibilityIdentifier("devpilot.clipboard.history")
-    .onChange(of: entries.map(\.id)) { _, ids in
-      if selection.id.map(ids.contains) != true { onFilterChanged() }
+    .onChange(of: entries.map(\.id), initial: true) { _, ids in
+      selection.display(ids)
+    }
+    .task(id: selection.recency) {
+      guard selection.recency != .all else { return }
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(30))
+        if !Task.isCancelled { selection.updateRecencyReference() }
+      }
     }
     .task(id: captureRetryCooldown) {
       guard captureRetryCooldown else { return }
@@ -813,7 +885,7 @@ private struct ClipboardHistoryView: View {
     Rectangle().fill(palette.separator).frame(height: 1)
   }
 
-  private func header(compact: Bool, listWidth: CGFloat) -> some View {
+  private func header(compact: Bool, listWidth: CGFloat, count: Int) -> some View {
     HStack(spacing: 12) {
       Label {
         Text("剪贴板历史")
@@ -822,7 +894,7 @@ private struct ClipboardHistoryView: View {
       }
       .font(.system(size: 16, weight: .semibold))
       .accessibilityAddTraits(.isHeader)
-      Text("\(entries.count) 项")
+      Text("\(count) 项")
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(palette.accent)
         .padding(.horizontal, 12).padding(.vertical, 4)
@@ -851,58 +923,105 @@ private struct ClipboardHistoryView: View {
     .overlay(alignment: .bottom) { divider }
   }
 
-  private func filterBar(width: CGFloat) -> some View {
-    HStack(spacing: width >= 960 ? 16 : 12) {
-      Spacer(minLength: 0).frame(width: width * 0.55 - 9)
-      HStack(spacing: 2) {
-        ForEach(ClipboardKindFilter.allCases, id: \.self) { filter in
-          let selected = selection.kindFilter == filter.entryKind
-          Button {
-            guard !selected else { return }
-            selection.kindFilter = filter.entryKind
-            onFilterChanged()
-          } label: {
-            Text(filter.title)
-              .font(.system(size: 13, weight: selected ? .semibold : .regular))
-              .foregroundStyle(selected ? palette.text : palette.sub)
-              .frame(maxWidth: .infinity)
-              .frame(height: 32)
-              .background(selected ? palette.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
-              .contentShape(Rectangle())
+  private var filterBar: some View {
+    HStack(spacing: 12) {
+      let selectedSource = selection.sourceKey.map(sourceName)
+      filterMenu(
+        "来源", value: selectedSource ?? "全部来源",
+        active: selectedSource != nil, id: "sourceFilter"
+      ) {
+        Picker("来源", selection: $selection.sourceKey) {
+          Text("全部来源（\(model.entries.count)）").tag(nil as String?)
+          ForEach(sourceChoices, id: \.key) { choice in
+            Text("\(choice.name)（\(choice.count)）").tag(Optional(choice.key))
           }
-          .buttonStyle(.plain)
-          .accessibilityAddTraits(selected ? .isSelected : [])
         }
+        .pickerStyle(.inline)
       }
-      .padding(3)
-      .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
-      .overlay {
-        RoundedRectangle(cornerRadius: 8).strokeBorder(palette.separator).allowsHitTesting(false)
-      }
-      .accessibilityElement(children: .contain)
-      .accessibilityLabel("类型筛选")
-      .accessibilityIdentifier("devpilot.clipboard.kindFilter")
+      .frame(maxWidth: 250)
 
-      Toggle(isOn: $selection.pinnedOnly) {
-        HStack(spacing: 6) {
-          if width >= 960 { Image(systemName: "pin").accessibilityHidden(true) }
-          Text("只看固定")
+      filterMenu(
+        "类型", value: selection.category?.title ?? "全部类型",
+        active: selection.category != nil, id: "kindFilter"
+      ) {
+        Picker("类型", selection: $selection.category) {
+          Text("全部类型（\(model.entries.count)）").tag(nil as ClipboardContentCategory?)
+          ForEach(ClipboardContentCategory.allCases, id: \.self) { category in
+            Text("\(category.title)（\(model.usage.categories[category]?.count ?? 0)）").tag(
+              Optional(category))
+          }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .pickerStyle(.inline)
       }
-      .toggleStyle(ClipboardSettingsSwitch())
-      .accessibilityIdentifier("devpilot.clipboard.pinnedOnly")
-      .onChange(of: selection.pinnedOnly) { _, _ in onFilterChanged() }
-      .padding(.horizontal, width >= 960 ? 16 : 6)
-      .frame(width: width >= 960 ? 185 : width >= 800 ? 149 : 105)
-      .frame(height: 38)
-      .background(palette.panel, in: RoundedRectangle(cornerRadius: 9))
-      .overlay {
-        RoundedRectangle(cornerRadius: 9).strokeBorder(palette.separator).allowsHitTesting(false)
+      .fixedSize()
+
+      filterMenu(
+        "时间", value: selection.recency.title,
+        active: selection.recency != .all, id: "timeFilter"
+      ) {
+        Picker("时间", selection: $selection.recency) {
+          ForEach(ClipboardRecency.allCases, id: \.self) { recency in
+            Text(recency.title).tag(recency)
+          }
+        }
+        .pickerStyle(.inline)
       }
+      .fixedSize()
+
+      Toggle("只看固定", isOn: $selection.pinnedOnly)
+        .fixedSize()
+        .toggleStyle(ClipboardSettingsSwitch())
+        .accessibilityIdentifier("devpilot.clipboard.pinnedOnly")
+
+      Spacer(minLength: 0)
+      Button("清除筛选", action: onClear)
+        .buttonStyle(DevPilotButtonStyle())
+        .fixedSize()
+        .disabled(!selection.isFiltered)
+        .accessibilityIdentifier("devpilot.clipboard.clearFilters")
     }
     .padding(.horizontal, 20)
-    .frame(height: 73)
+    .frame(height: 48)
+  }
+
+  private func filterMenu<Options: View>(
+    _ title: String, value: String, active: Bool, id: String,
+    @ViewBuilder options: () -> Options
+  ) -> some View {
+    Menu(content: options) {
+      Text(verbatim: value)
+        .lineLimit(1)
+        .foregroundStyle(active ? palette.accent : palette.sub)
+    }
+    .menuStyle(.borderlessButton)
+    .help("\(title)筛选：\(value)")
+    .accessibilityLabel("\(title)筛选")
+    .accessibilityValue(value)
+    .accessibilityIdentifier("devpilot.clipboard.\(id)")
+  }
+
+  private var sourceChoices: [(key: String, name: String, count: Int)] {
+    var counts = model.usage.sources.mapValues(\.count)
+    let unknownCount = counts.removeValue(forKey: "") ?? 0
+    if let key = selection.sourceKey, !key.isEmpty, counts[key] == nil { counts[key] = 0 }
+
+    let names = counts.keys.map { (key: $0, name: sourceName($0)) }
+    let repeatedNames = Dictionary(grouping: names, by: { $0.name.lowercased() })
+    let sorted = names.map { key, name in
+      (
+        key: key,
+        name: repeatedNames[name.lowercased()]?.count == 1 ? name : "\(name) · \(key)",
+        count: counts[key, default: 0]
+      )
+    }.sorted { a, b in
+      let order = a.name.localizedStandardCompare(b.name)
+      return order == .orderedSame ? a.key < b.key : order == .orderedAscending
+    }
+    return sorted + [("", sourceName(""), unknownCount)]
+  }
+
+  private func sourceName(_ key: String) -> String {
+    key.isEmpty ? "未知来源" : appCache.displayName(for: key) ?? key
   }
 
   private var statusRow: some View {
@@ -931,8 +1050,7 @@ private struct ClipboardHistoryView: View {
   }
 
   private var emptyState: some View {
-    let isUnfiltered =
-      selection.query.isEmpty && !selection.pinnedOnly && selection.kindFilter == nil
+    let isUnfiltered = !selection.isFiltered
     return VStack(spacing: 9) {
       Image(systemName: isUnfiltered ? "list.clipboard" : "magnifyingglass")
         .font(.system(size: 27)).foregroundStyle(palette.muted)
@@ -941,20 +1059,15 @@ private struct ClipboardHistoryView: View {
       if isUnfiltered, model.captureStatus == .disabled {
         Text("可在设置中启用历史采集。").foregroundStyle(palette.sub)
       } else if !isUnfiltered {
-        Button("查看全部记录") {
-          selection.pinnedOnly = false
-          selection.kindFilter = nil
-          selection.compactPreview = false
-          onClearSearch()
-        }
-        .buttonStyle(DevPilotButtonStyle())
+        Button("查看全部记录", action: onClear)
+          .buttonStyle(DevPilotButtonStyle())
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .accessibilityIdentifier("devpilot.clipboard.empty")
   }
 
-  private func resultsList(compact: Bool) -> some View {
+  private func resultsList(_ entries: [ClipboardEntry], compact: Bool) -> some View {
     VStack(spacing: 0) {
       HStack {
         Text(selection.pinnedOnly ? "固定记录" : "最近复制")
@@ -1026,8 +1139,7 @@ private struct ClipboardHistoryView: View {
     .buttonStyle(.plain)
     .simultaneousGesture(
       TapGesture(count: 2).onEnded {
-        selection.id = entry.id
-        onCopy()
+        onCopy(entry.id)
       }
     )
     .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -1079,8 +1191,8 @@ private struct ClipboardHistoryView: View {
   }
 
   @ViewBuilder
-  private func previewPane(compact: Bool) -> some View {
-    if let entry = selectedEntry {
+  private func previewPane(_ entry: ClipboardEntry?, compact: Bool) -> some View {
+    if let entry {
       ClipboardHistoryPreview(
         entry: entry, imageCache: imageCache, appCache: appCache, model: model,
         showRaw: $selection.showRaw, onBack: compact ? { selection.compactPreview = false } : nil
@@ -1090,7 +1202,7 @@ private struct ClipboardHistoryView: View {
     }
   }
 
-  private func actionRow(compact: Bool) -> some View {
+  private func actionRow(_ entry: ClipboardEntry?, compact: Bool) -> some View {
     HStack(spacing: 12) {
       if let status = model.operationStatus, status.isError {
         Label(status.message, systemImage: "exclamationmark.circle")
@@ -1116,7 +1228,7 @@ private struct ClipboardHistoryView: View {
         .font(.system(size: 12))
       }
       Spacer(minLength: 0)
-      if let entry = selectedEntry {
+      if let entry {
         Menu {
           Button(entry.isPinned ? "取消固定" : "固定") {
             Task { await model.setPinned(!entry.isPinned, id: entry.id) }
@@ -1143,7 +1255,9 @@ private struct ClipboardHistoryView: View {
           .disabled(model.isHistoryBusy)
         }
 
-        Button(action: onCopy) {
+        Button {
+          onCopy(entry.id)
+        } label: {
           Label("复制", systemImage: "document.on.document").frame(minWidth: compact ? 0 : 71)
         }
         .buttonStyle(DevPilotButtonStyle(prominent: true))

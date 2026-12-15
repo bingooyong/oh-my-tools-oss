@@ -10,6 +10,9 @@ struct ClipboardSettingsView: View {
 
   @Environment(\.devPilotPalette) private var palette
   @State private var confirmation: Confirmation?
+  @State private var removalIDs: Set<UUID> = []
+  @State private var removalBytes = 0
+  @State private var retentionPreview: ClipboardRetentionPreview?
   @State private var exclusionDraft = ""
   @State private var addingExclusion = false
   @FocusState private var exclusionFocused: Bool
@@ -24,7 +27,7 @@ struct ClipboardSettingsView: View {
     .alert(item: $confirmation) { request in
       Alert(
         title: Text(request.title),
-        message: Text(request.message),
+        message: Text(confirmationMessage(request)),
         primaryButton: request.isDestructive
           ? .destructive(Text(request.buttonTitle)) { perform(request) }
           : .default(Text(request.buttonTitle)) { perform(request) },
@@ -80,6 +83,7 @@ struct ClipboardSettingsView: View {
     VStack(alignment: .leading, spacing: 26) {
       captureSection
       storageSection
+      usageSection
       shortcutSection
     }
   }
@@ -172,7 +176,15 @@ struct ClipboardSettingsView: View {
               get: { model.settings.storageMode },
               set: { mode in
                 guard mode != model.settings.storageMode else { return }
-                confirmation = mode == .disk ? .enableDisk : .returnToSession
+                if mode == .disk {
+                  confirmation = .enableDisk
+                } else {
+                  Task {
+                    if let rows = await model.sessionRemovals() {
+                      prepareRemoval(.returnToSession, rows: rows)
+                    }
+                  }
+                }
               })
           ) {
             Text("仅本次运行").tag(ClipboardStorageMode.session)
@@ -181,20 +193,37 @@ struct ClipboardSettingsView: View {
           .pickerStyle(.segmented)
           .labelsHidden()
           .frame(width: 216)
+          .disabled(model.storageFault)
           .accessibilityIdentifier("devpilot.clipboard.diskEnabled")
         }
         separator
-        settingsRow("普通历史保留时间", detail: "固定项不按时间清理。", icon: "calendar") {
+        settingsRow("普通历史保留时间", detail: retentionDetail, icon: "calendar") {
           Picker(
             "普通历史保留时间",
             selection: Binding(
               get: { model.settings.retention },
-              set: { retention in Task { await model.setRetention(retention) } })
+              set: { retention in
+                guard retention != model.settings.retention else { return }
+                Task {
+                  guard let preview = await model.previewRetention(retention) else { return }
+                  if preview.count > 0 || retention == .forever
+                    || model.settings.retention == .forever
+                  {
+                    retentionPreview = preview
+                    confirmation = retention == .forever ? .permanent : .changeRetention
+                  } else {
+                    await model.setRetention(retention, confirming: preview)
+                  }
+                }
+              })
           ) {
-            Text("24 小时").tag(ClipboardRetention.day)
-            Text("7 天").tag(ClipboardRetention.week)
-            Text("30 天").tag(ClipboardRetention.month)
+            ForEach(ClipboardRetention.allCases, id: \.self) { value in
+              if value != .forever || model.settings.storageMode == .disk {
+                Text(retentionTitle(value)).tag(value)
+              }
+            }
           }
+          .disabled(model.storageFault)
           .labelsHidden()
           .frame(width: 106)
           .accessibilityIdentifier("devpilot.clipboard.retention")
@@ -202,12 +231,15 @@ struct ClipboardSettingsView: View {
         separator
         settingsRow("清理历史", detail: "清理前可以检查影响范围。", icon: "trash") {
           Menu("清理选项…") {
-            Button("清空普通历史…") { confirmation = .clearRegular }
-              .accessibilityIdentifier("devpilot.clipboard.clearRegular")
-            Button("清空全部历史…") { confirmation = .clearAll }
+            Button("清空普通历史…") {
+              prepareRemoval(.clearRegular, rows: model.entries.filter { !$0.isPinned })
+            }
+            .accessibilityIdentifier("devpilot.clipboard.clearRegular")
+            Button("清空全部历史…") { prepareRemoval(.clearAll, rows: model.entries) }
               .accessibilityIdentifier("devpilot.clipboard.clearAll")
           }
           .frame(width: 110)
+          .disabled(model.storageFault)
           .foregroundStyle(palette.danger)
         }
         if model.storageFault, model.settings.storageMode == .disk {
@@ -224,6 +256,92 @@ struct ClipboardSettingsView: View {
       }
       .disabled(model.isHistoryBusy)
     }
+  }
+
+  private func retentionTitle(_ retention: ClipboardRetention) -> String {
+    if retention == .day { return "24 小时" }
+    return retention.days.map { "\($0) 天" } ?? "永久保留"
+  }
+
+  private var retentionDetail: String {
+    if model.settings.storageMode == .session { return "选择退出后保留，可开启永久保留。" }
+    if model.settings.retention == .forever { return "已保存记录只由你清理，容量满时拒收新内容。" }
+    return "固定项不按时间清理。达到容量上限时优先清理较早的普通记录。"
+  }
+
+  private var usageSection: some View {
+    let usage = model.usage
+    let bytes = ClipboardEntry.formattedByteSize
+    return VStack(alignment: .leading, spacing: 12) {
+      HStack {
+        Text("容量与分布").font(.system(size: 15, weight: .semibold))
+        Spacer()
+        Button("刷新", systemImage: "arrow.clockwise") { Task { await model.reloadHistory() } }
+          .disabled(model.isHistoryBusy || model.storageFault)
+      }
+      settingsGroup {
+        VStack(alignment: .leading, spacing: 10) {
+          if model.storageFault {
+            Label("磁盘统计不可用，以下为上次读取的历史。", systemImage: "exclamationmark.triangle")
+              .foregroundStyle(palette.warning)
+          } else if let disk = model.diskUsage {
+            HStack {
+              Text("磁盘占用  \(bytes(disk.allocatedBytes))").font(.headline)
+              Spacer()
+              Button("在访达中显示") { model.revealHistory() }
+                .accessibilityIdentifier("devpilot.clipboard.reveal")
+            }
+            Text("数据库 \(bytes(disk.fileBytes)) · 库内可复用 \(bytes(disk.reusableBytes))")
+              .foregroundStyle(palette.sub)
+            Text("已保存 \(usage.saved.count) 条 · 内容 \(bytes(usage.saved.bytes))")
+            if model.settings.retention == .forever {
+              Text(libraryLimits).foregroundStyle(palette.sub)
+            }
+          } else if model.settings.storageMode == .disk {
+            Text("正在读取磁盘统计…")
+          } else {
+            Text("仅本次运行 · 当前未使用磁盘库")
+          }
+          Text(
+            "全部 \(usage.all.count) 条 · \(bytes(usage.all.bytes)) · 固定 \(usage.pinned.count) 条 · 仅会话 \(usage.all.count - usage.saved.count) 条"
+          )
+          if usage.all.count > 0 {
+            Divider()
+            ForEach(ClipboardContentCategory.allCases, id: \.self) { category in
+              if let total = usage.categories[category] {
+                usageRow(category.title, total, of: usage.all.bytes)
+              }
+            }
+            DisclosureGroup("按来源应用查看（\(usage.sources.count)）") {
+              LazyVStack(spacing: 10) {
+                ForEach(usage.sources.keys.sorted(), id: \.self) { key in
+                  if let total = usage.sources[key] {
+                    usageRow(key.isEmpty ? "未知来源" : key, total, of: usage.all.bytes)
+                  }
+                }
+              }.padding(.top, 8)
+            }
+          }
+        }.padding(14).font(.system(size: 12))
+      }
+    }.accessibilityIdentifier("devpilot.clipboard.usage")
+  }
+
+  private var libraryLimits: String {
+    let bytes = ClipboardEntry.formattedByteSize
+    return
+      "保存上限 \(ClipboardHistoryRepository.libraryEntries) 条 · 文本 \(bytes(ClipboardHistoryRepository.libraryTextBytes)) · 图片 \(bytes(ClipboardHistoryRepository.libraryImageBytes))"
+  }
+
+  private func usageRow(_ name: String, _ total: ClipboardUsage.Total, of bytes: Int) -> some View {
+    HStack(spacing: 10) {
+      Text(name).lineLimit(1).truncationMode(.middle).help(name)
+      Spacer(minLength: 4)
+      ProgressView(value: Double(total.bytes), total: Double(max(1, bytes)))
+        .frame(width: 84).accessibilityHidden(true)
+      Text("\(total.count) 条 · \(ClipboardEntry.formattedByteSize(total.bytes))")
+        .monospacedDigit().frame(minWidth: 120, alignment: .trailing)
+    }.accessibilityElement(children: .combine)
   }
 
   private var shortcutSection: some View {
@@ -393,19 +511,46 @@ struct ClipboardSettingsView: View {
     if model.settings.userExcludedBundleIDs.contains(id) { exclusionDraft = "" }
   }
 
+  private func prepareRemoval(_ request: Confirmation, rows: [ClipboardEntry]) {
+    removalIDs = Set(rows.map(\.id))
+    removalBytes = rows.reduce(0) { $0 + $1.contentBytes }
+    confirmation = request
+  }
+
+  private func confirmationMessage(_ request: Confirmation) -> String {
+    switch request {
+    case .permanent: return request.message + "\n" + libraryLimits
+    case .changeRetention:
+      guard let preview = retentionPreview else { return request.message }
+      return
+        "改为\(retentionTitle(preview.retention))，按时间及容量限制将清理 \(preview.count) 条，共 \(ClipboardEntry.formattedByteSize(preview.bytes))。固定项保留。"
+    case .returnToSession, .clearRegular, .clearAll:
+      return request.message
+        + "\n共 \(removalIDs.count) 条，内容大小 \(ClipboardEntry.formattedByteSize(removalBytes))。"
+    default: return request.message
+    }
+  }
+
   private func perform(_ request: Confirmation) {
     switch request {
     case .enableCapture: model.setCaptureEnabled(true)
     case .enableDisk: Task { await model.setStorageMode(.disk) }
-    case .returnToSession: Task { await model.setStorageMode(.session) }
-    case .clearRegular: Task { await model.clear(keepingPinned: true) }
-    case .clearAll: Task { await model.clear(keepingPinned: false) }
+    case .permanent, .changeRetention:
+      guard let preview = retentionPreview else { return }
+      Task { await model.setRetention(preview.retention, confirming: preview) }
+    case .returnToSession:
+      Task { [removalIDs] in await model.setStorageMode(.session, confirming: removalIDs) }
+    case .clearRegular:
+      Task { [removalIDs] in await model.clear(keepingPinned: true, confirming: removalIDs) }
+    case .clearAll:
+      Task { [removalIDs] in await model.clear(keepingPinned: false, confirming: removalIDs) }
     case .resetPreferences: model.resetPreferences()
     case .resetDisk: Task { await model.resetDisk() }
     }
   }
 
   private enum Confirmation: String, Identifiable {
+    case permanent, changeRetention
     case enableCapture, enableDisk, returnToSession, clearRegular, clearAll, resetPreferences,
       resetDisk
 
@@ -413,6 +558,8 @@ struct ClipboardSettingsView: View {
 
     var title: String {
       switch self {
+      case .permanent: "永久保留本机历史？"
+      case .changeRetention: "更改保留时间？"
       case .enableCapture: "开启剪贴板采集？"
       case .enableDisk: "退出后保留剪贴板历史？"
       case .returnToSession: "切换为会话模式？"
@@ -425,12 +572,14 @@ struct ClipboardSettingsView: View {
 
     var message: String {
       switch self {
+      case .permanent: "已保存的历史将持续保留到手动删除。已有会话记录仍需单独保存。达到上限后，请先清理再继续保存。"
+      case .changeRetention: "普通记录将按保留时间及容量上限清理。"
       case .enableCapture:
         "DevPilot 会在后台读取开启后复制的文本与图片。系统可能询问是否允许。来源识别和敏感内容排除有局限。历史按当前保存方式和保留期限处理，可随时暂停或关闭。"
       case .enableDisk:
         "之后复制的文本与图片会保存在当前账户可读的本机磁盘。现有会话条目需要在历史面板中手动保存。"
       case .returnToSession:
-        "会清除磁盘上的历史和固定项。只存于本次会话的条目仍可使用，直到退出 DevPilot。"
+        "会清除全部磁盘记录（含固定项）。永久保留将恢复为 7 天，以下统计包含到期的会话记录。"
       case .clearRegular:
         "会删除会话中和磁盘上的普通历史，保留固定项。"
       case .clearAll:
@@ -444,7 +593,8 @@ struct ClipboardSettingsView: View {
 
     var buttonTitle: String {
       switch self {
-      case .enableCapture, .enableDisk: "开启"
+      case .changeRetention: "确认更改"
+      case .enableCapture, .enableDisk, .permanent: "开启"
       case .returnToSession: "清除并切换"
       case .clearRegular, .clearAll: "清空"
       case .resetPreferences, .resetDisk: "重置"
@@ -453,7 +603,7 @@ struct ClipboardSettingsView: View {
 
     var isDestructive: Bool {
       switch self {
-      case .enableCapture, .enableDisk: false
+      case .enableCapture, .enableDisk, .permanent: false
       default: true
       }
     }

@@ -75,13 +75,16 @@ struct ClipboardSettings: Codable, Equatable {
       settings.userExcludedBundleIDs
         == ClipboardSettings.normalizedExclusions(
           settings.userExcludedBundleIDs),
+      settings.storageMode == .disk || settings.retention != .forever,
       settings.shortcut?.isValid != false
     else { return recovery }
     return (settings, false)
   }
 
   func save(_ settings: ClipboardSettings) -> Bool {
-    guard let bytes = try? JSONEncoder().encode(Payload(version: 1, settings: settings)) else {
+    guard let bytes = try? JSONEncoder().encode(Payload(version: 1, settings: settings)),
+      bytes.count <= 64 * 1024
+    else {
       return false
     }
     defaults.set(bytes, forKey: Self.key)

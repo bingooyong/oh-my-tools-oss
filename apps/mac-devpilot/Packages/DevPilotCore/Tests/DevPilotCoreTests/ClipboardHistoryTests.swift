@@ -80,7 +80,153 @@ struct ClipboardHistoryTests {
     #expect(try await reopened.list().isEmpty)
   }
 
-  @Test(arguments: ClipboardRetention.allCases)
+  @Test func permanentLibrarySurvivesLegacyBudgetsAndStalePreferences() async throws {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 10_000_000))
+    let usage: ClipboardUsage
+    do {
+      let repository = ClipboardHistoryRepository(
+        directory: directory, now: { clock.withLock { $0 } })
+      #expect(try await repository.diskUsage() == nil)
+      try await repository.record(text: "session only")
+      try await repository.setMode(.disk)
+      try await repository.setRetention(.forever)
+      #expect(try queryInteger("PRAGMA user_version", database: database(in: directory)) == 3)
+      for number in 0...500 {
+        try await repository.record(text: "note \(number)", sourceBundleID: "Com.Example.Editor")
+      }
+      usage = ClipboardUsage(try await repository.list())
+      #expect(usage.all.count == 502)
+      #expect(usage.saved.count == 501)
+      #expect(usage.sources["com.example.editor"]?.count == 501)
+      #expect(usage.sources[""]?.count == 1)
+      let disk = try #require(try await repository.diskUsage())
+      let size =
+        try FileManager.default.attributesOfItem(atPath: database(in: directory).path)[.size]
+        as? NSNumber
+      #expect(disk.fileBytes == size?.intValue)
+      #expect(disk.allocatedBytes > 0)
+    }
+    clock.withLock { $0 += 400 * 86_400 }
+    let reopened = ClipboardHistoryRepository(directory: directory, now: { clock.withLock { $0 } })
+    try await reopened.setMode(.disk)
+    #expect(await reopened.retention == .forever)
+    #expect(try await reopened.list().count == 501)
+    let preview = try await reopened.previewRetention(.week)
+    #expect(preview.count == 501)
+    #expect(preview.bytes == usage.saved.bytes)
+    let first = try #require(try await reopened.list().first)
+    try await reopened.setPinned(true, id: first.id)
+    await #expect(throws: ClipboardHistoryError.stalePreview) {
+      try await reopened.setRetention(.week, confirming: preview)
+    }
+    #expect(try await reopened.list().count == 501)
+    let updated = try await reopened.previewRetention(.week)
+    try await reopened.setRetention(.week, confirming: updated)
+    #expect(try await reopened.list().map(\.id) == [first.id])
+    #expect(try queryInteger("PRAGMA user_version", database: database(in: directory)) == 2)
+    #expect(try await reopened.diskUsage()?.reusableBytes ?? 0 > 0)
+  }
+
+  @Test func sessionPinCanCoexistWithFullPermanentPinSet() async throws {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    do {
+      let disk = try ClipboardDiskStorage(directory: directory)
+      let rows = (0..<50).map { number in
+        ClipboardEntry(
+          id: UUID(), text: "pin \(number)", copiedAt: Date(), isPinned: true, isPersisted: true)
+      }
+      try disk.apply(from: disk.readEntries(), to: rows, permanent: true)
+    }
+    let repository = ClipboardHistoryRepository(directory: directory)
+    try await repository.record(text: "session")
+    let id = try #require(try await repository.list().first?.id)
+    try await repository.setPinned(true, id: id)
+    try await repository.setMode(.disk)
+    #expect(try await repository.list(pinnedOnly: true).count == 51)
+    await #expect(throws: ClipboardHistoryError.capacityExceeded) {
+      try await repository.saveToDisk(id: id)
+    }
+    #expect(try await repository.sessionRemovals().count == 50)
+    try await repository.setPinned(false, id: id)
+    try await repository.saveToDisk(id: id)
+    #expect(try await repository.snapshot().usage.saved.count == 51)
+  }
+
+  @Test func permanentLibraryAtCapacityRemainsManageable() async throws {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    let limit = ClipboardHistoryRepository.libraryEntries
+    do {
+      let disk = try ClipboardDiskStorage(directory: directory)
+      let empty = try disk.readEntries()
+      let rows = (0..<limit).map { number in
+        ClipboardEntry(
+          id: UUID(), text: "capacity fixture \(number)", copiedAt: Date(), isPersisted: true)
+      }
+      try disk.apply(from: empty, to: rows, permanent: true)
+    }
+    let repository = ClipboardHistoryRepository(directory: directory)
+    try await repository.setMode(.disk)
+    let before = try await repository.list()
+    #expect(before.count == limit)
+    await #expect(throws: ClipboardHistoryError.capacityExceeded) {
+      try await repository.record(text: "overflow fixture")
+    }
+    #expect(try await repository.list().map(\.id) == before.map(\.id))
+    let first = try #require(before.first)
+    try await repository.record(text: first.text, sourceBundleID: "com.example.refresh")
+    #expect(try await repository.list().first?.id == first.id)
+    try await repository.delete(id: first.id)
+    try await repository.record(text: "replacement fixture")
+    #expect(try await repository.snapshot().usage.saved.count == limit)
+    #expect(try await repository.list(query: "replacement fixture").count == 1)
+  }
+
+  @Test func finiteReductionAndCleanupRejectStaleSelections() async throws {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    let clock = OSAllocatedUnfairLock(initialState: Date())
+    let repository = ClipboardHistoryRepository(
+      directory: directory, now: { clock.withLock { $0 } })
+    try await repository.setRetention(.month)
+    try await repository.setMode(.disk)
+    try await repository.record(text: "earlier")
+    clock.withLock { $0 += 2 * 86_400 }
+    await #expect(throws: ClipboardHistoryError.stalePreview) {
+      try await repository.setRetention(.day)
+    }
+    let preview = try await repository.previewRetention(.day)
+    let ids = Set(try await repository.list().map(\.id))
+    try await repository.record(text: "recent")
+    await #expect(throws: ClipboardHistoryError.stalePreview) {
+      try await repository.clear(keepingPinned: false, confirming: ids)
+    }
+    await #expect(throws: ClipboardHistoryError.stalePreview) {
+      try await repository.setMode(.session, confirming: ids)
+    }
+    #expect(try await repository.list().count == 2)
+    try await repository.setRetention(.day, confirming: preview)
+    #expect(try await repository.list().map(\.text) == ["recent"])
+  }
+
+  @Test func libraryCategoriesAndByteCounts() throws {
+    let samples: [(String, ClipboardContentCategory)] = [
+      (" https://example.com/a ", .link), ("https://example.com some prose", .text),
+      ("#FfA021", .color), ("#12345", .text), ("let x = 1", .code),
+      ("{\"a\":1}", .code), ("中文", .text), ("let us talk", .text),
+    ]
+    let rows = samples.map { ClipboardEntry(id: UUID(), text: $0.0, copiedAt: Date()) }
+    #expect(rows.map(\.category) == samples.map { $0.1 })
+    let usage = ClipboardUsage(rows)
+    #expect(usage.categories.values.reduce(0) { $0 + $1.count } == rows.count)
+    #expect(usage.all.bytes == samples.reduce(0) { $0 + $1.0.utf8.count })
+    #expect(usage.saved.count == 0)
+  }
+
+  @Test(arguments: ClipboardRetention.allCases.filter { $0 != .forever })
   func expiryBoundaryPreservesPins(_ retention: ClipboardRetention) async throws {
     let directory = try fixture()
     defer { try? FileManager.default.removeItem(at: root(of: directory)) }
