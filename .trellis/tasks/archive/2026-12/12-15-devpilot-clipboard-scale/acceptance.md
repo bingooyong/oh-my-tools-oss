@@ -10,7 +10,7 @@
 
 ## 结果与边界
 
-- Swift Core 聚焦 5 套 66 项通过。采样 88 项、预览 39 项通过。严格格式检查与 arm64 Debug 构建退出 0。预览使用真实 PNG 验证跨页选择、降采样、缓存复用、原始字节恢复和删除后拒绝旧复制。容量用例以指定长度的合成 BLOB 直接建立临时库。
+- Swift Core 首轮 `core-final.log` 逐项计数为 65 项通过，1 项因未指定 `DEVPILOT_ALFRED_FIXTURE_DIR` 跳过。使用本地 Alfred 测试包目录 `apps/mac-devpilot/build/evidence/ui-v21-resume/alfred-fixtures` 重跑，`core-with-alfred.log` 记录 5 套 66 项通过、零跳过，包含 Password Generator 工作流剪贴板回归。采样 88 项、预览 39 项通过。严格格式检查与 arm64 Debug 构建退出 0。预览使用真实 PNG 验证跨页选择、降采样、缓存复用、原始字节恢复和删除后拒绝旧复制。容量用例以指定长度的合成 BLOB 直接建立临时库。
 - 独立压力运行写入 49,979 条文本及 20 个共 160 MiB 的合成图片 BLOB，数据库长 183,160,832 字节。打开 1249.01 ms，100 条一页 P95 为 0.54 ms，尾部搜索 99.43 ms，单图 9.98 ms。高命中搜索跳至第 40,000 行耗时 109.17 ms，新增第 50,000 条耗时 308.83 ms，刷新 106.77 ms。第 50,001 条被拒绝。单次 Core 运行进程 RSS 开库前 151,109,632 字节，开库后 227,524,608，翻页后 228,933,632，刷新后 236,732,416。该用例测量存储与查询。真实 PNG 的 ImageIO 解码峰值和整机交互时延仍需单独测量。
 - 四路 Orca 工作在 `run_d5f2cef93aac` 下完成。独审发现的故障重试和损坏磁盘图片覆盖会话副本均有回归。页返回仓库版本，拒绝同条数跨版本拼接。刷新时单次取数限制为 500，深位置保留已读前缀。视觉夹具已改为异步读取。批量清理提示包含事务临时空间。外部写入使旧确认失效的回归通过，物理磁盘耗尽时的回滚未实测。
 - `verify-settings-window.py` 退出 1，启动时 `visible=true, key=false, active=false`。`verify-ui-v21.py --group Clipboard` 退出 1，10 个场景生成且尺寸正确，C03 可见缩略图与右侧预览，C06 搜索框未取得焦点。`ioreg` 显示 `CGSSessionScreenIsLocked=Yes`。保留前台断言及原始失败日志。解锁后重跑设置窗口和 Clipboard 组，确认持久化图片回车复制、搜索框输入法与回焦。真实跨应用交互仍待验收。
@@ -30,3 +30,4 @@
 | `settings-final.log` | `d907096529e2bc10f14090cdf4d7e2e414c782798afa1e06bbb4c23582e3299f` |
 | `visual-final.log` | `fbce2ec0cc2106b2e7fbba2c3ffa0a299bd01f2d0e843dbd60f09b4482541875` |
 | `review.md` | `278e070f20388efbeab28be78859ea02ab4e6a59df4afd0b6c1b3be9471dc1c1` |
+| `core-with-alfred.log` | `af73536d2bd375101736f6c135f8cde57d176d7e0a6bd7f1dfb1dee1c1814daf` |
