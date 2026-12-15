@@ -2,120 +2,278 @@ import Combine
 import DevPilotCore
 import SwiftUI
 
+private struct AlfredSettingsTitle: View {
+  @Environment(\.devPilotPalette) private var palette
+  let title: String
+  let subtitle: String
+  let symbol: String
+  let colors: [Color]
+
+  var body: some View {
+    HStack(spacing: 18) {
+      Image(systemName: symbol)
+        .font(.system(size: 23, weight: .medium))
+        .foregroundStyle(.white)
+        .frame(width: 52, height: 52)
+        .background {
+          RoundedRectangle(cornerRadius: 13)
+            .fill(
+              LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 5) {
+        Text(title).font(.system(size: 26, weight: .semibold)).accessibilityAddTraits(.isHeader)
+        Text(subtitle).font(.system(size: 13)).foregroundStyle(palette.sub)
+      }
+    }
+  }
+}
+
+private struct AlfredSettingsCard<Content: View>: View {
+  @Environment(\.devPilotPalette) private var palette
+  let title: String
+  var titleSpacing: CGFloat = 16
+  var rowSpacing: CGFloat = 0
+  var verticalInset: CGFloat = 12
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: titleSpacing) {
+      Text(title).font(.system(size: 16, weight: .semibold)).accessibilityAddTraits(.isHeader)
+      VStack(alignment: .leading, spacing: rowSpacing, content: content)
+        .padding(.horizontal, 20)
+        .padding(.vertical, verticalInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+        .overlay {
+          RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator, lineWidth: 1)
+            .allowsHitTesting(false)
+        }
+    }
+  }
+}
+
 // MARK: - Settings Pane: File Search (.fileSearch)
 
 struct FileSearchSettingsView: View {
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.devPilotDesign) private var design
   @ObservedObject var coordinator: AlfredCommandCoordinator
 
+  private let folderColors = [
+    Color(red: 0.294, green: 0.655, blue: 1), Color(red: 0.125, green: 0.306, blue: 0.871),
+  ]
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      VStack(alignment: .leading, spacing: 10) {
-        Toggle(
-          "启用 /find 文件搜索",
-          isOn: Binding(
-            get: { coordinator.commandFlags.fileSearchEnabled },
-            set: coordinator.setFileSearchEnabled)
-        )
-        .accessibilityIdentifier("devpilot.fileSearch.enabled")
-        HStack {
-          Label("搜索范围（应用内允许列表）", systemImage: "doc.text.magnifyingglass")
-            .font(.system(size: 13, weight: .semibold))
-          Spacer()
-          Button("添加搜索目录") { coordinator.chooseFileSearchRoot() }
-            .disabled(
-              !coordinator.commandFlags.fileSearchEnabled
-                || coordinator.fileSearchStore.requiresRecovery
-            )
-            .accessibilityIdentifier("devpilot.fileSearch.addRoot")
+    VStack(alignment: .leading, spacing: 48) {
+      AlfredSettingsTitle(
+        title: "文件", subtitle: "管理本地文件搜索范围与目录授权。",
+        symbol: "folder", colors: folderColors)
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .top, spacing: 26) {
+          searchScope.frame(minWidth: 450, idealWidth: 590, maxWidth: .infinity)
+          searchHelp.frame(width: 356)
         }
-        Text("只索引已添加目录中的文件名和元数据，目录变化会自动刷新。索引只保存在内存中，重启后会重新建立。")
-          .font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 24) {
+          searchScope
+          searchHelp
+        }
+      }
+    }
+    .frame(maxWidth: 996, alignment: .leading)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityIdentifier("devpilot.settings.fileSearch")
+  }
+
+  private var searchScope: some View {
+    VStack(alignment: .leading, spacing: 34) {
+      AlfredSettingsCard(title: "搜索范围", titleSpacing: 19, verticalInset: 0) {
+        HStack {
+          settingsLabel("启用文件搜索", detail: "通过 /find 查找文件。", symbol: "magnifyingglass")
+          Spacer()
+          Toggle(
+            "启用 /find 文件搜索",
+            isOn: Binding(
+              get: { coordinator.commandFlags.fileSearchEnabled },
+              set: coordinator.setFileSearchEnabled)
+          )
+          .toggleStyle(ClipboardSettingsSwitch(showsLabel: false))
+          .accessibilityIdentifier("devpilot.fileSearch.enabled")
+        }
+        .frame(minHeight: 90)
+
+        Divider()
+        HStack(spacing: 8) {
+          settingsLabel("授权目录", detail: "仅索引已添加目录的文件名与元数据。", symbol: "folder")
+          Spacer(minLength: 4)
+          Button {
+            coordinator.chooseFileSearchRoot()
+          } label: {
+            Label("添加搜索目录", systemImage: "plus")
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(
+            !coordinator.commandFlags.fileSearchEnabled
+              || coordinator.fileSearchStore.requiresRecovery
+          )
+          .accessibilityIdentifier("devpilot.fileSearch.addRoot")
+        }
+        .frame(minHeight: 90)
+
+        if coordinator.fileSearchStore.requiresRecovery {
+          Label("搜索范围配置损坏，已进入安全只读状态。", systemImage: "exclamationmark.triangle")
+            .font(.system(size: 12)).foregroundStyle(palette.warning)
+          Button("重置目录配置") { coordinator.fileSearchStore.resetCorruptStorage() }
+            .buttonStyle(DevPilotButtonStyle())
+        }
+
+        if coordinator.rootStates.isEmpty {
+          Text("暂未添加搜索目录")
+            .font(.system(size: 13)).foregroundStyle(palette.muted)
+            .frame(maxWidth: .infinity, minHeight: 34)
+        } else {
+          ForEach(coordinator.rootStates) { root in
+            Divider()
+            HStack(spacing: 10) {
+              let displayName = URL(fileURLWithPath: root.path).lastPathComponent
+              VStack(alignment: .leading, spacing: 0) {
+                settingsLabel(
+                  displayName, detail: root.message,
+                  symbol: root.status == .permissionDenied ? "exclamationmark.triangle" : "folder"
+                )
+                Text(verbatim: root.path)
+                  .font(.system(size: 11, design: .monospaced))
+                  .foregroundStyle(palette.muted)
+                  .lineLimit(1)
+                  .truncationMode(.middle)
+                  .padding(.leading, 42)
+              }
+              .help(root.path)
+              Spacer(minLength: 4)
+              Button("重建") { coordinator.rebuildFileSearchRoot(id: root.id) }
+                .buttonStyle(DevPilotButtonStyle())
+                .disabled(root.status == .permissionDenied || root.status == .indexing)
+              Button("撤销") { coordinator.revokeFileSearchRoot(id: root.id) }
+                .buttonStyle(DevPilotButtonStyle())
+            }
+            .frame(minHeight: 90)
+          }
+        }
+
+        Divider()
+        VStack(alignment: .leading, spacing: 0) {
+          settingsLabel(
+            "访问范围", detail: "目录变化会自动刷新。索引只保存在内存中，重启后重新建立。",
+            symbol: "lock.shield")
+          Text(coordinator.fileSearchStatusMessage)
+            .font(.system(size: 12)).foregroundStyle(palette.accent)
+            .padding(.leading, 42)
+        }
+        .padding(.vertical, 9)
+        .frame(minHeight: 91)
+      }
+
+      DevPilotSection(title: "文件搜索快捷键") {
         FileSearchShortcutRecorderRow(coordinator: coordinator)
           .disabled(
             !coordinator.commandFlags.fileSearchEnabled
               || coordinator.fileSearchHotKeyStore.requiresRecovery)
         if let error = coordinator.fileSearchHotKeyErrorMessage {
           Label(error, systemImage: "exclamationmark.triangle")
-            .font(.caption).foregroundStyle(.orange)
+            .font(.system(size: 12)).foregroundStyle(palette.warning)
         }
         if coordinator.fileSearchHotKeyStore.requiresRecovery {
-          Button("恢复默认文件搜索快捷键（⌥`）") {
+          Button("恢复默认文件搜索快捷键（⌥\u{0060}）") {
             coordinator.resetCorruptFileSearchHotKeyStorage()
           }
-          .font(.caption)
+          .buttonStyle(DevPilotButtonStyle())
         }
+      }
+    }
+  }
+
+  private var searchHelp: some View {
+    VStack(alignment: .leading, spacing: 34) {
+      AlfredSettingsCard(title: "本机文件搜索", titleSpacing: 19, verticalInset: 0) {
+        VStack(spacing: 0) {
+          Image(systemName: "folder")
+            .font(.system(size: 42, weight: .medium))
+            .overlay(alignment: .bottomTrailing) {
+              Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .semibold))
+                .padding(3)
+                .background(Color.indigo, in: Circle())
+                .offset(x: 4, y: 3)
+            }
+            .foregroundStyle(.white)
+            .frame(width: 94, height: 94)
+            .background {
+              RoundedRectangle(cornerRadius: 23.5)
+                .fill(
+                  LinearGradient(
+                    colors: folderColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+            .accessibilityHidden(true)
+          Text(verbatim: "/find")
+            .font(.system(size: 23, weight: .semibold, design: .monospaced))
+            .padding(.top, 40)
+          Text("仅查找本机文件").font(.system(size: 19, weight: .semibold))
+            .padding(.top, 28)
+          Text("无需上传文件内容").font(.system(size: 13)).foregroundStyle(palette.muted)
+            .padding(.top, 20)
+          if let open = coordinator.onToggleQuickCommand {
+            Button {
+              open()
+            } label: {
+              Label("打开快捷命令", systemImage: "arrow.up.right")
+                .frame(minWidth: 176, minHeight: 38)
+            }
+            .buttonStyle(DevPilotButtonStyle(prominent: true))
+            .padding(.top, 34)
+          }
+        }
+        .padding(.top, 86)
+        .padding(.bottom, 30)
+        .frame(maxWidth: .infinity, minHeight: 455, alignment: .top)
+        .background {
+          if design.usesDecoration {
+            RadialGradient(
+              colors: [palette.primary.opacity(0.15), .clear], center: .init(x: 0.5, y: 0.31),
+              startRadius: 0, endRadius: 158)
+          }
+        }
+      }
+
+      DevPilotSection(title: "系统权限") {
+        Text("完全磁盘访问由 macOS 控制。搜索范围以你添加的目录为准，敏感文件始终排除。")
+          .font(.system(size: 12)).foregroundStyle(palette.sub)
+        Button("打开“完全磁盘访问”设置") { coordinator.openFullDiskAccessSettings() }
+          .buttonStyle(DevPilotButtonStyle())
+          .accessibilityIdentifier("devpilot.fileSearch.openFullDiskAccessSettings")
+        Text("如果打开的是“隐私与安全”，请再点“完全磁盘访问权限”。")
+          .font(.system(size: 12)).foregroundStyle(palette.muted)
         Text(
           verbatim:
             "强制排除：~/.ssh、~/.aws、~/Library/Keychains、.env*、*.pem、*.key、*.p12、id_rsa*、.npmrc、.netrc。"
         )
-        .font(.caption2).foregroundStyle(.secondary)
-        Text(coordinator.fileSearchStatusMessage)
-          .font(.caption).foregroundStyle(.blue)
-
-        VStack(alignment: .leading, spacing: 6) {
-          Label("系统权限", systemImage: "lock.shield")
-            .font(.caption.weight(.semibold))
-          Text("完全磁盘访问由 macOS 控制。搜索范围以你添加的目录为准，敏感文件始终排除。")
-            .font(.caption2).foregroundStyle(.secondary)
-          Button("打开“完全磁盘访问”设置") { coordinator.openFullDiskAccessSettings() }
-            .font(.caption)
-            .accessibilityIdentifier("devpilot.fileSearch.openFullDiskAccessSettings")
-          Text("如果打开的是“隐私与安全”，请再点“完全磁盘访问权限”。")
-            .font(.caption2).foregroundStyle(.secondary)
-        }
-        .padding(.top, 2)
-
-        if coordinator.fileSearchStore.requiresRecovery {
-          HStack {
-            Text("搜索范围配置损坏，已进入安全只读状态。")
-              .font(.caption).foregroundStyle(.orange)
-            Spacer()
-            Button("重置目录配置") { coordinator.fileSearchStore.resetCorruptStorage() }
-          }
-        }
-      }
-      .padding(14)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
-
-      if coordinator.rootStates.isEmpty {
-        VStack(spacing: 8) {
-          Image(systemName: "folder.badge.plus").font(.title2).foregroundStyle(.secondary)
-          Text("暂未添加搜索目录").font(.subheadline)
-          Text("点击右上角「添加搜索目录」后，即可在命令面板输入 `/find ` 快速查找文件。")
-            .font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(24)
-        .background(.quaternary.opacity(0.2), in: RoundedRectangle(cornerRadius: 10))
-      } else {
-        VStack(alignment: .leading, spacing: 8) {
-          ForEach(coordinator.rootStates) { root in
-            HStack(spacing: 10) {
-              Image(
-                systemName: root.status == .permissionDenied
-                  ? "exclamationmark.triangle.fill" : "folder.fill"
-              )
-              .foregroundStyle(root.status == .permissionDenied ? .orange : .accentColor)
-              VStack(alignment: .leading, spacing: 2) {
-                Text(root.path).font(.system(size: 12, weight: .medium))
-                  .lineLimit(1).truncationMode(.middle)
-                Text(root.message).font(.caption2).foregroundStyle(.secondary)
-              }
-              Spacer()
-              Button("重建") { coordinator.rebuildFileSearchRoot(id: root.id) }
-                .font(.caption)
-                .disabled(root.status == .permissionDenied || root.status == .indexing)
-              Button("撤销") { coordinator.revokeFileSearchRoot(id: root.id) }
-                .font(.caption)
-            }
-            .padding(10)
-            .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
-          }
-        }
+        .font(.system(size: 12)).foregroundStyle(palette.muted)
       }
     }
-    .accessibilityIdentifier("devpilot.settings.fileSearch")
+  }
+
+  private func settingsLabel(_ title: String, detail: String, symbol: String) -> some View {
+    HStack(spacing: 22) {
+      Image(systemName: symbol)
+        .font(.system(size: 16))
+        .frame(width: 20)
+        .foregroundStyle(palette.accent)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+        Text(detail).font(.system(size: 13)).foregroundStyle(palette.sub)
+      }
+    }
+    .padding(.vertical, 7)
   }
 }
 
@@ -124,9 +282,55 @@ struct FileSearchSettingsView: View {
 struct WorkflowSettingsView: View {
   @ObservedObject var coordinator: AlfredCommandCoordinator
   var importURLProvider: (() -> URL?)? = nil
+  var initialEditorStore: WorkflowEditorStore? = nil
+
+  @State private var showsUtilities = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
+    AlfredWorkflowEditorView(
+      documents: coordinator.workflowDocuments,
+      loadError: coordinator.workflowDocumentLoadError,
+      isEntryApproved: coordinator.isWorkflowDocumentEntryApproved,
+      onImport: coordinator.importWorkflowDocument,
+      onSave: coordinator.saveWorkflowDocument,
+      onDelete: coordinator.deleteWorkflowDocument,
+      onApprove: coordinator.approveWorkflowDocumentEntry,
+      onRevoke: coordinator.revokeWorkflowDocumentEntry,
+      onTest: coordinator.testWorkflowDocument,
+      testStatus: coordinator.workflowDocumentTestStatus,
+      transientCandidate: coordinator.workflowTestCandidate,
+      onCopyCandidate: coordinator.copyWorkflowTestCandidate,
+      onClearTransientCandidate: coordinator.clearWorkflowTestResult,
+      isRunningTest: coordinator.isWorkflowDocumentTestRunning,
+      onCancelTest: coordinator.cancelWorkflow,
+      importURLProvider: importURLProvider,
+      auxiliarySettings: AnyView(utilityButton),
+      initialStore: initialEditorStore
+    )
+    .accessibilityIdentifier("devpilot.settings.workflow")
+  }
+
+  private var utilityButton: some View {
+    Button {
+      showsUtilities.toggle()
+    } label: {
+      Image(systemName: "wrench.and.screwdriver")
+        .frame(width: 24, height: 26)
+    }
+    .buttonStyle(.borderless)
+    .accessibilityLabel("工作台与工具")
+    .help("工作台与工具")
+    .popover(isPresented: $showsUtilities, arrowEdge: .trailing) {
+      ScrollView {
+        utilitySettings
+          .padding(16)
+      }
+      .frame(width: 530, height: 540)
+    }
+  }
+
+  private var utilitySettings: some View {
+    VStack(alignment: .leading, spacing: 14) {
       VStack(alignment: .leading, spacing: 10) {
         Label("命令工作台", systemImage: "command")
           .font(.system(size: 13, weight: .semibold))
@@ -168,24 +372,6 @@ struct WorkflowSettingsView: View {
             get: { coordinator.commandFlags.workflowEnabled }, set: coordinator.setWorkflowEnabled)
         )
         .accessibilityIdentifier("devpilot.workflow.enabled")
-        AlfredWorkflowEditorView(
-          documents: coordinator.workflowDocuments,
-          loadError: coordinator.workflowDocumentLoadError,
-          isEntryApproved: coordinator.isWorkflowDocumentEntryApproved,
-          onImport: coordinator.importWorkflowDocument,
-          onSave: coordinator.saveWorkflowDocument,
-          onDelete: coordinator.deleteWorkflowDocument,
-          onApprove: coordinator.approveWorkflowDocumentEntry,
-          onRevoke: coordinator.revokeWorkflowDocumentEntry,
-          onTest: coordinator.testWorkflowDocument,
-          testStatus: coordinator.workflowDocumentTestStatus,
-          transientCandidate: coordinator.workflowTestCandidate,
-          onCopyCandidate: coordinator.copyWorkflowTestCandidate,
-          onClearTransientCandidate: coordinator.clearWorkflowTestResult,
-          isRunningTest: coordinator.isWorkflowDocumentTestRunning,
-          onCancelTest: coordinator.cancelWorkflow,
-          importURLProvider: importURLProvider
-        )
         Label("工作流模板", systemImage: "flowchart")
           .font(.system(size: 13, weight: .semibold))
         TextField("测试输入文本（例如 JSON 或 Base64）", text: $coordinator.workflowTestInput)
@@ -278,7 +464,6 @@ struct WorkflowSettingsView: View {
         .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
       }
     }
-    .accessibilityIdentifier("devpilot.settings.workflow")
   }
 
   private func toolChip(_ cmd: String, _ desc: String) -> some View {
@@ -306,125 +491,71 @@ struct GatewaySettingsView: View {
   @State private var youdaoAppKeyInput: String = ""
   @State private var youdaoAppSecretInput: String = ""
   @State private var loaded = false
+  @State private var conversationFeedback: String?
+
+  private enum Tab: String, CaseIterable {
+    case model = "模型连接"
+    case youdao = "有道翻译"
+  }
+
+  @Environment(\.devPilotPalette) private var palette
+  @State private var tab: Tab
+
+  init(coordinator: AlfredCommandCoordinator, showsTranslationInitially: Bool = false) {
+    self.coordinator = coordinator
+    _tab = State(initialValue: showsTranslationInitially ? .youdao : .model)
+  }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      VStack(alignment: .leading, spacing: 12) {
-        Label("OpenAI 兼容网关（用于 @bot 与 AI 翻译）", systemImage: "network.badge.shield.half.filled")
-          .font(.system(size: 13, weight: .semibold))
-        Text("使用 HTTPS 地址。密钥只保留在本次会话，屏幕休眠、切换用户或退出时清除。")
-          .font(.caption).foregroundStyle(.secondary)
-
-        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-          GridRow {
-            Text("Base URL").font(.caption).frame(width: 78, alignment: .trailing)
-            TextField("https://api.openai.com/v1", text: $baseURL)
-              .textFieldStyle(.roundedBorder)
-              .accessibilityIdentifier("devpilot.gateway.baseURL")
-          }
-          GridRow {
-            Text("模型 ID").font(.caption).frame(width: 78, alignment: .trailing)
-            HStack(spacing: 6) {
-              TextField("gpt-4.1-mini / deepseek-chat", text: $modelID)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("devpilot.gateway.modelID")
-              if !coordinator.discoveredModels.isEmpty {
-                Menu("选用") {
-                  ForEach(coordinator.discoveredModels.prefix(25), id: \.self) { m in
-                    Button(m) { modelID = m }
-                  }
-                }
-                .frame(width: 64)
-              }
-            }
-          }
-          GridRow {
-            Text("信任分类").font(.caption).frame(width: 78, alignment: .trailing)
-            Picker("", selection: $trustClass) {
-              Text("未分类（禁用出站）").tag(GatewayTrustClass.unclassified)
-              Text("公网云端 (publicCloud)").tag(GatewayTrustClass.publicCloud)
-              Text("私有网关 (privateGateway)").tag(GatewayTrustClass.privateGateway)
-              Text("本机端侧 (onDevice)").tag(GatewayTrustClass.onDevice)
-            }
-            .labelsHidden()
-            .frame(maxWidth: 260)
-          }
-          if trustClass == .privateGateway {
-            GridRow {
-              Text("允许的 IP").font(.caption).frame(width: 78, alignment: .trailing)
-              TextField("多个 IP 用逗号分隔", text: $approvedIPs)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("devpilot.gateway.allowedIPs")
-            }
-          }
-          GridRow {
-            Text("API Key").font(.caption).frame(width: 78, alignment: .trailing)
-            SecureField(
-              coordinator.hasStoredGatewayKey ? "本次会话已设置，留空保留" : "输入本次会话使用的密钥",
-              text: $apiKeyInput
-            )
-            .textFieldStyle(.roundedBorder)
-            .accessibilityIdentifier("devpilot.gateway.apiKey")
-          }
-        }
-
-        Toggle("启用 SSE 流式响应", isOn: $streamEnabled).font(.caption)
-
-        HStack(spacing: 10) {
-          Button("保存配置") { saveAll() }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("devpilot.gateway.save")
-          Button("测试连接并刷新模型") {
-            saveAll(refresh: true)
-          }
-          .disabled(coordinator.isTestingGateway)
-          Button("清空对话") { coordinator.clearBotConversation() }
-          Spacer()
-          Button("清除会话密钥", role: .destructive) {
-            coordinator.clearGatewayCredentials()
-          }
-          .font(.caption)
-        }
-
-        if let msg = coordinator.gatewayStatusMessage {
-          Text(msg).font(.caption).foregroundStyle(.secondary)
+    VStack(alignment: .leading, spacing: 0) {
+      HStack {
+        AlfredSettingsTitle(
+          title: "AI 网关", subtitle: "管理 @bot 与 AI 翻译使用的连接。",
+          symbol: "cpu",
+          colors: [
+            Color(red: 0.678, green: 0.510, blue: 1), Color(red: 0.396, green: 0.263, blue: 0.871),
+          ])
+        Spacer()
+        if tab == .model && coordinator.gatewaySettings.trustClass == .unclassified {
+          Label("已禁止出站", systemImage: "shield.lefthalf.filled")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(palette.warning)
+            .padding(.horizontal, 10)
+            .frame(width: 129, height: 24)
+            .background(palette.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
         }
       }
-      .padding(14)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
-
-      VStack(alignment: .leading, spacing: 10) {
-        Label("可选：有道智云翻译 API（v3 SHA-256 HTTPS）", systemImage: "character.book.closed")
-          .font(.system(size: 13, weight: .semibold))
-        Text("使用 yd 命令前，请填写本次会话的 AppKey 与 AppSecret。")
-          .font(.caption).foregroundStyle(.secondary)
-        Toggle("启用有道智云翻译（yd 命令）", isOn: $youdaoEnabled).font(.caption)
-        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-          GridRow {
-            Text("AppKey").font(.caption).frame(width: 78, alignment: .trailing)
-            SecureField(
-              coordinator.hasStoredYoudaoKeys ? "本次会话已设置，留空保留" : "有道应用 ID",
-              text: $youdaoAppKeyInput
-            )
-            .textFieldStyle(.roundedBorder)
-            .accessibilityIdentifier("devpilot.gateway.youdaoAppKey")
-          }
-          GridRow {
-            Text("AppSecret").font(.caption).frame(width: 78, alignment: .trailing)
-            SecureField(
-              coordinator.hasStoredYoudaoKeys ? "本次会话已设置，留空保留" : "有道应用密钥",
-              text: $youdaoAppSecretInput
-            )
-            .textFieldStyle(.roundedBorder)
-            .accessibilityIdentifier("devpilot.gateway.youdaoAppSecret")
-          }
+      tabs
+        .padding(.top, 22)
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .top, spacing: 24) {
+          providerForm.frame(minWidth: 420, maxWidth: .infinity)
+          providerDetails.frame(width: 318)
+        }
+        VStack(alignment: .leading, spacing: 20) {
+          providerForm
+          providerDetails
         }
       }
-      .padding(14)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+      .padding(.top, 27)
+      Divider().padding(.top, 20)
+      HStack(spacing: 8) {
+        Label("保存连接配置不会发起请求。", systemImage: "lock")
+          .font(.system(size: 12))
+          .foregroundStyle(palette.sub)
+        Spacer()
+        Button {
+          saveAll()
+        } label: {
+          Text("保存配置").frame(minWidth: 81, minHeight: 35)
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: true))
+        .accessibilityIdentifier("devpilot.gateway.save")
+      }
+      .frame(minHeight: 65)
     }
+    .frame(maxWidth: 996, alignment: .leading)
+    .frame(maxWidth: .infinity, alignment: .leading)
     .onAppear {
       guard !loaded else { return }
       loaded = true
@@ -447,7 +578,354 @@ struct GatewaySettingsView: View {
     .accessibilityIdentifier("devpilot.settings.gateway")
   }
 
+  private var tabs: some View {
+    HStack(spacing: 24) {
+      ForEach(Tab.allCases, id: \.self) { item in
+        Button {
+          tab = item
+        } label: {
+          VStack(spacing: 0) {
+            Text(item.rawValue)
+              .font(.system(size: 14, weight: tab == item ? .semibold : .regular))
+              .foregroundStyle(tab == item ? palette.accent : palette.sub)
+              .frame(height: 40)
+            Rectangle().fill(tab == item ? palette.accent : Color.clear).frame(height: 2)
+          }
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityAddTraits(tab == item ? [.isSelected] : [])
+        .accessibilityIdentifier(
+          item == .model ? "devpilot.gateway.modelTab" : "devpilot.gateway.youdaoTab")
+      }
+      Spacer()
+    }
+    .overlay(alignment: .bottom) {
+      Divider().allowsHitTesting(false)
+    }
+  }
+
+  @ViewBuilder
+  private var providerForm: some View {
+    if tab == .model {
+      VStack(alignment: .leading, spacing: 24) {
+        modelForm
+        HStack(spacing: 18) {
+          Button {
+            saveAll(refresh: true)
+          } label: {
+            Label(
+              coordinator.isTestingGateway ? "正在获取模型列表…" : "测试连接并刷新模型",
+              systemImage: "arrow.clockwise"
+            )
+            .frame(minWidth: 157)
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(coordinator.isTestingGateway)
+          .help("保存当前配置后，手动连接网关获取模型。")
+          if trustClass == .unclassified {
+            Text("选择信任分类并填写密钥后可测试。")
+              .font(.system(size: 12)).foregroundStyle(palette.muted)
+          }
+        }
+        if let message = coordinator.gatewayStatusMessage {
+          Text(message).font(.system(size: 12)).foregroundStyle(palette.sub)
+            .textSelection(.enabled)
+        }
+      }
+    } else {
+      VStack(alignment: .leading, spacing: 16) {
+        youdaoForm
+        if let message = coordinator.gatewayStatusMessage {
+          Text(message).font(.system(size: 12)).foregroundStyle(palette.sub)
+            .textSelection(.enabled)
+        }
+      }
+    }
+  }
+
+  private var modelForm: some View {
+    AlfredSettingsCard(
+      title: "OpenAI 兼容网关", titleSpacing: 18, rowSpacing: 12.5, verticalInset: 18
+    ) {
+      gatewayField("Base URL", symbol: "globe", detail: "只接受 HTTPS 地址。") {
+        TextField(
+          "Base URL", text: $baseURL,
+          prompt: Text(verbatim: "https://api.openai.com/v1").foregroundStyle(palette.muted)
+        )
+        .font(.system(size: 13, design: .monospaced))
+        .accessibilityIdentifier("devpilot.gateway.baseURL")
+      }
+      Divider()
+      gatewayField("模型 ID", symbol: "cube", detail: "填写模型 ID，或从已获取的列表中选择。") {
+        HStack(spacing: 4) {
+          TextField("填写模型 ID", text: $modelID)
+            .font(.system(size: 13, design: .monospaced))
+            .accessibilityIdentifier("devpilot.gateway.modelID")
+          if !coordinator.discoveredModels.isEmpty {
+            Menu("选用") {
+              ForEach(coordinator.discoveredModels.prefix(25), id: \.self) { model in
+                Button(model) { modelID = model }
+              }
+            }
+            .fixedSize()
+          }
+        }
+      }
+      Divider()
+      gatewayField(
+        "信任分类", symbol: "shield",
+        detail: trustClass == .unclassified ? "未分类时，禁止向网关发送请求。" : nil,
+        detailStyle: palette.warning
+      ) {
+        Picker("信任分类", selection: $trustClass) {
+          Text("未分类（禁用出站）").tag(GatewayTrustClass.unclassified)
+          Text("公网云端 (publicCloud)").tag(GatewayTrustClass.publicCloud)
+          Text("私有网关 (privateGateway)").tag(GatewayTrustClass.privateGateway)
+          Text("本机端侧 (onDevice)").tag(GatewayTrustClass.onDevice)
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .buttonStyle(.borderless)
+        .tint(palette.text)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      if trustClass == .privateGateway {
+        Divider()
+        gatewayField("允许的 IP", symbol: "network", detail: "多个 IP 用逗号分隔。") {
+          TextField("输入授权 IP", text: $approvedIPs)
+            .font(.system(size: 13, design: .monospaced))
+            .accessibilityIdentifier("devpilot.gateway.allowedIPs")
+        }
+      }
+      Divider()
+      gatewayField("API Key", symbol: "key", detail: "密钥在本次解锁会话结束时清除。") {
+        SecureField(
+          hasMatchingGatewayKey ? "本次会话已设置，留空保留" : "输入本次会话使用的密钥",
+          text: $apiKeyInput
+        )
+        .accessibilityIdentifier("devpilot.gateway.apiKey")
+      }
+      Divider()
+      HStack {
+        gatewayLabel("SSE 流式响应", symbol: "dot.radiowaves.left.and.right")
+        Spacer()
+        Toggle("启用 SSE 流式响应", isOn: $streamEnabled)
+          .toggleStyle(ClipboardSettingsSwitch(showsLabel: false))
+      }
+      .frame(minHeight: 25)
+    }
+  }
+
+  private var youdaoForm: some View {
+    AlfredSettingsCard(title: "有道智云翻译", rowSpacing: 12) {
+      HStack {
+        gatewayLabel("启用有道智云翻译（yd 命令）", symbol: "character.book.closed")
+        Spacer()
+        Toggle("启用有道智云翻译（yd 命令）", isOn: $youdaoEnabled)
+          .toggleStyle(ClipboardSettingsSwitch(showsLabel: false))
+      }
+      Divider()
+      gatewayField("AppKey", symbol: "key") {
+        SecureField(
+          coordinator.hasStoredYoudaoKeys ? "本次会话已设置，留空保留" : "有道应用 ID",
+          text: $youdaoAppKeyInput
+        )
+        .accessibilityIdentifier("devpilot.gateway.youdaoAppKey")
+      }
+      Divider()
+      gatewayField("AppSecret", symbol: "lock") {
+        SecureField(
+          coordinator.hasStoredYoudaoKeys ? "本次会话已设置，留空保留" : "有道应用密钥",
+          text: $youdaoAppSecretInput
+        )
+        .accessibilityIdentifier("devpilot.gateway.youdaoAppSecret")
+      }
+      Text("使用 yd 命令前，请填写本次会话的 AppKey 与 AppSecret。请求使用 v3 SHA-256 签名，通过 HTTPS 发送。")
+        .font(.system(size: 12)).foregroundStyle(palette.sub)
+    }
+  }
+
+  private var providerDetails: some View {
+    VStack(alignment: .leading, spacing: 27) {
+      if tab == .model {
+        AlfredSettingsCard(title: "连接检查", titleSpacing: 18, verticalInset: 9) {
+          checkRow(
+            "地址格式", result: addressStatus,
+            symbol: hasHTTPSAddress ? "checkmark.circle" : "exclamationmark.circle",
+            color: hasHTTPSAddress ? palette.success : palette.warning)
+          checkRow(
+            "信任分类", result: trustStatus,
+            symbol: trustClass == .unclassified ? "exclamationmark.circle" : "checkmark.circle",
+            color: trustClass == .unclassified ? palette.warning : palette.success)
+          checkRow(
+            "会话密钥", result: gatewayKeyStatus,
+            symbol: hasMatchingGatewayKey ? "checkmark.circle" : "circle.dashed",
+            color: hasMatchingGatewayKey ? palette.success : palette.muted)
+          checkRow(
+            "模型列表", result: modelListStatus,
+            symbol: coordinator.discoveredModels.isEmpty ? "circle.dashed" : "checkmark.circle",
+            color: coordinator.discoveredModels.isEmpty ? palette.muted : palette.success)
+          Divider().padding(.top, 5)
+          Text("请先确认网关地址与信任分类，再手动测试连接。")
+            .font(.system(size: 12.5))
+            .foregroundStyle(palette.sub)
+            .lineSpacing(6)
+            .frame(maxWidth: 235, alignment: .leading)
+            .padding(.top, 19)
+            .frame(minHeight: 70, alignment: .topLeading)
+            .padding(.top, 1)
+        }
+      } else {
+        AlfredSettingsCard(title: "有道会话") {
+          checkRow(
+            "会话凭据", result: coordinator.hasStoredYoudaoKeys ? "已设置" : "未填写完整",
+            symbol: coordinator.hasStoredYoudaoKeys ? "checkmark.circle" : "circle.dashed",
+            color: coordinator.hasStoredYoudaoKeys ? palette.success : palette.muted)
+          Text("系统或屏幕休眠、切换用户和退出时清除会话凭据。")
+            .font(.system(size: 12)).foregroundStyle(palette.sub)
+        }
+      }
+      AlfredSettingsCard(title: "会话数据", verticalInset: 0) {
+        Button {
+          coordinator.clearBotConversation()
+          conversationFeedback = coordinator.statusBanner
+        } label: {
+          sessionAction("清空对话", symbol: "bubble.left.and.bubble.right")
+        }
+        .buttonStyle(.plain)
+        Divider()
+        Button(role: .destructive) {
+          conversationFeedback = nil
+          coordinator.clearGatewayCredentials()
+        } label: {
+          sessionAction(
+            "清除会话密钥", symbol: "key",
+            status: coordinator.hasStoredGatewayKey || coordinator.hasStoredYoudaoKeys
+              ? nil : "无会话密钥")
+        }
+        .buttonStyle(.plain)
+        .help("网关 API Key 和有道凭据各自管理。此操作同时清除两类会话凭据。")
+        if let conversationFeedback {
+          Text(conversationFeedback).font(.system(size: 12)).foregroundStyle(palette.sub)
+        }
+      }
+    }
+  }
+
+  private var hasHTTPSAddress: Bool {
+    guard
+      let url = URLComponents(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+      url.scheme?.lowercased() == "https",
+      let host = url.host, !host.isEmpty
+    else { return false }
+    return true
+  }
+
+  private var addressStatus: String {
+    if baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "未填写" }
+    return hasHTTPSAddress ? "HTTPS" : "请检查地址"
+  }
+
+  private var trustStatus: String {
+    switch trustClass {
+    case .unclassified: "未分类"
+    case .publicCloud: "公网云端"
+    case .privateGateway: "私有网关"
+    case .onDevice: "本机端侧"
+    }
+  }
+
+  private var hasMatchingGatewayKey: Bool {
+    let saved = coordinator.gatewaySettings
+    let addresses =
+      approvedIPs
+      .split(whereSeparator: { $0 == "," || $0.isWhitespace }).map { $0.lowercased() }
+    return coordinator.hasStoredGatewayKey
+      && baseURL.trimmingCharacters(in: .whitespacesAndNewlines) == saved.baseURL
+      && trustClass == saved.trustClass
+      && (trustClass != .privateGateway || addresses == saved.authorizedAddresses)
+  }
+
+  private var gatewayKeyStatus: String {
+    if !apiKeyInput.isEmpty { return "待保存" }
+    return hasMatchingGatewayKey ? "已设置" : "未填写"
+  }
+
+  private var modelListStatus: String {
+    if coordinator.isTestingGateway { return "获取中" }
+    let count = coordinator.discoveredModels.count
+    return count == 0 ? "暂无可选模型" : "\(count) 个模型"
+  }
+
+  private func gatewayField<Content: View>(
+    _ title: String, symbol: String, detail: String? = nil, detailStyle: Color? = nil,
+    @ViewBuilder content: () -> Content
+  ) -> some View {
+    HStack(alignment: .top, spacing: 12) {
+      gatewayLabel(title, symbol: symbol)
+        .frame(width: 126, height: 36, alignment: .leading)
+      VStack(alignment: .leading, spacing: 5) {
+        content()
+          .textFieldStyle(.plain)
+          .padding(.horizontal, 12)
+          .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+          .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+          .overlay {
+            RoundedRectangle(cornerRadius: 8).strokeBorder(palette.separator, lineWidth: 1)
+              .allowsHitTesting(false)
+          }
+        if let detail {
+          Text(detail)
+            .font(.system(size: 12))
+            .foregroundStyle(detailStyle ?? palette.muted)
+        }
+      }
+    }
+  }
+
+  private func gatewayLabel(_ title: String, symbol: String) -> some View {
+    HStack(spacing: 12) {
+      Image(systemName: symbol)
+        .font(.system(size: 15))
+        .frame(width: 19)
+        .foregroundStyle(palette.muted)
+        .accessibilityHidden(true)
+      Text(title).font(.system(size: 13, weight: .medium))
+    }
+  }
+
+  private func checkRow(_ title: String, result: String, symbol: String, color: Color) -> some View
+  {
+    HStack(spacing: 12) {
+      Image(systemName: symbol)
+        .frame(width: 17).foregroundStyle(color).accessibilityHidden(true)
+      Text(title).foregroundStyle(palette.sub)
+      Spacer(minLength: 4)
+      Text(result).foregroundStyle(color)
+    }
+    .font(.system(size: 13))
+    .frame(minHeight: 45)
+    .accessibilityElement(children: .combine)
+  }
+
+  private func sessionAction(_ title: String, symbol: String, status: String? = nil) -> some View {
+    HStack {
+      gatewayLabel(title, symbol: symbol)
+      Spacer()
+      if let status {
+        Text(status).font(.system(size: 12)).foregroundStyle(palette.muted)
+      } else {
+        Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(palette.muted)
+      }
+    }
+    .frame(minHeight: 53.5)
+    .contentShape(Rectangle())
+  }
+
   private func saveAll(refresh: Bool = false) {
+    conversationFeedback = nil
     var next = coordinator.gatewaySettings
     next.baseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
     next.modelID = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -479,8 +957,10 @@ struct GatewaySettingsView: View {
 
 // MARK: - Quick Command Workbench Global Hotkey Recorder
 
-private struct QuickCommandShortcutRecorderRow: View {
+struct QuickCommandShortcutRecorderRow: View {
   @ObservedObject var coordinator: AlfredCommandCoordinator
+  var cancelRecording = 0
+  var onValidationChanged: ((String?) -> Void)? = nil
   @StateObject private var recorder = QuickCommandShortcutRecorderMonitor()
 
   var body: some View {
@@ -528,12 +1008,16 @@ private struct QuickCommandShortcutRecorderRow: View {
       }
     }
     .onChange(of: coordinator.hotKeySettings.enabled) { _, _ in recorder.stop() }
+    .onChange(of: cancelRecording) { _, _ in recorder.stop() }
+    .onChange(of: recorder.validationError) { _, message in onValidationChanged?(message) }
     .onDisappear { recorder.stop() }
   }
 }
 
-private struct FileSearchShortcutRecorderRow: View {
+struct FileSearchShortcutRecorderRow: View {
   @ObservedObject var coordinator: AlfredCommandCoordinator
+  var cancelRecording = 0
+  var onValidationChanged: ((String?) -> Void)? = nil
   @StateObject private var recorder = QuickCommandShortcutRecorderMonitor()
 
   var body: some View {
@@ -588,6 +1072,8 @@ private struct FileSearchShortcutRecorderRow: View {
     }
     .onChange(of: coordinator.commandFlags.fileSearchEnabled) { _, _ in recorder.stop() }
     .onChange(of: coordinator.fileSearchHotKeySettings.enabled) { _, _ in recorder.stop() }
+    .onChange(of: cancelRecording) { _, _ in recorder.stop() }
+    .onChange(of: recorder.validationError) { _, message in onValidationChanged?(message) }
     .onDisappear { recorder.stop() }
   }
 }

@@ -1,5 +1,67 @@
-# MacDevPilot test layout
+# Mac DevPilot 验证指南
 
-Core unit tests live in `Packages/DevPilotCore/Tests` because Swift Package Manager only
-discovers test targets inside its package. Xcode UI and integration tests will be added here
-when DP-07 and DP-09 introduce executable UI and isolated process scenarios.
+以下命令从仓库根目录执行。选择与改动有关的测试，记录退出码和对应源码或构建包的标识。验证脚本的本地输出位于 `apps/mac-devpilot/build/evidence/`，该目录由 Git 忽略。
+
+## 核心、构建与包
+
+```sh
+apps/mac-devpilot/scripts/verify.sh unit
+apps/mac-devpilot/scripts/verify.sh build
+apps/mac-devpilot/scripts/verify.sh bundle
+```
+
+- `unit` 以 warnings-as-errors 串行运行 [DevPilotCore 测试](../Packages/DevPilotCore/Tests/)。按与 CI 相同的方式准备 tmux 和 Node.js。
+- `build` 分别构建 arm64、x86_64 的 Debug 和 Release。随后 `bundle` 校验当前架构的 Debug 应用包与 Runner。两项包检查 `bundle` 和 `smoke` 均避免启动 DevPilot。交付用通用包的签名和哈希另按[发布流程](../docs/RELEASE.md)核验。
+- `scaffold` 顺序执行 `unit`、`build` 和 `smoke`。`all`、`contract`、`integration`、`ui` 仍保留为 BLOCKED。生产 XCUITest 入口 `native-ui` 仍会在启动 App 前由 [XCUITest 保护](UITests/)阻断。使用下面可独立运行的原生夹具验证实际交互。
+
+桌宠独立包使用 SwiftPM 测试。
+
+```sh
+swift test --package-path apps/mac-devpilot/Packages/DevPilotPetKit
+```
+
+## 原生行为
+
+原生脚本从 `.build/out/Products/Debug` 链接当前源码的 Core 产物。使用支持 Swift Build 的 SwiftPM 工具链。会自行构建 PetKit 的脚本需要所选工具链默认使用 Swift Build。涉及前台窗口、焦点和 Carbon 注册的夹具在已登录的 macOS GUI 会话中串行运行。
+
+```sh
+swift build --build-system swiftbuild --package-path apps/mac-devpilot/Packages/DevPilotCore
+python3 apps/mac-devpilot/scripts/verify-settings-window.py
+python3 apps/mac-devpilot/scripts/verify-clipboard-hotkey.py
+python3 apps/mac-devpilot/scripts/verify-alfred-assistant.py
+```
+
+| 改动范围 | 脚本 |
+| --- | --- |
+| 设置窗口、服务冲突导航、剪贴板回焦 | [verify-settings-window.py](../scripts/verify-settings-window.py) |
+| 文本和图片采样、全图预览 | [verify-clipboard-sampler.py](../scripts/verify-clipboard-sampler.py) · [verify-clipboard-preview.py](../scripts/verify-clipboard-preview.py) |
+| Carbon 注册、冲突及定向回调 | [verify-clipboard-hotkey.py](../scripts/verify-clipboard-hotkey.py) |
+| 工作台、授权目录、Alfred 导入与工作流窗口 | [verify-alfred-assistant.py](../scripts/verify-alfred-assistant.py) |
+| 监听列表、确认和终止保护 | [verify-ports-ui.py](../scripts/verify-ports-ui.py) · [verify-ports-lsof.py](../scripts/verify-ports-lsof.py) |
+| 托管进程、独立 tmux 与 Runner | [verify-managed-runtime.py](../scripts/verify-managed-runtime.py) |
+| 智能休息、桌宠与宠物包 | [verify-smart-break.py](../scripts/verify-smart-break.py) · [verify-pet-companion.py](../scripts/verify-pet-companion.py) · [verify-pet-market.py](../scripts/verify-pet-market.py) |
+
+工作流导入的前台用例通过 `--alfred-packages` 接收 Base64、UUID、Password Generator 三个原始包，按此顺序传入路径。`--workflow-window-only` 可单独检查窗口、全屏及草稿交接。涉及登录项、服务启停和剪贴板数据的自动化使用隔离夹具。测试时使用合成文本、图片和凭据，并按原生工程指引保留隔离边界。 [原生 AGENTS.md](../AGENTS.md)
+
+Carbon 定向回调与真实键盘组合键交付分别记结果。验证剪贴板、工作台或文件搜索的快捷唤起时，先打开 DevPilot 设置，再切换到另一个应用。记录目标面板及设置窗口的位置、输入焦点以及 Esc 后回到的窗口。实际组合键、输入法、VoiceOver、TCC、多屏和设备兼容性根据改动在目标环境验证。
+
+## 视觉对照
+
+复现 V2.1 截图时，使用同时包含 `scripts/verify-ui-v21.py`、`Tests/VisualV21Harness/` 和对应 Trellis `research/screens.csv` 的 V2.1 源码快照。脚本和夹具的路径相对 `apps/mac-devpilot/`。Python 需要 Pillow，参考图来自外部设计包。使用同一份源码构建 Debug Core、PetKit 和应用资源，并在空的输出目录保存同轮证据。
+
+```sh
+swift build --build-system swiftbuild --package-path apps/mac-devpilot/Packages/DevPilotCore
+swift build --build-system swiftbuild --package-path apps/mac-devpilot/Packages/DevPilotPetKit
+apps/mac-devpilot/scripts/build-app.sh --configuration Release --local
+python3 apps/mac-devpilot/scripts/verify-ui-v21.py \
+  --design '<解包后与清单中参考图路径对应的目录>' \
+  --manifest '<screens.csv 路径>' \
+  --app apps/mac-devpilot/build/MacDevPilot.app \
+  --output-dir apps/mac-devpilot/build/evidence/ui-v21-review
+```
+
+夹具生成原生图、参考裁切、三栏对照及 `comparison.json`。脚本的 `review-pending` 表示参考图和截图已对齐到相同尺寸，视觉审阅仍需逐图记录差异。V2.1 的 S14 与 S15 是隔离预览。
+
+## 记录交付结果
+
+为构建记录源提交和工作树状态、应用版本与构建号、签名方式和可执行文件摘要。做安装验收时，另行核对检测到的运行进程路径与安装副本，确认它们指向要验收的构建。记录观察到的操作结果、尚需实机验证的项目及证据路径。[阶段验收记录](../docs/ACCEPTANCE.md)

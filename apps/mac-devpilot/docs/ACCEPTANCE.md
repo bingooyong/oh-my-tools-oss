@@ -1,5 +1,13 @@
 # Mac DevPilot 阶段验收记录
 
+以下记录按各自的源码、构建和目标环境解释。复跑入口、证据归档及安装后身份核验见[验证指南](../Tests/README.md)。
+
+## 命令工作台与工作流
+
+- 文件搜索的 Core、隔离面板及性能验证见[文件搜索验收](../../../.trellis/tasks/12-12-alfred-file-search/verification.md)。
+- Alfred 导入的 Core、原生夹具及 Base64、UUID Generator、Password Generator 安装版检查见[工作流导入验收](../../../.trellis/tasks/12-14-devpilot-alfred-workflow-import/verification.md)。这些安装版结果对应报告所记候选构建。
+- 原生界面重构的对照流程、真实快捷键与 Carbon 回调的验证范围见[当前验证指南](../Tests/README.md)。有对应构建和运行证据后，依据该证据记录验收结论。
+
 ## 2026-11-12 通用服务目录与本地交付
 
 通用服务配置、Colima / DeepSeek Harness / 普通 tmux 实例、逐服务显示与自启、通用托管启停、DMG 和独立 AI 提示词已完成。当前证据为 [ServiceCatalog verification](evidence/ServiceCatalog/verification.json)，下方 Ports 与早期记录保留其历史范围。

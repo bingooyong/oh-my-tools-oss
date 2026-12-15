@@ -1,46 +1,31 @@
 # Mac DevPilot
 
-Mac DevPilot is a native macOS menu bar app for managing Colima profiles, YAML-defined tmux services and local TCP listeners. Native Settings covers login and per-service startup, the service catalog, clipboard history, Smart Break, and the command workbench. Per-service startup defaults off. The bundled Runner handles authenticated managed launches over a private Unix socket. See the [feature and architecture overview](docs/DEV-PILOT-OVERVIEW.zh-CN.md) for file search, Alfred workflow import, and gateway setup.
+DevPilot 是 macOS 原生菜单栏应用，用于管理 Colima、本机开发服务和 TCP 监听端口。菜单栏提供服务、端口和智能休息入口。应用还提供剪贴板历史、授权目录文件搜索、Alfred 风格命令工作台与工作流、模型网关和桌宠。
 
-Requires macOS 14+, Xcode with Swift 6, and Python 3 for local verification records. Yams 6.2.2 is pinned to an exact source revision; its bundled libyaml event parser bounds YAML complexity before typed decoding. The first build retrieves this dependency. Later Xcode builds share the local package checkout.
+从发布包使用时，请按[安装说明](docs/INSTALL.md)操作。功能、配置和数据存放位置见[产品与架构概览](docs/DEV-PILOT-OVERVIEW.zh-CN.md)。
 
-## Local development
+## 从源码构建
 
-From the repository root:
+需要 macOS 14 或更新版本、支持 Swift 6 的完整 Xcode，以及用于脚本的 Python 3。第一次构建会解析仓库锁定的 Swift Package 依赖。Core 测试还需要可发现的 tmux 和 Node.js，CI 使用 Homebrew 安装这两项依赖。
+
+在仓库根目录运行检查和构建。
 
 ```sh
 apps/mac-devpilot/scripts/doctor.sh
-apps/mac-devpilot/scripts/verify.sh scaffold
 apps/mac-devpilot/scripts/build-app.sh --configuration Debug --local
-open apps/mac-devpilot/build/MacDevPilot.app
 ```
 
-`scaffold` runs Core tests, Debug/Release builds for arm64/x86_64 and bundle/helper rejection checks. Both `smoke` and `bundle` avoid launching the service-capable App because saved startup preferences can perform actions. The separate fake-backed native settings harness verifies window presentation and Stop confirmation without real services or login registration.
+应用输出到 `apps/mac-devpilot/build/MacDevPilot.app`，包含 arm64 和 x86_64，默认使用 ad-hoc 签名。旧的本地构建包会移到 `build/local-package.*/previous-MacDevPilot.app`。准备手动调试时可以运行 `open apps/mac-devpilot/build/MacDevPilot.app`。启动前确认本机保存的服务自启偏好，已获信任且启用自启的服务可能随应用启动。
 
-The local package is universal and ad-hoc signed. It is not Developer ID signed, notarized or ready for external distribution. A previously built local package is retained inside a `build/local-package.*` directory when replaced.
+## 开发与交付
 
-Individual checks:
+| 路径 | 用途 |
+| --- | --- |
+| [Apps/MacDevPilot](Apps/MacDevPilot/) | SwiftUI 页面、AppKit 窗口和系统事件集成 |
+| [DevPilotCore](Packages/DevPilotCore/) | 服务及进程规则、配置、剪贴板、文件搜索和工作流 |
+| [DevPilotPetKit](Packages/DevPilotPetKit/) | 桌宠模型、资源与渲染 |
+| [Tools/DevPilotRunner](Tools/DevPilotRunner/) | 通过私有 Unix socket 接收授权请求的内嵌 helper |
+| [Tests](Tests/README.md) | Core、原生夹具、快捷键、视觉对照和安装验收 |
+| [scripts](scripts/) | 构建、校验、证据记录及发布打包 |
 
-```sh
-apps/mac-devpilot/scripts/verify.sh unit
-apps/mac-devpilot/scripts/verify.sh build
-apps/mac-devpilot/scripts/verify.sh bundle
-apps/mac-devpilot/scripts/verify.sh smoke
-python3 apps/mac-devpilot/scripts/verify-settings-window.py
-```
-
-`verify-settings-window.py` requires the Debug Core library and a logged-in macOS GUI session. Production `native-ui` is BLOCKED before App launch until a separate fake target can drive the menu bar safely; its target can still be compiled. `verify.sh all`, `contract`, `integration` and `ui` deliberately return BLOCKED until their full suites exist. Passing scaffold verification does not pass G-01–G-12 for the finished product.
-
-## Structure and evidence
-
-- `Apps/MacDevPilot/`: SwiftUI/AppKit application and resources.
-- `Packages/DevPilotCore/`: local Swift package; package-owned tests live inside this package, as required by SwiftPM.
-- `Tools/DevPilotRunner/`: helper, embedded into `Contents/Helpers/DevPilotRunner`.
-- `Tests/`: application-level tests and test-layout guidance.
-- `scripts/`: read-only doctor, build, evidence recorder, bundle checks and isolated native settings harness.
-- `build/evidence/`: actual argv, UTC timestamp, OS/architecture, exit code, log hash and output for each verification command; generated locally and ignored by Git.
-- `docs/`: project documentation and recorded milestone evidence.
-
-See the [Mac DevPilot documentation index](../../docs/mac-devpilot/README.md) for usage, architecture, and verification records. The [Trellis plan](../../docs/mac-devpilot/TRELLIS-PLAN.md) tracks dependencies, acceptance criteria, and remaining work.
-
-Existing `dshweb`/3080 processes remain external. Never reuse the user's dsh startup helper or infer ownership from a session name/port. See [maintenance features](docs/MAINTENANCE.md) for behavior and the startup recipe. Read `docs/SECURITY.md` before implementing additional lifecycle operations.
+修改源码前查阅[本目录 AGENTS.md](AGENTS.md)。打包、签名配置和 GitHub 标签流程见[发布说明](docs/RELEASE.md)。历史验收、设计及专项合同从[文档索引](../../docs/mac-devpilot/README.md)进入。

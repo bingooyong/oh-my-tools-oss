@@ -5,8 +5,11 @@ import SwiftUI
 
 /// Service cards are projections of the configured catalog, keyed by stable service IDs.
 struct ServiceMenuView: View {
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.devPilotDesign) private var design
   @ObservedObject var model: ServiceCatalogModel
   let onOpenSettings: @MainActor () -> Void
+  let onOpenPortsPreferences: (@MainActor () -> Void)?
   let onConfigureService: @MainActor (String) -> Void
   let onOpenClipboard: (@MainActor () -> Void)?
   let onOpenQuickCommand: (@MainActor () -> Void)?
@@ -20,8 +23,13 @@ struct ServiceMenuView: View {
   @StateObject private var browser: ServiceBrowserController
   @State private var isMenuVisible = false
   @State private var stopOwner = UUID()
-  @State private var selectedTab: MenuTab = .services
+  @State private var selectedTab: MenuTab
   @State private var portsConfirmation: PortActionConfirmation?
+  @State private var availableSize: CGSize?
+  @State private var expandedServiceID: String?
+  @State private var portRoute: MenuPortRoute?
+  @State private var serviceReturnNotice: String?
+  @State private var serviceScrollID: String?
 
   init(
     model: ServiceCatalogModel, onOpenSettings: @escaping @MainActor () -> Void,
@@ -29,11 +37,17 @@ struct ServiceMenuView: View {
     onConfigureService: (@MainActor (String) -> Void)? = nil,
     browser: ServiceBrowserController? = nil, onOpenClipboard: (@MainActor () -> Void)? = nil,
     onOpenQuickCommand: (@MainActor () -> Void)? = nil,
-    confirmationStore: ConfirmationArbiterStore? = nil, petQuickBar: (() -> AnyView)? = nil
+    confirmationStore: ConfirmationArbiterStore? = nil, petQuickBar: (() -> AnyView)? = nil,
+    onOpenPortsPreferences: (@MainActor () -> Void)? = nil, initialTab: MenuTab = .services,
+    initialServiceID: String? = nil, initialPortRoute: MenuPortRoute? = nil
   ) {
     let resolvedStore = confirmationStore ?? model.confirmationStoreForUI
     self.model = model
+    _selectedTab = State(initialValue: initialTab)
+    _expandedServiceID = State(initialValue: initialServiceID)
+    _portRoute = State(initialValue: initialPortRoute)
     self.onOpenSettings = onOpenSettings
+    self.onOpenPortsPreferences = onOpenPortsPreferences
     self.onConfigureService = onConfigureService ?? { _ in onOpenSettings() }
     self.ports = ports
     self.smartBreak = smartBreak
@@ -46,33 +60,27 @@ struct ServiceMenuView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      header
-      Picker("页面", selection: $selectedTab) {
-        Text("服务").tag(MenuTab.services)
-        Text("端口").tag(MenuTab.ports)
-        if smartBreak != nil { Text("休息").tag(MenuTab.smartBreak) }
+    VStack(spacing: 0) {
+      VStack(spacing: 0) {
+        header
+        tabs
       }
-      .pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 6)
-      .accessibilityIdentifier("devpilot.menu.tabs")
-      if selectedTab == .ports {
-        if let ports {
-          PortsView(model: ports, presentsConfirmation: false, confirmationStore: confirmationStore)
-        } else {
-          Text("端口扫描不可用").font(.caption).foregroundStyle(.secondary).padding(16)
-        }
-      } else if selectedTab == .smartBreak, let smartBreak {
-        SmartBreakMenuView(
-          controller: smartBreak, isVisible: isMenuVisible && selectedTab == .smartBreak)
-      } else {
-        servicesContent
-      }
+      .padding(.horizontal, 18)
+      .frame(height: design.menu.headerAndTabs, alignment: .top)
+      menuContent
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       petQuickBarRow
       footer
     }
+    .foregroundStyle(palette.text)
     .disabled(hasConfirmation).allowsHitTesting(!hasConfirmation)
     .accessibilityHidden(hasConfirmation)
-    .frame(width: selectedTab == .ports ? 400 : 370)
+    .frame(
+      width: min(
+        design.menu.width, max(240, (availableSize?.width ?? design.menu.width + 20) - 20)),
+      height: min(
+        design.menu.height, max(280, (availableSize?.height ?? design.menu.height + 24) - 24))
+    )
     .overlay {
       if ownsStopConfirmation, let proposal = model.pendingStop {
         ServiceStopConfirmationOverlay(
@@ -80,16 +88,39 @@ struct ServiceMenuView: View {
           message: proposal.message,
           onCancel: cancelOwnStop,
           onConfirm: { confirmOwnStop(proposalID: proposal.id) })
-      } else if let ports, let portsConfirmation {
+      } else if let ports, let portsConfirmation, ports.isPresenting(.menu),
+        usesLegacyConfirmation
+          || (confirmationStore.activeProposal?.id == portsConfirmation.id
+            && confirmationStore.activeProposal?.owner == "port")
+      {
         PortConfirmationOverlay(
           confirmation: portsConfirmation,
           onCancel: ports.cancel, onConfirm: ports.confirm)
       }
     }
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-    .clipShape(RoundedRectangle(cornerRadius: 14))
+    .background {
+      if design.usesTransparency {
+        Rectangle().fill(.regularMaterial)
+        palette.window.opacity(0.96)
+      } else {
+        palette.window
+      }
+      if design.usesDecoration {
+        LinearGradient(
+          colors: [palette.primary.opacity(palette.isLight ? 0.12 : 0.13), .clear],
+          startPoint: .topLeading, endPoint: .center)
+      }
+    }
+    .clipShape(RoundedRectangle(cornerRadius: 20))
+    .overlay {
+      RoundedRectangle(cornerRadius: 20).strokeBorder(palette.separator)
+        .allowsHitTesting(false)
+    }
     .accessibilityElement(children: .contain).accessibilityIdentifier("devpilot.menu")
-    .background { MenuWindowVisibility { isMenuVisible = $0 }.frame(width: 0, height: 0) }
+    .background {
+      MenuWindowVisibility(onScreenChange: { availableSize = $0 }) { isMenuVisible = $0 }
+        .frame(width: 0, height: 0)
+    }
     .task(id: "\(isMenuVisible)-\(selectedTab)-\(model.revision)") {
       guard isMenuVisible, selectedTab == .services else { return }
       await model.pollWhileVisible()
@@ -101,12 +132,84 @@ struct ServiceMenuView: View {
       portsConfirmation = $0
     }
     .onChange(of: isMenuVisible) { _, visible in
-      ports?.setVisible(visible && selectedTab == .ports)
+      if !visible {
+        if portRoute != nil { returnToService() }
+        model.cancelStop(owner: stopOwner)
+        serviceReturnNotice = nil
+      }
+      updatePortVisibility()
     }
     .onChange(of: selectedTab) { _, tab in
-      ports?.setVisible(isMenuVisible && tab == .ports)
+      if tab == .smartBreak { portRoute = nil }
+      updatePortVisibility()
+      if tab != .services { model.cancelStop(owner: stopOwner) }
     }
-    .onDisappear { ports?.setVisible(false) }
+    .onDisappear {
+      ports?.setPresentationVisible(false, for: .menu)
+      model.cancelStop(owner: stopOwner)
+    }
+  }
+
+  @ViewBuilder private var menuContent: some View {
+    switch selectedTab {
+    case .services:
+      servicesContent
+    case .ports:
+      if let ports {
+        let conflictingPorts = Set(
+          model.visibleServices.compactMap { service -> [UInt16]? in
+            guard service.enabled,
+              let observation = model.observations[service.id],
+              observation.status == .portConflict
+            else { return nil }
+            return observation.conflictingPorts
+          }.flatMap { $0 })
+        PortsView(
+          model: ports, presentsConfirmation: false, confirmationStore: confirmationStore,
+          presentation: .menu, onOpenPreferences: onOpenPortsPreferences,
+          returnTitle: portRoute.map { "返回 \($0.serviceName)" },
+          onReturn: portRoute == nil ? nil : returnToService,
+          conflictingPorts: conflictingPorts)
+      } else {
+        Text("端口扫描不可用").font(.caption).foregroundStyle(palette.sub).padding(18)
+      }
+    case .smartBreak:
+      if let smartBreak {
+        ScrollView {
+          SmartBreakMenuView(controller: smartBreak, isVisible: isMenuVisible)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+      }
+    }
+  }
+
+  private func updatePortVisibility() {
+    ports?.setPresentationVisible(isMenuVisible && selectedTab == .ports, for: .menu)
+  }
+
+  private func showOccupants(_ port: UInt16, service: ServiceDefinition) {
+    guard let ports else { return }
+    serviceReturnNotice = nil
+    expandedServiceID = service.id
+    portRoute = MenuPortRoute(serviceID: service.id, serviceName: service.name)
+    selectedTab = .ports
+    updatePortVisibility()
+    ports.showOccupants(of: port)
+  }
+
+  private func returnToService() {
+    guard let route = portRoute else { return }
+    if ports?.isPresenting(.menu) == true { ports?.clearOccupants() }
+    portRoute = nil
+    selectedTab = .services
+    if model.visibleServices.contains(where: { $0.id == route.serviceID }) {
+      expandedServiceID = route.serviceID
+    } else {
+      expandedServiceID = nil
+      serviceReturnNotice =
+        model.services.contains(where: { $0.id == route.serviceID })
+        ? "原服务已隐藏，已返回服务列表。" : "原服务已删除，已返回服务列表。"
+    }
   }
 
   private var ownsStopConfirmation: Bool {
@@ -140,65 +243,161 @@ struct ServiceMenuView: View {
   }
 
   private var header: some View {
-    HStack {
-      Text("DevPilot").font(.system(size: 14, weight: .semibold))
-      Spacer()
+    HStack(spacing: 8) {
+      DevPilotGlider().frame(width: 33, height: 24)
+      Text("DevPilot").font(.system(size: 20, weight: .semibold))
+      Spacer(minLength: 0)
       if let onOpenQuickCommand {
-        Button(action: onOpenQuickCommand) {
-          Image(systemName: "magnifyingglass").font(.system(size: 13))
-            .frame(width: 26, height: 26)
-        }
-        .buttonStyle(.borderless).foregroundStyle(.secondary)
-        .help("命令面板（文件搜索 / 编码 / 密码 / 翻译 / @bot）")
-        .accessibilityLabel("命令面板")
-        .accessibilityIdentifier("devpilot.openQuickCommand")
+        iconButton("magnifyingglass", title: "命令面板", action: onOpenQuickCommand)
+          .help("命令面板（文件搜索 / 编码 / 密码 / 翻译 / @bot）")
+          .accessibilityIdentifier("devpilot.openQuickCommand")
       }
       if let onOpenClipboard {
-        Button(action: onOpenClipboard) {
-          Image(systemName: "list.clipboard").font(.system(size: 13))
-            .frame(width: 26, height: 26)
+        iconButton("list.clipboard", title: "剪贴板历史", action: onOpenClipboard)
+          .accessibilityIdentifier("devpilot.openClipboard")
+      }
+      iconButton("gearshape", title: "设置", action: onOpenSettings)
+        .accessibilityIdentifier("devpilot.openSettings")
+        .keyboardShortcut(",", modifiers: .command)
+    }
+    .frame(height: design.menu.headerAndTabs - design.menu.tabHeight)
+  }
+
+  private var tabs: some View {
+    HStack(spacing: 2) {
+      tab(.services, title: "服务", icon: "square.3.layers.3d")
+      tab(.ports, title: "端口", icon: "network")
+      if smartBreak != nil { tab(.smartBreak, title: "智能休息", icon: "leaf") }
+    }
+    .padding(3)
+    .frame(height: design.menu.tabHeight)
+    .background(
+      palette.text.opacity(palette.isLight ? 0.068 : 0.055),
+      in: RoundedRectangle(cornerRadius: 10)
+    )
+    .overlay {
+      RoundedRectangle(cornerRadius: 10).strokeBorder(palette.separator).allowsHitTesting(false)
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("页面")
+    .accessibilityIdentifier("devpilot.menu.tabs")
+  }
+
+  private func tab(_ tab: MenuTab, title: String, icon: String) -> some View {
+    Button {
+      if tab == .services, portRoute != nil { returnToService() } else { selectedTab = tab }
+    } label: {
+      Label {
+        Text(title)
+      } icon: {
+        if tab == .ports {
+          PortNetworkGlyph().frame(width: 15, height: 15)
+        } else {
+          Image(systemName: icon)
         }
-        .buttonStyle(.borderless).foregroundStyle(.secondary)
-        .help("剪贴板历史")
-        .accessibilityLabel("剪贴板历史")
-        .accessibilityIdentifier("devpilot.openClipboard")
       }
-      Button(action: onOpenSettings) {
-        Image(systemName: "gearshape").font(.system(size: 13)).frame(width: 26, height: 26)
+      .font(.system(size: 13.5, weight: selectedTab == tab ? .semibold : .regular))
+      .foregroundStyle(selectedTab == tab ? .white : palette.sub)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background {
+        if selectedTab == tab {
+          ZStack {
+            RoundedRectangle(cornerRadius: 8).fill(palette.primary)
+            RoundedRectangle(cornerRadius: 8).fill(
+              LinearGradient(
+                colors: [.white.opacity(0.06), .clear], startPoint: .top, endPoint: .bottom))
+          }
+          .overlay {
+            RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.18), lineWidth: 1)
+          }
+        }
       }
-      .buttonStyle(.borderless).foregroundStyle(.secondary)
-      .accessibilityLabel("设置").accessibilityIdentifier("devpilot.openSettings")
-      .keyboardShortcut(",", modifiers: .command)
-    }.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(selectedTab == tab ? [.isSelected] : [])
+  }
+
+  private func iconButton(_ icon: String, title: String, action: @escaping @MainActor () -> Void)
+    -> some View
+  {
+    Button(action: action) {
+      Image(systemName: icon)
+        .font(.system(size: 16, weight: .medium))
+        .frame(width: 32, height: 32)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.borderless)
+    .foregroundStyle(palette.sub)
+    .help(title)
+    .accessibilityLabel(title)
   }
 
   private var servicesContent: some View {
     let services = model.visibleServices
     return VStack(alignment: .leading, spacing: 0) {
-      if let message = model.errorMessage {
-        Label(message, systemImage: "exclamationmark.triangle")
-          .font(.caption).foregroundStyle(.orange).padding(16)
+      HStack(spacing: 8) {
+        Text("本机服务").font(.system(size: 15, weight: .semibold))
+        Text(services.count, format: .number)
+          .font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.sub)
+          .padding(.horizontal, 7).padding(.vertical, 3)
+          .background(palette.raised.opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
+        Spacer(minLength: 2)
+        Text("展开时每 \(model.configuration?.settings.refreshSeconds ?? 10) 秒刷新")
+          .font(.system(size: 12)).foregroundStyle(palette.muted).lineLimit(1)
+        iconButton("arrow.clockwise", title: "刷新服务状态") {
+          for service in services where service.enabled { model.refresh(serviceID: service.id) }
+        }
+        .disabled(model.isReadOnly || !services.contains(where: \.enabled))
       }
-      if services.isEmpty {
-        VStack(alignment: .leading, spacing: 8) {
-          Text(model.isLoading ? "正在读取服务配置…" : "暂未显示服务").font(.headline)
-          Text("在服务设置中添加应用或选择要显示的服务。")
-            .font(.caption).foregroundStyle(.secondary)
-          Button("配置服务", action: onOpenSettings)
-            .accessibilityIdentifier("devpilot.empty.openSettings")
-        }.padding(16)
-      } else {
-        ScrollView {
-          LazyVStack(spacing: 0) {
-            ForEach(services) { service in
+      .padding(.horizontal, 20)
+      .frame(height: design.menu.width == 400 ? 48 : 52)
+      if let serviceReturnNotice {
+        Label(serviceReturnNotice, systemImage: "info.circle")
+          .font(.caption).foregroundStyle(palette.sub)
+          .padding(.horizontal, 20).padding(.bottom, 8)
+          .accessibilityIdentifier("devpilot.menu.serviceReturnNotice")
+      }
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 0) {
+          if let message = model.errorMessage {
+            Label(message, systemImage: "exclamationmark.triangle")
+              .font(.caption).foregroundStyle(palette.warning).padding(12)
+          }
+          if services.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+              Text(model.isLoading ? "正在读取服务配置…" : "暂未显示服务").font(.headline)
+              Text("在服务设置中添加应用或选择要显示的服务。")
+                .font(.caption).foregroundStyle(palette.sub)
+              Button("配置服务", action: onOpenSettings)
+                .accessibilityIdentifier("devpilot.empty.openSettings")
+            }.padding(12)
+          } else {
+            ForEach(Array(services.enumerated()), id: \.element.id) { index, service in
+              let isBordered = isServiceCardBordered(service)
+              let nextBordered =
+                index + 1 < services.count ? isServiceCardBordered(services[index + 1]) : false
               serviceCard(service)
-              if service.id != services.last?.id { Divider().padding(.horizontal, 16) }
+              if index + 1 < services.count {
+                if isBordered || nextBordered {
+                  Color.clear.frame(height: 1)
+                } else {
+                  Divider().padding(.leading, design.menu.serviceIcon + 18).padding(.trailing, 10)
+                }
+              }
             }
           }
         }
-        .frame(height: min(480, CGFloat(services.count) * 172))
+        .scrollTargetLayout()
+        .padding(.horizontal, 13)
       }
+      .scrollPosition(id: $serviceScrollID)
+      .scrollBounceBehavior(.basedOnSize)
     }
+  }
+
+  private func isServiceCardBordered(_ service: ServiceDefinition) -> Bool {
+    expandedServiceID == service.id || model.observations[service.id]?.status == .portConflict
   }
 
   private func serviceCard(_ service: ServiceDefinition) -> some View {
@@ -207,147 +406,337 @@ struct ServiceMenuView: View {
     let trusted = model.trustedServiceIDs.contains(service.id)
     let descriptor = ServiceEditorDescriptor.forService(service)
     let access = ServiceAccessInfo(service: service)
-    let revision = model.revision
-    return VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 10) {
-        ServiceIcon(symbol: descriptor.symbolName, tint: .accentColor)
-        VStack(alignment: .leading, spacing: 4) {
-          Text(service.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-          HStack(spacing: 5) {
-            StatusDot(color: observation?.status == .running ? .green : .secondary)
-            Text(
-              service.enabled
-                ? (busy ? "操作中" : observation?.statusTitle ?? "等待检查") : "已禁用"
-            )
-            .accessibilityIdentifier("devpilot.service.\(service.id).status")
-          }.font(.system(size: 11)).foregroundStyle(.secondary)
-        }
-        Spacer(minLength: 0)
-        if busy {
-          ProgressView().controlSize(.small)
-        } else if observation?.canStop == true {
-          Button("停止") { model.prepareStop(serviceID: service.id, owner: stopOwner) }
-            .controlSize(.small).disabled(model.isReadOnly || !service.enabled)
-            .accessibilityIdentifier("devpilot.service.\(service.id).stop")
-        } else if !trusted && service.enabled {
-          Button("启动…") { onConfigureService(service.id) }.controlSize(.small)
-            .disabled(model.isReadOnly)
-            .help("先检查并信任此服务的配置，再启动。")
-            .accessibilityLabel("配置并启动 \(service.name)")
-            .accessibilityIdentifier("devpilot.service.\(service.id).configureStart")
-        } else {
-          Button("启动") { model.start(serviceID: service.id) }
-            .controlSize(.small)
-            .disabled(model.isReadOnly || !service.enabled || observation?.canStart != true)
-            .accessibilityIdentifier("devpilot.service.\(service.id).start")
-        }
+    let expanded = expandedServiceID == service.id
+    let conflict = observation?.status == .portConflict
+    let bordered = expanded || conflict
+    let statusColor = service.enabled ? palette.serviceStatus(observation?.status) : palette.muted
+    let selectionColor = conflict ? palette.warning : palette.accent
+    return VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 6) {
         Button {
-          model.refresh(serviceID: service.id)
+          toggleDetails(service)
         } label: {
-          Image(systemName: "arrow.clockwise")
-        }
-        .buttonStyle(.borderless).disabled(busy || model.isReadOnly || !service.enabled)
-        .accessibilityLabel("刷新 \(service.name)")
-      }
-      if !access.configuredPorts.isEmpty {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-          Text("配置端口").foregroundStyle(.secondary)
-          Text(access.configuredPorts.map(String.init).joined(separator: " · "))
-            .font(.system(size: 10, design: .monospaced))
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.system(size: 10))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("devpilot.service.\(service.id).ports")
-      }
-      if let url = access.browserURL {
-        HStack(spacing: 6) {
-          Text(url.absoluteString)
-            .font(.system(size: 10, design: .monospaced))
-            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            .help(url.absoluteString)
-            .accessibilityIdentifier("devpilot.service.\(service.id).webAddress")
-          Spacer(minLength: 0)
-          ServiceChromeButton(
-            serviceName: service.name, url: url,
-            identifier: "devpilot.service.\(service.id).openChrome",
-            isEnabled: browser.canOpen(
-              serviceID: service.id, url: url, revision: revision, catalog: model)
-          ) {
-            browser.open(serviceID: service.id, url: url, revision: revision, catalog: model)
+          HStack(spacing: design.menu.width == 400 ? 10 : 12) {
+            ServiceIcon(
+              symbol: descriptor.symbolName,
+              tint: palette.serviceIconTint(service.config.kind, id: service.id),
+              size: design.menu.serviceIcon, filled: true, bordered: true)
+            VStack(alignment: .leading, spacing: design.menu.width == 400 ? 4 : 5) {
+              Text(service.name)
+                .font(.system(size: design.menu.width == 400 ? 13 : 14.5, weight: .semibold))
+                .foregroundStyle(palette.text).lineLimit(1)
+              HStack(spacing: 5) {
+                if conflict {
+                  Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                } else {
+                  StatusDot(color: statusColor)
+                }
+                Text(service.enabled ? (busy ? "操作中" : observation?.statusTitle ?? "等待检查") : "已禁用")
+                  .accessibilityIdentifier("devpilot.service.\(service.id).status")
+                if let first = access.configuredPorts.first {
+                  Text(
+                    "· \(String(first))\(access.configuredPorts.count > 1 ? " +\(access.configuredPorts.count - 1)" : "")"
+                  )
+                  .foregroundStyle(palette.muted).monospacedDigit()
+                } else if observation?.status == .unknown,
+                  let detail = observation?.detailMessage, !detail.isEmpty
+                {
+                  Text("· \(detail)").foregroundStyle(palette.muted)
+                } else {
+                  Text("· \(descriptor.title)").foregroundStyle(palette.muted)
+                }
+              }
+              .font(.system(size: 12)).foregroundStyle(statusColor).lineLimit(1)
+            }
+            Spacer(minLength: 0)
           }
-          .fixedSize()
+          .frame(
+            maxWidth: .infinity,
+            minHeight: bordered ? design.menu.serviceRow - 2 : design.menu.serviceRow - 1,
+            alignment: .leading
+          )
+          .contentShape(Rectangle())
         }
-        if let message = browser.messages[service.id] {
-          Text(message).font(.system(size: 10)).foregroundStyle(.secondary)
-            .accessibilityIdentifier("devpilot.service.\(service.id).browserMessage")
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(expanded ? [.isSelected] : [])
+        serviceActions(
+          service, access: access, observation: observation, busy: busy, trusted: trusted)
+        Button {
+          toggleDetails(service)
+        } label: {
+          Image(systemName: expanded ? "chevron.down" : "chevron.right")
+            .font(.system(size: 10, weight: .medium)).foregroundStyle(palette.sub)
+            .frame(width: 28, height: 28).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(expanded ? "收起详情" : "展开详情")
+        .help(expanded ? "收起详情" : "展开详情")
+        .accessibilityIdentifier("devpilot.service.\(service.id).details")
       }
-      if let message = model.operationMessages[service.id], !message.isEmpty {
-        Text("上次操作：\(message)").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(3)
-      }
-      if let message = observation?.detailMessage, !message.isEmpty,
-        message != model.operationMessages[service.id]
-      {
-        Text(message).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
-      } else if model.operationMessages[service.id]?.isEmpty != false && !trusted && service.enabled
-      {
-        Text("首次启动：点击“启动…”检查并信任配置").font(.system(size: 10)).foregroundStyle(.secondary)
-      }
-      HStack {
-        Text(descriptor.title).font(.system(size: 10)).foregroundStyle(.tertiary)
-        if model.preference(for: service.id).autoStart {
-          Image(systemName: "power.circle").help("应用下次启动时自动启动此服务")
-        }
-        Spacer()
-        CheckedTime(date: observation?.checkedAt)
-      }
-      if observation?.status == .portConflict, let conflicts = observation?.conflictingPorts {
-        ForEach(conflicts, id: \.self) { port in
-          Button("查看端口 \(String(port)) 的占用进程") {
-            ports?.showOccupants(of: port)
-            selectedTab = .ports
-          }.font(.caption)
-        }
+      .padding(.leading, 10).padding(.trailing, 4)
+      if expanded {
+        serviceDetails(
+          service, descriptor: descriptor, access: access, observation: observation,
+          busy: busy, trusted: trusted)
+      } else if let message = browser.messages[service.id] {
+        browserFeedback(message, for: service)
+          .padding(.horizontal, 12).padding(.bottom, 8)
       }
     }
-    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      selectionColor.opacity(bordered ? 0.075 : 0),
+      in: RoundedRectangle(cornerRadius: 12)
+    )
+    .overlay {
+      if bordered {
+        RoundedRectangle(cornerRadius: 12).strokeBorder(selectionColor.opacity(0.24))
+          .allowsHitTesting(false)
+      }
+    }
+    .padding(.vertical, bordered ? 0.5 : 0)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.service.\(service.id)")
   }
 
-  /// Compact desktop-pet bar. Only rendered when the host injects a builder, so an
-  /// isolated menu harness keeps exactly the original layout.
+  private func toggleDetails(_ service: ServiceDefinition) {
+    expandedServiceID = expandedServiceID == service.id ? nil : service.id
+  }
+
   @ViewBuilder
-  private var petQuickBarRow: some View {
+  private func serviceActions(
+    _ service: ServiceDefinition, access: ServiceAccessInfo,
+    observation: CatalogServiceObservation?,
+    busy: Bool, trusted: Bool
+  ) -> some View {
+    if let url = access.browserURL {
+      ServiceChromeButton(
+        serviceName: service.name, url: url,
+        identifier: "devpilot.service.\(service.id).openChrome",
+        isEnabled: browser.canOpen(
+          serviceID: service.id, url: url, revision: model.revision, catalog: model),
+        iconOnly: service.enabled
+      ) { [revision = model.revision] in
+        browser.open(serviceID: service.id, url: url, revision: revision, catalog: model)
+      }
+      .fixedSize()
+    }
+    if busy {
+      ProgressView().controlSize(.small)
+    } else if let port = observation?.conflictingPorts.first, observation?.status == .portConflict,
+      ports != nil
+    {
+      Button {
+        showOccupants(port, service: service)
+      } label: {
+        Text("查看端口").font(.system(size: 12, weight: .medium))
+          .foregroundStyle(palette.warning)
+          .frame(minWidth: 85, minHeight: 30)
+          .background(palette.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+          .overlay {
+            RoundedRectangle(cornerRadius: 8).strokeBorder(palette.warning.opacity(0.28))
+          }
+          .contentShape(RoundedRectangle(cornerRadius: 8))
+      }
+      .buttonStyle(.plain)
+    } else if observation?.canStop == true {
+      Button("停止") { model.prepareStop(serviceID: service.id, owner: stopOwner) }
+        .buttonStyle(MenuRowButtonStyle(minWidth: 60)).disabled(
+          model.isReadOnly || !service.enabled
+        )
+        .accessibilityIdentifier("devpilot.service.\(service.id).stop")
+    } else if !trusted && service.enabled {
+      if observation == nil || observation?.status == .unknown {
+        Button {
+          model.refresh(serviceID: service.id)
+        } label: {
+          Label("刷新", systemImage: "arrow.clockwise")
+        }
+        .buttonStyle(MenuRowButtonStyle(minWidth: 76)).disabled(model.isReadOnly)
+        .accessibilityLabel("刷新 \(service.name)")
+      } else {
+        configureStartButton(service)
+      }
+    } else if service.enabled || access.browserURL == nil {
+      Button("启动") { model.start(serviceID: service.id) }
+        .buttonStyle(MenuRowButtonStyle(prominent: true, minWidth: 60))
+        .disabled(model.isReadOnly || !service.enabled || observation?.canStart != true)
+        .accessibilityIdentifier("devpilot.service.\(service.id).start")
+    }
+  }
+
+  private func configureStartButton(_ service: ServiceDefinition, compact: Bool = false)
+    -> some View
+  {
+    Button("启动…") { onConfigureService(service.id) }
+      .buttonStyle(MenuRowButtonStyle(height: compact ? 26 : 30, minWidth: compact ? 56 : 60))
+      .disabled(model.isReadOnly)
+      .help("先检查并信任此服务的配置，再启动。")
+      .accessibilityLabel("配置并启动 \(service.name)")
+      .accessibilityIdentifier("devpilot.service.\(service.id).configureStart")
+  }
+
+  private func serviceDetails(
+    _ service: ServiceDefinition, descriptor: ServiceEditorDescriptor, access: ServiceAccessInfo,
+    observation: CatalogServiceObservation?, busy: Bool, trusted: Bool
+  ) -> some View {
+    let statusMessage: String? = {
+      guard let message = observation?.detailMessage, !message.isEmpty,
+        message != model.operationMessages[service.id]
+      else { return nil }
+      return message
+    }()
+    return VStack(alignment: .leading, spacing: 0) {
+      Divider()
+      HStack(spacing: 6) {
+        Text(descriptor.title)
+        if !access.configuredPorts.isEmpty {
+          Text("·").foregroundStyle(palette.muted)
+          Text("端口 \(access.configuredPorts.map(String.init).joined(separator: " · "))")
+            .monospacedDigit()
+            .accessibilityIdentifier("devpilot.service.\(service.id).ports")
+        }
+        if model.preference(for: service.id).autoStart {
+          Image(systemName: "power.circle").help("应用下次启动时自动启动此服务")
+            .accessibilityLabel("随 DevPilot 自动启动")
+        }
+        Spacer(minLength: 4)
+        CheckedTime(date: observation?.checkedAt, fontSize: 12)
+      }
+      .padding(.top, 14)
+      HStack(spacing: 8) {
+        if let url = access.browserURL {
+          Text(url.absoluteString)
+            .font(.system(size: 13, design: .monospaced)).foregroundStyle(palette.sub)
+            .textSelection(.enabled)
+            .lineLimit(1).truncationMode(.middle).help(url.absoluteString)
+            .accessibilityIdentifier("devpilot.service.\(service.id).webAddress")
+        }
+        Spacer(minLength: 4)
+        if !trusted && service.enabled {
+          configureStartButton(service, compact: true)
+        } else {
+          Button("查看配置") { onConfigureService(service.id) }
+            .buttonStyle(.borderless)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(palette.muted)
+            .help("在服务设置中查看 \(service.name) 的配置")
+        }
+      }
+      .padding(.top, 13)
+      if let message = browser.messages[service.id] {
+        browserFeedback(message, for: service).padding(.top, 8)
+      }
+      if let message = model.operationMessages[service.id], !message.isEmpty {
+        Text("上次操作：\(message)").fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+      }
+      if observation?.status == .portConflict, let ports = observation?.conflictingPorts,
+        ports.count > 1, self.ports != nil
+      {
+        HStack(spacing: 8) {
+          ForEach(ports, id: \.self) { port in
+            Button("查看端口 \(String(port))") { showOccupants(port, service: service) }
+              .buttonStyle(.borderless).foregroundStyle(palette.warning)
+          }
+        }
+        .padding(.top, 6)
+      }
+      HStack(alignment: .center, spacing: 8) {
+        if let statusMessage {
+          Text(statusMessage).foregroundStyle(palette.serviceStatus(observation?.status))
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 4)
+        Button("重新检查") { model.refresh(serviceID: service.id) }
+          .buttonStyle(MenuRowButtonStyle(height: 28, minWidth: 86))
+          .disabled(busy || model.isReadOnly || !service.enabled)
+          .accessibilityLabel("刷新 \(service.name)")
+      }
+      .padding(.top, 29)
+    }
+    .font(.system(size: 12)).foregroundStyle(palette.sub)
+    .padding(.horizontal, 14).padding(.bottom, 11)
+  }
+
+  private func browserFeedback(_ message: String, for service: ServiceDefinition) -> some View {
+    Text(message).font(.system(size: 12)).foregroundStyle(palette.sub)
+      .accessibilityIdentifier("devpilot.service.\(service.id).browserMessage")
+      .fixedSize(horizontal: false, vertical: true)
+  }
+
+  @ViewBuilder private var petQuickBarRow: some View {
     if let petQuickBar {
       Divider()
-      petQuickBar()
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+      petQuickBar().padding(.horizontal, 18).padding(.vertical, 4)
     }
   }
 
   private var footer: some View {
     VStack(spacing: 0) {
       Divider()
-      HStack {
-        Text(
-          selectedTab == .smartBreak
-            ? "暂停不会累积待执行的提醒"
-            : "展开时每 \(model.configuration?.settings.refreshSeconds ?? 10) 秒刷新"
-        )
-        .font(.system(size: 10)).foregroundStyle(.secondary)
-        Spacer()
-        Button {
-          NSApplication.shared.terminate(nil)
-        } label: {
-          Label("退出", systemImage: "power").font(.system(size: 11))
+      HStack(spacing: 8) {
+        if selectedTab == .smartBreak {
+          Text("暂停不会累积待执行的提醒").font(.system(size: 11)).foregroundStyle(palette.muted)
+        } else if let issue = model.visibleServices.first(where: {
+          let status = model.observations[$0.id]?.status
+          return $0.enabled && palette.isServiceIssue(status)
+        }) {
+          Button {
+            if portRoute != nil { returnToService() }
+            selectedTab = .services
+            expandedServiceID = issue.id
+            serviceScrollID = issue.id
+          } label: {
+            HStack(spacing: 4) {
+              Label("有服务异常", systemImage: "exclamationmark.triangle")
+              Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                .opacity(0.75)
+            }
+            .font(.system(size: 12.5, weight: .semibold))
+          }
+          .buttonStyle(.borderless).foregroundStyle(palette.warning)
         }
-        .buttonStyle(.borderless).foregroundStyle(.secondary)
-        .accessibilityIdentifier("devpilot.quit").keyboardShortcut("q")
-      }.padding(.horizontal, 16).padding(.vertical, 11)
+        Spacer(minLength: 0)
+        iconButton("gearshape", title: "设置", action: onOpenSettings)
+          .accessibilityIdentifier("devpilot.footer.openSettings")
+        Divider().frame(height: 20)
+        iconButton("power", title: "退出 DevPilot") { NSApplication.shared.terminate(nil) }
+          .accessibilityIdentifier("devpilot.quit").keyboardShortcut("q")
+      }
+      .padding(.horizontal, 18)
+      .frame(maxHeight: .infinity)
     }
+    .frame(height: design.menu.footer)
+    .background(palette.panel.opacity(0.65))
+  }
+}
+
+extension DevPilotPalette {
+  func serviceStatus(_ status: ServiceStatus?) -> Color {
+    if status == .running { return success }
+    if isServiceIssue(status) { return warning }
+    if status == .starting || status == .stopping || status == .reconciling { return accent }
+    return muted
+  }
+
+  func isServiceIssue(_ status: ServiceStatus?) -> Bool {
+    switch status {
+    case .portConflict, .unhealthy, .notInstalled, .broken, .failed: true
+    default: false
+    }
+  }
+
+  func serviceIconTint(_ kind: ServiceKind, id: String) -> Color {
+    if kind == .colima { return Color(red: 0.22, green: 0.49, blue: 0.95) }
+    let colors: [Color] = [
+      Color(red: 0.32, green: 0.44, blue: 0.95),
+      Color(red: 0.57, green: 0.35, blue: 0.87),
+      Color(red: 0.83, green: 0.33, blue: 0.24),
+      Color(red: 0.10, green: 0.50, blue: 0.77),
+      Color(red: 0.79, green: 0.45, blue: 0.18),
+    ]
+    let hash = id.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
+    let index = Int(hash % UInt32(colors.count))
+    return colors[index]
   }
 }
 
@@ -357,6 +746,7 @@ struct ServiceChromeButton: NSViewRepresentable {
   let url: URL
   let identifier: String
   let isEnabled: Bool
+  var iconOnly = false
   let action: @MainActor () -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator(action) }
@@ -373,6 +763,10 @@ struct ServiceChromeButton: NSViewRepresentable {
 
   func updateNSView(_ button: NSButton, context: Context) {
     context.coordinator.action = action
+    button.title = iconOnly ? "" : "Chrome ↗"
+    button.image =
+      iconOnly ? NSImage(systemSymbolName: "arrow.up.right", accessibilityDescription: nil) : nil
+    button.imagePosition = iconOnly ? .imageOnly : .noImage
     button.isEnabled = isEnabled && context.environment.isEnabled
     button.toolTip = "在 Google Chrome 中打开 \(url.absoluteString)"
     button.setAccessibilityIdentifier(identifier)
@@ -386,32 +780,49 @@ struct ServiceChromeButton: NSViewRepresentable {
   }
 }
 
-private enum MenuTab: Hashable { case services, ports, smartBreak }
+enum MenuTab: Hashable { case services, ports, smartBreak }
+
+struct MenuPortRoute {
+  let serviceID: String
+  let serviceName: String
+}
 
 /// MenuBarExtra can retain its SwiftUI content after ordering its window out.
 /// Observe the actual window instead of treating view construction as visibility.
 struct MenuWindowVisibility: NSViewRepresentable {
+  var onScreenChange: (@MainActor (CGSize) -> Void)? = nil
+  var onKeyChange: (@MainActor (Bool) -> Void)? = nil
   let onChange: @MainActor (Bool) -> Void
 
   func makeNSView(context: Context) -> VisibilityView {
     let view = VisibilityView()
     view.onChange = onChange
+    view.onScreenChange = onScreenChange
+    view.onKeyChange = onKeyChange
     return view
   }
 
   func updateNSView(_ nsView: VisibilityView, context: Context) {
     nsView.onChange = onChange
+    nsView.onScreenChange = onScreenChange
+    nsView.onKeyChange = onKeyChange
     nsView.publishVisibility()
   }
 
   static func dismantleNSView(_ nsView: VisibilityView, coordinator: ()) {
     NotificationCenter.default.removeObserver(nsView)
     nsView.onChange = nil
+    nsView.onScreenChange = nil
+    nsView.onKeyChange = nil
   }
 
   @MainActor final class VisibilityView: NSView {
     var onChange: (@MainActor (Bool) -> Void)?
+    var onScreenChange: (@MainActor (CGSize) -> Void)?
     private var lastVisibility: Bool?
+    private var lastScreenSize: CGSize?
+    var onKeyChange: (@MainActor (Bool) -> Void)?
+    private var lastKey: Bool?
 
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
@@ -421,6 +832,7 @@ struct MenuWindowVisibility: NSViewRepresentable {
           NSWindow.didChangeOcclusionStateNotification,
           NSWindow.didBecomeKeyNotification,
           NSWindow.didResignKeyNotification,
+          NSWindow.didChangeScreenNotification,
         ] {
           NotificationCenter.default.addObserver(
             self, selector: #selector(windowVisibilityChanged), name: notification, object: window)
@@ -437,7 +849,17 @@ struct MenuWindowVisibility: NSViewRepresentable {
       // Binding updates must occur after SwiftUI's NSView update transaction.
       Task { @MainActor [weak self] in
         guard let self, let onChange else { return }
+        if let onScreenChange, let size = window?.screen?.visibleFrame.size, size != lastScreenSize
+        {
+          lastScreenSize = size
+          onScreenChange(size)
+        }
         let visible = window?.isVisible == true && window?.occlusionState.contains(.visible) == true
+        let key = window?.isKeyWindow == true
+        if let onKeyChange, lastKey != key {
+          lastKey = key
+          onKeyChange(key)
+        }
         guard lastVisibility != visible else { return }
         lastVisibility = visible
         onChange(visible)
@@ -449,42 +871,99 @@ struct MenuWindowVisibility: NSViewRepresentable {
 /// In-window stop confirmation. A system alert is a separate window, and MenuBarExtra
 /// orders its panel out on that click before the button action runs.
 struct ServiceStopConfirmationOverlay: View {
+  @Environment(\.devPilotPalette) private var palette
   let name: String
   let message: String
   let onCancel: () -> Void
   let onConfirm: () -> Void
+  var service: ServiceDefinition? = nil
+  var management = false
+  private let stopFill = Color(.sRGB, red: 190.0 / 255, green: 57.0 / 255, blue: 74.0 / 255)
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text("停止 \(name)？")
-        .font(.system(size: 13, weight: .semibold))
-      Text(message)
-        .font(.system(size: 11))
-        .foregroundStyle(.secondary)
-        .textSelection(.enabled)
-        .fixedSize(horizontal: false, vertical: true)
-      HStack(spacing: 8) {
+    VStack(alignment: .leading, spacing: 17) {
+      HStack(alignment: .top, spacing: management ? 16 : 12) {
+        if let service {
+          ServiceIcon(
+            symbol: ServiceEditorDescriptor.forService(service).symbolName,
+            tint: palette.serviceIconTint(service.config.kind, id: service.id), size: 44,
+            filled: true)
+        }
+        VStack(alignment: .leading, spacing: 7) {
+          Text("停止 \(name)？").font(.system(size: 19, weight: .semibold))
+          Text(message).font(.system(size: 13)).foregroundStyle(palette.sub)
+            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .padding(.bottom, management ? 12 : 0)
+      if let service {
+        VStack(spacing: 0) {
+          confirmationRow("服务 ID", value: service.id)
+          Divider()
+          switch service.config {
+          case .tmuxProcess(let config):
+            confirmationRow("tmux 会话", value: config.tmuxSession)
+            if !config.expectedPorts.isEmpty {
+              Divider()
+              confirmationRow(
+                "配置端口", value: config.expectedPorts.map(String.init).joined(separator: "、"))
+            }
+          case .colima(let config):
+            confirmationRow("Profile", value: config.profile)
+          }
+        }
+        .padding(.horizontal, management ? 17 : 13)
+        .background(palette.well, in: RoundedRectangle(cornerRadius: management ? 11 : 10))
+        .overlay {
+          RoundedRectangle(cornerRadius: management ? 11 : 10).strokeBorder(palette.separator)
+            .allowsHitTesting(false)
+        }
+      }
+      if management {
+        Label {
+          Text("执行前将再次核验进程归属。")
+        } icon: {
+          Image(systemName: "checkmark.shield").foregroundStyle(palette.success)
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(palette.sub)
+        .padding(.vertical, 7)
+      }
+      Divider()
+      HStack(spacing: management ? 14 : 9) {
         Spacer(minLength: 0)
         ConfirmationButton(
           title: "取消", identifier: "devpilot.service.stopConfirm.cancel", keyEquivalent: "\u{1b}",
-          focusesOnAppear: true, action: onCancel)
+          focusesOnAppear: true, action: onCancel
+        )
+        .frame(width: management ? 88 : nil, height: management ? 36 : nil)
         ConfirmationButton(
           title: "停止服务", identifier: "devpilot.service.stopConfirm.confirm", prominent: true,
-          keyEquivalent: "", action: onConfirm)
+          keyEquivalent: "", usesSolidDangerFill: management, action: onConfirm
+        )
+        .frame(width: management ? 116 : nil, height: management ? 36 : nil)
+        .background(management ? stopFill : .clear, in: RoundedRectangle(cornerRadius: 8))
       }
     }
-    .padding(16)
-    .frame(maxWidth: 300)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    .overlay {
-      RoundedRectangle(cornerRadius: 12, style: .continuous)
-        .strokeBorder(.separator.opacity(0.45))
+    .padding(management ? 27 : 17)
+    .frame(maxWidth: management ? 496 : 370)
+    .frame(minHeight: management ? 365 : nil, alignment: .topLeading)
+    .foregroundStyle(palette.text)
+    .background {
+      RoundedRectangle(cornerRadius: 19).fill(palette.panel)
+      RoundedRectangle(cornerRadius: 19).fill(
+        LinearGradient(
+          colors: [palette.raised.opacity(0.25), .clear], startPoint: .top,
+          endPoint: .bottom))
     }
-    .shadow(color: .black.opacity(0.16), radius: 14, y: 6)
+    .overlay { RoundedRectangle(cornerRadius: 19).strokeBorder(palette.separator) }
+    .shadow(color: .black.opacity(0.25), radius: 16, y: 7)
+    .padding(12)
+    .padding(.bottom, management ? 19 : 0)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background {
       Rectangle()
-        .fill(.black.opacity(0.28))
+        .fill(.black.opacity(0.40))
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0))
         .accessibilityHidden(true)
@@ -492,6 +971,17 @@ struct ServiceStopConfirmationOverlay: View {
     .accessibilityElement(children: .contain)
     .accessibilityAddTraits(.isModal)
     .accessibilityIdentifier("devpilot.service.stopConfirm")
+  }
+
+  private func confirmationRow(_ label: String, value: String) -> some View {
+    HStack(spacing: 6) {
+      Text(label).foregroundStyle(palette.sub)
+      Spacer(minLength: 0)
+      Text(value).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
+        .multilineTextAlignment(.trailing)
+    }
+    .font(.system(size: 13))
+    .frame(minHeight: management ? 39.5 : 38)
   }
 }
 
@@ -503,6 +993,7 @@ struct ConfirmationButton: NSViewRepresentable {
   var prominent = false
   let keyEquivalent: String
   var focusesOnAppear = false
+  var usesSolidDangerFill = false
   let action: () -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator(action) }
@@ -519,6 +1010,7 @@ struct ConfirmationButton: NSViewRepresentable {
       button.bezelColor = .systemRed
       button.contentTintColor = .white
     }
+    button.isBordered = !usesSolidDangerFill
     button.setAccessibilityIdentifier(identifier)
     button.setAccessibilityLabel(title)
     return button
@@ -526,6 +1018,11 @@ struct ConfirmationButton: NSViewRepresentable {
 
   func updateNSView(_ button: NSButton, context: Context) {
     button.title = title
+    if usesSolidDangerFill {
+      button.attributedTitle = NSAttributedString(
+        string: title,
+        attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 13)])
+    }
     button.keyEquivalent = keyEquivalent
     context.coordinator.action = action
     button.setAccessibilityIdentifier(identifier)
@@ -553,16 +1050,72 @@ struct ConfirmationButton: NSViewRepresentable {
   }
 }
 
+private struct MenuRowButtonStyle: ButtonStyle {
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.isEnabled) private var isEnabled
+  var prominent = false
+  var height: CGFloat = 30
+  var minWidth: CGFloat = 60
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.system(size: 12, weight: prominent ? .semibold : .medium))
+      .padding(.horizontal, 10)
+      .frame(minWidth: minWidth, minHeight: height)
+      .foregroundStyle(prominent ? .white : palette.text)
+      .background {
+        ZStack {
+          RoundedRectangle(cornerRadius: 8).fill(
+            (prominent ? palette.primary : palette.panel)
+              .opacity(configuration.isPressed ? 0.78 : 1))
+          if !prominent && !palette.isLight {
+            RoundedRectangle(cornerRadius: 8).fill(
+              LinearGradient(
+                colors: [.white.opacity(0.06), .white.opacity(0.02)], startPoint: .top,
+                endPoint: .bottom))
+          } else if prominent {
+            RoundedRectangle(cornerRadius: 8).fill(
+              LinearGradient(
+                colors: [.white.opacity(0.05), .clear], startPoint: .top, endPoint: .bottom))
+          }
+        }
+      }
+      .overlay {
+        RoundedRectangle(cornerRadius: 8).strokeBorder(
+          prominent ? .white.opacity(0.18) : palette.separator, lineWidth: 1
+        )
+        .allowsHitTesting(false)
+      }
+      .opacity(isEnabled ? 1 : 0.46)
+      .contentShape(RoundedRectangle(cornerRadius: 8))
+  }
+}
+
 struct ServiceIcon: View {
   let symbol: String
   let tint: Color
+  var size: CGFloat = 32
+  var filled = false
+  var bordered = false
+
+  private var cornerRadius: CGFloat { size == 31 ? 7.75 : 9 }
 
   var body: some View {
     Image(systemName: symbol)
-      .font(.system(size: 17, weight: .medium))
-      .foregroundStyle(tint)
-      .frame(width: 32, height: 32)
-      .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 9))
+      .font(.system(size: size * 0.49, weight: .medium))
+      .foregroundStyle(filled ? .white : tint)
+      .frame(width: size, height: size)
+      .background {
+        RoundedRectangle(cornerRadius: cornerRadius)
+          .fill(tint.opacity(filled ? 1 : 0.11).gradient)
+      }
+      .overlay {
+        if bordered && filled {
+          RoundedRectangle(cornerRadius: cornerRadius)
+            .strokeBorder(.white.opacity(0.28), lineWidth: 0.8)
+            .allowsHitTesting(false)
+        }
+      }
       .accessibilityHidden(true)
   }
 }
@@ -578,6 +1131,7 @@ struct StatusDot: View {
 
 struct CheckedTime: View {
   let date: Date?
+  var fontSize: CGFloat = 10
 
   var body: some View {
     Group {
@@ -587,6 +1141,6 @@ struct CheckedTime: View {
         Text("尚未检查")
       }
     }
-    .font(.system(size: 10)).foregroundStyle(.secondary)
+    .font(.system(size: fontSize)).foregroundStyle(.secondary)
   }
 }

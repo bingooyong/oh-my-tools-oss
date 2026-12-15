@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import DevPilotCore
 import Foundation
@@ -59,12 +60,35 @@ private final class HarnessClipboardKey: ClipboardHotKeyRegistering {
 private struct NativeAlfredHarness {
   @MainActor static func main() {
     let app = NSApplication.shared
+    if CommandLine.arguments.contains("--focus-fixture") {
+      app.setActivationPolicy(.regular)
+      let delegate = FocusFixtureDelegate()
+      app.delegate = delegate
+      DispatchQueue.global().asyncAfter(deadline: .now() + 30) { exit(70) }
+      app.run()
+      withExtendedLifetime(delegate) {}
+      return
+    }
     app.setActivationPolicy(.accessory)
     let delegate = AlfredHarnessDelegate()
     app.delegate = delegate
     DispatchQueue.global().asyncAfter(deadline: .now() + 90) { exit(70) }
     app.run()
     withExtendedLifetime(delegate) {}
+  }
+}
+
+@MainActor
+private final class FocusFixtureDelegate: NSObject, NSApplicationDelegate {
+  private var window: NSWindow?
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 720, height: 500),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    window.center()
+    window.makeKeyAndOrderFront(nil)
+    self.window = window
   }
 }
 
@@ -76,6 +100,9 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
   private var report: [String: Any] = [:]
   private var cancellables = Set<AnyCancellable>()
   private var tempRoot: URL?
+  private var fixturePaths: [String] {
+    Array(CommandLine.arguments.dropFirst(2).filter { $0 != "--workflow-window-only" })
+  }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     guard CommandLine.arguments.count >= 2 else { exit(64) }
@@ -215,6 +242,22 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
   private func runAll() async throws {
     let defaults = try require(UserDefaults(suiteName: suite), "isolated defaults")
     defaults.removePersistentDomain(forName: suite)
+    if CommandLine.arguments.contains("--workflow-window-only") {
+      report["scope"] = "workflow-window"
+      let coordinator = AlfredCommandCoordinator(
+        fileSearchStore: FileSearchPreferencesStore(preferences: defaults),
+        gatewayStore: GatewayPreferencesStore(preferences: defaults),
+        hotKeyStore: QuickCommandHotKeyPreferencesStore(preferences: defaults),
+        hotKeyController: HarnessHotKey(),
+        fileSearchHotKeyStore: .fileSearch(preferences: defaults),
+        fileSearchHotKeyController: HarnessHotKey(),
+        workflowDocumentStore: WorkflowDocumentStore(defaults: defaults))
+      coordinator.start()
+      defer { coordinator.shutdown() }
+      let settings = try await verifySettingsPanes(defaults: defaults, coordinator: coordinator)
+      settings.window?.close()
+      return
+    }
     let digit = SmartBreakShortcut(keyCode: 18, command: true, shift: false)
     let legacy = SmartBreakShortcut(keyCode: 49, command: false, shift: false, option: true)
     try verifyShortcutUpgrade(defaults, workbench: digit, file: .defaultFileSearch)
@@ -574,8 +617,22 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     panel.close()
     try check(panel.window == nil, "QuickCommandPanel closes synchronously cleanly")
 
-    // 6. Render Settings with all 3 new panes (left sidebar navigation rail, 920x680)
-    let fixturePaths = Array(CommandLine.arguments.dropFirst(2))
+    // 6. Verify all three Settings panes in the shared resizable window.
+    let settings = try await verifySettingsPanes(defaults: defaults, coordinator: coordinator)
+    let original = try require(settings.window, "settings focus target")
+    panel.isChoosingDirectory = { coordinator.isChoosingFileSearchRoot }
+    try await verifyPanelFocus(
+      from: original, panel: panel, defaults: defaults, coordinator: coordinator,
+      openWorkbench: { workbenchKey.trigger?() })
+    original.close()
+    coordinator.shutdown()
+    try check(!fileKey.isRegistered && !workbenchKey.isRegistered, "shutdown releases both hotkeys")
+  }
+
+  private func verifySettingsPanes(defaults: UserDefaults, coordinator: AlfredCommandCoordinator)
+    async throws -> SettingsWindowController
+  {
+    let paths = fixturePaths
     var filePickerCalls = 0
     let settings = SettingsWindowController(
       preferences: MaintenancePreferencesStore(preferences: defaults),
@@ -587,51 +644,204 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
           WorkflowSettingsView(
             coordinator: coordinator,
             importURLProvider: {
-              guard fixturePaths.indices.contains(filePickerCalls) else { return nil }
+              guard paths.indices.contains(filePickerCalls) else { return nil }
               defer { filePickerCalls += 1 }
-              return URL(fileURLWithPath: fixturePaths[filePickerCalls])
+              return URL(fileURLWithPath: paths[filePickerCalls])
             }))
       },
       gatewaySettingsBuilder: { AnyView(GatewaySettingsView(coordinator: coordinator)) })
 
     settings.showPane(.fileSearch)
     try await Task.sleep(for: .milliseconds(150))
-    if let w = settings.window {
-      try check(
-        Int(w.contentRect(forFrameRect: w.frame).width.rounded()) == 920,
-        "expanded settings uses 920pt width with sidebar")
-      try capture(w, name: "settings-file-search.png")
-    }
-    settings.showPane(.workflow)
-    try await Task.sleep(for: .milliseconds(120))
-    if let w = settings.window {
-      try capture(w, name: "settings-workflow.png")
-      for (index, label) in ["base64", "uuid", "password"].enumerated() where !fixturePaths.isEmpty
-      {
-        try clickWorkflowImport(in: w)
-        try await waitFor("Settings Import button accepts the \(label) package") {
-          filePickerCalls == index + 1
-        }
-        try await Task.sleep(for: .milliseconds(120))
-        try capture(w, name: "workflow-editor-\(label).png")
+    let original = try require(settings.window, "settings window")
+    try check(
+      original.styleMask.contains(.resizable)
+        && original.contentLayoutRect.width >= original.contentMinSize.width
+        && original.contentLayoutRect.width <= 1280,
+      "settings uses the screen-constrained V2.1 window with sidebar")
+    try capture(original, name: "settings-file-search.png")
+    try await verifyWorkflowWindowSizing(settings, window: original)
+    try capture(original, name: "settings-workflow.png")
+    for (index, label) in ["base64", "uuid", "password"].enumerated() where !paths.isEmpty {
+      try clickWorkflowControl("importAnchor", in: original)
+      try await waitFor("Settings Import button accepts the \(label) package") {
+        filePickerCalls == index + 1
       }
+      try await Task.sleep(for: .milliseconds(120))
+      try capture(original, name: "workflow-editor-\(label).png")
+    }
+    if !paths.isEmpty {
+      try await verifyWorkflowPopout(in: original)
     }
 
     settings.showPane(.gateway)
     try await Task.sleep(for: .milliseconds(120))
     if let w = settings.window { try capture(w, name: "settings-gateway.png") }
 
-    let original = try require(settings.window, "settings focus target")
-    try await verifyPanelFocus(from: original, panel: panel, defaults: defaults)
-    settings.window?.close()
-    coordinator.shutdown()
-    try check(!fileKey.isRegistered && !workbenchKey.isRegistered, "shutdown releases both hotkeys")
+    return settings
   }
 
-  private func clickWorkflowImport(in window: NSWindow) throws {
-    let view = try require(window.contentView, "workflow settings content view")
-    let point = view.convert(
-      NSPoint(x: 366, y: view.isFlipped ? 310 : view.bounds.height - 310), to: nil)
+  private func verifyWorkflowWindowSizing(
+    _ settings: SettingsWindowController, window: NSWindow
+  ) async throws {
+    let visibleFrame = try require(window.screen?.visibleFrame, "settings display")
+    let smallFrame = NSRect(
+      x: window.frame.minX, y: window.frame.minY,
+      width: min(840, window.frame.width), height: min(570, window.frame.height))
+    window.setFrame(smallFrame, display: true)
+    let before = window.frame
+    settings.navigation.pane = .workflow
+    try await waitFor("selecting Workflows expands the retained Settings window") {
+      settings.window === window && window.frame.width > before.width
+        && window.frame.height > before.height
+    }
+    let expanded = window.frame
+    try check(visibleFrame.contains(expanded), "expanded Settings fits the current display")
+    try await verifyFullscreen(window, label: "Settings")
+
+    window.setFrame(smallFrame, display: true)
+    settings.showPane(.workflow)
+    try check(window.frame == before, "showing Workflows again respects a manual resize")
+    window.performZoom(nil)
+    try await waitFor("Settings supports native zoom") {
+      window.frame.width > before.width && window.frame.height > before.height
+        && !window.styleMask.contains(.fullScreen)
+    }
+    window.setFrame(visibleFrame, display: true)
+    settings.showPane(.fileSearch)
+    settings.showPane(.workflow)
+    try check(
+      window.frame.size == visibleFrame.size, "entering Workflows preserves a larger manual size")
+
+    settings.showPane(.fileSearch)
+    window.setFrame(smallFrame, display: true)
+    window.close()
+    settings.showPane(.workflow)
+    try await waitFor("reopening directly to Workflows expands the same Settings window") {
+      settings.window === window && window.isKeyWindow && window.frame.size == expanded.size
+    }
+    report["workflowSettingsWindow"] = [
+      "before": [before.width, before.height],
+      "expanded": [expanded.width, expanded.height],
+      "displayVisible": [visibleFrame.width, visibleFrame.height],
+    ]
+  }
+
+  private func verifyWorkflowPopout(in settings: NSWindow) async throws {
+    let expandedFrame = settings.frame
+    settings.setContentSize(NSSize(width: 920, height: 712))
+    let compactCanvas = try require(
+      workflowAnchor("canvasAnchor", in: settings), "compact workflow canvas"
+    ).bounds.size
+    settings.setFrame(expandedFrame, display: true)
+    let expandedCanvas = try require(
+      workflowAnchor("canvasAnchor", in: settings), "expanded workflow canvas"
+    ).bounds.size
+    try check(
+      expandedCanvas.width > compactCanvas.width && expandedCanvas.height > compactCanvas.height,
+      "enlarging Settings grows the actual graph viewport")
+    report["embeddedWorkflowCanvas"] = [
+      "compact": [compactCanvas.width, compactCanvas.height],
+      "expanded": [expandedCanvas.width, expandedCanvas.height],
+    ]
+    let draftName = "Unsaved Workflow Window Harness Draft"
+    try clickWorkflowControl("documentNameAnchor", in: settings)
+    let editor = try require(settings.firstResponder as? NSTextView, "workflow name field editor")
+    editor.selectAll(nil)
+    editor.insertText(draftName, replacementRange: editor.selectedRange())
+    try clickWorkflowControl("popoutAnchor", in: settings)
+    let window = try require(
+      NSApp.windows.first {
+        $0.identifier?.rawValue == "devpilot.workflow.editor.window" && $0.isVisible
+      }, "independent workflow editor")
+    try await waitFor("independent editor becomes key") { window.isKeyWindow }
+    let visibleFrame = try require(window.screen?.visibleFrame, "independent editor display")
+    try check(
+      window.styleMask.contains(.resizable) && visibleFrame.contains(window.frame),
+      "independent editor is resizable and fits the current display")
+    try clickWorkflowControl("documentNameAnchor", in: window)
+    try check(
+      (window.firstResponder as? NSTextView)?.string == draftName,
+      "independent editor receives the same unsaved draft")
+    let canvas = try require(
+      workflowAnchor("canvasAnchor", in: window), "independent editor canvas")
+    let windowedCanvas = canvas.bounds.size
+    try await verifyFullscreen(window, label: "independent editor") {
+      let fullscreenCanvas = try require(
+        workflowAnchor("canvasAnchor", in: window), "fullscreen editor canvas"
+      ).bounds.size
+      try check(
+        fullscreenCanvas.width >= windowedCanvas.width
+          && fullscreenCanvas.height > windowedCanvas.height,
+        "fullscreen expands the visible graph canvas")
+      report["workflowCanvas"] = [
+        "windowed": [windowedCanvas.width, windowedCanvas.height],
+        "fullscreen": [fullscreenCanvas.width, fullscreenCanvas.height],
+      ]
+      try capture(window, name: "workflow-editor-fullscreen.png")
+    }
+    try clickWorkflowControl("popoutAnchor", in: window)
+    try await waitFor("embedded editor returns when the independent window closes") {
+      !window.isVisible && workflowAnchor("documentNameAnchor", in: settings) != nil
+    }
+    settings.makeKeyAndOrderFront(nil)
+    try clickWorkflowControl("documentNameAnchor", in: settings)
+    try check(
+      (settings.firstResponder as? NSTextView)?.string == draftName,
+      "returning from fullscreen preserves the unsaved draft in Settings")
+  }
+
+  private func verifyFullscreen(
+    _ window: NSWindow, label: String, whileFullscreen: () throws -> Void = {}
+  ) async throws {
+    let green = try require(window.standardWindowButton(.zoomButton), "\(label) green button")
+    try check(
+      window.collectionBehavior.contains(.fullScreenPrimary) && green.isEnabled && !green.isHidden,
+      "\(label) exposes native fullscreen")
+    var didEnter = false
+    var didExit = false
+    let entry = NotificationCenter.default.publisher(
+      for: NSWindow.didEnterFullScreenNotification, object: window
+    ).sink { _ in didEnter = true }
+    let exit = NotificationCenter.default.publisher(
+      for: NSWindow.didExitFullScreenNotification, object: window
+    ).sink { _ in didExit = true }
+    defer {
+      entry.cancel()
+      exit.cancel()
+    }
+    green.performClick(nil)
+    try await waitFor("\(label) enters fullscreen", timeout: .seconds(8)) {
+      didEnter && window.styleMask.contains(.fullScreen)
+    }
+    try whileFullscreen()
+    window.toggleFullScreen(nil)
+    try await waitFor("\(label) exits fullscreen", timeout: .seconds(8)) {
+      didExit && !window.styleMask.contains(.fullScreen)
+    }
+    if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+    window.makeKeyAndOrderFront(nil)
+    try await waitFor("\(label) accepts input again after fullscreen") {
+      if !window.isKeyWindow && NSApp.isActive && window.isOnActiveSpace {
+        window.makeKey()
+      }
+      return window.isKeyWindow
+    }
+  }
+
+  private func workflowAnchor(_ name: String, in window: NSWindow) -> NSView? {
+    guard let view = window.contentView else { return nil }
+    view.layoutSubtreeIfNeeded()
+    func find(in root: NSView) -> NSView? {
+      if root.identifier?.rawValue == "devpilot.workflow.editor.\(name)" { return root }
+      return root.subviews.lazy.compactMap(find).first
+    }
+    return find(in: view)
+  }
+
+  private func clickWorkflowControl(_ name: String, in window: NSWindow) throws {
+    let anchor = try require(workflowAnchor(name, in: window), "workflow \(name)")
+    let point = anchor.convert(NSPoint(x: anchor.bounds.midX, y: anchor.bounds.midY), to: nil)
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
       let event = try require(
         NSEvent.mouseEvent(
@@ -647,7 +857,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     _ coordinator: AlfredCommandCoordinator, panel: QuickCommandPanelController,
     store: WorkflowDocumentStore, board: NSPasteboard
   ) async throws {
-    let packagePaths = Array(CommandLine.arguments.dropFirst(2))
+    let packagePaths = fixturePaths
     guard !packagePaths.isEmpty else { return }
     try check(packagePaths.count == 3, "three upstream Alfred archives supplied")
     var base64 = try coordinator.importWorkflowDocument(from: URL(fileURLWithPath: packagePaths[0]))
@@ -859,16 +1069,98 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  private func verifyClipboardHistoryHandoff(from original: NSWindow, defaults: UserDefaults)
+    async throws
+  {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let clipboard = ClipboardController(
+      directory: output.appendingPathComponent("clipboard-handoff"), defaults: defaults,
+      pasteboard: SystemClipboardPasteboard(pasteboard: { board }),
+      hotKey: HarnessClipboardKey([]), frontmost: { "com.devpilot.synthetic-editor" },
+      automaticMonitoring: false)
+    let history = ClipboardPanelController(model: clipboard)
+    let workbench = QuickCommandPanelController(clipboard: clipboard)
+    workbench.onOpenHistoryEntry = { [weak workbench] query, entryID in
+      history.show(query: query, selecting: entryID, returningTo: workbench?.closeForPanelSwitch())
+    }
+    clipboard.start()
+    defer {
+      workbench.close()
+      history.close()
+      clipboard.shutdown()
+    }
+    clipboard.setCaptureEnabled(true)
+    let query = "handoff"
+    let selectedText = "\(query)\nOlder entry 🧪"
+    let firstMatch = "\(query)\nNewer entry"
+    for text in [selectedText, firstMatch, "Unrelated entry"] {
+      board.clearContents()
+      try check(board.setString(text, forType: .string), "seed isolated clipboard entry")
+      await clipboard.pollNow()
+    }
+    let selectedID = try require(
+      clipboard.entries.first { $0.text == selectedText }?.id, "older clipboard fixture UUID")
+
+    func openSelectedHistory(for action: String) async throws -> NSWindow {
+      workbench.show()
+      let window = try require(workbench.window, "clipboard handoff Workbench window")
+      try await waitFor("Workbench takes key focus before \(action)") { window.isKeyWindow }
+      workbench.applyInputText(query)
+      workbench.forceClipboardSearch()
+      try check(
+        workbench.hudState.historyEntries.map(\.text) == [firstMatch, selectedText],
+        "Workbench filters same-title clipboard fixtures before \(action)")
+      try sendKey("\u{F701}", keyCode: kVK_DownArrow, to: window)
+      try check(
+        workbench.hudState.selectedIndex == 1
+          && workbench.hudState.historyEntries[1].id == selectedID,
+        "Down selects the older clipboard UUID before \(action)")
+      try sendKey("\r", keyCode: kVK_Return, to: window)
+      let destination = try require(history.window, "full history after Workbench Return")
+      try await waitFor("full history receives the query and key focus before \(action)") {
+        workbench.window == nil && destination.isKeyWindow
+          && (destination.firstResponder as? NSTextView)?.string == query
+      }
+      return destination
+    }
+
+    let changeCount = board.changeCount
+    let escapeWindow = try await openSelectedHistory(for: "Escape")
+    try sendKey("\u{1B}", keyCode: kVK_Escape, to: escapeWindow)
+    try await waitFor("Escape from handed-off history restores the original Settings window") {
+      history.window == nil && original.isKeyWindow && NSApp.keyWindow === original
+    }
+    try check(board.changeCount == changeCount, "Escape leaves the isolated clipboard untouched")
+
+    let copyWindow = try await openSelectedHistory(for: "copy")
+    try sendKey("\r", keyCode: kVK_Return, to: copyWindow)
+    try check(
+      history.window == nil && board.data(forType: .string) == Data(selectedText.utf8),
+      "full history copies the exact Workbench UUID even when the first row shares its title")
+    try await waitFor("copying from handed-off history restores the original Settings window") {
+      original.isKeyWindow && NSApp.keyWindow === original
+    }
+  }
+
   private func verifyPanelFocus(
-    from original: NSWindow, panel: QuickCommandPanelController, defaults: UserDefaults
+    from original: NSWindow, panel: QuickCommandPanelController, defaults: UserDefaults,
+    coordinator: AlfredCommandCoordinator, openWorkbench: () -> Void
   ) async throws {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
     let clipboard = ClipboardController(
       directory: output.appendingPathComponent("unused-clipboard"), defaults: defaults,
+      pasteboard: SystemClipboardPasteboard(pasteboard: { board }),
       hotKey: HarnessClipboardKey([]), automaticMonitoring: false)
     let history = ClipboardPanelController(model: clipboard)
-    defer { clipboard.shutdown() }
+    defer {
+      history.close()
+      clipboard.shutdown()
+    }
     original.makeKeyAndOrderFront(nil)
     try await waitFor("settings window takes focus") { original.isKeyWindow }
+    try await verifyClipboardHistoryHandoff(from: original, defaults: defaults)
     history.show()
     try await waitFor("clipboard takes focus") { history.window?.isKeyWindow == true }
     panel.show(returningTo: history.closeForPanelSwitch())
@@ -876,9 +1168,146 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     panel.dismissReturningFocus()
     try await waitFor("switching panels restores the original window") { original.isKeyWindow }
     history.show()
+    try await waitFor("clipboard becomes key again before the Settings handoff") {
+      history.window?.isKeyWindow == true
+    }
+    // Let WindowServer settle the nonactivating panel's focus claim before requesting the next one.
+    await Task.yield()
     original.makeKeyAndOrderFront(nil)
     try await waitFor("settings retakes focus from clipboard") { original.isKeyWindow }
     try check(history.closeForPanelSwitch() == nil, "inactive panel drops its stale focus target")
+
+    let fixture = Bundle.main.bundleURL.deletingLastPathComponent()
+      .appendingPathComponent("FocusFixture.app")
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = true
+    configuration.createsNewApplicationInstance = true
+    configuration.arguments = ["--focus-fixture"]
+    let otherApp = try await NSWorkspace.shared.openApplication(
+      at: fixture, configuration: configuration)
+    defer { otherApp.terminate() }
+    try await waitFor("another application is active with Settings still open") {
+      !NSApp.isActive && original.isVisible
+        && NSWorkspace.shared.frontmostApplication?.processIdentifier == otherApp.processIdentifier
+    }
+    let foreground = otherApp.processIdentifier
+    func hasWindowOrder(panelWindow: NSWindow? = nil) -> Bool {
+      guard
+        let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID)
+          as? [[String: Any]],
+        let fixtureIndex = windows.firstIndex(where: {
+          $0[kCGWindowOwnerPID as String] as? Int32 == foreground
+            && $0[kCGWindowLayer as String] as? Int == 0
+        }),
+        let settingsIndex = windows.firstIndex(where: {
+          $0[kCGWindowNumber as String] as? Int == original.windowNumber
+        })
+      else { return false }
+      guard fixtureIndex < settingsIndex, !original.isKeyWindow else { return false }
+      guard let panelWindow else { return true }
+      guard
+        let panelIndex = windows.firstIndex(where: {
+          $0[kCGWindowNumber as String] as? Int == panelWindow.windowNumber
+        })
+      else { return false }
+      return panelIndex < fixtureIndex && panelWindow.isKeyWindow
+    }
+
+    func checkSettledOrder(_ window: NSWindow, _ label: String) async throws {
+      try await waitFor(label) { hasWindowOrder(panelWindow: window) }
+      // Activation and window order notifications can arrive after makeKey returns.
+      try await Task.sleep(for: .milliseconds(200))
+      try check(hasWindowOrder(panelWindow: window), "\(label) after WindowServer settles")
+    }
+    try await waitFor("Settings is ordered behind the fixture document") {
+      hasWindowOrder()
+    }
+    history.show()
+    let historyWindow = try require(history.window, "clipboard history window")
+    try await checkSettledOrder(historyWindow, "clipboard sits above the fixture and Settings")
+    try sendKey("x", keyCode: kVK_ANSI_X, to: historyWindow)
+    try check(
+      (historyWindow.firstResponder as? NSTextView)?.string == "x",
+      "the background clipboard shortcut accepts text in its search field")
+    panel.show(returningTo: history.closeForPanelSwitch())
+    let switchedWindow = try require(panel.window, "workbench after clipboard switch")
+    try await checkSettledOrder(
+      switchedWindow, "switched workbench sits above the fixture and Settings")
+    try check(history.window == nil, "switching to the workbench closes clipboard")
+    try sendKey("\u{1B}", keyCode: kVK_Escape, to: switchedWindow)
+    try await waitFor("Escape hands focus back with Settings still behind the fixture") {
+      panel.window == nil && hasWindowOrder()
+        && NSWorkspace.shared.frontmostApplication?.processIdentifier == foreground
+    }
+
+    openWorkbench()
+    let directWindow = try require(panel.window, "workbench from its own shortcut")
+    try await checkSettledOrder(
+      directWindow, "direct workbench sits above the fixture and Settings")
+    try sendKey("uuid", keyCode: kVK_ANSI_U, to: directWindow)
+    try await waitFor("the direct workbench accepts keyboard input and resolves it") {
+      (directWindow.firstResponder as? NSTextView)?.string == "uuid"
+        && coordinator.candidates.contains { $0.copyValue != nil }
+    }
+    panel.applyInputText("/find ")
+    try check(coordinator.candidates.first?.id == "fs.chooseRoot", "directory picker is available")
+    let cancelPicker = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let picker = NSApp.modalWindow as? NSOpenPanel else { return }
+        self?.report["directoryPickerKeptWorkbench"] =
+          coordinator.isChoosingFileSearchRoot && panel.isPanelVisible
+        picker.cancel(nil)
+      }
+    }
+    RunLoop.main.add(cancelPicker, forMode: .modalPanel)
+    defer { cancelPicker.invalidate() }
+    try sendKey("\r", keyCode: kVK_Return, to: directWindow)
+    cancelPicker.invalidate()
+    try check(
+      report["directoryPickerKeptWorkbench"] as? Bool == true,
+      "the real modal directory picker keeps its workbench open")
+    try await waitFor("canceling the directory picker returns key focus to the workbench") {
+      panel.window === directWindow && directWindow.isKeyWindow
+        && directWindow.firstResponder is NSTextView && !coordinator.isChoosingFileSearchRoot
+    }
+    try sendKey("\u{1B}", keyCode: kVK_Escape, to: directWindow)
+    try await waitFor("Escape after the picker restores the fixture with Settings behind it") {
+      panel.window == nil && hasWindowOrder()
+        && NSWorkspace.shared.frontmostApplication?.processIdentifier == foreground
+    }
+
+    for cycle in 1...10 {
+      history.show()
+      try await waitFor("cycle \(cycle): clipboard takes key focus") {
+        history.window?.isKeyWindow == true
+      }
+      panel.show(returningTo: history.closeForPanelSwitch())
+      let workbench = try require(panel.window, "cycle \(cycle): switched workbench")
+      try await waitFor("cycle \(cycle): exactly one panel above the fixture") {
+        history.window == nil && hasWindowOrder(panelWindow: workbench)
+          && NSApp.windows.filter {
+            $0.isVisible
+              && ["devpilot.clipboard.window", "devpilot.quickCommand"]
+                .contains($0.identifier?.rawValue ?? "")
+          }.count == 1
+      }
+      try sendKey("\u{1B}", keyCode: kVK_Escape, to: workbench)
+      try await waitFor("cycle \(cycle): no open panel and the fixture remains frontmost") {
+        panel.window == nil && !workbench.isVisible && hasWindowOrder()
+          && NSWorkspace.shared.frontmostApplication?.processIdentifier == foreground
+      }
+    }
+  }
+
+  private func sendKey(_ characters: String, keyCode: Int, to window: NSWindow) throws {
+    let event = try require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, characters: characters, charactersIgnoringModifiers: characters,
+        isARepeat: false, keyCode: UInt16(keyCode)),
+      "keyboard input event")
+    window.sendEvent(event)
   }
 
   // Synthetic queries span several run-loop turns. Another app taking focus must not
@@ -925,8 +1354,10 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     ]
   }
 
-  private func waitFor(_ label: String, condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(3)
+  private func waitFor(
+    _ label: String, timeout: Duration = .seconds(3), condition: () -> Bool
+  ) async throws {
+    let deadline = ContinuousClock.now + timeout
     while !condition() && ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(20))
     }

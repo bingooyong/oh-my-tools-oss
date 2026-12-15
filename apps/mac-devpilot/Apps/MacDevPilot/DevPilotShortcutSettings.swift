@@ -1,0 +1,347 @@
+import SwiftUI
+
+struct DevPilotShortcutSettings: View {
+  @ObservedObject var clipboard: ClipboardController
+  @ObservedObject var commands: AlfredCommandCoordinator
+  @ObservedObject var smartBreak: SmartBreakController
+  @Environment(\.devPilotPalette) private var palette
+  @State private var cancelRecording = 0
+  @State private var dismissedError: String?
+  @State private var validationMessage: String?
+  @Environment(\.devPilotSettingsGutter) private var gutter
+  let isVisible: Bool
+  let openClipboard: () -> Void
+  let openWorkbench: () -> Void
+
+  var body: some View {
+    let presentation = recordingPresentation
+    ScrollView {
+      contents
+        .frame(maxWidth: 996, alignment: .leading)
+        .padding(.horizontal, gutter)
+        .padding(.top, 33)
+        .padding(.bottom, 32)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .preference(
+      key: ShortcutRecordingOverlayPreference.self, value: presentation.map { AnyView($0) }
+    )
+    .preference(key: ShortcutRecordingActivePreference.self, value: presentation != nil)
+    .onChange(of: commands.isRecordingHotKey || commands.isFileSearchHotKeyRecording) {
+      _, active in
+      validationMessage = nil
+      if active { dismissedError = nil }
+    }
+    .accessibilityIdentifier("devpilot.shortcuts")
+  }
+
+  private var recordingPresentation: ShortcutRecordingOverlay? {
+    if commands.isRecordingHotKey || commands.isFileSearchHotKeyRecording {
+      return ShortcutRecordingOverlay(
+        actionName: commands.isFileSearchHotKeyRecording ? "文件搜索" : "快捷命令", error: nil,
+        validationMessage: validationMessage,
+        registration: "", chord: "等待输入…",
+        dismiss: { cancelRecording += 1 })
+    }
+    guard let registrationError, registrationError != dismissedError else { return nil }
+    let fileSearch = commands.hotKeyErrorMessage == nil
+    let registered =
+      fileSearch ? commands.isFileSearchHotKeyRegistered : commands.isHotKeyRegistered
+    let chord =
+      fileSearch ? commands.fileSearchHotKeySettings.shortcut : commands.hotKeySettings.shortcut
+    return ShortcutRecordingOverlay(
+      actionName: fileSearch ? "文件搜索" : "快捷命令", error: registrationError,
+      validationMessage: nil,
+      registration: registered ? "当前已注册" : "当前无有效登记",
+      chord: registered ? chord.displayTitle : "未注册",
+      dismiss: { dismissedError = registrationError })
+  }
+
+  private var registrationError: String? {
+    commands.hotKeyErrorMessage ?? commands.fileSearchHotKeyErrorMessage
+  }
+
+  private var contents: some View {
+    VStack(alignment: .leading, spacing: 44) {
+      DevPilotSettingsTitle(
+        title: "快捷键", subtitle: "管理唤起方式，查看不同窗口内可用的组合键。", symbol: "keyboard")
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .top, spacing: 26) {
+          launchers.frame(minWidth: 500)
+          panelKeys.frame(width: 358)
+        }
+        VStack(alignment: .leading, spacing: 24) {
+          launchers
+          panelKeys
+        }
+      }
+    }
+  }
+
+  private var launchers: some View {
+    VStack(alignment: .leading, spacing: 18) {
+      DevPilotSettingsSection(title: "唤起方式") {
+        VStack(spacing: 0) {
+          shortcutGroup("剪贴板历史", symbol: "list.clipboard", color: palette.primary) {
+            ClipboardShortcutSettingsRow(model: clipboard)
+          }
+          divider
+          shortcutGroup(
+            "快捷命令", symbol: "terminal", color: palette.primary,
+            error: commands.hotKeyErrorMessage, registered: commands.isHotKeyRegistered,
+            enabled: commands.hotKeySettings.enabled
+          ) {
+            QuickCommandShortcutRecorderRow(
+              coordinator: commands, cancelRecording: cancelRecording,
+              onValidationChanged: { validationMessage = $0 })
+          }
+          divider
+          shortcutGroup(
+            "文件搜索", symbol: "doc.text.magnifyingglass", color: palette.accent,
+            error: commands.fileSearchHotKeyErrorMessage,
+            registered: commands.isFileSearchHotKeyRegistered,
+            enabled: commands.commandFlags.fileSearchEnabled
+              && commands.fileSearchHotKeySettings.enabled
+          ) {
+            FileSearchShortcutRecorderRow(
+              coordinator: commands, cancelRecording: cancelRecording,
+              onValidationChanged: { validationMessage = $0 })
+          }
+          divider
+          shortcutGroup(
+            "前台屏保", symbol: "display", color: palette.success,
+            error: smartBreak.hotKeyErrorMessage, registered: smartBreak.isHotKeyRegistered,
+            enabled: smartBreak.settings.shortcutEnabled
+          ) {
+            ShortcutRecorderRow(controller: smartBreak, isVisible: isVisible)
+          }
+        }
+        .padding(.horizontal, 21)
+        .modifier(DevPilotSettingsCard())
+      }
+      DevPilotSettingsSection(title: "打开面板") {
+        HStack(spacing: 16) {
+          panelLink(
+            "剪贴板历史", detail: "预览、固定与复制", symbol: "list.clipboard",
+            color: palette.primary, action: openClipboard)
+          panelLink(
+            "快捷命令", detail: "搜索工具和命令", symbol: "terminal",
+            color: palette.accent, action: openWorkbench)
+        }
+      }
+    }
+  }
+
+  private func shortcutGroup<Content: View>(
+    _ title: String, symbol: String, color: Color, error: String? = nil,
+    registered: Bool? = nil, enabled: Bool = false, @ViewBuilder content: () -> Content
+  ) -> some View {
+    HStack(alignment: .center, spacing: 16) {
+      shortcutIcon(symbol, color: color)
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 9) {
+          Text(title).font(.system(size: 15, weight: .semibold))
+          Text("全局").font(.caption).foregroundStyle(palette.sub)
+          if let registered, error == nil {
+            registration(registered: registered, enabled: enabled)
+          }
+        }
+        content()
+          .font(.system(size: 13))
+          .controlSize(.small)
+        if let error {
+          Label(error, systemImage: "exclamationmark.triangle")
+            .font(.caption)
+            .foregroundStyle(palette.warning)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .padding(.vertical, 4)
+    .frame(minHeight: 60)
+  }
+
+  private func shortcutIcon(_ symbol: String, color: Color) -> some View {
+    Image(systemName: symbol)
+      .font(.system(size: 16, weight: .medium))
+      .foregroundStyle(.white)
+      .frame(width: 35, height: 35)
+      .background(color.gradient, in: RoundedRectangle(cornerRadius: 9))
+      .accessibilityHidden(true)
+  }
+
+  private func panelLink(
+    _ title: String, detail: String, symbol: String, color: Color, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      VStack(alignment: .leading, spacing: 27) {
+        HStack(spacing: 15) {
+          shortcutIcon(symbol, color: color)
+          Text(title).font(.system(size: 15, weight: .semibold))
+          Spacer(minLength: 2)
+          Image(systemName: "arrow.up.right")
+            .font(.system(size: 13)).foregroundStyle(palette.accent)
+            .accessibilityHidden(true)
+        }
+        Text(detail).font(.system(size: 13)).foregroundStyle(palette.sub)
+      }
+      .padding(.horizontal, 21)
+      .padding(.top, 21)
+      .padding(.bottom, 20)
+      .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
+      .modifier(DevPilotSettingsCard())
+      .contentShape(RoundedRectangle(cornerRadius: 13))
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func registration(registered: Bool, enabled: Bool) -> some View {
+    Label(
+      registered ? "已注册" : enabled ? "未注册" : "未启用",
+      systemImage: registered ? "checkmark.circle" : "circle"
+    )
+    .font(.caption)
+    .foregroundStyle(registered ? palette.success : palette.muted)
+  }
+
+  private var panelKeys: some View {
+    DevPilotSettingsSection(title: "面板内快捷键") {
+      VStack(spacing: 0) {
+        key("工作台 · 进入剪贴板搜索", "⌃ Tab")
+        divider
+        key("移动选中项", "↑ ↓")
+        divider
+        key("打开或复制", "↩")
+        divider
+        key("次级动作", "⌘ ↩")
+        divider
+        key("历史面板 · 复制选中内容", "⌘ C")
+        divider
+        key("历史面板 · 复制第 1 至 9 项", "⌘1–⌘9")
+        divider
+        key("逐级返回", "Esc")
+      }
+      .padding(.horizontal, 21)
+      .padding(.top, 8)
+      .padding(.bottom, 16)
+      .modifier(DevPilotSettingsCard())
+    }
+  }
+
+  private var divider: some View {
+    Rectangle().fill(palette.separator).frame(height: 1)
+  }
+
+  private func key(_ title: String, _ shortcut: String) -> some View {
+    HStack {
+      Text(title).font(.system(size: 14)).foregroundStyle(palette.sub)
+      Spacer()
+      Text(shortcut)
+        .font(.system(size: 13, weight: .medium, design: .monospaced))
+        .foregroundStyle(palette.sub)
+        .frame(minWidth: shortcut == "⌘1–⌘9" ? 96 : 74, minHeight: 28)
+        .background(palette.well, in: RoundedRectangle(cornerRadius: 6))
+        .overlay {
+          RoundedRectangle(cornerRadius: 6).strokeBorder(palette.separator, lineWidth: 1)
+            .allowsHitTesting(false)
+        }
+    }
+    .frame(minHeight: 61)
+  }
+}
+
+private struct ShortcutRecordingOverlay: View {
+  @Environment(\.devPilotPalette) private var palette
+  let actionName: String
+  let error: String?
+  let validationMessage: String?
+  let registration: String
+  let chord: String
+  let dismiss: () -> Void
+
+  var body: some View {
+    ZStack {
+      Color.black.opacity(0.52)
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 0) {
+        header
+        Text(chord)
+          .font(.system(size: 24, weight: .semibold, design: .monospaced))
+          .multilineTextAlignment(.center)
+          .frame(maxWidth: .infinity, minHeight: 64)
+          .background(palette.well, in: RoundedRectangle(cornerRadius: 11))
+          .overlay {
+            RoundedRectangle(cornerRadius: 11)
+              .strokeBorder(error == nil ? palette.sub.opacity(0.26) : palette.warning)
+          }
+          .padding(.top, 26)
+        guidance.frame(minHeight: 30)
+          .padding(.top, 17)
+        Rectangle().fill(palette.separator).frame(height: 1)
+          .padding(.horizontal, -25)
+          .padding(.top, 17)
+        HStack {
+          Spacer()
+          Button(action: dismiss) {
+            Text(error == nil ? "取消录制" : "关闭").frame(minWidth: 67, minHeight: 34)
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .keyboardShortcut(.cancelAction)
+          .accessibilityIdentifier("devpilot.shortcuts.recording.dismiss")
+        }
+        .padding(.top, 18)
+      }
+      .padding(.horizontal, 25)
+      .padding(.top, 24)
+      .padding(.bottom, 22)
+      .frame(maxWidth: 510)
+      .background(
+        LinearGradient(
+          colors: [palette.panel, palette.sidebar], startPoint: .top, endPoint: .bottom),
+        in: RoundedRectangle(cornerRadius: 18)
+      )
+      .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(palette.separator) }
+      .shadow(color: .black.opacity(0.28), radius: 16, y: 9)
+      .padding(12)
+      .accessibilityElement(children: .contain)
+      .accessibilityAddTraits(.isModal)
+      .accessibilityAction(.escape, dismiss)
+      .accessibilityIdentifier("devpilot.shortcuts.recording")
+    }
+  }
+
+  private var header: some View {
+    HStack(spacing: 18) {
+      Image(systemName: error == nil ? "keyboard" : "exclamationmark.triangle")
+        .font(.system(size: 20, weight: .semibold))
+        .foregroundStyle(.white)
+        .frame(width: 42, height: 42)
+        .background(
+          (error == nil ? palette.primary : palette.warning).gradient,
+          in: RoundedRectangle(cornerRadius: 11)
+        )
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(error == nil ? "录制快捷键" : "无法注册快捷键")
+          .font(.system(size: 19, weight: .semibold))
+          .accessibilityAddTraits(.isHeader)
+        Text(registration.isEmpty ? actionName : "\(actionName) · \(registration)")
+          .font(.system(size: 13)).foregroundStyle(palette.sub)
+      }
+    }
+  }
+
+  private var guidance: some View {
+    HStack {
+      Text(error ?? validationMessage ?? "按下新的组合键，系统会立即尝试注册。")
+        .font(.system(size: 13))
+        .foregroundStyle(error == nil && validationMessage == nil ? palette.sub : palette.warning)
+        .fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 12)
+      if error == nil { DevPilotKeycap(title: "Esc").accessibilityLabel("按 Esc 取消") }
+    }
+  }
+}

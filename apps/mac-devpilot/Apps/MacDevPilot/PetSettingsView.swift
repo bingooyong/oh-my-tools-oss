@@ -28,69 +28,198 @@ struct PetSettingsView: View {
     ("睡眠", .sleeping),
   ]
 
-  private var preferences: PetPreferences { stage.preferences }
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.devPilotDesign) private var design
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 18) {
-        headerCard
-        packAndMarketCard
-        preferencesCard
-        radarCard
-        recoveryCard
+    ScrollViewReader { reader in
+      ScrollView {
+        VStack(alignment: .leading, spacing: 24) {
+          pageHeading
+          overview {
+            withAnimation(design.reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+              reader.scrollTo("devpilot.settings.pet.library", anchor: .top)
+            }
+          }
+          packAndMarketCard.id("devpilot.settings.pet.library")
+          preferencesCard
+          radarCard
+          recoveryCard
+        }
+        .frame(maxWidth: 996, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 2)
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.vertical, 2)
     }
+    .foregroundStyle(palette.text)
     .accessibilityIdentifier("devpilot.settings.pet")
   }
 
-  // MARK: - Header
-
-  private var headerCard: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack(spacing: 8) {
-        Label("桌面宠物", systemImage: "pawprint.fill")
-          .font(.system(size: 12, weight: .semibold))
-        Spacer()
-        phaseBadge
+  private var pageHeading: some View {
+    HStack(spacing: 16) {
+      Image(systemName: "pawprint")
+        .font(.system(size: 26, weight: .medium))
+        .frame(width: 54, height: 54)
+        .foregroundStyle(.white)
+        .background(
+          LinearGradient(
+            colors: [.purple.opacity(0.75), .purple], startPoint: .topLeading,
+            endPoint: .bottomTrailing),
+          in: RoundedRectangle(cornerRadius: 14)
+        )
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 5) {
+        Text("桌宠").font(.system(size: 28, weight: .semibold)).accessibilityAddTraits(.isHeader)
+        Text("调整桌面助手的显示和提醒。")
+          .font(.system(size: 13)).foregroundStyle(palette.muted)
       }
-      Toggle("启用桌面宠物", isOn: preferenceBinding(\.enabled))
-        .toggleStyle(.switch)
-        .accessibilityIdentifier("devpilot.settings.pet.enabled")
-      Text("关闭时不保留任何窗口、定时器或文件监控；不打开宠物市场时不发起任何网络请求。")
-        .font(.caption).foregroundStyle(.secondary)
-      HStack(alignment: .top, spacing: 16) {
-        livePreview
-        VStack(alignment: .leading, spacing: 8) {
-          Text("状态预览").font(.system(size: 11, weight: .semibold))
-          Text("点击下方按钮即可预览当前角色的每一种动画与气泡策略。")
-            .font(.caption).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
-            ForEach(Self.previewPhases, id: \.1) { title, phase in
-              Button(title) { previewPhase = phase }
-                .controlSize(.small)
-                .buttonStyle(.bordered)
-                .background(
-                  previewPhase == phase ? Color.accentColor.opacity(0.18) : Color.clear,
-                  in: RoundedRectangle(cornerRadius: 6)
-                )
-                .accessibilityIdentifier("devpilot.settings.pet.preview.\(phase.rawValue)")
-            }
+      Spacer()
+    }
+  }
+
+  private func overview(openLibrary: @escaping () -> Void) -> some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(alignment: .top, spacing: 24) {
+        displayCard(openLibrary: openLibrary).frame(minWidth: 365)
+        previewCard(openLibrary: openLibrary).frame(width: 358)
+      }
+      VStack(alignment: .leading, spacing: 24) {
+        displayCard(openLibrary: openLibrary)
+        previewCard(openLibrary: openLibrary)
+      }
+    }
+  }
+
+  private func displayCard(openLibrary: @escaping () -> Void) -> some View {
+    paneGroup("桌面助手") {
+      VStack(spacing: 0) {
+        overviewRow("显示桌宠", subtitle: "在桌面显示助手。", symbol: "pawprint") {
+          Toggle("启用桌面宠物", isOn: preferenceBinding(\.enabled))
+            .labelsHidden().toggleStyle(.switch)
+            .accessibilityIdentifier("devpilot.settings.pet.enabled")
+        }
+        Divider()
+        overviewRow("显示比例", subtitle: "调整桌宠在桌面上的大小。", symbol: "arrow.up.left.and.arrow.down.right")
+        {
+          Picker("缩放比例", selection: preferenceBinding(\.scale)) {
+            Text("2×").tag(2)
+            Text("3×").tag(3)
+            Text("4×").tag(4)
           }
+          .labelsHidden().pickerStyle(.menu).frame(width: 130)
+          .accessibilityIdentifier("devpilot.settings.pet.scale")
+        }
+        Divider()
+        overviewRow("静音（仅角标）", subtitle: "关闭气泡提醒，保留状态角标。", symbol: "speaker.slash") {
+          Toggle("静音（仅角标）", isOn: preferenceBinding(\.muted))
+            .labelsHidden().toggleStyle(.switch)
+            .accessibilityIdentifier("devpilot.settings.pet.muted")
+        }
+        Divider()
+        overviewRow("全屏自动隐藏", subtitle: "全屏使用其他应用时隐藏桌宠。", symbol: "display") {
+          Toggle("全屏自动隐藏", isOn: preferenceBinding(\.hideInFullscreen))
+            .labelsHidden().toggleStyle(.switch)
+            .accessibilityIdentifier("devpilot.settings.pet.hideInFullscreen")
+        }
+        Divider()
+        Button(action: openLibrary) {
+          overviewRow("界面皮肤", subtitle: "查看已安装的角色和皮肤。", symbol: "paintpalette") {
+            Image(systemName: "chevron.right").foregroundStyle(palette.muted).accessibilityHidden(
+              true)
+          }
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("devpilot.settings.pet.openLibrary")
+      }
+      .padding(.horizontal, 22)
+      .padding(.vertical, 1)
+    }
+  }
+
+  private func previewCard(openLibrary: @escaping () -> Void) -> some View {
+    paneGroup("桌宠外观") {
+      VStack(spacing: 16) {
+        ZStack {
+          Circle().fill(palette.primary.opacity(0.12)).frame(width: 184, height: 184)
+            .accessibilityHidden(true)
+          livePreview(animated: false).accessibilityHidden(true)
+        }
+        Spacer(minLength: 0)
+        Text(stage.activePack?.displayName ?? "桌面助手")
+          .font(.system(size: 19, weight: .semibold))
+          .lineLimit(1)
+        phaseBadge
+        Button(action: openLibrary) {
+          Label("查看外观", systemImage: "arrow.up.right")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 200, height: 38)
+            .background(palette.primary, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+      }
+      .frame(maxWidth: .infinity)
+      .frame(minHeight: 363)
+      .padding(24)
+    }
+  }
+
+  private var animationPreview: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("状态预览").font(.system(size: 13, weight: .semibold))
+      Text("选择状态可预览当前角色的动画与气泡。")
+        .font(.caption).foregroundStyle(palette.muted)
+        .fixedSize(horizontal: false, vertical: true)
+      LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
+        ForEach(Self.previewPhases, id: \.1) { title, phase in
+          Button(title) { previewPhase = phase }
+            .controlSize(.small)
+            .buttonStyle(.bordered)
+            .background(
+              previewPhase == phase ? palette.selection : Color.clear,
+              in: RoundedRectangle(cornerRadius: 6)
+            )
+            .accessibilityIdentifier("devpilot.settings.pet.preview.\(phase.rawValue)")
         }
       }
     }
-    .padding(14)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+  }
+
+  private func paneGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content)
+    -> some View
+  {
+    VStack(alignment: .leading, spacing: 16) {
+      Text(title).font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+      content()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator) }
+    }
+  }
+
+  private func overviewRow<Control: View>(
+    _ title: String, subtitle: String, symbol: String, @ViewBuilder control: () -> Control
+  ) -> some View {
+    HStack(spacing: 16) {
+      Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(palette.accent)
+        .frame(width: 24)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 5) {
+        Text(title).font(.system(size: 14, weight: .semibold))
+        Text(subtitle).font(.system(size: 12)).foregroundStyle(palette.muted)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 8)
+      control()
+    }
+    .frame(minHeight: 89)
   }
 
   @ViewBuilder
-  private var livePreview: some View {
+  private func livePreview(animated: Bool) -> some View {
     if let pack = stage.activePack {
-      PetPackPreviewView(pack: pack, phase: previewPhase, animated: true)
+      PetPackPreviewView(pack: pack, phase: previewPhase, animated: animated)
         .frame(width: 104, height: 104)
         .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
         .accessibilityIdentifier("devpilot.settings.pet.preview")
@@ -165,6 +294,12 @@ struct PetSettingsView: View {
         .accessibilityIdentifier("devpilot.settings.pet.tabPicker")
       }
 
+      if market.selectedTab == .installed {
+        HStack(alignment: .top, spacing: 16) {
+          livePreview(animated: true)
+          animationPreview
+        }
+      }
       if let msg = market.installMessage {
         Label(msg, systemImage: "checkmark.circle.fill")
           .font(.caption)
@@ -189,7 +324,8 @@ struct PetSettingsView: View {
     }
     .padding(14)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+    .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator) }
   }
 
   // MARK: - Tab 1: Installed Packs
@@ -246,7 +382,7 @@ struct PetSettingsView: View {
   }
 
   private func packTile(_ pack: PetPack) -> some View {
-    let isActive = preferences.selectedPackID == pack.id
+    let isActive = stage.preferences.selectedPackID == pack.id
     return VStack(spacing: 6) {
       PetPackPreviewView(pack: pack, phase: .idle, animated: false)
         .frame(width: 72, height: 72)
@@ -274,7 +410,8 @@ struct PetSettingsView: View {
     }
     .padding(10)
     .frame(maxWidth: .infinity)
-    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+    .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator) }
     .overlay {
       if isActive {
         RoundedRectangle(cornerRadius: 10)
@@ -709,13 +846,6 @@ struct PetSettingsView: View {
     VStack(alignment: .leading, spacing: 12) {
       Label("显示与交互偏好", systemImage: "slider.horizontal.3")
         .font(.system(size: 12, weight: .semibold))
-      Picker("缩放比例", selection: preferenceBinding(\.scale)) {
-        Text("2×").tag(2)
-        Text("3×").tag(3)
-        Text("4×").tag(4)
-      }
-      .pickerStyle(.segmented)
-      .accessibilityIdentifier("devpilot.settings.pet.scale")
       Picker("默认边角", selection: preferenceBinding(\.anchorCorner)) {
         Text("右下").tag(PetAnchorCorner.bottomRight)
         Text("左下").tag(PetAnchorCorner.bottomLeft)
@@ -733,12 +863,6 @@ struct PetSettingsView: View {
       Toggle("待机点击穿透（开启后待机态不可拖拽）", isOn: preferenceBinding(\.clickThroughWhenIdle))
         .toggleStyle(.switch)
         .accessibilityIdentifier("devpilot.settings.pet.clickThrough")
-      Toggle("全屏自动隐藏", isOn: preferenceBinding(\.hideInFullscreen))
-        .toggleStyle(.switch)
-        .accessibilityIdentifier("devpilot.settings.pet.hideInFullscreen")
-      Toggle("静音（仅角标）", isOn: preferenceBinding(\.muted))
-        .toggleStyle(.switch)
-        .accessibilityIdentifier("devpilot.settings.pet.muted")
       Toggle("减少动画（0 fps）", isOn: preferenceBinding(\.reducedMotion))
         .toggleStyle(.switch)
         .accessibilityIdentifier("devpilot.settings.pet.reducedMotion")
@@ -747,7 +871,8 @@ struct PetSettingsView: View {
     }
     .padding(14)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+    .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator) }
   }
 
   // MARK: - Radar bridge
@@ -777,15 +902,18 @@ struct PetSettingsView: View {
     }
     .padding(14)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+    .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator) }
   }
 
   private func copyRadarCommand() {
-    let command = #"python3 "<MacDevPilot>/apps/mac-devpilot/scripts/devpilot-pet-emit.py" --agent codex --task demo --state working"#
+    let command =
+      #"python3 "<MacDevPilot>/apps/mac-devpilot/scripts/devpilot-pet-emit.py" --agent codex --task demo --state working"#
     let pasteboard = NSPasteboard.general
     pasteboard.clearContents()
     pasteboard.setString(command, forType: .string)
-    let transientType = NSPasteboard.PasteboardType("org.nspasteboard.transient.devpilot.pet.command")
+    let transientType = NSPasteboard.PasteboardType(
+      "org.nspasteboard.transient.devpilot.pet.command")
     pasteboard.setString(
       transientType.rawValue,
       forType: NSPasteboard.PasteboardType("org.nspasteboard.transienttype"))

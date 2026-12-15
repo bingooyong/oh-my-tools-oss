@@ -1,0 +1,4 @@
+{"file":".trellis/spec/mac-devpilot/native/index.md","reason":"Native package scope"}
+{"file":".trellis/spec/mac-devpilot/native/contracts.md","reason":"Swift and window contracts"}
+{"file":".trellis/spec/mac-devpilot/native/alfred-assistant.md","reason":"Workbench and workflow behavior"}
+{"file":".trellis/spec/mac-devpilot/native/clipboard.md","reason":"Clipboard history and focus"}

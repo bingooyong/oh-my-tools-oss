@@ -4,6 +4,20 @@ import DevPilotCore
 import ServiceManagement
 import SwiftUI
 
+#if DEV_PILOT_UI_FIXTURES
+  struct SettingsRouteTestAnchor: NSViewRepresentable {
+    let id: String
+
+    func makeNSView(context: Context) -> NSView {
+      let view = NSView()
+      view.identifier = NSUserInterfaceItemIdentifier(id)
+      return view
+    }
+
+    func updateNSView(_: NSView, context: Context) {}
+  }
+#endif
+
 @MainActor
 final class SystemLoginItemController: LoginItemControlling {
   private let service = SMAppService.mainApp
@@ -44,8 +58,13 @@ final class SystemLoginItemController: LoginItemControlling {
 /// One retained native window, shared by the gear and Command-comma.
 @MainActor
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
+  private static let defaultContentSize = NSSize(width: 1280, height: 800)
+  private static let workflowContentSize = NSSize(width: 1472, height: 860)
+
   let navigation = SettingsNavigation()
   let servicesEditor: ServicesSettingsEditor?
+  var portsModel: PortsViewModel?
+  var shortcutSettingsBuilder: ((Bool) -> AnyView)?
   private let preferences: MaintenancePreferencesStore
   private let login: LoginItemModel
   private let portsPreferences: PortsPreferencesStore
@@ -58,6 +77,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private let fileSearchSettingsBuilder: (() -> AnyView)?
   private let workflowSettingsBuilder: (() -> AnyView)?
   private let gatewaySettingsBuilder: (() -> AnyView)?
+  private var needsWorkflowExpansion = false
+  private var isTransitioningFullScreen = false
+
+  private var isShowingWorkflow: Bool {
+    navigation.pane == .workflow && workflowSettingsBuilder != nil
+  }
+
   var hasRecoveryConfirmation: Bool { portsDraft.recoveryConfirmation != nil }
   var recoveryConfirmationPresented: AnyPublisher<Bool, Never> {
     portsDraft.$recoveryConfirmation.map { $0 != nil }.eraseToAnyPublisher()
@@ -87,6 +113,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     self.gatewaySettingsBuilder = gatewaySettingsBuilder
     portsDraft = PortsSettingsDraft(store: portsPreferences, confirmationStore: confirmationStore)
     super.init(window: nil)
+    navigation.onPaneChange = { [weak self] in self?.settingsPaneDidChange() }
   }
 
   required init?(coder: NSCoder) { return nil }
@@ -110,31 +137,105 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   }
 
   func showPane(_ pane: SettingsPane) {
+    navigation.showsPortsPreferences = false
     navigation.pane = pane
     showSettings()
   }
 
+  func showPortsPreferences() {
+    navigation.pane = .ports
+    navigation.showsPortsPreferences = true
+    showSettings()
+  }
+
   func windowWillClose(_ notification: Notification) {
+    needsWorkflowExpansion = false
+    navigation.dismissServiceOccupants()
     portsDraft.cancelRecovery()
     catalog?.cancelStop(owner: navigation.stopOwner)
+  }
+
+  func windowWillEnterFullScreen(_ notification: Notification) {
+    isTransitioningFullScreen = true
+  }
+
+  func windowDidEnterFullScreen(_ notification: Notification) {
+    isTransitioningFullScreen = false
+  }
+
+  func windowWillExitFullScreen(_ notification: Notification) {
+    isTransitioningFullScreen = true
+  }
+
+  func windowDidExitFullScreen(_ notification: Notification) {
+    isTransitioningFullScreen = false
+    expandWorkflowWindowIfNeeded()
+  }
+
+  func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+    isTransitioningFullScreen = false
+    expandWorkflowWindowIfNeeded()
+  }
+
+  func windowDidFailToExitFullScreen(_ window: NSWindow) {
+    isTransitioningFullScreen = false
+  }
+
+  func windowDidDeminiaturize(_ notification: Notification) {
+    expandWorkflowWindowIfNeeded()
+  }
+
+  private func settingsPaneDidChange() {
+    needsWorkflowExpansion = isShowingWorkflow
+    expandWorkflowWindowIfNeeded()
+  }
+
+  private func expandWorkflowWindowIfNeeded() {
+    guard needsWorkflowExpansion, let window, window.isVisible, !window.isMiniaturized,
+      !isTransitioningFullScreen, !window.styleMask.contains(.fullScreen)
+    else { return }
+    needsWorkflowExpansion = false
+    guard !window.inLiveResize, let screen = window.screen ?? NSScreen.main else { return }
+
+    let visibleFrame = screen.visibleFrame
+    let frame = window.frame
+    let preferredFrame = window.frameRect(
+      forContentRect: NSRect(origin: .zero, size: Self.workflowContentSize))
+    let width = max(frame.width, min(preferredFrame.width, visibleFrame.width))
+    let height = max(frame.height, min(preferredFrame.height, visibleFrame.height))
+    // An existing oversize frame can only be fitted by shrinking it.
+    guard width <= visibleFrame.width, height <= visibleFrame.height,
+      width > frame.width || height > frame.height
+    else { return }
+
+    let x = min(max(frame.minX, visibleFrame.minX), visibleFrame.maxX - width)
+    let y = min(max(frame.maxY - height, visibleFrame.minY), visibleFrame.maxY - height)
+    window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
   }
 
   func showSettings() {
     login.refresh()
     portsPreferences.reload()
-    if window == nil {
-      let hasCommandPanes =
-        fileSearchSettingsBuilder != nil || workflowSettingsBuilder != nil
-        || gatewaySettingsBuilder != nil
+    if let window {
+      if isShowingWorkflow && (!window.isVisible || window.isMiniaturized) {
+        needsWorkflowExpansion = true
+      }
+    } else {
+      let contentSize = isShowingWorkflow ? Self.workflowContentSize : Self.defaultContentSize
       let settingsWindow = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: hasCommandPanes ? 920 : 800, height: 680),
-        styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        contentRect: NSRect(origin: .zero, size: contentSize),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+        backing: .buffered,
+        defer: false)
       settingsWindow.title = "DevPilot 设置"
+      settingsWindow.titleVisibility = .hidden
+      settingsWindow.titlebarAppearsTransparent = true
       settingsWindow.identifier = NSUserInterfaceItemIdentifier("devpilot.settingsWindow")
       settingsWindow.isReleasedWhenClosed = false
       settingsWindow.delegate = self
       settingsWindow.hidesOnDeactivate = false
-      settingsWindow.contentView = NSHostingView(
+      settingsWindow.collectionBehavior.insert(.fullScreenPrimary)
+      let hostingView = NSHostingView(
         rootView: SettingsView(
           preferences: preferences, login: login, portsPreferences: portsPreferences,
           catalog: catalog, servicesEditor: servicesEditor, smartBreak: smartBreak,
@@ -142,11 +243,31 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
           portsDraft: portsDraft, petSettingsBuilder: petSettingsBuilder,
           fileSearchSettingsBuilder: fileSearchSettingsBuilder,
           workflowSettingsBuilder: workflowSettingsBuilder,
-          gatewaySettingsBuilder: gatewaySettingsBuilder))
-      settingsWindow.center()
+          gatewaySettingsBuilder: gatewaySettingsBuilder, portsModel: portsModel,
+          shortcutSettingsBuilder: shortcutSettingsBuilder))
+      // AppKit owns the window frame through pane changes and fullscreen transitions.
+      hostingView.sizingOptions = []
+      settingsWindow.contentView = hostingView
+      settingsWindow.contentMinSize = NSSize(width: 720, height: 520)
+      settingsWindow.standardWindowButton(.zoomButton)?.isEnabled = true
+      if let screen = NSScreen.main ?? NSScreen.screens.first {
+        let visibleFrame = screen.visibleFrame
+        let preferredFrame = settingsWindow.frameRect(
+          forContentRect: NSRect(origin: .zero, size: contentSize))
+        let width = min(preferredFrame.width, visibleFrame.width)
+        let height = min(preferredFrame.height, visibleFrame.height)
+        settingsWindow.setFrame(
+          NSRect(
+            x: visibleFrame.midX - width / 2, y: visibleFrame.midY - height / 2,
+            width: width, height: height), display: false)
+      } else {
+        settingsWindow.center()
+      }
       window = settingsWindow
+      needsWorkflowExpansion = false
     }
     showWindow(nil)
+    expandWorkflowWindowIfNeeded()
     window?.makeKeyAndOrderFront(nil)
     // Settings is an explicit user action. Cooperative activate() can leave an
     // accessory App's visible window behind the currently active application.
@@ -155,7 +276,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 }
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-  case general = "通用"
+  case general = "通用设置"
   case services = "服务"
   case ports = "端口"
   case smartBreak = "智能休息"
@@ -163,7 +284,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
   case pet = "桌宠"
   case fileSearch = "文件"
   case workflow = "工作流"
-  case gateway = "网关"
+  case gateway = "AI 网关"
+  case appearance = "外观"
+  case shortcuts = "快捷键"
   var id: Self { self }
 
   var symbol: String {
@@ -177,22 +300,58 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .fileSearch: "doc.text.magnifyingglass"
     case .workflow: "flowchart"
     case .gateway: "sparkles"
+    case .appearance: "paintpalette"
+    case .shortcuts: "keyboard"
     }
   }
 }
 
 @MainActor
 final class SettingsNavigation: ObservableObject {
-  @Published var pane: SettingsPane
+  private struct ServiceOccupantsRoute {
+    let serviceID: String
+    let model: PortsViewModel
+  }
+
+  @Published var pane: SettingsPane {
+    didSet {
+      dismissServiceOccupants()
+      if oldValue != pane { onPaneChange?() }
+    }
+  }
+  @Published var showsPortsPreferences = false
+  @Published private var serviceOccupantsRoute: ServiceOccupantsRoute?
+  var isShowingServiceOccupants: Bool { serviceOccupantsRoute != nil }
+  fileprivate var onPaneChange: (@MainActor () -> Void)?
+  var onOpenClipboardHistory: (@MainActor () -> Void)?
   let stopOwner = UUID()
 
   init(pane: SettingsPane = .services) { self.pane = pane }
+
+  func showServiceOccupants(of port: UInt16, serviceID: String, in model: PortsViewModel) {
+    showsPortsPreferences = false
+    pane = .ports
+    serviceOccupantsRoute = ServiceOccupantsRoute(serviceID: serviceID, model: model)
+    model.showManagementOccupants(of: port)
+  }
+
+  func returnToService(in editor: ServicesSettingsEditor?) {
+    guard let route = serviceOccupantsRoute else { return }
+    editor?.returnFromPortConflict(serviceID: route.serviceID)
+    pane = .services
+  }
+
+  func dismissServiceOccupants() {
+    guard let route = serviceOccupantsRoute else { return }
+    serviceOccupantsRoute = nil
+    route.model.cancelManagementOccupants()
+  }
 }
 
 /// The same view is used by the retained native window and isolated preview harness.
 struct SettingsView: View {
-  @ObservedObject var login: LoginItemModel
-  @ObservedObject var portsPreferences: PortsPreferencesStore
+  let login: LoginItemModel
+  let portsPreferences: PortsPreferencesStore
   let catalog: ServiceCatalogModel?
   let servicesEditor: ServicesSettingsEditor?
   let smartBreak: SmartBreakController?
@@ -202,9 +361,10 @@ struct SettingsView: View {
   let fileSearchSettingsBuilder: (() -> AnyView)?
   let workflowSettingsBuilder: (() -> AnyView)?
   let gatewaySettingsBuilder: (() -> AnyView)?
+  let portsModel: PortsViewModel?
+  let shortcutSettingsBuilder: ((Bool) -> AnyView)?
   @StateObject private var portsDraft: PortsSettingsDraft
   @StateObject private var navigation: SettingsNavigation
-  @State private var isWindowVisible = false
 
   init(
     preferences: MaintenancePreferencesStore, login: LoginItemModel,
@@ -216,7 +376,8 @@ struct SettingsView: View {
     petSettingsBuilder: (() -> AnyView)? = nil,
     fileSearchSettingsBuilder: (() -> AnyView)? = nil,
     workflowSettingsBuilder: (() -> AnyView)? = nil,
-    gatewaySettingsBuilder: (() -> AnyView)? = nil
+    gatewaySettingsBuilder: (() -> AnyView)? = nil, portsModel: PortsViewModel? = nil,
+    shortcutSettingsBuilder: ((Bool) -> AnyView)? = nil
   ) {
     self.login = login
     self.portsPreferences = portsPreferences
@@ -229,160 +390,109 @@ struct SettingsView: View {
     self.fileSearchSettingsBuilder = fileSearchSettingsBuilder
     self.workflowSettingsBuilder = workflowSettingsBuilder
     self.gatewaySettingsBuilder = gatewaySettingsBuilder
+    self.portsModel = portsModel
+    self.shortcutSettingsBuilder = shortcutSettingsBuilder
     _portsDraft = StateObject(
       wrappedValue: portsDraft
-        ?? PortsSettingsDraft(
-          store: portsPreferences, confirmationStore: confirmationStore))
+        ?? PortsSettingsDraft(store: portsPreferences, confirmationStore: confirmationStore))
     _navigation = StateObject(wrappedValue: navigation ?? SettingsNavigation(pane: initialPane))
   }
 
-  private var visiblePanes: [SettingsPane] {
-    SettingsPane.allCases.filter { pane in
-      switch pane {
-      case .pet: petSettingsBuilder != nil
-      case .fileSearch: fileSearchSettingsBuilder != nil
-      case .workflow: workflowSettingsBuilder != nil
-      case .gateway: gatewaySettingsBuilder != nil
-      default: true
-      }
+  var body: some View {
+    SettingsContent(
+      login: login, portsPreferences: portsPreferences, catalog: catalog,
+      servicesEditor: servicesEditor, smartBreak: smartBreak, clipboard: clipboard,
+      confirmationStore: confirmationStore, petSettingsBuilder: petSettingsBuilder,
+      fileSearchSettingsBuilder: fileSearchSettingsBuilder,
+      workflowSettingsBuilder: workflowSettingsBuilder,
+      gatewaySettingsBuilder: gatewaySettingsBuilder, portsDraft: portsDraft,
+      navigation: navigation, portsModel: portsModel,
+      shortcutSettingsBuilder: shortcutSettingsBuilder
+    )
+    .devPilotAppearance()
+  }
+}
+
+private struct SettingsContent: View {
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.devPilotDesign) private var design
+  @ObservedObject var login: LoginItemModel
+  @ObservedObject var portsPreferences: PortsPreferencesStore
+  let catalog: ServiceCatalogModel?
+  let servicesEditor: ServicesSettingsEditor?
+  let smartBreak: SmartBreakController?
+  let clipboard: ClipboardController?
+  let confirmationStore: ConfirmationArbiterStore?
+  let petSettingsBuilder: (() -> AnyView)?
+  let fileSearchSettingsBuilder: (() -> AnyView)?
+  let workflowSettingsBuilder: (() -> AnyView)?
+  let gatewaySettingsBuilder: (() -> AnyView)?
+  @ObservedObject var portsDraft: PortsSettingsDraft
+  @ObservedObject var navigation: SettingsNavigation
+  let portsModel: PortsViewModel?
+  let shortcutSettingsBuilder: ((Bool) -> AnyView)?
+  @State private var isWindowVisible = false
+  @State private var showsShortcutRecording = false
+
+  private var navGroups: [[SettingsPane]] {
+    [
+      [.services, .ports, .workflow, .gateway],
+      [.clipboard, .fileSearch, .smartBreak, .pet],
+      [.appearance, .shortcuts, .general],
+    ]
+  }
+
+  private func hasPane(_ pane: SettingsPane) -> Bool {
+    switch pane {
+    case .pet: petSettingsBuilder != nil
+    case .fileSearch: fileSearchSettingsBuilder != nil
+    case .workflow: workflowSettingsBuilder != nil
+    case .gateway: gatewaySettingsBuilder != nil
+    case .shortcuts: shortcutSettingsBuilder != nil
+    default: true
     }
   }
 
-  private var usesSidebarNavigation: Bool { visiblePanes.count > 6 }
-
+  @ViewBuilder
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack(spacing: 12) {
-        ServiceIcon(symbol: "slider.horizontal.3", tint: .blue)
-        VStack(alignment: .leading, spacing: 4) {
-          Text("DevPilot 设置").font(.system(size: 18, weight: .semibold))
-          Text("管理本机服务、菜单与个人工具。")
-            .font(.system(size: 12)).foregroundStyle(.secondary)
-        }
-        Spacer()
-        if !usesSidebarNavigation {
-          Picker("设置分类", selection: $navigation.pane) {
-            ForEach(visiblePanes) { Text($0.rawValue).tag($0) }
-          }
-          .pickerStyle(.segmented)
-          .frame(
-            minWidth: 310,
-            idealWidth: petSettingsBuilder == nil ? 365 : 420,
-            maxWidth: petSettingsBuilder == nil ? 400 : 460
-          )
-          .accessibilityIdentifier("devpilot.settings.pane")
-        }
-      }
-      HStack(alignment: .top, spacing: 16) {
-        if usesSidebarNavigation {
-          VStack(alignment: .leading, spacing: 4) {
-            ForEach(visiblePanes) { pane in
-              let isSelected = navigation.pane == pane
-              Button {
-                navigation.pane = pane
-              } label: {
-                HStack(spacing: 8) {
-                  Image(systemName: pane.symbol)
-                    .frame(width: 16)
-                  Text(pane.rawValue)
-                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
-                }
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                  RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
-                )
-                .contentShape(Rectangle())
-                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
-              }
-              .buttonStyle(.plain)
-            }
-            Spacer()
-          }
-          .frame(width: 126)
-          .accessibilityIdentifier("devpilot.settings.pane")
-          Divider()
-        }
-        Group {
-          if navigation.pane == .services {
-            if let catalog {
-              ServicesSettingsView(
-                catalog: catalog, editor: servicesEditor, stopOwner: navigation.stopOwner,
-                confirmationStore: confirmationStore)
-            } else {
-              VStack(spacing: 10) {
-                Image(systemName: "square.stack.3d.up").font(.largeTitle)
-                Text("服务配置暂不可用").font(.headline)
-                Text("请重新打开设置以加载配置。")
-                  .font(.caption).foregroundStyle(.secondary)
-              }
-              .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-          } else {
-            ScrollView {
-              VStack(alignment: .leading, spacing: 20) {
-                switch navigation.pane {
-                case .general: generalSettings
-                case .ports: PortsSettingsPane(store: portsPreferences, draft: portsDraft)
-                case .smartBreak:
-                  if let smartBreak {
-                    SmartBreakSettingsView(
-                      controller: smartBreak,
-                      isVisible: isWindowVisible && navigation.pane == .smartBreak)
-                  } else {
-                    Text("智能休息暂不可用，请重新打开 DevPilot。")
-                      .font(.caption).foregroundStyle(.secondary)
-                  }
-                case .clipboard:
-                  if let clipboard {
-                    ClipboardSettingsView(model: clipboard)
-                  } else {
-                    Text("剪贴板设置暂不可用。").font(.caption).foregroundStyle(.secondary)
-                  }
-                case .pet:
-                  if let petSettingsBuilder {
-                    petSettingsBuilder()
-                  } else {
-                    Text("桌宠设置暂不可用。").font(.caption).foregroundStyle(.secondary)
-                  }
-                case .fileSearch:
-                  if let fileSearchSettingsBuilder {
-                    fileSearchSettingsBuilder()
-                  } else {
-                    Text("文件搜索设置暂不可用。").font(.caption).foregroundStyle(.secondary)
-                  }
-                case .workflow:
-                  if let workflowSettingsBuilder {
-                    workflowSettingsBuilder()
-                  } else {
-                    Text("工作流设置暂不可用。").font(.caption).foregroundStyle(.secondary)
-                  }
-                case .gateway:
-                  if let gatewaySettingsBuilder {
-                    gatewaySettingsBuilder()
-                  } else {
-                    Text("网关设置暂不可用。").font(.caption).foregroundStyle(.secondary)
-                  }
-                case .services: EmptyView()
-                }
-              }
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .padding(.vertical, 2)
-            }
-          }
-        }
-      }
-      Divider()
-      HStack {
-        Text(footerText)
-        Spacer()
-        Text("DevPilot")
-      }
-      .font(.system(size: 10)).foregroundStyle(.secondary)
+    if let catalog {
+      settingsSurface.modifier(
+        ManagedServiceStopPresentation(
+          catalog: catalog, owner: navigation.stopOwner, isEnabled: navigation.pane == .services))
+    } else {
+      settingsSurface
     }
-    .padding(24)
-    .frame(width: usesSidebarNavigation ? 920 : 800, height: 680)
+  }
+
+  private var paneOwnsChrome: Bool {
+    (navigation.pane == .services && catalog != nil)
+      || (navigation.pane == .workflow && workflowSettingsBuilder != nil)
+  }
+
+  private var settingsSurface: some View {
+    GeometryReader { geometry in
+      let compact = geometry.size.width < 1160 || navigation.pane == .workflow
+      HStack(spacing: 0) {
+        sidebar(compact: compact)
+        Rectangle().fill(palette.separator).frame(width: 1)
+        VStack(spacing: 0) {
+          if !paneOwnsChrome { toolbar }
+          paneContent(compact: compact)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.devPilotSettingsGutter, compact ? 24 : 42)
+          if !paneOwnsChrome && !(navigation.pane == .gateway && gatewaySettingsBuilder != nil) {
+            footer
+          }
+        }
+      }
+      .disabled(showsShortcutRecording)
+      .accessibilityHidden(showsShortcutRecording)
+    }
+    .onPreferenceChange(ShortcutRecordingActivePreference.self) { active in
+      showsShortcutRecording = active
+    }
+    .overlayPreferenceValue(ShortcutRecordingOverlayPreference.self) { $0 }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
     .disabled(portsDraft.recoveryConfirmation != nil)
     .allowsHitTesting(portsDraft.recoveryConfirmation == nil)
     .accessibilityHidden(portsDraft.recoveryConfirmation != nil)
@@ -391,7 +501,7 @@ struct SettingsView: View {
         PortsRecoveryOverlay(draft: portsDraft)
       }
     }
-    .background(Color(nsColor: .windowBackgroundColor))
+    .background(palette.window)
     .background {
       MenuWindowVisibility { isWindowVisible = $0 }.frame(width: 0, height: 0)
     }
@@ -410,46 +520,390 @@ struct SettingsView: View {
     .accessibilityIdentifier("devpilot.settings")
   }
 
-  private var generalSettings: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Label("登录启动", systemImage: "power")
-        .font(.system(size: 12, weight: .semibold))
-      Toggle(isOn: loginEnabled) {
-        VStack(alignment: .leading, spacing: 3) {
-          Text("登录后启动 DevPilot")
-          Text(loginStatusText).font(.caption).foregroundStyle(.secondary)
+  private func sidebar(compact: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 10) {
+        DevPilotGlider().frame(width: compact ? 29 : 38, height: 25)
+        if !compact { Text("DevPilot").font(.system(size: 23, weight: .semibold)) }
+      }
+      .frame(maxWidth: .infinity, minHeight: 66, alignment: compact ? .center : .leading)
+      .padding(.horizontal, compact ? 0 : 17)
+      .padding(.top, 46)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(navGroups.indices, id: \.self) { index in
+            VStack(alignment: .leading, spacing: 3) {
+              if !compact && index < 2 {
+                Text(index == 0 ? "开发环境" : "个人工具")
+                  .font(.system(size: 12, weight: .medium)).foregroundStyle(palette.muted)
+                  .padding(.horizontal, 11)
+                  .frame(height: 17)
+                  .accessibilityAddTraits(.isHeader)
+              }
+              ForEach(navGroups[index].filter(hasPane)) { pane in
+                sidebarButton(pane, compact: compact)
+              }
+            }
+            .padding(.top, index == 1 ? 38 : index == 2 ? 27 : 0)
+          }
+        }
+        .padding(.horizontal, compact ? 14 : 13)
+      }
+      .padding(.top, compact ? 13 : 9)
+      Spacer(minLength: 0)
+    }
+    .frame(width: compact ? 69 : 199)
+    .background(alignment: .bottom) {
+      ZStack(alignment: .bottom) {
+        if design.usesTransparency {
+          Rectangle().fill(.thinMaterial).overlay(palette.sidebar.opacity(0.94))
+        } else {
+          palette.sidebar
+        }
+        if design.usesDecoration {
+          sidebarDecoration.frame(height: 102)
         }
       }
-      .toggleStyle(.switch)
-      .disabled(login.isUpdating || login.status == .requiresApproval)
-      .accessibilityIdentifier("devpilot.settings.launchAtLogin")
-      if login.status == .requiresApproval {
-        Button("取消登录启动") { Task { await login.setEnabled(false) } }
-          .font(.caption).disabled(login.isUpdating)
-          .accessibilityIdentifier("devpilot.settings.cancelPendingLogin")
-      }
-      if login.isUpdating {
-        ProgressView().controlSize(.small).accessibilityLabel("正在更新登录项")
-      }
-      if let message = login.errorMessage {
-        Text(message).font(.caption).foregroundStyle(.orange)
-          .accessibilityIdentifier("devpilot.settings.loginError")
-      }
-      if login.status == .requiresApproval || login.status == .notFound || login.errorMessage != nil
-      {
-        Button("打开系统登录项设置") { login.openSystemSettings() }
-          .font(.caption)
-          .accessibilityIdentifier("devpilot.settings.systemLoginItems")
-      }
-      Divider()
-      Text("每个服务的菜单显示、收藏与自动启动，请在「服务」中设置。")
-        .font(.caption).foregroundStyle(.secondary)
-      Button("管理服务") { navigation.pane = .services }
-        .accessibilityIdentifier("devpilot.settings.manageServices")
+      .clipped()
     }
-    .padding(16)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+    .accessibilityIdentifier("devpilot.settings.pane")
+  }
+
+  private var sidebarDecoration: some View {
+    Canvas { context, size in
+      for index in 0..<18 {
+        let offset = CGFloat(index) * 2.7
+        let path = Path { line in
+          line.move(to: CGPoint(x: -6, y: 62 + offset))
+          line.addCurve(
+            to: CGPoint(x: size.width + 12, y: 26 + offset),
+            control1: CGPoint(x: size.width * 0.30, y: 4 + offset * 2),
+            control2: CGPoint(x: size.width * 0.50, y: 106 - offset))
+        }
+        context.stroke(path, with: .color(palette.accent.opacity(0.20)), lineWidth: 0.6)
+      }
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+  }
+
+  private func sidebarButton(_ pane: SettingsPane, compact: Bool) -> some View {
+    let selected = navigation.pane == pane
+    return Button {
+      if pane == .ports { navigation.showsPortsPreferences = false }
+      navigation.pane = pane
+    } label: {
+      HStack(spacing: 12) {
+        Image(systemName: pane.symbol).font(.system(size: 15, weight: .medium)).frame(width: 18)
+        if !compact {
+          Text(pane.rawValue).font(.system(size: 14, weight: selected ? .semibold : .regular))
+        }
+      }
+      .padding(.horizontal, compact ? 0 : 12)
+      .frame(maxWidth: .infinity, minHeight: 38, alignment: compact ? .center : .leading)
+      .foregroundStyle(selected ? palette.accent : palette.sub)
+      .background {
+        if selected {
+          RoundedRectangle(cornerRadius: 9)
+            .fill(palette.selection)
+            .strokeBorder(palette.primary.opacity(0.55), lineWidth: 1)
+        }
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(pane.rawValue)
+    .accessibilityAddTraits(selected ? .isSelected : [])
+    .accessibilityIdentifier("devpilot.settings.pane.\(pane)")
+    .help(pane.rawValue)
+  }
+
+  private var toolbar: some View {
+    HStack(spacing: 8) {
+      Label(navigation.pane.rawValue, systemImage: navigation.pane.symbol)
+        .font(.system(size: 13, weight: .medium)).foregroundStyle(palette.sub)
+      Spacer()
+      if navigation.pane == .ports, portsModel != nil {
+        Button(navigation.showsPortsPreferences ? "返回监听列表" : "端口设置") {
+          navigation.dismissServiceOccupants()
+          navigation.showsPortsPreferences.toggle()
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .accessibilityIdentifier("devpilot.settings.togglePortPreferences")
+      }
+    }
+    .padding(.horizontal, 27)
+    .frame(height: 55)
+    .overlay(alignment: .bottom) { Rectangle().fill(palette.separator).frame(height: 1) }
+  }
+
+  private var footer: some View {
+    HStack(spacing: 8) {
+      Image(systemName: "checkmark.shield").foregroundStyle(palette.muted)
+      Text(footerText).lineLimit(1)
+      Spacer()
+    }
+    .font(.system(size: 12)).foregroundStyle(palette.muted)
+    .padding(.horizontal, 25)
+    .frame(height: 49)
+    .overlay(alignment: .top) { Rectangle().fill(palette.separator).frame(height: 1) }
+  }
+
+  @ViewBuilder
+  private func paneContent(compact: Bool) -> some View {
+    switch navigation.pane {
+    case .services:
+      if let catalog {
+        ServicesSettingsView(
+          catalog: catalog, editor: servicesEditor, stopOwner: navigation.stopOwner,
+          confirmationStore: confirmationStore,
+          onShowPort: portsModel.map { model in
+            { @MainActor @Sendable serviceID, port in
+              navigation.showServiceOccupants(of: port, serviceID: serviceID, in: model)
+            }
+          }, presentsStopConfirmation: false)
+      } else {
+        ContentUnavailableView(
+          "服务配置暂不可用", systemImage: "square.stack.3d.up",
+          description: Text("请重新打开设置以加载配置。"))
+      }
+    case .ports where portsModel != nil && !navigation.showsPortsPreferences:
+      if let portsModel { managedPorts(portsModel) }
+    case .workflow:
+      if let workflowSettingsBuilder {
+        workflowSettingsBuilder()
+      } else {
+        ContentUnavailableView("工作流设置暂不可用", systemImage: "flowchart")
+      }
+    case .shortcuts:
+      if let shortcutSettingsBuilder {
+        shortcutSettingsBuilder(isWindowVisible)
+      } else {
+        ContentUnavailableView("快捷键设置暂不可用", systemImage: "keyboard")
+      }
+    default:
+      ScrollView {
+        detailContent
+          .frame(maxWidth: 996, alignment: .leading)
+          .padding(.horizontal, compact ? 24 : 42)
+          .padding(.top, 33)
+          .padding(.bottom, 32)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var detailContent: some View {
+    switch navigation.pane {
+    case .general: generalSettings
+    case .ports: PortsSettingsPane(store: portsPreferences, draft: portsDraft)
+    case .smartBreak:
+      if let smartBreak {
+        SmartBreakSettingsView(controller: smartBreak, isVisible: isWindowVisible)
+      } else {
+        ContentUnavailableView("智能休息暂不可用", systemImage: "leaf")
+      }
+    case .clipboard:
+      if let clipboard {
+        ClipboardSettingsView(
+          model: clipboard,
+          onOpenHistory: navigation.onOpenClipboardHistory,
+          onOpenShortcuts: shortcutSettingsBuilder == nil
+            ? nil
+            : {
+              navigation.pane = .shortcuts
+            })
+      } else {
+        ContentUnavailableView("剪贴板设置暂不可用", systemImage: "list.clipboard")
+      }
+    case .pet:
+      if let petSettingsBuilder {
+        petSettingsBuilder()
+      } else {
+        ContentUnavailableView("桌宠设置暂不可用", systemImage: "pawprint")
+      }
+    case .fileSearch:
+      if let fileSearchSettingsBuilder {
+        fileSearchSettingsBuilder()
+      } else {
+        ContentUnavailableView("文件搜索设置暂不可用", systemImage: "doc.text.magnifyingglass")
+      }
+    case .gateway:
+      if let gatewaySettingsBuilder {
+        gatewaySettingsBuilder()
+      } else {
+        ContentUnavailableView("网关设置暂不可用", systemImage: "sparkles")
+      }
+    case .appearance: DevPilotAppearanceSettings()
+    case .services, .workflow, .shortcuts: EmptyView()
+    }
+  }
+
+  private func managedPorts(_ model: PortsViewModel) -> some View {
+    PortsView(
+      model: model, confirmationStore: confirmationStore, presentation: .management,
+      returnTitle: navigation.isShowingServiceOccupants ? "返回服务" : nil,
+      onReturn: navigation.isShowingServiceOccupants
+        ? { @MainActor @Sendable in
+          navigation.returnToService(in: servicesEditor)
+        } : nil)
+  }
+
+  private var generalSettings: some View {
+    VStack(alignment: .leading, spacing: 44) {
+      DevPilotSettingsTitle(
+        title: "通用设置", subtitle: "调整 DevPilot 的启动方式和菜单栏行为。", symbol: "gearshape")
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .top, spacing: 26) {
+          generalActions.frame(minWidth: 350)
+          menuBarPreview.frame(width: 356)
+        }
+        VStack(alignment: .leading, spacing: 24) {
+          generalActions
+          menuBarPreview
+        }
+      }
+    }
+  }
+
+  private var menuBarPreview: some View {
+    DevPilotSettingsSection(title: "菜单栏预览") {
+      VStack(spacing: 22) {
+        ZStack {
+          LinearGradient(
+            colors: [palette.window, palette.raised], startPoint: .top, endPoint: .bottom)
+          if design.usesDecoration {
+            sidebarDecoration.frame(height: 110)
+              .frame(maxHeight: .infinity, alignment: .bottom)
+          }
+          DevPilotGlider().frame(width: 190, height: 125)
+        }
+        .frame(height: 232)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        VStack(spacing: 12) {
+          Text("DevPilot").font(.system(size: 19, weight: .semibold))
+          Text("常驻菜单栏，不占用 Dock")
+            .font(.system(size: 13)).foregroundStyle(palette.sub)
+          if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+            as? String
+          {
+            Text("版本 \(version)").font(.caption).foregroundStyle(palette.muted)
+          }
+        }
+      }
+      .padding(22)
+      .frame(maxWidth: .infinity, minHeight: 455, alignment: .top)
+      .modifier(DevPilotSettingsCard())
+      .accessibilityElement(children: .combine)
+    }
+  }
+
+  private var generalActions: some View {
+    DevPilotSettingsSection(title: "启动与窗口") {
+      VStack(alignment: .leading, spacing: 0) {
+        HStack {
+          generalRow("登录时启动", subtitle: loginStatusText, symbol: "power")
+          Spacer()
+          Toggle("登录时启动 DevPilot", isOn: loginEnabled)
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .tint(palette.primary)
+            .disabled(login.isUpdating || login.status == .requiresApproval)
+            .accessibilityIdentifier("devpilot.settings.launchAtLogin")
+        }
+        .frame(minHeight: 90)
+        loginFeedback
+        generalDivider
+        generalLink("管理服务", subtitle: "管理菜单显示、收藏与各服务的自动启动。", symbol: "square.stack.3d.up") {
+          navigation.pane = .services
+        }
+        .accessibilityIdentifier("devpilot.settings.manageServices")
+        #if DEV_PILOT_UI_FIXTURES
+          .background(SettingsRouteTestAnchor(id: "devpilot.settings.manageServices"))
+        #endif
+        generalDivider
+        generalLink("端口刷新设置", subtitle: "设置监听端口的刷新与显示范围。", symbol: "network") {
+          navigation.showsPortsPreferences = true
+          navigation.pane = .ports
+        }
+        if shortcutSettingsBuilder != nil {
+          generalDivider
+          generalLink("快捷键", subtitle: "设置唤起键并查看操作说明。", symbol: "keyboard") {
+            navigation.pane = .shortcuts
+          }
+        }
+        generalDivider
+        generalLink("外观", subtitle: "更改皮肤、密度与菜单窗口宽度。", symbol: "paintpalette") {
+          navigation.pane = .appearance
+        }
+      }
+      .padding(.horizontal, 22)
+      .modifier(DevPilotSettingsCard())
+    }
+  }
+
+  @ViewBuilder
+  private var loginFeedback: some View {
+    if login.status == .requiresApproval || login.status == .notFound || login.errorMessage != nil
+      || login.isUpdating
+    {
+      VStack(alignment: .leading, spacing: 8) {
+        if login.status == .requiresApproval {
+          Button("取消登录启动") { Task { await login.setEnabled(false) } }
+            .font(.caption).disabled(login.isUpdating)
+            .accessibilityIdentifier("devpilot.settings.cancelPendingLogin")
+        }
+        if login.isUpdating {
+          ProgressView().controlSize(.small).accessibilityLabel("正在更新登录项")
+        }
+        if let message = login.errorMessage {
+          Text(message).font(.caption).foregroundStyle(palette.warning)
+            .accessibilityIdentifier("devpilot.settings.loginError")
+        }
+        if login.status == .requiresApproval || login.status == .notFound
+          || login.errorMessage != nil
+        {
+          Button("打开系统登录项设置") { login.openSystemSettings() }
+            .font(.caption)
+            .accessibilityIdentifier("devpilot.settings.systemLoginItems")
+        }
+      }
+      .padding(.bottom, 12)
+    }
+  }
+
+  private var generalDivider: some View {
+    Rectangle().fill(palette.separator).frame(height: 1)
+  }
+
+  private func generalRow(_ title: String, subtitle: String, symbol: String) -> some View {
+    HStack(spacing: 14) {
+      Image(systemName: symbol)
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(palette.accent)
+        .frame(width: 26)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 6) {
+        Text(title).font(.system(size: 15, weight: .semibold))
+        Text(subtitle).font(.system(size: 13)).foregroundStyle(palette.sub)
+      }
+    }
+  }
+
+  private func generalLink(
+    _ title: String, subtitle: String, symbol: String, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      HStack {
+        generalRow(title, subtitle: subtitle, symbol: symbol)
+        Spacer()
+        Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(palette.muted)
+      }
+      .frame(minHeight: 90)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
   }
 
   private var footerText: String {
@@ -462,7 +916,9 @@ struct SettingsView: View {
     case .pet: "桌宠偏好保存在本机；关闭后不留窗口、不留定时器。"
     case .fileSearch: "仅索引已授权目录的文件名与元数据，退出 DevPilot 后自动清除。"
     case .workflow: "确定性微工具零出网；工作流运行记录仅保留元数据。"
-    case .gateway: "API Key 与有道密钥仅保存在系统 Keychain，禁止写入偏好文件。"
+    case .gateway: "网关与有道各自管理凭据。"
+    case .appearance: "外观设置仅影响显示。"
+    case .shortcuts: "全局快捷键和面板内按键的作用范围各自独立。"
     }
   }
 
@@ -742,6 +1198,33 @@ private struct PortsSettingsPane: View {
       content()
     }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
       .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+  }
+}
+
+struct ShortcutRecordingOverlayPreference: PreferenceKey {
+  static var defaultValue: AnyView? { nil }
+
+  static func reduce(value: inout AnyView?, nextValue: () -> AnyView?) {
+    if let next = nextValue() { value = next }
+  }
+}
+
+struct ShortcutRecordingActivePreference: PreferenceKey {
+  static let defaultValue = false
+
+  static func reduce(value: inout Bool, nextValue: () -> Bool) {
+    value = value || nextValue()
+  }
+}
+
+private struct DevPilotSettingsGutterKey: EnvironmentKey {
+  static let defaultValue: CGFloat = 42
+}
+
+extension EnvironmentValues {
+  var devPilotSettingsGutter: CGFloat {
+    get { self[DevPilotSettingsGutterKey.self] }
+    set { self[DevPilotSettingsGutterKey.self] = newValue }
   }
 }
 

@@ -1,21 +1,21 @@
 # 安装 DevPilot
 
-DevPilot 是 macOS 菜单栏应用，需要 **macOS 14 或更新版本**。本次交付的 Universal 应用包含 Apple Silicon（arm64）与 Intel（x86_64）程序；双架构构建不等于已在每种机型和系统版本上完成实机验证。
+DevPilot 是 macOS 菜单栏应用，需要 **macOS 14 或更新版本**。Universal 安装包包含 Apple Silicon（arm64）和 Intel（x86_64）程序。具体系统和机型的实测范围见对应版本的验收记录。
 
 应用显示名称是 **DevPilot**，应用包文件名为 **MacDevPilot.app**，建议安装到 `/Applications/MacDevPilot.app`。
 
 ## 从 DMG 安装
 
-1. 打开 `MacDevPilot-0.1.0-macos-universal.dmg`。
-2. 将 **MacDevPilot.app** 拖到窗口中的 **Applications** 快捷方式。Finder 可能按显示名称将它呈现为 DevPilot。
-3. 升级时，先在运行中的 DevPilot 面板底部选择“退出”，保留旧应用包供回退，再确认 Finder 替换应用。不要在旧进程运行时覆盖它。
-4. 从“应用程序”打开已复制的 `/Applications/MacDevPilot.app`，不要一直从磁盘映像内运行。复制完成后可以推出 DMG。
+1. 从对应的 `mac-devpilot-vX.Y.Z` 发布页下载 `MacDevPilot-<版本>-macos-universal.dmg`。有校验清单时，从同一发布下载 `SHA256SUMS.txt`，在下载目录用 `shasum -a 256 <DMG 文件名>` 核对该文件的摘要。
+2. 如果正在升级，先从菜单栏面板退出 DevPilot，保留旧应用包以便回退。
+3. 打开 DMG，将 **MacDevPilot.app** 拖到 **Applications** 快捷方式。Finder 可能显示为 DevPilot。升级时确认替换。
+4. 推出 DMG，再从“应用程序”打开 `/Applications/MacDevPilot.app`。
 
 若收到 ZIP 包，先解压，再把 `MacDevPilot.app` 复制到“应用程序”；升级与首次打开的步骤相同。
 
 ## 首次打开与系统提示
 
-这份本地交付采用 **ad-hoc 签名**，尚未使用 Developer ID 签名或完成 Apple 公证。macOS 可能阻止首次打开。
+默认的本地和 GitHub 打包流程使用 **ad-hoc 签名**。签名方式和公证状态见随包的 `release-provenance.json`。未公证的应用首次打开时可能被 macOS 阻止。
 
 确认安装包来源可信后，先尝试打开应用一次，再到 **系统设置 → 隐私与安全性 → 安全性 → 仍要打开（Open Anyway）**，按系统要求认证并确认。实际按钮和提示随 macOS 版本而异；本文不代表已在你的设备上验证该放行流程。
 
@@ -23,7 +23,7 @@ DevPilot 是 macOS 菜单栏应用，需要 **macOS 14 或更新版本**。本�
 
 ## 打开后在哪里使用
 
-应用只显示在菜单栏：图标是带 D 字样的终端样式，旁边不显示应用名，也不占用 Dock 图标位置。点击图标打开面板，再点齿轮进入设置；设置分为“通用 / 服务 / 端口”。关闭设置窗口不会退出应用，要退出请使用面板底部的“退出”。从“应用程序”再次打开已运行的应用会显示设置窗口。
+应用在菜单栏显示图标。点击图标打开面板，再点击齿轮进入设置。可从设置管理服务、剪贴板、文件搜索和工作流。关闭设置后应用仍在菜单栏运行，退出请用面板中的“退出”。在 Finder 中再次打开正在运行的应用，会显示设置窗口。菜单栏图标和设置项随版本变化。
 
 安装本身不会开启登录启动或服务自启。需要时分别在通用设置开启登录启动，并在指定服务详情开启“随 DevPilot 自动启动”；服务还必须已启用、已在本机信任，才会在后续 App 启动时尝试运行。升级会保留既有偏好，请先检查原有自启选择。
 
@@ -33,7 +33,7 @@ DevPilot 是 macOS 菜单栏应用，需要 **macOS 14 或更新版本**。本�
 
 应用包不附带 Colima、tmux、Node、Python、pnpm、项目源码或项目依赖。Colima 服务需要已安装的 Colima；后台进程服务需要 tmux 和配置指定的运行程序。工作目录、日志父目录和所需项目文件必须提前存在。
 
-安装包同时提供以下文件，可直接用文本编辑器打开：
+当前打包流程随 DMG 附带以下配置资料。较早的安装包以该版发布附件为准。
 
 - `MacDevPilot-Service-Configuration-AI-Prompt.md`：交给 AI 生成可检查的配置草稿，并限定检查、写入和服务操作范围。
 - `devpilot.example.yaml`：Colima、DeepSeek Harness、Node、Python 的禁用示例，需要补全实际路径和参数。

@@ -33,6 +33,8 @@ final class ServicesSettingsEditor: ObservableObject {
   @Published var selectedID: String?
   @Published var search = ""
   @Published var filter: ServiceSettingsFilter = .all
+  @Published var showsList = true
+  @Published private(set) var portConflictSourceRemoved = false
   @Published private var entries: [String: ServiceSettingsEntry] = [:]
   @Published private(set) var message: String?
   @Published private(set) var isSaving = false
@@ -86,7 +88,9 @@ final class ServicesSettingsEditor: ObservableObject {
     for id in Array(entries.keys) where !savedIDs.contains(id) {
       if entries[id]?.hasChanges == false { entries.removeValue(forKey: id) }
     }
-    if selectedID == nil || selectedID.flatMap({ entries[$0] }) == nil {
+    if !portConflictSourceRemoved,
+      selectedID == nil || selectedID.flatMap({ entries[$0] }) == nil
+    {
       selectedID = drafts.first?.id
     }
   }
@@ -98,6 +102,19 @@ final class ServicesSettingsEditor: ObservableObject {
     search = ""
     filter = .all
     select(id)
+    showsList = false
+  }
+
+  func returnFromPortConflict(serviceID: String) {
+    synchronize()
+    if catalog.services.contains(where: { $0.id == serviceID }) {
+      if selectedID != serviceID { select(serviceID) }
+      showsList = false
+    } else {
+      portConflictSourceRemoved = true
+      selectedID = nil
+      showsList = true
+    }
   }
 
   var canUseSavedService: Bool {
@@ -129,6 +146,7 @@ final class ServicesSettingsEditor: ObservableObject {
   }
 
   func select(_ id: String) {
+    portConflictSourceRemoved = false
     selectedID = id
     message = nil
   }
@@ -298,6 +316,7 @@ final class ServicesSettingsEditor: ObservableObject {
 
   private func insert(_ draft: ServiceEditorDraft) {
     entries[draft.id] = ServiceSettingsEntry(draft: draft, revision: catalog.revision, isNew: true)
+    portConflictSourceRemoved = false
     selectedID = draft.id
     search = ""
     filter = .all
@@ -336,10 +355,26 @@ enum ServiceSettingsRecipe: String, CaseIterable, Identifiable {
 }
 
 struct ServicesSettingsView: View {
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.devPilotDesign) private var design
+  @StateObject private var browser = ServiceBrowserController()
   @ObservedObject var catalog: ServiceCatalogModel
   @StateObject private var editor: ServicesSettingsEditor
   let stopOwner: UUID
   let confirmationStore: ConfirmationArbiterStore?
+  let onShowPort: (@MainActor (String, UInt16) -> Void)?
+  let presentsStopConfirmation: Bool
+  @State private var inspectorTab: InspectorTab = .overview
+  @State private var width: CGFloat = 1_080
+
+  private enum InspectorTab: String, CaseIterable {
+    case overview = "概览"
+    case configuration = "启动配置"
+    case preferences = "偏好设置"
+  }
+
+  private var isCompact: Bool { width < 960 }
+  private var usesSingleColumn: Bool { width < 800 }
   @State private var showingDelete = false
   @State private var showingDiscard = false
   @State private var showingTrust = false
@@ -347,44 +382,54 @@ struct ServicesSettingsView: View {
 
   init(
     catalog: ServiceCatalogModel, editor: ServicesSettingsEditor? = nil, stopOwner: UUID = UUID(),
-    confirmationStore: ConfirmationArbiterStore? = nil
+    confirmationStore: ConfirmationArbiterStore? = nil,
+    onShowPort: (@MainActor (String, UInt16) -> Void)? = nil, presentsStopConfirmation: Bool = true
   ) {
     self.catalog = catalog
     self.stopOwner = stopOwner
     self.confirmationStore = confirmationStore
-    _editor = StateObject(wrappedValue: editor ?? ServicesSettingsEditor(catalog: catalog))
+    self.onShowPort = onShowPort
+    self.presentsStopConfirmation = presentsStopConfirmation
+    let resolvedEditor = editor ?? ServicesSettingsEditor(catalog: catalog)
+    _editor = StateObject(wrappedValue: resolvedEditor)
+    _inspectorTab = State(initialValue: resolvedEditor.hasChanges ? .configuration : .overview)
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      if let message = catalog.errorMessage {
-        Label(message, systemImage: "exclamationmark.triangle")
-          .font(.caption).foregroundStyle(.orange)
-          .accessibilityIdentifier("devpilot.services.configurationError")
+    HStack(alignment: .top, spacing: 0) {
+      if !usesSingleColumn || editor.showsList || editor.selectedDraft == nil {
+        sidebar.frame(width: usesSingleColumn ? nil : (isCompact ? 237 : 296))
+          .overlay(alignment: .trailing) {
+            if !usesSingleColumn {
+              Rectangle().fill(palette.separator).frame(width: 1).allowsHitTesting(false)
+            }
+          }
       }
-      HStack(alignment: .top, spacing: 0) {
-        sidebar.frame(width: 212)
-        Divider().padding(.horizontal, 16)
+      if !usesSingleColumn || (!editor.showsList && editor.selectedDraft != nil) {
         detail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       }
-      if let message = editor.message {
-        Text(message).font(.caption).foregroundStyle(.secondary)
-          .accessibilityIdentifier("devpilot.services.feedback")
+    }
+    .foregroundStyle(palette.text)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background {
+      GeometryReader { proxy in
+        Color.clear.onChange(of: proxy.size.width, initial: true) { _, value in width = value }
       }
     }
-    .disabled(ownsStopConfirmation || hasOtherConfirmation)
-    .allowsHitTesting(!ownsStopConfirmation && !hasOtherConfirmation)
-    .accessibilityHidden(ownsStopConfirmation || hasOtherConfirmation)
-    .overlay {
-      if ownsStopConfirmation, let proposal = catalog.pendingStop {
-        ServiceStopConfirmationOverlay(
-          name: catalog.services.first(where: { $0.id == proposal.serviceID })?.name ?? "服务",
-          message: proposal.message,
-          onCancel: { catalog.cancelStop(owner: stopOwner) },
-          onConfirm: { catalog.confirmStop(owner: stopOwner, proposalID: proposal.id) })
+    .disabled(hasOtherConfirmation)
+    .allowsHitTesting(!hasOtherConfirmation)
+    .accessibilityHidden(hasOtherConfirmation)
+    .modifier(
+      ManagedServiceStopPresentation(
+        catalog: catalog, owner: stopOwner, isEnabled: presentsStopConfirmation)
+    )
+    .onChange(of: editor.selectedID) { _, _ in
+      catalog.cancelStop(owner: stopOwner)
+      if editor.selectedDraft != nil {
+        inspectorTab = editor.hasChanges ? .configuration : .overview
+        editor.showsList = false
       }
     }
-    .onChange(of: editor.selectedID) { _, _ in catalog.cancelStop(owner: stopOwner) }
     .onChange(of: catalog.revision) { editor.synchronize() }
     .onChange(of: catalog.services) { editor.synchronize() }
     .onAppear { editor.synchronize() }
@@ -426,220 +471,824 @@ struct ServicesSettingsView: View {
   }
 
   private var sidebar: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Text("服务").font(.headline)
-        Text("\(catalog.services.count)").font(.caption).foregroundStyle(.secondary)
-        Spacer()
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 8) {
+        Text("服务").font(.system(size: 22, weight: .semibold)).accessibilityAddTraits(.isHeader)
+        Text(catalog.services.count, format: .number)
+          .font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.sub)
+          .padding(.horizontal, 7).padding(.vertical, 3)
+          .background(palette.raised, in: RoundedRectangle(cornerRadius: 6))
+        Spacer(minLength: 0)
         Menu {
           ForEach(ServiceSettingsRecipe.allCases) { recipe in
             Button(recipe.rawValue) { editor.add(recipe) }
           }
         } label: {
-          Image(systemName: "plus")
+          Image(systemName: "plus").font(.system(size: 13, weight: .medium))
+            .frame(width: 30, height: 30)
+            .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton).fixedSize()
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .frame(width: 30, height: 30)
+        .background(palette.raised, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+          RoundedRectangle(cornerRadius: 8).strokeBorder(palette.separator)
+            .allowsHitTesting(false)
+        }
         .disabled(catalog.isReadOnly || editor.isSaving)
         .accessibilityLabel("添加服务")
         .accessibilityIdentifier("devpilot.services.add")
       }
-      TextField("搜索名称或 ID", text: $editor.search)
-        .textFieldStyle(.roundedBorder)
-        .accessibilityIdentifier("devpilot.services.search")
-      Picker("筛选服务", selection: $editor.filter) {
-        ForEach(ServiceSettingsFilter.allCases) { Text($0.rawValue).tag($0) }
+      .padding(.top, 5).padding(.horizontal, 20).frame(height: 71)
+      HStack(spacing: 10) {
+        HStack(spacing: 8) {
+          Image(systemName: "magnifyingglass").foregroundStyle(palette.muted)
+            .accessibilityHidden(true)
+          TextField(isCompact ? "搜索服务" : "搜索名称或 ID", text: $editor.search)
+            .textFieldStyle(.plain)
+            .accessibilityIdentifier("devpilot.services.search")
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 9).frame(height: 35)
+        .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+          RoundedRectangle(cornerRadius: 8).strokeBorder(palette.separator).allowsHitTesting(false)
+        }
+        serviceFilter
       }
-      .labelsHidden().accessibilityIdentifier("devpilot.services.filter")
+      .padding(.horizontal, 17).padding(.bottom, 20)
+      if editor.portConflictSourceRemoved {
+        Label("来源服务已从配置移除，已返回服务列表。", systemImage: "info.circle")
+          .font(.caption).foregroundStyle(palette.sub)
+          .padding(.horizontal, 17).padding(.bottom, 12)
+          .accessibilityIdentifier("devpilot.services.portConflictSourceRemoved")
+          #if DEV_PILOT_UI_FIXTURES
+            .background(SettingsRouteTestAnchor(id: "devpilot.services.portConflictSourceRemoved"))
+          #endif
+      }
+      if let message = catalog.errorMessage, editor.selectedDraft == nil {
+        Label(message, systemImage: "exclamationmark.triangle")
+          .font(.caption).foregroundStyle(palette.warning).padding(.horizontal, 16)
+          .accessibilityIdentifier("devpilot.services.configurationError")
+      }
       ScrollView {
-        LazyVStack(spacing: 4) {
+        LazyVStack(spacing: 2) {
           ForEach(editor.drafts, id: \.id) { draft in serviceRow(draft) }
           ForEach(catalog.unsupportedServices) { service in
             VStack(alignment: .leading, spacing: 4) {
               Label(service.name, systemImage: "questionmark.square.dashed")
               Text("\(service.kind) · 不支持，仅供查看")
-                .font(.caption).foregroundStyle(.secondary)
-              Text(service.id).font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(palette.sub)
+              Text(service.id).font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(palette.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
           }
           if editor.drafts.isEmpty && catalog.unsupportedServices.isEmpty {
             Text(editor.search.isEmpty ? "添加服务以开始配置" : "没有匹配的服务")
-              .font(.caption).foregroundStyle(.secondary).padding(.vertical, 24)
+              .font(.caption).foregroundStyle(palette.sub).padding(.vertical, 24)
           }
         }
+        .padding(.horizontal, 11)
       }
+      .scrollBounceBehavior(.basedOnSize)
       Divider()
       HStack {
-        Menu("配置文件") {
+        Menu {
           Button("导入 YAML…") { Task { await editor.importFile() } }
             .disabled(catalog.isReadOnly)
           Button("导出脱敏模板 YAML…") { Task { await editor.exportFile() } }
             .disabled(catalog.configuration == nil)
+        } label: {
+          Label("配置文件", systemImage: "folder")
         }
+        .menuStyle(.borderlessButton)
         .accessibilityIdentifier("devpilot.services.fileMenu")
+        Spacer()
         Button {
           Task { await catalog.reload() }
         } label: {
-          Image(systemName: "arrow.clockwise")
+          Image(systemName: "arrow.clockwise").frame(width: 30, height: 30)
         }
+        .buttonStyle(.borderless).foregroundStyle(palette.sub)
         .help("重新读取配置，保留未保存草稿")
         .accessibilityLabel("重新读取配置")
         .accessibilityIdentifier("devpilot.services.reload")
       }
-      .controlSize(.small).disabled(editor.isSaving)
+      .padding(.horizontal, 16).frame(height: 54)
+      .disabled(editor.isSaving)
     }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(palette.list)
+  }
+
+  private var serviceFilter: some View {
+    Menu {
+      Picker("筛选服务", selection: $editor.filter) {
+        ForEach(ServiceSettingsFilter.allCases) { Text($0.rawValue).tag($0) }
+      }
+      .pickerStyle(.inline)
+    } label: {
+      Group {
+        if isCompact {
+          Image(systemName: "line.3.horizontal.decrease")
+        } else {
+          HStack(spacing: 7) {
+            Text(editor.filter.rawValue).lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: 10))
+          }
+        }
+      }
+      .font(.system(size: 13)).foregroundStyle(palette.sub)
+      .frame(width: isCompact ? 32 : 74, height: 35).contentShape(Rectangle())
+    }
+    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+    .frame(width: isCompact ? 32 : 74, height: 35)
+    .background(palette.raised, in: RoundedRectangle(cornerRadius: 8))
+    .overlay {
+      RoundedRectangle(cornerRadius: 8).strokeBorder(palette.separator)
+        .allowsHitTesting(false)
+    }
+    .accessibilityLabel("筛选服务")
+    .accessibilityValue(editor.filter.rawValue)
+    .accessibilityIdentifier("devpilot.services.filter")
   }
 
   private func serviceRow(_ draft: ServiceEditorDraft) -> some View {
-    Button {
+    let saved = savedService(for: draft.id)
+    let selected = editor.selectedID == draft.id
+    let observation = catalog.observations[draft.id]
+    let status = saved.map { $0.enabled ? statusText(draft.id) : "已禁用" } ?? "未保存"
+    let tint = saved?.enabled == true ? palette.serviceStatus(observation?.status) : palette.muted
+    return Button {
       editor.select(draft.id)
+      editor.showsList = false
     } label: {
-      HStack(alignment: .top, spacing: 9) {
-        Image(systemName: draft.descriptor.symbolName)
-          .foregroundStyle(draft.enabled ? Color.accentColor : Color.secondary)
-          .frame(width: 20).padding(.top, 2)
-        VStack(alignment: .leading, spacing: 4) {
-          HStack {
-            Text(draft.name.isEmpty ? "未命名服务" : draft.name)
-              .font(.system(size: 12, weight: .medium)).lineLimit(1)
+      HStack(spacing: isCompact ? 10 : 13) {
+        ServiceIcon(
+          symbol: draft.descriptor.symbolName,
+          tint: palette.serviceIconTint(draft.kind, id: draft.id),
+          size: isCompact ? 32 : 36, filled: true)
+        VStack(alignment: .leading, spacing: 5) {
+          HStack(spacing: 5) {
+            let name = saved?.name ?? draft.name
+            Text(name.isEmpty ? "未命名服务" : name)
+              .font(.system(size: 14, weight: .semibold)).lineLimit(1)
             if catalog.preference(for: draft.id).favorite {
-              Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(.orange)
+              Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(
+                palette.warning)
             }
           }
-          Text("\(draft.descriptor.title) · \(draft.enabled ? statusText(draft.id) : "已禁用")")
-            .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+          HStack(spacing: 5) {
+            StatusDot(color: tint)
+            Text(status).foregroundStyle(tint)
+            Text("· \(draft.descriptor.title)").foregroundStyle(palette.muted)
+          }
+          .font(.system(size: 12)).lineLimit(1)
         }
         Spacer(minLength: 0)
+        if selected {
+          Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(palette.accent)
+            .accessibilityHidden(true)
+        }
       }
-      .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-      .background(
-        editor.selectedID == draft.id ? Color.accentColor.opacity(0.12) : Color.clear,
-        in: RoundedRectangle(cornerRadius: 8)
+      .padding(.horizontal, 11)
+      .frame(
+        maxWidth: .infinity, minHeight: design.rowHeight + (isCompact ? 15 : 23),
+        alignment: .leading
       )
+      .background(
+        palette.primary.opacity(selected ? 0.19 : 0), in: RoundedRectangle(cornerRadius: 10)
+      )
+      .overlay {
+        if selected {
+          RoundedRectangle(cornerRadius: 10).strokeBorder(palette.primary.opacity(0.55))
+            .allowsHitTesting(false)
+        }
+      }
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("devpilot.services.row.\(draft.id)")
-    .accessibilityAddTraits(editor.selectedID == draft.id ? [.isSelected] : [])
+    .accessibilityAddTraits(selected ? [.isSelected] : [])
   }
 
   @ViewBuilder private var detail: some View {
     if let draft = editor.selectedDraft {
-      VStack(alignment: .leading, spacing: 12) {
-        HStack(alignment: .top) {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(draft.name.isEmpty ? "新服务" : draft.name).font(.system(size: 18, weight: .semibold))
-            Text(
-              "\(draft.descriptor.title) · \(editor.isNew ? "未保存" : catalog.trustedServiceIDs.contains(draft.id) ? "已信任" : "待信任")"
-            )
-            .font(.caption).foregroundStyle(.secondary)
-          }
-          Spacer()
-          Menu {
-            Button("复制服务") { editor.duplicate() }
-            Button("从配置移除…", role: .destructive) { showingDelete = true }
-          } label: {
-            Image(systemName: "ellipsis.circle")
-          }
-          .menuStyle(.borderlessButton).fixedSize()
-          .disabled(catalog.isReadOnly || editor.isSaving)
-          .accessibilityLabel("服务操作")
-        }
-        lifecycleControls(draft)
-        if editor.hasConflict {
-          Label("配置已更新。草稿已保留；重新读取已保存值后再修改。", systemImage: "exclamationmark.triangle")
-            .font(.caption).foregroundStyle(.orange)
-            .accessibilityIdentifier("devpilot.services.conflict")
-        }
+      VStack(alignment: .leading, spacing: 0) {
+        inspectorToolbar(draft)
         ScrollView {
-          VStack(alignment: .leading, spacing: 18) {
-            ForEach(ServiceFieldGroup.allCases, id: \.self) { group in
-              let fields = draft.descriptor.fields.filter { $0.group == group }
-              if !fields.isEmpty {
-                fieldSection(group.rawValue) {
-                  ForEach(fields) { field in
-                    ServiceDescriptorField(
-                      field: field, value: draft.value(for: field.id),
-                      portsText: editor.portsText, hasPortsError: editor.hasPortsError,
-                      update: { editor.update($0, for: field.id) }, updatePorts: editor.updatePorts
-                    )
-                    .id("\(draft.id).\(field.id.rawValue)")
-                  }
-                }
-              }
-              if group == .identity && !editor.isNew { presentationSettings(draft.id) }
+          VStack(alignment: .leading, spacing: 21) {
+            serviceHeader(draft)
+            inspectorTabs
+            if let message = catalog.errorMessage {
+              warning(message, description: nil)
+                .accessibilityIdentifier("devpilot.services.configurationError")
             }
-            if draft.kind == .tmuxProcess {
-              fieldSection("启动预览") {
-                Text(commandSummary(draft))
-                  .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                Text("参数与环境变量值默认遮罩；展开对应字段可逐项检查。")
-                  .font(.caption).foregroundStyle(.secondary)
+            if editor.hasConflict {
+              warning("配置已更新", description: "草稿已保留。重新读取已保存值后再修改。")
+                .accessibilityIdentifier("devpilot.services.conflict")
+            }
+            switch inspectorTab {
+            case .overview:
+              overview(draft)
+            case .configuration:
+              editorFields(draft)
+            case .preferences:
+              if !editor.isNew {
+                presentationSettings(draft.id)
+                  .disabled(catalog.isReadOnly || editor.isSaving)
+              } else {
+                Text("保存配置后即可调整此服务的显示与启动偏好。")
+                  .font(.callout).foregroundStyle(palette.muted)
               }
             }
           }
-          .padding(.trailing, 4).padding(.bottom, 6)
-          .disabled(catalog.isReadOnly || editor.isSaving)
+          .padding(.horizontal, isCompact ? 24 : 32)
+          .padding(.top, isCompact ? 17 : 34).padding(.bottom, 22)
+          .frame(maxWidth: 996, alignment: .leading)
+          .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        Divider()
-        HStack {
-          Button(editor.hasConflict ? "读取已保存值…" : "放弃修改…") { showingDiscard = true }
-            .disabled(!editor.hasChanges || editor.isSaving)
-            .accessibilityIdentifier("devpilot.services.discard")
-          Spacer()
-          if !editor.isNew && !catalog.trustedServiceIDs.contains(draft.id) {
-            Button("信任配置…") {
-              trustTarget = (draft.id, catalog.revision)
-              showingTrust = true
-            }
-            .disabled(
-              !draft.enabled || editor.hasChanges || catalog.isReadOnly || editor.isSaving
-            )
-            .help("启用并保存服务后，可信任当前配置。")
-            .accessibilityIdentifier("devpilot.services.trust")
-          }
-          Button(editor.isSaving ? "正在保存…" : "保存配置") { Task { await editor.save() } }
-            .buttonStyle(.borderedProminent)
-            .disabled(
-              !editor.hasChanges || editor.hasPortsError || editor.hasConflict || catalog.isReadOnly
-                || editor.isSaving
-            )
-            .accessibilityIdentifier("devpilot.services.save")
+        .scrollBounceBehavior(.basedOnSize)
+        .defaultScrollAnchor(.top)
+        if let message = editor.message {
+          Text(message).font(.caption).foregroundStyle(palette.sub)
+            .accessibilityIdentifier("devpilot.services.feedback")
+            .padding(.horizontal, isCompact ? 24 : 32).padding(.vertical, 5)
         }
-        .controlSize(.small)
+        inspectorFooter(draft)
       }
     } else {
       VStack(spacing: 10) {
-        Image(systemName: "square.stack.3d.up").font(.system(size: 28)).foregroundStyle(.secondary)
-        Text(catalog.isLoading ? "正在读取服务配置…" : "选择或添加一个服务")
-          .font(.headline)
+        Image(systemName: "square.stack.3d.up").font(.system(size: 28)).foregroundStyle(
+          palette.muted)
+        Text(catalog.isLoading ? "正在读取服务配置…" : "选择或添加一个服务").font(.headline)
         Text("每个服务独立配置启动方式、健康检查和菜单显示。")
-          .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          .font(.caption).foregroundStyle(palette.sub).multilineTextAlignment(.center)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
 
-  private func presentationSettings(_ serviceID: String) -> some View {
-    fieldSection("显示与自动启动") {
-      Toggle("在菜单中显示", isOn: preferenceBinding(\.visible, serviceID: serviceID))
-      Toggle("收藏服务", isOn: preferenceBinding(\.favorite, serviceID: serviceID))
-      Toggle("随 DevPilot 自动启动", isOn: preferenceBinding(\.autoStart, serviceID: serviceID))
-        .accessibilityIdentifier("devpilot.services.autoStart")
-      Stepper(
-        value: preferenceBinding(\.sortIndex, serviceID: serviceID), in: -1_000_000...1_000_000
-      ) {
-        Text("排序：\(catalog.preference(for: serviceID).sortIndex)").font(.caption)
+  private func inspectorToolbar(_ draft: ServiceEditorDraft) -> some View {
+    HStack(spacing: 9) {
+      if usesSingleColumn {
+        Button {
+          editor.showsList = true
+        } label: {
+          Label("服务", systemImage: "chevron.left")
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("devpilot.services.backToList")
+        #if DEV_PILOT_UI_FIXTURES
+          .background(SettingsRouteTestAnchor(id: "devpilot.services.backToList"))
+        #endif
+      } else {
+        Label("服务", systemImage: "square.3.layers.3d")
       }
-      Text("自动启动在下次打开 App 时执行一次，且仅用于已启用、已信任的服务。")
-        .font(.caption).foregroundStyle(.secondary)
-      if let error = catalog.uiPreferences.error {
-        Text(error.message).font(.caption).foregroundStyle(.orange)
+      Text("/").foregroundStyle(palette.muted).accessibilityHidden(true)
+      Text(savedService(for: draft.id)?.name ?? (draft.name.isEmpty ? "新服务" : draft.name))
+        .foregroundStyle(palette.text).lineLimit(1)
+      Spacer(minLength: 0)
+      Menu {
+        Button("复制服务") { editor.duplicate() }
+        Button("从配置移除…", role: .destructive) { showingDelete = true }
+      } label: {
+        Image(systemName: "ellipsis").frame(width: 33, height: 30)
+      }
+      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+      .disabled(catalog.isReadOnly || editor.isSaving)
+      .accessibilityLabel("服务操作")
+    }
+    .font(.system(size: 13))
+    .foregroundStyle(palette.sub)
+    .padding(.horizontal, isCompact ? 24 : 25)
+    .frame(height: 54)
+    .overlay(alignment: .bottom) { Divider() }
+  }
+
+  private func serviceHeader(_ draft: ServiceEditorDraft) -> some View {
+    let saved = savedService(for: draft.id)
+    let observation = catalog.observations[draft.id]
+    let trusted = catalog.trustedServiceIDs.contains(draft.id)
+    let busy = catalog.busyServiceIDs.contains(draft.id)
+    let name = saved?.name ?? (draft.name.isEmpty ? "新服务" : draft.name)
+    let status = saved.map { $0.enabled ? statusText(draft.id) : "已禁用" } ?? "未保存"
+    let tint = saved?.enabled == true ? palette.serviceStatus(observation?.status) : palette.muted
+    let access = saved.map(ServiceAccessInfo.init)
+    return VStack(alignment: .leading, spacing: 17) {
+      VStack(alignment: .leading, spacing: 11) {
+        Text(name).font(.system(size: isCompact ? 25 : 29, weight: .semibold))
+          .lineLimit(2).accessibilityAddTraits(.isHeader)
+        HStack(spacing: 9) {
+          StatusDot(color: busy ? palette.accent : tint)
+          Text(busy ? "操作中…" : status)
+            .foregroundStyle(busy ? palette.accent : tint)
+            .accessibilityIdentifier("devpilot.services.lifecycle.status")
+          Divider().frame(height: 13)
+          Text(draft.descriptor.title).foregroundStyle(palette.sub)
+          if saved != nil {
+            Divider().frame(height: 13)
+            Label(trusted ? "本机已信任" : "待信任", systemImage: trusted ? "checkmark.shield" : "shield")
+              .foregroundStyle(trusted ? palette.success : palette.warning)
+          }
+          if busy { ProgressView().controlSize(.small) }
+        }.font(.system(size: 13))
+      }
+      .padding(.trailing, design.usesDecoration && !isCompact ? 160 : 0)
+      HStack(spacing: 11) {
+        if observation?.status == .portConflict, let port = observation?.conflictingPorts.first,
+          let onShowPort
+        {
+          Button {
+            onShowPort(draft.id, port)
+          } label: {
+            Label("查看端口", systemImage: "network").frame(minWidth: 88, minHeight: 36)
+          }
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
+          .accessibilityIdentifier("devpilot.services.viewConflictPort")
+          #if DEV_PILOT_UI_FIXTURES
+            .background(SettingsRouteTestAnchor(id: "devpilot.services.viewConflictPort"))
+          #endif
+        } else if let url = access?.browserURL {
+          Button {
+            browser.open(
+              serviceID: draft.id, url: url, revision: catalog.revision, catalog: catalog)
+          } label: {
+            Label("打开网页", systemImage: "arrow.up.right").frame(minWidth: 88, minHeight: 36)
+          }
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
+          .disabled(
+            !browser.canOpen(
+              serviceID: draft.id, url: url, revision: catalog.revision, catalog: catalog)
+          )
+          .help("在 Google Chrome 中打开 \(url.absoluteString)")
+        }
+        if observation?.canStop == true {
+          Button {
+            editor.prepareStop(owner: stopOwner)
+          } label: {
+            Label("停止…", systemImage: "stop").frame(minWidth: 63, minHeight: 36)
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(!editor.canStop)
+          .accessibilityIdentifier("devpilot.services.lifecycle.stop")
+        } else {
+          Button {
+            editor.start()
+          } label: {
+            Label("启动", systemImage: "play").frame(minWidth: 63, minHeight: 36)
+          }
+          .buttonStyle(DevPilotButtonStyle(prominent: access?.browserURL == nil))
+          .disabled(!editor.canStart)
+          .accessibilityIdentifier("devpilot.services.lifecycle.start")
+        }
       }
     }
-    .toggleStyle(.switch)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(alignment: .topTrailing) {
+      if design.usesDecoration && !usesSingleColumn {
+        ZStack {
+          RadialGradient(
+            colors: [palette.primary.opacity(0.20), .clear], center: .center,
+            startRadius: 4, endRadius: isCompact ? 80 : 155)
+          DevPilotGlider().frame(width: isCompact ? 128 : 190, height: 105)
+        }
+        .frame(width: isCompact ? 162 : 326, height: isCompact ? 119 : 124)
+        .allowsHitTesting(false)
+      }
+    }
+  }
+
+  private var inspectorTabs: some View {
+    HStack(spacing: 28) {
+      ForEach(InspectorTab.allCases, id: \.self) { tab in
+        Button {
+          inspectorTab = tab
+        } label: {
+          Text(tab.rawValue)
+            .font(.system(size: 14, weight: inspectorTab == tab ? .semibold : .regular))
+            .foregroundStyle(inspectorTab == tab ? palette.accent : palette.sub)
+            .padding(.horizontal, 3).frame(minHeight: 42)
+            .overlay(alignment: .bottom) {
+              if inspectorTab == tab {
+                RoundedRectangle(cornerRadius: 2).fill(palette.accent).frame(height: 2)
+              }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(inspectorTab == tab ? [.isSelected] : [])
+      }
+      Spacer(minLength: 0)
+    }
+    .overlay(alignment: .bottom) { Rectangle().fill(palette.separator).frame(height: 1) }
+  }
+
+  private func savedService(for id: String) -> ServiceDefinition? {
+    catalog.services.first(where: { $0.id == id })
+  }
+
+  @ViewBuilder private func overview(_ draft: ServiceEditorDraft) -> some View {
+    let observation = catalog.observations[draft.id]
+    let saved = savedService(for: draft.id)
+    if let message = browser.messages[draft.id] {
+      warning(message, description: nil)
+    }
+    if editor.hasChanges {
+      warning("有未保存的修改", description: "先保存当前修改，再使用已保存配置启停服务。")
+    } else if !editor.isNew && !catalog.trustedServiceIDs.contains(draft.id) {
+      warning("待信任", description: "首次启动前请检查启动配置，点击“信任配置…”，再点击“启动”。")
+    }
+    if observation?.status == .portConflict, let ports = observation?.conflictingPorts,
+      !ports.isEmpty
+    {
+      warning(
+        "端口 \(ports.map(String.init).joined(separator: "、")) 已被占用",
+        description: "仅凭端口无法确认进程归属。请查看监听详情或修改配置端口。")
+    }
+    runInformation(draft, saved: saved)
+      .padding(.top, isCompact ? (observation?.status == .portConflict ? 7 : 0) : 10)
+    if let message = catalog.operationMessages[draft.id], !message.isEmpty {
+      Text("上次操作：\(message)").font(.caption).foregroundStyle(palette.sub)
+        .accessibilityIdentifier("devpilot.services.lifecycle.message")
+    }
+    if let message = observation?.detailMessage, !message.isEmpty,
+      message != catalog.operationMessages[draft.id]
+    {
+      Text(message).font(.caption).foregroundStyle(palette.sub)
+        .accessibilityIdentifier("devpilot.services.lifecycle.observation")
+    } else if observation == nil && !editor.isNew {
+      Text("点击“刷新状态”检查服务。").font(.caption).foregroundStyle(palette.muted)
+    }
+    if !editor.isNew {
+      presentationSettings(draft.id)
+        .padding(.top, isCompact ? 0 : 10)
+        .disabled(catalog.isReadOnly || editor.isSaving)
+    }
+  }
+
+  private func runInformation(_ draft: ServiceEditorDraft, saved: ServiceDefinition?) -> some View {
+    let observation = catalog.observations[draft.id]
+    let hasPortConflict = observation?.status == .portConflict
+    let rowHeight = design.rowHeight - (isCompact && hasPortConflict ? 2 : 0)
+    let access = saved.map(ServiceAccessInfo.init)
+    return VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text(hasPortConflict ? "端口详情" : "运行信息")
+          .font(.system(size: 15, weight: .semibold))
+        Spacer()
+        Button {
+          catalog.refresh(serviceID: draft.id)
+        } label: {
+          Label("刷新状态", systemImage: "arrow.clockwise")
+        }
+        .buttonStyle(.borderless).foregroundStyle(palette.sub)
+        .disabled(
+          editor.isNew || catalog.isReadOnly || !draft.enabled
+            || catalog.busyServiceIDs.contains(draft.id) || editor.isSaving
+        )
+        .accessibilityIdentifier("devpilot.services.lifecycle.refresh")
+      }
+      VStack(spacing: 0) {
+        informationRow("服务 ID", icon: "touchid", value: draft.id, minHeight: rowHeight)
+        if let access, !access.configuredPorts.isEmpty {
+          Divider().padding(.horizontal, 14)
+          informationRow(
+            "配置端口", icon: "network",
+            value: access.configuredPorts.map(String.init).joined(separator: "、"),
+            minHeight: rowHeight)
+        }
+        if let url = access?.browserURL {
+          Divider().padding(.horizontal, 14)
+          informationRow("网页地址", icon: "link", value: url.absoluteString, minHeight: rowHeight)
+        }
+        if let saved {
+          Divider().padding(.horizontal, 14)
+          switch saved.config {
+          case .tmuxProcess(let configuration):
+            informationRow(
+              "工作目录", icon: "folder", value: configuration.workingDirectory, minHeight: rowHeight)
+          case .colima(let configuration):
+            informationRow(
+              "Profile", icon: "shippingbox", value: configuration.profile, minHeight: rowHeight)
+          }
+        }
+        if let observation, observation.status == .portConflict, let onShowPort {
+          ForEach(observation.conflictingPorts, id: \.self) { port in
+            Divider().padding(.horizontal, 14)
+            Button {
+              onShowPort(draft.id, port)
+            } label: {
+              Label("查看端口 \(String(port)) 的占用进程", systemImage: "arrow.up.right.square")
+                .frame(maxWidth: .infinity, minHeight: 43, alignment: .leading)
+            }
+            .buttonStyle(.borderless).foregroundStyle(palette.accent).padding(.horizontal, 14)
+          }
+        }
+      }
+      .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+      .overlay {
+        RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator).allowsHitTesting(false)
+      }
+    }
+  }
+
+  private func informationRow(_ label: String, icon: String, value: String, minHeight: CGFloat)
+    -> some View
+  {
+    HStack(spacing: 9) {
+      Label {
+        Text(label)
+      } icon: {
+        Image(systemName: icon).foregroundStyle(palette.muted).frame(width: 22)
+      }
+      .foregroundStyle(palette.sub)
+      Spacer(minLength: 0)
+      Text(value).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
+        .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+    }
+    .font(.system(size: 13))
+    .padding(.horizontal, 18).frame(minHeight: minHeight)
+  }
+
+  private func warning(_ title: String, description: String?) -> some View {
+    HStack(alignment: .top, spacing: 12) {
+      Image(systemName: "exclamationmark.triangle")
+        .font(.system(size: 16)).foregroundStyle(palette.warning).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 7) {
+        Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.warning)
+        if let description {
+          Text(description).font(.system(size: 12.5)).foregroundStyle(palette.sub)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }
+    .padding(16).frame(
+      maxWidth: .infinity, minHeight: description == nil ? nil : 71, alignment: .leading
+    )
+    .background(palette.warning.opacity(0.09), in: RoundedRectangle(cornerRadius: 11))
+    .overlay {
+      RoundedRectangle(cornerRadius: 11).strokeBorder(palette.warning.opacity(0.22))
+        .allowsHitTesting(false)
+    }
+  }
+
+  private func editorFields(_ draft: ServiceEditorDraft) -> some View {
+    VStack(alignment: .leading, spacing: 22) {
+      let fields = draft.descriptor.fields
+      editorSection("基本信息", showsUnsavedChanges: editor.hasChanges && !editor.hasConflict) {
+        editorRows(fields.filter { $0.group == .identity }, in: draft)
+        informationRow(
+          "服务类型", icon: "square.3.layers.3d", value: draft.descriptor.title, minHeight: 34
+        )
+        .overlay(alignment: .top) { editorRowDivider }
+      }
+      let launchOrder: [ServiceFieldID] = [
+        .profile, .tmuxSession, .workingDirectory, .expectedPorts,
+      ]
+      let launchFields = launchOrder.compactMap { id in fields.first { $0.id == id } }
+      if !launchFields.isEmpty {
+        editorSection("运行环境") {
+          editorRows(launchFields, in: draft)
+        }
+      }
+      ForEach(ServiceFieldGroup.allCases.filter { $0 != .identity }, id: \.self) { group in
+        let advanced = fields.filter { $0.group == group && !launchOrder.contains($0.id) }
+        if !advanced.isEmpty {
+          fieldSection(group.rawValue) {
+            ForEach(advanced) { field in descriptorField(field, in: draft) }
+          }
+        }
+      }
+      if draft.kind == .tmuxProcess {
+        fieldSection("启动预览") {
+          Text(commandSummary(draft))
+            .font(.system(size: 12, design: .monospaced)).foregroundStyle(palette.sub)
+          Text("参数与环境变量值默认遮罩；展开对应字段可逐项检查。")
+            .font(.caption).foregroundStyle(palette.muted)
+        }
+      }
+    }
+    .disabled(catalog.isReadOnly || editor.isSaving)
+  }
+
+  private func editorSection<Content: View>(
+    _ title: String, showsUnsavedChanges: Bool = false, @ViewBuilder content: () -> Content
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 15) {
+      HStack {
+        Text(title).font(.system(size: 15, weight: .semibold))
+          .accessibilityAddTraits(.isHeader)
+        Spacer(minLength: 4)
+        if showsUnsavedChanges {
+          Label("有未保存的修改", systemImage: "pencil")
+            .font(.system(size: 12, weight: .medium)).foregroundStyle(palette.warning)
+            .padding(.horizontal, 9).frame(minHeight: 24)
+            .background(palette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+        }
+      }
+      .frame(minHeight: 24)
+      VStack(alignment: .leading, spacing: 0, content: content)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+        .overlay {
+          RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator)
+            .allowsHitTesting(false)
+        }
+    }
+  }
+
+  private func editorRows(_ fields: [ServiceFieldDescriptor], in draft: ServiceEditorDraft)
+    -> some View
+  {
+    ForEach(fields) { field in
+      let rowHeight: CGFloat = field.readOnly ? 60 : (field.control == .toggle ? 46 : 54)
+      descriptorField(field, in: draft, symbol: editorSymbol(field.id))
+        .padding(.horizontal, 18).padding(.vertical, 5)
+        .frame(minHeight: rowHeight)
+        .overlay(alignment: .top) {
+          if field.id != fields.first?.id { editorRowDivider }
+        }
+    }
+  }
+
+  private var editorRowDivider: some View {
+    Rectangle().fill(palette.separator).frame(height: 1)
+      .padding(.horizontal, 18).allowsHitTesting(false)
+  }
+
+  private func editorSymbol(_ id: ServiceFieldID) -> String? {
+    switch id {
+    case .id: "touchid"
+    case .name: "pencil"
+    case .enabled: "power.circle"
+    case .profile: "shippingbox"
+    case .tmuxSession: "terminal"
+    case .workingDirectory: "folder"
+    case .expectedPorts: "network"
+    default: nil
+    }
+  }
+
+  private func descriptorField(
+    _ field: ServiceFieldDescriptor, in draft: ServiceEditorDraft, symbol: String? = nil
+  )
+    -> some View
+  {
+    ServiceDescriptorField(
+      field: field, symbol: symbol, value: draft.value(for: field.id),
+      portsText: editor.portsText, hasPortsError: editor.hasPortsError,
+      update: { editor.update($0, for: field.id) }, updatePorts: editor.updatePorts
+    )
+    .id("\(draft.id).\(field.id.rawValue)")
+  }
+
+  private func inspectorFooter(_ draft: ServiceEditorDraft) -> some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 9) {
+        if inspectorTab == .configuration || editor.hasChanges {
+          discardButton
+          Spacer(minLength: 4)
+          if editor.hasChanges {
+            Text("保存后重新核验信任").font(.system(size: 12)).foregroundStyle(palette.muted)
+          }
+          trustButton(draft)
+          saveButton
+        } else {
+          configurationStatus(draft)
+          Spacer(minLength: 8)
+          trustButton(draft)
+          CheckedTime(date: catalog.observations[draft.id]?.checkedAt)
+        }
+      }
+      HStack(spacing: 7) {
+        if inspectorTab == .configuration || editor.hasChanges { discardButton }
+        Spacer(minLength: 0)
+        trustButton(draft)
+        if inspectorTab == .configuration || editor.hasChanges { saveButton }
+      }
+    }
+    .padding(.horizontal, isCompact ? 24 : 32)
+    .frame(height: inspectorTab == .configuration || editor.hasChanges ? 57 : 54)
+    .overlay(alignment: .top) { Divider() }
+  }
+
+  @ViewBuilder private func configurationStatus(_ draft: ServiceEditorDraft) -> some View {
+    if catalog.observations[draft.id]?.status == .portConflict {
+      Label("等待处理端口冲突", systemImage: "exclamationmark.shield")
+        .foregroundStyle(palette.warning).font(.system(size: 12))
+    } else if !editor.isNew && catalog.errorMessage == nil {
+      Label("配置已保存", systemImage: "checkmark.circle")
+        .foregroundStyle(palette.success).font(.system(size: 12))
+    }
+  }
+
+  private var discardButton: some View {
+    Button {
+      showingDiscard = true
+    } label: {
+      Text(editor.hasConflict ? "读取已保存值…" : "放弃修改…").frame(minWidth: 67)
+    }
+    .buttonStyle(DevPilotButtonStyle())
+    .disabled(!editor.hasChanges || editor.isSaving)
+    .accessibilityIdentifier("devpilot.services.discard")
+  }
+
+  @ViewBuilder private func trustButton(_ draft: ServiceEditorDraft) -> some View {
+    if !editor.isNew && !catalog.trustedServiceIDs.contains(draft.id) {
+      Button("信任配置…") {
+        trustTarget = (draft.id, catalog.revision)
+        showingTrust = true
+      }
+      .buttonStyle(DevPilotButtonStyle())
+      .disabled(!draft.enabled || editor.hasChanges || catalog.isReadOnly || editor.isSaving)
+      .help("启用并保存服务后，可信任当前配置。")
+      .accessibilityIdentifier("devpilot.services.trust")
+    }
+  }
+
+  private var saveButton: some View {
+    Button {
+      Task { await editor.save() }
+    } label: {
+      Text(editor.isSaving ? "正在保存…" : "保存配置").frame(minWidth: 74)
+    }
+    .buttonStyle(DevPilotButtonStyle(prominent: true))
+    .disabled(
+      !editor.hasChanges || editor.hasPortsError || editor.hasConflict || catalog.isReadOnly
+        || editor.isSaving
+    )
+    .accessibilityIdentifier("devpilot.services.save")
+  }
+
+  private func presentationSettings(_ serviceID: String) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text("显示与启动").font(.system(size: 15, weight: .semibold))
+        Spacer()
+        if !catalog.uiPreferences.isReadOnly {
+          Text("更改即时保存").font(.system(size: 12)).foregroundStyle(palette.muted)
+        }
+      }
+      VStack(alignment: .leading, spacing: 0) {
+        presentationToggle(
+          "在菜单栏中显示", icon: "menubar.rectangle",
+          isOn: preferenceBinding(\.visible, serviceID: serviceID))
+        Divider().padding(.horizontal, 14)
+        presentationToggle(
+          "收藏服务", icon: "star", isOn: preferenceBinding(\.favorite, serviceID: serviceID))
+        Divider().padding(.horizontal, 14)
+        presentationToggle(
+          "随 DevPilot 自动启动", icon: "power",
+          isOn: preferenceBinding(\.autoStart, serviceID: serviceID),
+          description: "下次打开 DevPilot 时执行一次，仅用于已启用、已信任的服务。",
+          identifier: "devpilot.services.autoStart")
+        Divider().padding(.horizontal, 14)
+        Stepper(
+          value: preferenceBinding(\.sortIndex, serviceID: serviceID), in: -1_000_000...1_000_000
+        ) {
+          Label(
+            "排序：\(catalog.preference(for: serviceID).sortIndex)", systemImage: "arrow.up.arrow.down"
+          )
+          .font(.system(size: 13)).foregroundStyle(palette.sub)
+        }
+        .padding(.horizontal, 18).frame(minHeight: 45)
+        if let error = catalog.uiPreferences.error {
+          Text(error.message).font(.caption).foregroundStyle(palette.warning)
+            .padding(.horizontal, 18).padding(.bottom, 12)
+        }
+      }
+      .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+      .overlay {
+        RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator).allowsHitTesting(false)
+      }
+    }
     .disabled(catalog.uiPreferences.isReadOnly)
+  }
+
+  private func presentationToggle(
+    _ title: String, icon: String, isOn: Binding<Bool>, description: String? = nil,
+    identifier: String = ""
+  ) -> some View {
+    Toggle(isOn: isOn) {
+      HStack(spacing: 10) {
+        Image(systemName: icon).font(.system(size: 14)).foregroundStyle(palette.muted)
+          .frame(width: 21).accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(title).font(.system(size: 13.5)).foregroundStyle(palette.sub)
+          if let description {
+            Text(description).font(.system(size: 12)).foregroundStyle(palette.muted)
+              .accessibilityHidden(true)
+          }
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(Rectangle())
+    }
+    .toggleStyle(.switch).tint(palette.primary)
+    .accessibilityHint(description ?? "")
+    .accessibilityIdentifier(identifier)
+    .padding(.horizontal, 18).frame(minHeight: description == nil ? 45 : 59)
   }
 
   private func preferenceBinding<Value>(
@@ -650,15 +1299,12 @@ struct ServicesSettingsView: View {
       set: { value in editor.setPreference { $0[keyPath: keyPath] = value } })
   }
 
-  private func fieldSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content)
+  private func fieldSection<Content: View>(
+    _ title: String, @ViewBuilder content: @escaping () -> Content
+  )
     -> some View
   {
-    VStack(alignment: .leading, spacing: 12) {
-      Text(title).font(.system(size: 12, weight: .semibold))
-      content()
-    }
-    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+    DevPilotSection(title: title, content: content)
   }
 
   private func commandSummary(_ draft: ServiceEditorDraft) -> String {
@@ -674,62 +1320,40 @@ struct ServicesSettingsView: View {
     catalog.observations[id]?.statusTitle ?? "未检查"
   }
 
-  private func lifecycleControls(_ draft: ServiceEditorDraft) -> some View {
-    let observation = catalog.observations[draft.id]
-    let busy = catalog.busyServiceIDs.contains(draft.id)
-    let trusted = catalog.trustedServiceIDs.contains(draft.id)
-    return VStack(alignment: .leading, spacing: 7) {
-      HStack(spacing: 10) {
-        StatusDot(color: observation?.status == .running ? .green : .secondary)
-        Text(busy ? "操作中…" : draft.enabled ? statusText(draft.id) : "已禁用")
-          .font(.system(size: 12, weight: .medium))
-          .accessibilityIdentifier("devpilot.services.lifecycle.status")
-        Spacer()
-        if busy { ProgressView().controlSize(.small) }
-        Button("刷新状态") { catalog.refresh(serviceID: draft.id) }
-          .disabled(editor.isNew || catalog.isReadOnly || !draft.enabled || busy || editor.isSaving)
-          .accessibilityIdentifier("devpilot.services.lifecycle.refresh")
-        if observation?.canStop == true {
-          Button("停止…") { editor.prepareStop(owner: stopOwner) }
-            .disabled(!editor.canStop)
-            .accessibilityIdentifier("devpilot.services.lifecycle.stop")
-        } else {
-          Button("启动") { editor.start() }
-            .buttonStyle(.borderedProminent)
-            .disabled(!editor.canStart)
-            .accessibilityIdentifier("devpilot.services.lifecycle.start")
-        }
-      }
-      .controlSize(.small)
-      if editor.hasChanges {
-        Text("先保存当前修改，再使用已保存配置启停服务。")
-          .font(.caption).foregroundStyle(.secondary)
-      } else if !trusted && !editor.isNew {
-        Text("首次启动：检查下方配置，点击“信任配置…”，再点击“启动”。")
-          .font(.caption).foregroundStyle(.secondary)
-      } else if observation == nil && !editor.isNew {
-        Text("点击“刷新状态”检查服务后即可启停。")
-          .font(.caption).foregroundStyle(.secondary)
-      }
-      if let message = catalog.operationMessages[draft.id], !message.isEmpty {
-        Text("上次操作：\(message)").font(.caption).foregroundStyle(.secondary)
-          .accessibilityIdentifier("devpilot.services.lifecycle.message")
-      }
-      if let message = observation?.detailMessage, !message.isEmpty,
-        message != catalog.operationMessages[draft.id]
-      {
-        Text(message).font(.caption).foregroundStyle(.secondary)
-          .accessibilityIdentifier("devpilot.services.lifecycle.observation")
-      }
-    }
-    .padding(12)
-    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+}
+
+struct ManagedServiceStopPresentation: ViewModifier {
+  @ObservedObject var catalog: ServiceCatalogModel
+  let owner: UUID
+  var isEnabled = true
+
+  private var proposal: CatalogStopProposal? {
+    guard isEnabled, catalog.stopConfirmationOwner == owner else { return nil }
+    return catalog.pendingStop
   }
 
+  func body(content: Content) -> some View {
+    content
+      .disabled(proposal != nil)
+      .allowsHitTesting(proposal == nil)
+      .accessibilityHidden(proposal != nil)
+      .overlay {
+        if let proposal {
+          let service = catalog.services.first { $0.id == proposal.serviceID }
+          ServiceStopConfirmationOverlay(
+            name: service?.name ?? "服务", message: proposal.message,
+            onCancel: { catalog.cancelStop(owner: owner) },
+            onConfirm: { catalog.confirmStop(owner: owner, proposalID: proposal.id) },
+            service: service, management: true)
+        }
+      }
+  }
 }
 
 private struct ServiceDescriptorField: View {
+  @Environment(\.devPilotPalette) private var palette
   let field: ServiceFieldDescriptor
+  let symbol: String?
   let value: ServiceFieldValue?
   let portsText: String
   let hasPortsError: Bool
@@ -738,42 +1362,86 @@ private struct ServiceDescriptorField: View {
   @State private var revealed = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Text(field.label).font(.system(size: 11, weight: .medium))
-        if field.readOnly {
-          Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(.secondary)
+    if field.sensitivity == .sensitive || field.control == .stringList
+      || field.control == .keyValueList
+    {
+      VStack(alignment: .leading, spacing: 6) {
+        fieldLabel
+        identifiedControl
+      }
+    } else {
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .center, spacing: 12) {
+          rowLabel
+          Spacer(minLength: 4)
+          identifiedControl.frame(maxWidth: 425, alignment: .trailing)
         }
-        Spacer()
+        VStack(alignment: .leading, spacing: 6) {
+          rowLabel
+          identifiedControl
+        }
+      }
+      .frame(minHeight: 34)
+    }
+  }
+
+  private var rowLabel: some View {
+    HStack(spacing: 9) {
+      if let symbol {
+        Image(systemName: symbol).font(.system(size: 14))
+          .foregroundStyle(palette.muted).frame(width: 22).accessibilityHidden(true)
+      }
+      fieldLabel
+    }
+  }
+
+  private var fieldLabel: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 6) {
+        Text(field.label).font(.system(size: 13, weight: symbol == nil ? .medium : .regular))
+        if field.readOnly {
+          Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(palette.muted)
+        }
         if field.sensitivity == .sensitive {
+          Spacer()
           Button {
             revealed.toggle()
           } label: {
             Label(revealed ? "隐藏" : "显示", systemImage: revealed ? "eye.slash" : "eye")
           }
-          .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+          .buttonStyle(.plain).font(.caption).foregroundStyle(palette.sub)
           .accessibilityLabel("\(revealed ? "隐藏" : "显示")\(field.label)")
         }
       }
-      control.disabled(field.readOnly)
-        .accessibilityIdentifier("devpilot.services.field.\(field.id.rawValue)")
-        .accessibilityLabel(field.label)
-      if let help = field.help { Text(help).font(.system(size: 10)).foregroundStyle(.secondary) }
+      if let help = field.help {
+        Text(help).font(.system(size: 11)).foregroundStyle(palette.muted)
+          .fixedSize(horizontal: false, vertical: true)
+      }
     }
+  }
+
+  private var identifiedControl: some View {
+    VStack(alignment: .trailing, spacing: 4) {
+      control
+    }
+    .disabled(field.readOnly)
+    .accessibilityIdentifier("devpilot.services.field.\(field.id.rawValue)")
+    .accessibilityLabel(field.label)
   }
 
   @ViewBuilder private var control: some View {
     switch field.control {
     case .text, .path, .loopbackURL:
       if field.readOnly {
-        Text(textValue).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+        Text(textValue).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
       } else {
         TextField(field.label, text: Binding(get: { textValue }, set: { update(.text($0)) }))
           .textFieldStyle(.roundedBorder)
+          .modifier(ServiceEditorTextFieldStyle(isPrimaryRow: symbol != nil))
       }
     case .toggle:
       Toggle(field.label, isOn: Binding(get: { boolValue }, set: { update(.boolean($0)) }))
-        .labelsHidden().toggleStyle(.switch).accessibilityLabel(field.label)
+        .labelsHidden().toggleStyle(.switch).tint(palette.primary).accessibilityLabel(field.label)
     case .integer(let range):
       Stepper(value: Binding(get: { integerValue }, set: { update(.integer($0)) }), in: range) {
         Text("\(integerValue)").monospacedDigit()
@@ -783,6 +1451,7 @@ private struct ServiceDescriptorField: View {
         "例如 3000, 8080", text: Binding(get: { portsText }, set: { value in updatePorts(value) })
       )
       .textFieldStyle(.roundedBorder)
+      .modifier(ServiceEditorTextFieldStyle(isPrimaryRow: symbol != nil))
       if hasPortsError { Text("使用不重复的 1–65535 端口，以逗号分隔。").font(.caption).foregroundStyle(.orange) }
     case .stringList:
       VStack(spacing: 5) {
@@ -873,5 +1542,17 @@ private struct ServiceDescriptorField: View {
   private var strings: [String] { if case .stringList(let values) = value { values } else { [] } }
   private var pairs: [ServiceKeyValueDraft] {
     if case .keyValueList(let values) = value { values } else { [] }
+  }
+}
+
+private struct ServiceEditorTextFieldStyle: ViewModifier {
+  let isPrimaryRow: Bool
+
+  func body(content: Content) -> some View {
+    if isPrimaryRow {
+      content.font(.system(size: 13, design: .monospaced)).controlSize(.large)
+    } else {
+      content
+    }
   }
 }

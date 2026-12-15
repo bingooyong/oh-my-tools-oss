@@ -18,8 +18,16 @@ def main():
         "--output-dir", type=Path, default=root / "build/evidence/alfred-assistant"
     )
     parser.add_argument(
-        "--alfred-packages", type=Path, nargs=3, metavar=("BASE64", "UUID", "PASSWORD"),
+        "--alfred-packages",
+        type=Path,
+        nargs=3,
+        metavar=("BASE64", "UUID", "PASSWORD"),
         help="Exercise import and execution using the three upstream workflow archives.",
+    )
+    parser.add_argument(
+        "--workflow-window-only",
+        action="store_true",
+        help="Exercise Settings and workflow window layout, fullscreen, and draft handoff.",
     )
     args = parser.parse_args()
 
@@ -54,6 +62,7 @@ def main():
             "SmartBreakDetectors.swift",
             "SmartBreakViews.swift",
             "BreakOverlayCoordinator.swift",
+            "DevPilotAppearance.swift",
             "ServiceMenuView.swift",
             "ClipboardController.swift",
             "ClipboardPreferences.swift",
@@ -97,6 +106,21 @@ def main():
     subprocess.run(
         ["codesign", "--force", "--sign", "-", "--timestamp=none", str(app)], check=True
     )
+    focus_app = stage / "FocusFixture.app"
+    focus_executable = focus_app / "Contents/MacOS/AlfredHarness"
+    focus_executable.parent.mkdir(parents=True)
+    shutil.copy2(executable, focus_executable)
+    focus_info = {
+        **info,
+        "CFBundleIdentifier": "com.bingooyong.devpilot.alfred-focus-fixture",
+        "CFBundleName": "DevPilot Focus Fixture",
+        "LSUIElement": False,
+    }
+    (focus_app / "Contents/Info.plist").write_bytes(plistlib.dumps(focus_info))
+    subprocess.run(
+        ["codesign", "--force", "--sign", "-", "--timestamp=none", str(focus_app)],
+        check=True,
+    )
 
     evidence = stage / "evidence"
     evidence.mkdir()
@@ -118,6 +142,7 @@ def main():
             str(app),
             "--args",
             str(evidence),
+            *(["--workflow-window-only"] if args.workflow_window_only else []),
             *[str(path.resolve(strict=True)) for path in (args.alfred_packages or [])],
         ],
         check=True,
@@ -127,14 +152,21 @@ def main():
     report_file = evidence / "result.json"
     if not report_file.is_file():
         raise RuntimeError(
-            "Native Alfred harness did not write a report: " + stderr.read_text()[-3000:]
+            "Native Alfred harness did not write a report: "
+            + stderr.read_text()[-3000:]
         )
     report = json.loads(report_file.read_text())
     args.output_dir.mkdir(parents=True, exist_ok=True)
     for artifact in evidence.iterdir():
         if artifact.is_file():
             shutil.copy2(artifact, args.output_dir / artifact.name)
-    print(json.dumps({"result": report, "outputDir": str(args.output_dir)}, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {"result": report, "outputDir": str(args.output_dir)},
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
     if report.get("result") != "PASS":
         raise SystemExit(1)
 

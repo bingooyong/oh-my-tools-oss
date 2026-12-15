@@ -33,6 +33,7 @@ def main():
             "ClipboardHotKey.swift",
             "ClipboardPasteboard.swift",
             "ClipboardPreferences.swift",
+            "DevPilotAppearance.swift",
             "ClipboardPanel.swift",
         )
     ]

@@ -1,0 +1,4 @@
+{"file":".trellis/spec/mac-devpilot/native/index.md","reason":"Native verification"}
+{"file":".trellis/spec/mac-devpilot/native/service-catalog.md","reason":"Services and execution guards"}
+{"file":".trellis/spec/mac-devpilot/native/ports.md","reason":"Ports safety and scope"}
+{"file":".trellis/spec/mac-devpilot/native/smart-break.md","reason":"Smart Break lifecycle"}

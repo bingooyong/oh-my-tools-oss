@@ -15,12 +15,16 @@ enum PortsViewModelChecks {
     try await draftConflictAndRecovery()
     try await conflictNavigationSelectsOnlyAnUnambiguousOccupant()
     try await conflictNavigationDoesNotOutliveUserSelection()
+    try await sharedPresentationKeepsOneOwner()
+    try abandonedManagementRoutePreservesOtherHost()
     return [
       "visibility-refresh-and-hidden-stop", "late-preparation-released-once",
       "confirmed-action-survives-hide-once", "changed-socket-refuses-preparation",
       "details-demand-and-late-selection", "favorites-settings-and-stale-state",
       "settings-conflict-and-explicit-recovery",
       "conflict-details-and-multiple-occupants", "conflict-navigation-cancellation",
+      "shared-host-confirmation-and-conflict-context",
+      "abandoned-management-route-preserves-other-host",
     ]
   }
 
@@ -125,6 +129,9 @@ enum PortsViewModelChecks {
     try await Task.sleep(for: .milliseconds(10))
     try require(
       model.selectedRow?.pid == rows[1].pid, "late old details must not replace selection")
+    try require(
+      model.isSelected(rows[1]) && !model.isSelected(rows[0]),
+      "process-scoped verification must keep the original list row expanded")
     try require(await details.argumentCalls == 0, "arguments remain opt-in")
     model.showArguments()
     try await eventually { await details.argumentCalls == 1 }
@@ -132,6 +139,8 @@ enum PortsViewModelChecks {
     try await eventually { !model.isLoadingDetails }
     try require(
       model.detailsResult?.arguments.state == .redacted, "only hidden argument summary is shown")
+    model.closeDetails()
+    try require(!model.isSelected(rows[1]), "closing details also clears the original list key")
   }
 
   private static func favoritesAndSettingsStayCurrent() async throws {
@@ -257,6 +266,35 @@ enum PortsViewModelChecks {
     try require(!multiple.canTerminate, "conflict drill-down keeps default read-only policy")
   }
 
+  private static func sharedPresentationKeepsOneOwner() async throws {
+    let fixture = try Fixture(termination: true)
+    defer { fixture.close() }
+    let actions = DelayedActions(delayPreparation: false)
+    let model = fixture.model(actions: actions)
+    model.query = "43001"
+    model.filter = .currentUser
+    model.showManagementOccupants(of: 43_000)
+    try require(model.occupantPort == nil, "management route waits for its host")
+    model.setPresentationVisible(true, for: .management)
+    defer { model.setPresentationVisible(false, for: .management) }
+    try await eventually { model.selectedRow?.port == 43_000 && !model.isLoadingDetails }
+    try require(model.isPresenting(.management), "management owns the initial presentation")
+    model.prepare(row: try firstRow(model))
+    await model.waitForPreparation()
+    try require(model.pendingConfirmation != nil, "management can propose against its own row")
+
+    model.setPresentationVisible(true, for: .menu)
+    defer { model.setPresentationVisible(false, for: .menu) }
+    try await eventually { await actions.cancelCalls == 1 }
+    try require(model.isPresenting(.menu) && model.isVisible, "menu takes the active presentation")
+    try require(model.pendingConfirmation == nil, "proposal must not move to the menu")
+    try require(model.query == "43001" && model.filter == .currentUser, "filters survive takeover")
+    try require(model.occupantPort == nil && model.selectedRow == nil, "exact lookup stays local")
+    model.setPresentationVisible(false, for: .menu)
+    try require(model.isPresenting(.management) && model.isVisible, "management resumes")
+    try require(await actions.confirmCalls == 0, "host changes cannot perform an action")
+  }
+
   private static func conflictNavigationDoesNotOutliveUserSelection() async throws {
     for hide in [false, true] {
       let fixture = try Fixture()
@@ -281,6 +319,39 @@ enum PortsViewModelChecks {
     }
   }
 
+  private static func abandonedManagementRoutePreservesOtherHost() throws {
+    let fixture = try Fixture()
+    defer { fixture.close() }
+    var settings = fixture.store.values
+    settings.enabled = false
+    try fixture.store.save(settings)
+    let model = fixture.model()
+    model.query = "43001"
+    model.filter = .currentUser
+    model.setPresentationVisible(true, for: .menu)
+    model.showOccupants(of: 43_000)
+    model.showManagementOccupants(of: 43_002)
+    model.cancelManagementOccupants()
+    try require(model.occupantPort == 43_000, "abandoning Settings preserves the menu lookup")
+    model.clearOccupants()
+    model.clearOccupants()
+    try require(model.query == "43001" && model.filter == .currentUser, "clearing is idempotent")
+
+    model.setPresentationVisible(true, for: .management)
+    model.setPresentationVisible(false, for: .menu)
+    defer { model.setPresentationVisible(false, for: .management) }
+    try require(model.occupantPort == nil, "abandoned lookup cannot replay on host activation")
+    try require(
+      model.query == "43001" && model.filter == .currentUser, "filters survive activation")
+
+    model.showManagementOccupants(of: 43_002)
+    try require(
+      model.occupantPort == 43_002 && model.rows.isEmpty, "disabled Ports keeps route context")
+    model.cancelManagementOccupants()
+    try require(model.occupantPort == nil, "return closes an active disabled Ports route")
+    try require(model.query == "43001" && model.filter == .currentUser, "return restores filters")
+  }
+
   private static func firstRow(_ model: PortsViewModel) throws -> PortRow {
     guard let row = model.rows.first else {
       throw PortsHarnessFailure.assertion("Missing synthetic row")
@@ -292,12 +363,14 @@ enum PortsViewModelChecks {
     if !condition { throw PortsHarnessFailure.assertion(message) }
   }
 
-  private static func eventually(_ predicate: @MainActor () async -> Bool) async throws {
+  private static func eventually(line: UInt = #line, _ predicate: @MainActor () async -> Bool)
+    async throws
+  {
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: .seconds(2))
     while !(await predicate()) {
       guard clock.now < deadline else {
-        throw PortsHarnessFailure.assertion("Model check timed out")
+        throw PortsHarnessFailure.assertion("Model check timed out at line \(line)")
       }
       try await Task.sleep(for: .milliseconds(1))
     }

@@ -5,32 +5,21 @@ import SwiftUI
 
 struct ClipboardSettingsView: View {
   @ObservedObject var model: ClipboardController
+  var onOpenHistory: (() -> Void)? = nil
+  var onOpenShortcuts: (() -> Void)? = nil
+
+  @Environment(\.devPilotPalette) private var palette
   @State private var confirmation: Confirmation?
   @State private var exclusionDraft = ""
+  @State private var addingExclusion = false
+  @FocusState private var exclusionFocused: Bool
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      if model.preferencesNeedReset {
-        statusSection
-        Button("重置剪贴板设置…") { confirmation = .resetPreferences }
-          .accessibilityIdentifier("devpilot.clipboard.resetPreferences")
-      } else {
-        captureSection
-        storageSection
-        shortcutSection
-        exclusionSection
-        cleanupSection
-      }
-      if let status = model.operationStatus {
-        Label(
-          status.message,
-          systemImage: status.isError ? "exclamationmark.circle" : "checkmark.circle"
-        )
-        .font(.caption)
-        .foregroundStyle(status.isError ? Color.orange : Color.secondary)
-        .accessibilityIdentifier("devpilot.clipboard.settings.status")
-      }
+    ViewThatFits(in: .horizontal) {
+      dashboard(wide: true)
+      dashboard(wide: false)
     }
+    .frame(maxWidth: 996, alignment: .leading)
     .accessibilityIdentifier("devpilot.clipboard.settings")
     .alert(item: $confirmation) { request in
       Alert(
@@ -43,172 +32,350 @@ struct ClipboardSettingsView: View {
     }
   }
 
-  private var captureSection: some View {
-    GroupBox("历史采集") {
-      VStack(alignment: .leading, spacing: 8) {
-        Toggle(
-          "记录之后复制的文本与图片",
-          isOn: Binding(
-            get: { model.settings.captureEnabled },
-            set: { enabled in
-              if enabled {
-                confirmation = .enableCapture
-              } else {
-                model.setCaptureEnabled(false)
-              }
-            })
+  private func dashboard(wide: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 26) {
+      HStack(alignment: .center) {
+        DevPilotPageTitle(
+          title: "剪贴板", subtitle: "管理复制记录、保留时间和排除应用。", symbol: "list.clipboard")
+        Spacer(minLength: 8)
+        Label(
+          model.captureStatus == .monitoring ? "正在采集" : model.captureStatus.message,
+          systemImage: model.captureStatus == .monitoring ? "circle.inset.filled" : "info.circle"
         )
-        .toggleStyle(.switch)
-        .accessibilityIdentifier("devpilot.clipboard.captureEnabled")
-        Toggle(
-          "记录复制的图片（PNG，单张上限 10 MB）",
-          isOn: Binding(
-            get: { model.settings.captureImages },
-            set: { model.setCaptureImagesEnabled($0) })
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(model.captureStatus == .monitoring ? palette.success : palette.sub)
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .background(
+          (model.captureStatus == .monitoring ? palette.success : palette.muted).opacity(0.10),
+          in: RoundedRectangle(cornerRadius: 6)
         )
-        .toggleStyle(.switch)
-        .padding(.leading, 16)
-        .accessibilityIdentifier("devpilot.clipboard.captureImages")
-        statusSection
+        .accessibilityIdentifier("devpilot.clipboard.settings.captureStatus")
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
+      if model.preferencesNeedReset {
+        Button("重置剪贴板设置…") { confirmation = .resetPreferences }
+          .buttonStyle(DevPilotButtonStyle())
+          .accessibilityIdentifier("devpilot.clipboard.resetPreferences")
+      } else if wide {
+        HStack(alignment: .top, spacing: 24) {
+          primarySettings.frame(minWidth: 490, maxWidth: .infinity)
+          privacySection.frame(width: 292)
+        }
+      } else {
+        primarySettings
+        privacySection
+      }
+      if let status = model.operationStatus {
+        Label(
+          status.message,
+          systemImage: status.isError ? "exclamationmark.circle" : "checkmark.circle"
+        )
+        .font(.system(size: 12))
+        .foregroundStyle(status.isError ? palette.warning : palette.success)
+        .accessibilityIdentifier("devpilot.clipboard.settings.status")
+      }
     }
   }
 
-  private var statusSection: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(model.captureStatusMessage).font(.caption).foregroundStyle(.secondary)
-        .accessibilityIdentifier("devpilot.clipboard.settings.captureStatus")
-      switch model.captureStatus {
-      case .monitoring:
-        Button("暂停采集 15 分钟", action: model.pauseFor15Minutes)
-          .accessibilityIdentifier("devpilot.clipboard.pause")
-      case .paused:
-        Button("恢复采集", action: model.retryCapture)
-          .accessibilityIdentifier("devpilot.clipboard.resume")
-      case .permissionDenied, .readUnavailable:
-        HStack {
-          Button("打开系统设置", action: model.openPermissionSettings)
-            .accessibilityIdentifier("devpilot.clipboard.permissions")
-          Button("重试", action: model.retryCapture)
-            .accessibilityIdentifier("devpilot.clipboard.retryCapture")
+  private var primarySettings: some View {
+    VStack(alignment: .leading, spacing: 26) {
+      captureSection
+      storageSection
+      shortcutSection
+    }
+  }
+
+  private var captureSection: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      HStack {
+        Text("历史采集").font(.system(size: 15, weight: .semibold))
+        Spacer(minLength: 4)
+        if let onOpenHistory {
+          Button(action: onOpenHistory) { Label("打开历史", systemImage: "clock.arrow.circlepath") }
+            .buttonStyle(DevPilotButtonStyle())
         }
-      case .disabled, .sessionUnavailable, .storageUnavailable, .settingsUnavailable:
-        EmptyView()
+        captureActions
+      }
+      settingsGroup {
+        settingsRow(
+          "记录新复制的内容", detail: "只采集开启后复制的内容。", icon: "clipboard"
+        ) {
+          Toggle(
+            "记录之后复制的文本与图片",
+            isOn: Binding(
+              get: { model.settings.captureEnabled },
+              set: { enabled in
+                if enabled {
+                  confirmation = .enableCapture
+                } else {
+                  model.setCaptureEnabled(false)
+                }
+              })
+          )
+          .labelsHidden()
+          .toggleStyle(ClipboardSettingsSwitch(showsLabel: false))
+          .accessibilityIdentifier("devpilot.clipboard.captureEnabled")
+        }
+        separator
+        settingsRow("记录图片", detail: "以 PNG 保存，单张上限 10 MB。", icon: "photo") {
+          Toggle(
+            "记录复制的图片（PNG，单张上限 10 MB）",
+            isOn: Binding(
+              get: { model.settings.captureImages },
+              set: { model.setCaptureImagesEnabled($0) })
+          )
+          .labelsHidden()
+          .toggleStyle(ClipboardSettingsSwitch(showsLabel: false))
+          .accessibilityIdentifier("devpilot.clipboard.captureImages")
+        }
       }
     }
+  }
+
+  @ViewBuilder
+  private var captureActions: some View {
+    switch model.captureStatus {
+    case .monitoring:
+      Button(action: model.pauseFor15Minutes) { Label("暂停 15 分钟", systemImage: "pause") }
+        .buttonStyle(DevPilotButtonStyle())
+        .accessibilityIdentifier("devpilot.clipboard.pause")
+    case .paused:
+      Button("恢复采集", action: model.retryCapture)
+        .buttonStyle(DevPilotButtonStyle())
+        .accessibilityIdentifier("devpilot.clipboard.resume")
+    case .permissionDenied, .readUnavailable:
+      Button("打开系统设置", action: model.openPermissionSettings)
+        .buttonStyle(DevPilotButtonStyle())
+        .accessibilityIdentifier("devpilot.clipboard.permissions")
+      Button("重试", action: model.retryCapture)
+        .buttonStyle(DevPilotButtonStyle())
+        .accessibilityIdentifier("devpilot.clipboard.retryCapture")
+    case .disabled, .sessionUnavailable, .storageUnavailable, .settingsUnavailable:
+      EmptyView()
+    }
+  }
+
+  private var storageDetail: String {
+    if model.storageFault { return "本机存储不可用。修复后才能继续保存。" }
+    return model.settings.storageMode == .disk
+      ? "新历史保存在当前账户的本机磁盘。"
+      : "历史只在本次运行中保留，退出时固定项也会消失。"
   }
 
   private var storageSection: some View {
-    GroupBox("保存方式") {
-      VStack(alignment: .leading, spacing: 8) {
-        Toggle(
-          "退出后保留",
-          isOn: Binding(
-            get: { model.settings.storageMode == .disk },
-            set: { confirmation = $0 ? .enableDisk : .returnToSession })
-        )
-        .toggleStyle(.switch)
-        .accessibilityIdentifier("devpilot.clipboard.diskEnabled")
-        Text(
-          model.storageFault
-            ? "本机存储不可用。修复后才能继续保存。"
-            : model.settings.storageMode == .disk
-              ? "新历史保存在当前账户的本机磁盘。"
-              : "历史只在本次运行中保留，退出时固定项也会消失。"
-        )
-        .font(.caption).foregroundStyle(.secondary)
-        Picker(
-          "普通历史保留时间",
-          selection: Binding(
-            get: { model.settings.retention },
-            set: { retention in Task { await model.setRetention(retention) } })
-        ) {
-          Text("24 小时").tag(ClipboardRetention.day)
-          Text("7 天").tag(ClipboardRetention.week)
-          Text("30 天").tag(ClipboardRetention.month)
+    VStack(alignment: .leading, spacing: 14) {
+      Text("保存与清理").font(.system(size: 15, weight: .semibold))
+      settingsGroup {
+        settingsRow("保存方式", detail: storageDetail, icon: "externaldrive") {
+          Picker(
+            "保存方式",
+            selection: Binding(
+              get: { model.settings.storageMode },
+              set: { mode in
+                guard mode != model.settings.storageMode else { return }
+                confirmation = mode == .disk ? .enableDisk : .returnToSession
+              })
+          ) {
+            Text("仅本次运行").tag(ClipboardStorageMode.session)
+            Text("退出后保留").tag(ClipboardStorageMode.disk)
+          }
+          .pickerStyle(.segmented)
+          .labelsHidden()
+          .frame(width: 216)
+          .accessibilityIdentifier("devpilot.clipboard.diskEnabled")
         }
-        .fixedSize()
-        .accessibilityIdentifier("devpilot.clipboard.retention")
-        Text("固定项不按时间清理。")
-          .font(.caption).foregroundStyle(.secondary)
+        separator
+        settingsRow("普通历史保留时间", detail: "固定项不按时间清理。", icon: "calendar") {
+          Picker(
+            "普通历史保留时间",
+            selection: Binding(
+              get: { model.settings.retention },
+              set: { retention in Task { await model.setRetention(retention) } })
+          ) {
+            Text("24 小时").tag(ClipboardRetention.day)
+            Text("7 天").tag(ClipboardRetention.week)
+            Text("30 天").tag(ClipboardRetention.month)
+          }
+          .labelsHidden()
+          .frame(width: 106)
+          .accessibilityIdentifier("devpilot.clipboard.retention")
+        }
+        separator
+        settingsRow("清理历史", detail: "清理前可以检查影响范围。", icon: "trash") {
+          Menu("清理选项…") {
+            Button("清空普通历史…") { confirmation = .clearRegular }
+              .accessibilityIdentifier("devpilot.clipboard.clearRegular")
+            Button("清空全部历史…") { confirmation = .clearAll }
+              .accessibilityIdentifier("devpilot.clipboard.clearAll")
+          }
+          .frame(width: 110)
+          .foregroundStyle(palette.danger)
+        }
         if model.storageFault, model.settings.storageMode == .disk {
+          separator
           HStack {
             Button("重试本机存储") { Task { await model.setStorageMode(.disk) } }
               .accessibilityIdentifier("devpilot.clipboard.retryStorage")
             Button("重置本机历史…") { confirmation = .resetDisk }
               .accessibilityIdentifier("devpilot.clipboard.resetStorage")
           }
+          .buttonStyle(DevPilotButtonStyle())
+          .padding(12)
         }
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
       .disabled(model.isHistoryBusy)
     }
   }
 
   private var shortcutSection: some View {
-    GroupBox("剪贴板历史快捷键") {
-      VStack(alignment: .leading, spacing: 8) {
-        HStack {
-          ClipboardHotKeyRecorder(shortcut: model.settings.shortcut, onChoose: model.setHotKey)
-            .frame(width: 135, height: 24)
-          if let shortcut = ClipboardHotKey.defaultClipboard {
-            Button("恢复默认（\(shortcut.displayName)）") { model.setHotKey(shortcut) }
-              .disabled(model.activeShortcut == shortcut && model.hotKeyStatus == .registered)
-              .accessibilityIdentifier("devpilot.clipboard.resetShortcut")
+    VStack(alignment: .leading, spacing: 14) {
+      Text("全局快捷键").font(.system(size: 15, weight: .semibold))
+      settingsGroup {
+        if let onOpenShortcuts {
+          settingsRow("打开剪贴板历史", detail: model.hotKeyStatus.message, icon: "keyboard") {
+            if let shortcut = model.activeShortcut ?? model.settings.shortcut {
+              DevPilotKeycap(title: shortcut.displayName)
+            }
+            Button(action: onOpenShortcuts) { Label("管理快捷键", systemImage: "keyboard") }
+              .buttonStyle(DevPilotButtonStyle())
           }
-          if model.settings.shortcut != nil {
-            Button("移除") { model.setHotKey(nil) }
-              .accessibilityIdentifier("devpilot.clipboard.removeShortcut")
-          }
-        }
-        Text("直接打开剪贴板历史。按 ↑ ↓ 选择，按回车复制并返回原应用，再按 ⌘V 粘贴。")
-          .font(.caption).foregroundStyle(.secondary)
-        Text(model.hotKeyStatus.message).font(.caption).foregroundStyle(.secondary)
           .accessibilityIdentifier("devpilot.clipboard.shortcutStatus")
-        if model.hotKeyStatus == .conflict || model.hotKeyStatus == .unavailable,
-          let active = model.activeShortcut
-        {
-          Text("原快捷键 \(active.displayName) 仍可使用。").font(.caption)
+          if let warning = ClipboardShortcutSettingsRow.activeShortcutWarning(model: model) {
+            Text(warning).font(.system(size: 12)).foregroundStyle(palette.warning)
+              .padding([.horizontal, .bottom], 12)
+          }
+        } else {
+          ClipboardShortcutSettingsRow(model: model).padding(14)
         }
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 
-  private var exclusionSection: some View {
-    GroupBox("排除应用") {
-      VStack(alignment: .leading, spacing: 8) {
-        Text("根据复制时可见的前台应用排除记录。后台写入的来源可能无法识别。")
-          .font(.caption).foregroundStyle(.secondary)
-        DisclosureGroup("默认排除的密码管理器") {
-          VStack(alignment: .leading, spacing: 4) {
-            ForEach(ClipboardCapturePolicy.defaultExcludedBundleIDs.sorted(), id: \.self) { id in
-              Text(verbatim: id).font(.system(.caption, design: .monospaced))
-            }
-          }
+  private var privacySection: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("隐私保护").font(.system(size: 15, weight: .semibold))
+      settingsGroup {
+        VStack(spacing: 10) {
+          Image(systemName: "checkmark.shield")
+            .font(.system(size: 24))
+            .foregroundStyle(.white)
+            .frame(width: 48, height: 48)
+            .background(palette.primary.gradient, in: RoundedRectangle(cornerRadius: 13))
+            .accessibilityHidden(true)
+          Text("仅保存在本机").font(.system(size: 15, weight: .semibold))
+          Text("命中敏感信息规则的内容不入库。")
+            .font(.system(size: 12)).foregroundStyle(palette.muted)
         }
-        ForEach(model.settings.userExcludedBundleIDs.sorted(), id: \.self) { id in
-          HStack {
-            Text(verbatim: id).font(.system(.body, design: .monospaced))
-            Spacer()
-            Button("移除") {
-              model.updateExclusions(model.settings.userExcludedBundleIDs.subtracting([id]))
-            }
-            .accessibilityLabel("移除 \(id)")
-          }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 30)
+        .padding(.bottom, 20)
+        separator
+        exclusions.padding(16)
+      }
+    }
+  }
+
+  private var exclusions: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack {
+        Text("排除应用").font(.system(size: 13, weight: .semibold))
+        Spacer()
+        Button {
+          addingExclusion.toggle()
+          exclusionFocused = addingExclusion
+        } label: {
+          Image(systemName: "plus").frame(width: 18, height: 18)
         }
-        HStack {
+        .buttonStyle(DevPilotButtonStyle())
+        .accessibilityLabel("添加排除应用")
+      }
+
+      if addingExclusion {
+        VStack(alignment: .leading, spacing: 8) {
           TextField("应用标识符，例如 com.example.app", text: $exclusionDraft)
+            .focused($exclusionFocused)
             .accessibilityIdentifier("devpilot.clipboard.exclusionInput")
             .onSubmit(addExclusion)
           Button("添加", action: addExclusion)
+            .buttonStyle(DevPilotButtonStyle())
             .disabled(newExclusion == nil)
             .accessibilityIdentifier("devpilot.clipboard.addExclusion")
         }
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
+
+      let defaults = ClipboardCapturePolicy.defaultExcludedBundleIDs
+      ForEach(["1Password", "Bitwarden", "钥匙串访问"], id: \.self) { name in
+        HStack(spacing: 8) {
+          Image(systemName: "lock.shield")
+            .foregroundStyle(palette.accent)
+            .frame(width: 25, height: 25)
+            .background(palette.selection, in: RoundedRectangle(cornerRadius: 6))
+          Text(verbatim: name).font(.system(size: 13, weight: .medium))
+          Spacer()
+          Image(systemName: "lock").foregroundStyle(palette.muted)
+            .accessibilityLabel("内置排除")
+        }
+      }
+      DisclosureGroup("查看 \(defaults.count) 个默认排除项") {
+        VStack(alignment: .leading, spacing: 5) {
+          ForEach(defaults.sorted(), id: \.self) { id in
+            Text(verbatim: id).font(.system(.caption, design: .monospaced))
+              .textSelection(.enabled)
+          }
+        }
+        .padding(.vertical, 8)
+      }
+      .font(.system(size: 12))
+      .foregroundStyle(palette.accent)
+      ForEach(model.settings.userExcludedBundleIDs.sorted(), id: \.self) { id in
+        HStack {
+          Text(verbatim: id).font(.system(.caption, design: .monospaced))
+            .lineLimit(1).help(id)
+          Spacer(minLength: 4)
+          Button("移除") {
+            model.updateExclusions(model.settings.userExcludedBundleIDs.subtracting([id]))
+          }
+          .accessibilityLabel("移除 \(id)")
+        }
+      }
+
+      Rectangle().fill(palette.separator).frame(height: 1)
+      Text("根据复制时可见的前台应用排除记录。后台写入的来源可能无法识别。")
+        .font(.system(size: 12)).foregroundStyle(palette.muted)
+        .fixedSize(horizontal: false, vertical: true)
     }
+  }
+
+  private var separator: some View {
+    Rectangle().fill(palette.separator).frame(height: 1).padding(.horizontal, 16)
+  }
+
+  private func settingsGroup<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    VStack(alignment: .leading, spacing: 0, content: content)
+      .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+      .overlay {
+        RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator)
+          .allowsHitTesting(false)
+      }
+  }
+
+  private func settingsRow<Control: View>(
+    _ title: String, detail: String, icon: String, @ViewBuilder control: () -> Control
+  ) -> some View {
+    HStack(spacing: 12) {
+      Image(systemName: icon)
+        .font(.system(size: 14)).foregroundStyle(palette.muted)
+        .frame(width: 24).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title).font(.system(size: 14, weight: .medium))
+        Text(detail).font(.system(size: 12)).foregroundStyle(palette.muted)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 4)
+      control()
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 8)
+    .frame(minHeight: 62)
   }
 
   private var newExclusion: String? {
@@ -224,19 +391,6 @@ struct ClipboardSettingsView: View {
     guard let id = newExclusion else { return }
     model.updateExclusions(model.settings.userExcludedBundleIDs.union([id]))
     if model.settings.userExcludedBundleIDs.contains(id) { exclusionDraft = "" }
-  }
-
-  private var cleanupSection: some View {
-    GroupBox("清理历史") {
-      HStack {
-        Button("清空普通历史…") { confirmation = .clearRegular }
-          .accessibilityIdentifier("devpilot.clipboard.clearRegular")
-        Button("清空全部历史…") { confirmation = .clearAll }
-          .accessibilityIdentifier("devpilot.clipboard.clearAll")
-        Spacer()
-      }
-      .disabled(model.isHistoryBusy)
-    }
   }
 
   private func perform(_ request: Confirmation) {
@@ -303,6 +457,45 @@ struct ClipboardSettingsView: View {
       default: true
       }
     }
+  }
+}
+
+struct ClipboardShortcutSettingsRow: View {
+  @ObservedObject var model: ClipboardController
+  @Environment(\.devPilotPalette) private var palette
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        ClipboardHotKeyRecorder(shortcut: model.settings.shortcut, onChoose: model.setHotKey)
+          .frame(width: 135, height: 24)
+        if let shortcut = ClipboardHotKey.defaultClipboard {
+          Button("恢复默认（\(shortcut.displayName)）") { model.setHotKey(shortcut) }
+            .disabled(model.activeShortcut == shortcut && model.hotKeyStatus == .registered)
+            .accessibilityIdentifier("devpilot.clipboard.resetShortcut")
+        }
+        if model.settings.shortcut != nil {
+          Button("移除") { model.setHotKey(nil) }
+            .accessibilityIdentifier("devpilot.clipboard.removeShortcut")
+        }
+      }
+      Text("打开剪贴板历史。按 ↑ ↓ 选择，按回车复制并返回原应用，再按 ⌘V 粘贴。")
+        .font(.caption).foregroundStyle(palette.muted)
+      Text(model.hotKeyStatus.message).font(.caption).foregroundStyle(palette.sub)
+        .accessibilityIdentifier("devpilot.clipboard.shortcutStatus")
+      if let warning = Self.activeShortcutWarning(model: model) {
+        Text(warning).font(.caption).foregroundStyle(palette.warning)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .disabled(model.preferencesNeedReset)
+  }
+
+  static func activeShortcutWarning(model: ClipboardController) -> String? {
+    guard model.hotKeyStatus == .conflict || model.hotKeyStatus == .unavailable,
+      let active = model.activeShortcut
+    else { return nil }
+    return "原快捷键 \(active.displayName) 仍可使用。"
   }
 }
 

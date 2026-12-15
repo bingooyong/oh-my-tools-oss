@@ -2,15 +2,17 @@
 
 Mac DevPilot 是本仓库内的 **macOS 原生菜单栏应用**，源码在 `apps/mac-devpilot/`。它集中管理本机开发服务、TCP 监听端口和剪贴板历史，并提供命令工作台、桌宠和智能休息。
 
-本目录汇集 DevPilot 的规划、设计与交接记录。
+从应用 README 进入源码构建和工程目录。本索引汇总安装、验收、安全合同和历史设计。[应用 README](../../apps/mac-devpilot/README.md)
 
 ## 使用与交付
 
 | 文档 | 位置 | 内容 |
 | --- | --- | --- |
 | **DevPilot 现状介绍** | [`apps/mac-devpilot/docs/DEV-PILOT-OVERVIEW.zh-CN.md`](../../apps/mac-devpilot/docs/DEV-PILOT-OVERVIEW.zh-CN.md) | 产品定位、技术架构、功能模块、配置与数据保存、已交付功能和验证记录 |
+| 验证指南 | [`apps/mac-devpilot/Tests/README.md`](../../apps/mac-devpilot/Tests/README.md) | Core、原生夹具、快捷键、视觉对照和安装验收 |
+| 历史验收 | [阶段验收](../../apps/mac-devpilot/docs/ACCEPTANCE.md) | 已记录的验收范围、证据和复现入口 |
 | 安装说明 | [`apps/mac-devpilot/docs/INSTALL.md`](../../apps/mac-devpilot/docs/INSTALL.md) | 安装位置、权限、首次使用 |
-| Alfred 工作台 | [开发合同](../../.trellis/spec/mac-devpilot/native/alfred-assistant.md) · [文件搜索验收](../../.trellis/tasks/12-12-alfred-file-search/verification.md) · [工作流导入验收](../../.trellis/tasks/12-14-devpilot-alfred-workflow-import/verification.md) | 快捷键、授权目录搜索、工作流、网关与安装版验证记录 |
+| Alfred 工作台 | [开发合同](../../.trellis/spec/mac-devpilot/native/alfred-assistant.md) · [验收索引](../../apps/mac-devpilot/docs/ACCEPTANCE.md#命令工作台与工作流) | 快捷键、授权目录搜索、工作流、网关与安装版验证记录 |
 | 服务目录配置 | [`apps/mac-devpilot/docs/SERVICE-CATALOG.md`](../../apps/mac-devpilot/docs/SERVICE-CATALOG.md) | YAML 服务定义、可信度模型、导入导出 |
 | 智能休息 | [`apps/mac-devpilot/docs/SMART-BREAK.md`](../../apps/mac-devpilot/docs/SMART-BREAK.md) | 工作/休息节奏、抑制条件、覆盖层行为 |
 | 安全边界 | [`apps/mac-devpilot/docs/SECURITY.md`](../../apps/mac-devpilot/docs/SECURITY.md) | 入口索引；合同本体见 `planning/SECURITY.md` |
@@ -28,7 +30,7 @@ Mac DevPilot 是本仓库内的 **macOS 原生菜单栏应用**，源码在 `app
 
 ## 开发规范
 
-原生开发规范维护在 [`.trellis/spec/mac-devpilot/native/`](../../.trellis/spec/mac-devpilot/native/)。
+代理和贡献者先读应用目录的 [AGENTS.md](../../apps/mac-devpilot/AGENTS.md)，再按改动范围查阅对应的原生合同。
 
 | 规范 | 覆盖 |
 | --- | --- |
@@ -61,7 +63,7 @@ Mac DevPilot 是本仓库内的 **macOS 原生菜单栏应用**，源码在 `app
 
 [`../oh-my-tools-v2/MACDEVPILOT-MODULES.md`](../oh-my-tools-v2/MACDEVPILOT-MODULES.md) 记录 V2.0–V2.4 的原始模块规划与工作包依赖。
 
-桌面助手 Track A 裁剪了 WP6（Workspace）、WP7（Container）和 WP11（TLS/PKI）。WP10（Log Center）调整为 `@bot` 只读输入，WP12（CLI/MCP Bridge）延后至 Track B。范围决策见 [桌面助手方案](DESKTOP-ASSISTANT-LOCAL-BOT-PLAN.md) 和 [Phase 0 交接](PHASE0-HANDOFF.md)。
+桌面助手 Track A 裁剪了 WP6（Workspace）、WP7（Container）和 WP11（TLS/PKI）。WP10（Log Center）调整为 `@bot` 只读输入，WP12（CLI/MCP Bridge）延后至 Track B。路线里的 V2.1 指原计划的工作包阶段。原生 UI V2.1 是后续界面重构的设计版本，应用版本以 Info.plist 为准。范围决策见 [桌面助手方案](DESKTOP-ASSISTANT-LOCAL-BOT-PLAN.md) 和 [Phase 0 交接](PHASE0-HANDOFF.md)。
 
 ## 维护提示
 

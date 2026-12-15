@@ -35,63 +35,440 @@ struct SmartBreakSettingsView: View {
   @State private var bundleIdentifier = ""
   @State private var applicationScope = SmartBreakApplicationScope.frontmost
   @State private var confirmReset = false
+  @State private var showsRestAppearance: Bool
+  @State private var previewScene: SmartBreakRestScene?
+  @State private var showsHistory = false
+  @Environment(\.smartBreakRestAppearanceInitiallyOpen) private var initiallyShowsRestAppearance
+  @Environment(\.smartBreakPreviewDate) private var previewDate
+  @State private var selectedScene = SmartBreakRestScene.screenRest
+  @Environment(\.devPilotPalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+  @AppStorage(SmartBreakRestAppearanceKey.date) private var showDate = true
+  @AppStorage(SmartBreakRestAppearanceKey.elapsed) private var showElapsed = true
+  @AppStorage(SmartBreakRestAppearanceKey.footer) private var showFooter = true
+  @AppStorage(SmartBreakRestAppearanceKey.dim) private var dimClock = false
+  @AppStorage(SmartBreakRestAppearanceKey.background) private var background =
+    SmartBreakRestBackground.legacyDefault
 
-  init(controller: SmartBreakController, isVisible: Bool) {
+  init(controller: SmartBreakController, isVisible: Bool, startsInRestAppearance: Bool = false) {
     self.controller = controller
     self.isVisible = isVisible
     _relay = StateObject(wrappedValue: SmartBreakVisibilityRelay(controller: controller))
+    _showsRestAppearance = State(initialValue: startsInRestAppearance)
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      summary
-      if let error = controller.errorMessage ?? controller.store.errorMessage {
-        Label(error, systemImage: "exclamationmark.triangle")
-          .font(.caption).foregroundStyle(.orange)
-          .accessibilityIdentifier("devpilot.smartBreak.settings.error")
+    VStack(alignment: .leading, spacing: 24) {
+      if showsRestAppearance {
+        restAppearance
+      } else {
+        settingsHeader()
+        if let error = controller.errorMessage ?? controller.store.errorMessage {
+          Label(error, systemImage: "exclamationmark.triangle")
+            .font(.caption).foregroundStyle(palette.warning)
+            .accessibilityIdentifier("devpilot.smartBreak.settings.error")
+        }
+        ViewThatFits(in: .horizontal) {
+          HStack(alignment: .top, spacing: 24) {
+            timingSection.frame(minWidth: 350)
+            cycleSection.frame(width: 358)
+          }
+          VStack(alignment: .leading, spacing: 24) {
+            timingSection
+            cycleSection
+          }
+        }
+        VStack(alignment: .leading, spacing: 12) {
+          screensaverSection
+          rhythm
+          presentation
+          smartPause
+          applications
+        }
+        .disabled(controller.store.requiresRecovery)
+        history
+        recovery
       }
-      VStack(alignment: .leading, spacing: 16) {
-        screensaverSection
-        rhythm
-        presentation
-        smartPause
-        applications
-      }
-      .disabled(controller.store.requiresRecovery)
-      history
-      recovery
     }
+    .frame(maxWidth: 996, alignment: .leading)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .foregroundStyle(palette.text)
     .accessibilityIdentifier("devpilot.smartBreak.settings")
-    .onAppear { relay.setVisible(isVisible) }
-    .onChange(of: isVisible) { _, visible in relay.setVisible(visible) }
+    .onAppear {
+      relay.setVisible(isVisible)
+      if initiallyShowsRestAppearance { showsRestAppearance = true }
+    }
+    .onChange(of: isVisible) { _, visible in
+      relay.setVisible(visible)
+      if !visible {
+        previewScene = nil
+        showsHistory = false
+      }
+    }
     .onDisappear { relay.setVisible(false) }
+    .sheet(item: $previewScene) { scene in
+      previewSheet(scene)
+    }
+    .sheet(isPresented: $showsHistory) {
+      VStack(alignment: .trailing, spacing: 16) {
+        history
+        Button("完成") { showsHistory = false }
+          .keyboardShortcut(.cancelAction)
+      }
+      .padding(22)
+      .frame(minWidth: 420)
+    }
   }
 
-  private var summary: some View {
-    HStack(spacing: 14) {
-      Image(systemName: "leaf.fill")
-        .font(.system(size: 25, weight: .medium)).foregroundStyle(.teal)
-        .frame(width: 54, height: 54)
-        .background(.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Smart Break").font(.system(size: 18, weight: .semibold))
-        Text("专注工作，也为自己留一点空白。")
-          .font(.caption).foregroundStyle(.secondary)
-        SmartBreakStatus(snapshot: controller.snapshot)
+  private func settingsHeader(appearance: Bool = false) -> some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 16) {
+        heading(appearance: appearance)
+        Spacer(minLength: 4)
+        headerActions(appearance: appearance)
       }
-      Spacer()
-      Toggle("开启休息提醒", isOn: enabled)
-        .toggleStyle(.switch).fixedSize()
-        .disabled(controller.store.requiresRecovery)
-        .accessibilityIdentifier("devpilot.smartBreak.enabled")
+      VStack(alignment: .leading, spacing: 12) {
+        heading(appearance: appearance)
+        headerActions(appearance: appearance)
+      }
     }
-    .padding(18)
-    .background(.teal.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+  }
+
+  private func heading(appearance: Bool) -> some View {
+    HStack(spacing: 16) {
+      Image(systemName: "leaf")
+        .font(.system(size: 28, weight: .medium))
+        .frame(width: 54, height: 54)
+        .foregroundStyle(.white)
+        .background(
+          LinearGradient(
+            colors: [.mint, .teal], startPoint: .topLeading, endPoint: .bottomTrailing),
+          in: RoundedRectangle(cornerRadius: 14)
+        )
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 5) {
+        Text("智能休息").font(.system(size: 28, weight: .semibold)).accessibilityAddTraits(.isHeader)
+        Text(appearance ? "预览静默画面，调整前台屏保和定时休息的显示内容。" : "设置休息时长和自动暂停条件。")
+          .font(.system(size: 13)).foregroundStyle(palette.muted)
+      }
+    }
+  }
+
+  private func headerActions(appearance: Bool) -> some View {
+    HStack(spacing: 10) {
+      if appearance {
+        Button {
+          showsRestAppearance = false
+        } label: {
+          Label("计时设置", systemImage: "timer")
+        }
+        .buttonStyle(SmartBreakControlStyle())
+      } else {
+        Button {
+          selectedScene = dimClock ? .dim : .screenRest
+          showsRestAppearance = true
+        } label: {
+          Label("静默画面", systemImage: "paintpalette")
+        }
+        .buttonStyle(SmartBreakControlStyle())
+        .accessibilityIdentifier("devpilot.smartBreak.settings.restAppearance")
+        Button {
+          previewScene = dimClock ? .dim : .screenRest
+        } label: {
+          Label("前台屏保预览", systemImage: "display")
+        }
+        .buttonStyle(SmartBreakControlStyle())
+        Button {
+          previewScene = .timedBreak
+        } label: {
+          Label("定时休息预览", systemImage: "leaf")
+        }
+        .buttonStyle(SmartBreakControlStyle())
+      }
+    }
+  }
+
+  private var timingSection: some View {
+    paneGroup("计时与提醒") {
+      VStack(spacing: 0) {
+        preferenceRow("启用定时休息", subtitle: "前台屏保可独立使用。", symbol: "stopwatch") {
+          Toggle("启用定时休息", isOn: enabled)
+            .labelsHidden().toggleStyle(.switch)
+            .accessibilityIdentifier("devpilot.smartBreak.enabled")
+        }
+        Divider()
+        preferenceRow("工作时长", subtitle: "每轮工作结束后进入休息。", symbol: "clock") {
+          durationPicker("工作时长", value: setting(\.workIntervalMinutes), range: 15...240)
+        }
+        Divider()
+        preferenceRow("休息时长", subtitle: "可在菜单栏中提前休息。", symbol: "cup.and.saucer") {
+          durationPicker("休息时长", value: setting(\.breakDurationMinutes), range: 1...10)
+        }
+        Divider()
+        preferenceRow("摄像头使用时自动暂停", subtitle: "摄像头被其他应用使用时暂停提醒。", symbol: "video") {
+          Toggle("摄像头使用时自动暂停", isOn: setting(\.suppressDuringCameraUse))
+            .labelsHidden().toggleStyle(.switch)
+            .accessibilityIdentifier("devpilot.smartBreak.camera")
+        }
+        Divider()
+        preferenceRow("所有显示器", subtitle: "在所有可用屏幕上显示定时休息。", symbol: "display") {
+          Toggle(
+            "所有显示器",
+            isOn: Binding(
+              get: { controller.settings.displayStrategy == .all },
+              set: { setting(\.displayStrategy).wrappedValue = $0 ? .all : .primary }
+            )
+          )
+          .labelsHidden().toggleStyle(.switch)
+          .accessibilityIdentifier("devpilot.smartBreak.displayStrategy")
+        }
+      }
+      .padding(.horizontal, 22)
+      .padding(.vertical, 1)
+      .disabled(controller.store.requiresRecovery)
+    }
+  }
+
+  private var cycleSection: some View {
+    let snapshot = controller.snapshot
+    let fraction = SmartBreakRestScreen.remainingFraction(
+      remaining: snapshot.remainingWorkSeconds, elapsed: snapshot.elapsedWorkSeconds)
+    let color = palette.success
+    return paneGroup("本轮计时") {
+      VStack(spacing: 18) {
+        ZStack {
+          Circle().fill(palette.primary.opacity(0.10))
+          Circle().strokeBorder(color.opacity(0.2), lineWidth: 5)
+          Circle().trim(from: 0, to: fraction)
+            .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+            .rotationEffect(.degrees(-90)).padding(2.5)
+            .accessibilityHidden(true)
+          VStack(spacing: 10) {
+            Text(
+              SmartBreakTime.clock(snapshot.remainingWorkSeconds + snapshot.graceRemainingSeconds)
+            )
+            .font(.system(size: 34, weight: .semibold)).monospacedDigit()
+            .minimumScaleFactor(0.65).lineLimit(1)
+            Text("休息 \(controller.settings.breakDurationMinutes) 分钟")
+              .font(.system(size: 13)).foregroundStyle(palette.sub)
+          }
+          .padding(18)
+          .accessibilityElement(children: .combine)
+        }
+        .frame(width: 190, height: 190)
+        Spacer(minLength: 0)
+        Text("工作与休息").font(.system(size: 19, weight: .semibold))
+        SmartBreakStatus(snapshot: snapshot)
+        Button {
+          showsHistory = true
+        } label: {
+          Label("查看休息记录", systemImage: "arrow.up.right")
+            .frame(width: 176)
+        }
+        .buttonStyle(SmartBreakControlStyle(prominent: true, height: 38))
+      }
+      .frame(maxWidth: .infinity)
+      .frame(minHeight: 363)
+      .padding(24)
+    }
+  }
+
+  private func durationPicker(_ title: String, value: Binding<Int>, range: ClosedRange<Int>)
+    -> some View
+  {
+    Stepper("\(value.wrappedValue) 分钟", value: value, in: range)
+      .monospacedDigit()
+      .frame(width: 130)
+      .accessibilityLabel(title)
+      .accessibilityValue("\(value.wrappedValue) 分钟")
+  }
+
+  private func paneGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content)
+    -> some View
+  {
+    VStack(alignment: .leading, spacing: 16) {
+      Text(title).font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+      content()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.text.opacity(0.08)) }
+    }
+  }
+
+  private func preferenceRow<Control: View>(
+    _ title: String, subtitle: String, symbol: String, height: CGFloat = 89,
+    @ViewBuilder control: () -> Control
+  ) -> some View {
+    HStack(spacing: 16) {
+      Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(palette.accent)
+        .frame(width: 24)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 5) {
+        Text(title).font(.system(size: 14, weight: .semibold))
+        Text(subtitle).font(.system(size: 12)).foregroundStyle(palette.muted)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 8)
+      control()
+    }
+    .frame(minHeight: height)
+  }
+
+  private var restAppearance: some View {
+    VStack(alignment: .leading, spacing: 25) {
+      settingsHeader(appearance: true)
+      HStack {
+        Text("静默画面").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+        Spacer()
+        Text("选择一种画面后可进入预览").font(.system(size: 13)).foregroundStyle(palette.muted)
+      }
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .top, spacing: 16) {
+          ForEach(SmartBreakRestScene.allCases) { scene in
+            sceneCard(scene).frame(minWidth: 200, maxWidth: .infinity)
+          }
+        }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 16)], spacing: 16) {
+          ForEach(SmartBreakRestScene.allCases) { scene in
+            sceneCard(scene)
+          }
+        }
+      }
+      Text("显示内容").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .top, spacing: 24) {
+          appearanceOptions.frame(minWidth: 345)
+          previewPanel.frame(width: 358)
+        }
+        VStack(alignment: .leading, spacing: 16) {
+          appearanceOptions
+          previewPanel
+        }
+      }
+      Picker("画面背景", selection: $background) {
+        Text("自动").tag(SmartBreakRestBackground.automatic)
+        Text("静湖").tag(SmartBreakRestBackground.lake)
+        Text("休息主题").tag(SmartBreakRestBackground.ambient)
+      }
+      .pickerStyle(.segmented)
+      .frame(maxWidth: 420)
+      .accessibilityIdentifier("devpilot.smartBreak.appearance.background")
+      .help("自动使用静湖或已选的自定义休息主题。")
+    }
+    .accessibilityIdentifier("devpilot.smartBreak.appearance")
+  }
+
+  private var appearanceOptions: some View {
+    VStack(spacing: 0) {
+      preferenceRow("日期", subtitle: "前台屏保和低亮时钟", symbol: "calendar", height: 61) {
+        Toggle("日期", isOn: $showDate).labelsHidden().toggleStyle(.switch)
+          .accessibilityIdentifier("devpilot.smartBreak.appearance.date")
+      }
+      Divider()
+      preferenceRow("已静默时长", subtitle: "仅前台屏保", symbol: "clock", height: 61) {
+        Toggle("已静默时长", isOn: $showElapsed).labelsHidden().toggleStyle(.switch)
+          .accessibilityIdentifier("devpilot.smartBreak.appearance.elapsed")
+      }
+      Divider()
+      preferenceRow("底部提示", subtitle: "前台屏保和定时休息", symbol: "bubble.left", height: 61) {
+        Toggle("底部提示", isOn: $showFooter).labelsHidden().toggleStyle(.switch)
+          .accessibilityIdentifier("devpilot.smartBreak.appearance.footer")
+      }
+    }
+    .padding(.horizontal, 20)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+    .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator) }
+  }
+
+  private var previewPanel: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Label(selectedScene.title, systemImage: selectedScene.symbol)
+        .font(.system(size: 16, weight: .semibold))
+      Text("预览不会锁定屏幕或暂停后台任务。")
+        .font(.system(size: 13)).foregroundStyle(palette.sub)
+      Button {
+        previewScene = selectedScene
+      } label: {
+        Label("预览画面", systemImage: "arrow.up.left.and.arrow.down.right")
+          .frame(maxWidth: .infinity)
+      }
+      .buttonStyle(SmartBreakControlStyle(prominent: true, height: 38))
+      .accessibilityIdentifier("devpilot.smartBreak.appearance.preview")
+      Toggle("低亮时钟用作前台屏保", isOn: $dimClock)
+        .toggleStyle(.switch)
+        .accessibilityIdentifier("devpilot.smartBreak.appearance.dim")
+    }
+    .padding(20)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+    .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator) }
+  }
+
+  private func sceneCard(_ scene: SmartBreakRestScene) -> some View {
+    let selected = scene == selectedScene
+    return Button {
+      selectedScene = scene
+    } label: {
+      VStack(alignment: .leading, spacing: 12) {
+        preview(scene, useSelectedBackground: false)
+          .aspectRatio(16.0 / 9, contentMode: .fit)
+          .clipShape(RoundedRectangle(cornerRadius: 10))
+          .padding(4)
+          .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+          .overlay {
+            RoundedRectangle(cornerRadius: 13)
+              .strokeBorder(
+                selected ? palette.accent : palette.text.opacity(0.14), lineWidth: selected ? 2 : 1)
+          }
+          .accessibilityHidden(true)
+        HStack {
+          VStack(alignment: .leading, spacing: 5) {
+            Text(scene.title).font(.system(size: 14, weight: .semibold))
+            Text(scene.subtitle).font(.system(size: 12)).foregroundStyle(palette.muted)
+          }
+          Spacer()
+          Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            .font(.system(size: 18)).foregroundStyle(selected ? palette.primary : palette.muted)
+            .accessibilityHidden(true)
+        }
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(selected ? .isSelected : [])
+    .accessibilityIdentifier("devpilot.smartBreak.appearance.scene.\(scene.rawValue)")
+  }
+
+  private func preview(_ scene: SmartBreakRestScene, useSelectedBackground: Bool) -> some View {
+    let seconds = TimeInterval(controller.settings.breakDurationMinutes * 60)
+    let snapshot = SmartBreakSnapshot(
+      remainingBreakSeconds: scene == .timedBreak ? seconds - 18 : 0,
+      elapsedBreakSeconds: scene == .timedBreak ? 18 : 1)
+    return SmartBreakRestScreen(
+      scene: scene, snapshot: snapshot, settings: controller.settings, date: previewDate ?? Date(),
+      showDate: showDate, showElapsed: showElapsed, showFooter: showFooter,
+      ambient: useSelectedBackground
+        && background.usesAmbientTheme(controller.settings.overlayTheme),
+      decorates: false)
+  }
+
+  private func previewSheet(_ scene: SmartBreakRestScene) -> some View {
+    VStack(spacing: 0) {
+      HStack {
+        Text(scene.title).font(.headline)
+        Spacer()
+        Button("关闭预览") { previewScene = nil }
+          .keyboardShortcut(.cancelAction)
+      }
+      .padding(14)
+      preview(scene, useSelectedBackground: true)
+        .aspectRatio(16.0 / 9, contentMode: .fit)
+    }
+    .frame(idealWidth: 880)
   }
 
   private var screensaverSection: some View {
-    section("前台屏保与快捷键", symbol: "sparkles.tv") {
+    section("前台屏保与快捷键", symbol: "display") {
       Toggle("启用全局快捷键", isOn: setting(\.shortcutEnabled))
         .accessibilityIdentifier("devpilot.smartBreak.shortcutEnabled")
       ShortcutRecorderRow(controller: controller, isVisible: isVisible)
@@ -108,7 +485,7 @@ struct SmartBreakSettingsView: View {
   }
 
   private var rhythm: some View {
-    section("工作与休息", symbol: "timer") {
+    section("时长和提前提醒", symbol: "timer") {
       HStack(alignment: .top, spacing: 24) {
         durationControl(
           title: "连续工作", value: setting(\.workIntervalMinutes), presets: [30, 45, 60, 90],
@@ -144,9 +521,11 @@ struct SmartBreakSettingsView: View {
             themeCard(for: theme)
           }
         }
+        Button("使用静湖背景") { background = .lake }
+          .accessibilityIdentifier("devpilot.smartBreak.appearance.stillLake")
         Toggle("启用界面柔和动效", isOn: setting(\.ambientAnimationEnabled))
           .accessibilityIdentifier("devpilot.smartBreak.ambientAnimation")
-        Text("主题同时应用于定时休息与前台屏保。关闭动效或开启系统「减弱动态效果」时将呈现静态护眼画面。")
+        Text("主题应用于定时休息与前台屏保。关闭动效或开启系统「减弱动态效果」时使用静态主题。")
           .font(.caption).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
         if accessibilityReduceMotion {
@@ -162,21 +541,20 @@ struct SmartBreakSettingsView: View {
       Text("休息界面为纯静默界面，无快捷跳过按钮；定时休息如需紧急退出，请在休息界面连按两次 Esc。")
         .font(.caption).foregroundStyle(.secondary)
       Divider()
-      Picker("显示范围", selection: setting(\.displayStrategy)) {
-        Text("仅主显示器（推荐）").tag(SmartBreakDisplayStrategy.primary)
-        Text("所有显示器").tag(SmartBreakDisplayStrategy.all)
-      }.accessibilityIdentifier("devpilot.smartBreak.displayStrategy")
       Text("镜像投屏时始终暂停；扩展显示器与投屏分别判断。")
         .font(.caption).foregroundStyle(.secondary)
     }
   }
 
   private func themeCard(for theme: SmartBreakOverlayTheme) -> some View {
-    let selected = controller.settings.overlayTheme == theme
+    let selected = background.usesAmbientTheme(theme) && controller.settings.overlayTheme == theme
     return Button {
       var next = controller.settings
       next.overlayTheme = theme
       controller.save(next)
+      if !controller.store.requiresRecovery && controller.settings.overlayTheme == theme {
+        background = .ambient
+      }
     } label: {
       ZStack(alignment: .bottomLeading) {
         // Strictly static thumbnail (zero TimelineView, zero timers while Settings is retained).
@@ -231,7 +609,8 @@ struct SmartBreakSettingsView: View {
       .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
       .overlay(
         RoundedRectangle(cornerRadius: 10, style: .continuous)
-          .strokeBorder(selected ? Color.teal : Color.secondary.opacity(0.28), lineWidth: selected ? 1.5 : 1)
+          .strokeBorder(
+            selected ? Color.teal : Color.secondary.opacity(0.28), lineWidth: selected ? 1.5 : 1)
       )
     }
     .buttonStyle(.plain)
@@ -241,8 +620,6 @@ struct SmartBreakSettingsView: View {
 
   private var smartPause: some View {
     section("智能暂停", symbol: "pause.circle") {
-      Toggle("摄像头被其他应用使用时暂停", isOn: setting(\.suppressDuringCameraUse))
-        .accessibilityIdentifier("devpilot.smartBreak.camera")
       Toggle("标准 macOS 全屏应用在前台时暂停", isOn: setting(\.suppressDuringFullScreen))
         .accessibilityIdentifier("devpilot.smartBreak.fullScreen")
       Toggle("连接外接显示器时暂停", isOn: setting(\.suppressWhenExternalDisplayConnected))
@@ -453,11 +830,13 @@ struct SmartBreakSettingsView: View {
     _ title: String, symbol: String, @ViewBuilder content: () -> Content
   ) -> some View {
     VStack(alignment: .leading, spacing: 12) {
-      Label(title, systemImage: symbol).font(.system(size: 12, weight: .semibold))
+      Label(title, systemImage: symbol).font(.system(size: 15, weight: .semibold))
+        .accessibilityAddTraits(.isHeader)
       content()
     }
     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-    .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+    .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.text.opacity(0.08)) }
   }
 
   private func outcomeTitle(_ outcome: SmartBreakOutcome) -> String {
@@ -475,6 +854,10 @@ struct SmartBreakMenuView: View {
   let controller: SmartBreakController
   let isVisible: Bool
   @StateObject private var relay: SmartBreakVisibilityRelay
+  @State private var showsPauseMenu = false
+  @Environment(\.smartBreakShowsPauseMenu) private var initiallyShowsPauseMenu
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.devPilotDesign) private var design
 
   init(controller: SmartBreakController, isVisible: Bool) {
     self.controller = controller
@@ -482,179 +865,631 @@ struct SmartBreakMenuView: View {
     _relay = StateObject(wrappedValue: SmartBreakVisibilityRelay(controller: controller))
   }
 
+  private var snapshot: SmartBreakSnapshot { controller.snapshot }
+  private var enabled: Bool { controller.settings.enabled }
+  private var isManual: Bool {
+    snapshot.phase == .breakActive && snapshot.sessionKind == .manualScreensaver
+  }
+  private var isScheduled: Bool {
+    snapshot.phase == .breakActive && snapshot.sessionKind == .scheduled
+  }
+  private var compact: Bool { design.menu.width <= 400 }
+  private var wide: Bool { design.menu.width >= 540 }
+  private var mint: Color {
+    palette.isLight
+      ? Color(red: 0.03, green: 0.49, blue: 0.44) : Color(red: 0.31, green: 0.88, blue: 0.76)
+  }
+  private var dialColor: Color {
+    if !enabled && !isManual { return palette.muted }
+    if snapshot.pause?.meetingMode == true { return palette.accent }
+    if [.paused, .suppressed, .warning].contains(snapshot.phase) { return palette.warning }
+    return mint
+  }
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack(spacing: 10) {
-        Image(systemName: "leaf.fill").font(.system(size: 20)).foregroundStyle(.teal)
-        VStack(alignment: .leading, spacing: 3) {
-          Text("Smart Break").font(.system(size: 14, weight: .semibold))
-          SmartBreakStatus(snapshot: controller.snapshot)
+    VStack(spacing: 0) {
+      header
+        .frame(height: 40)
+        .padding(.horizontal, 20)
+        .padding(.top, compact ? 15 : 16)
+      dial
+        .frame(height: 2 * design.menu.countdownRadius + 24)
+        .padding(.top, compact ? 6 : wide ? 15 : 7)
+        .padding(.bottom, wide ? 22 : 14)
+      VStack(spacing: compact ? 9 : 11) {
+        primaryAction
+        SmartBreakPauseControls(controller: controller, menuPresentation: true) {
+          showsPauseMenu.toggle()
         }
-        Spacer()
-        Toggle(
-          "开启智能休息",
-          isOn: Binding(get: { controller.settings.enabled }, set: controller.setEnabled)
-        )
-        .labelsHidden().toggleStyle(.switch).controlSize(.small)
-        .disabled(controller.store.requiresRecovery)
-        .accessibilityIdentifier("devpilot.smartBreak.menu.enabled")
+        if snapshot.phase == .warning {
+          Button("延后 5 分钟", action: controller.snooze)
+            .accessibilityIdentifier("devpilot.smartBreak.menu.snooze")
+        }
+        Divider().overlay(palette.text.opacity(0.06))
+        screensaverCard
+        statusDetails
       }
-      screensaverCard
-      if controller.settings.enabled {
-        timerCard
-        if !controller.snapshot.reasons.isEmpty {
-          Text(controller.snapshot.reasons.map(\.title).joined(separator: " · "))
-            .font(.caption).foregroundStyle(.secondary)
-            .accessibilityIdentifier("devpilot.smartBreak.menu.reasons")
+      .padding(.horizontal, 20)
+      .padding(.bottom, compact ? 8 : 10)
+    }
+    .foregroundStyle(palette.text)
+    .overlayPreferenceValue(SmartBreakPauseAnchor.self) { anchor in
+      if showsPauseMenu, enabled, let anchor {
+        GeometryReader { geometry in
+          let frame = geometry[anchor]
+          let height: CGFloat =
+            (compact ? 31 : 34) * CGFloat(SmartBreakPauseOption.allCases.count) + 12
+          ZStack {
+            Rectangle().fill(.clear).contentShape(Rectangle())
+              .onTapGesture { showsPauseMenu = false }
+              .accessibilityHidden(true)
+            SmartBreakPauseList(controller: controller) { showsPauseMenu = false }
+              .frame(width: frame.width)
+              .position(x: frame.midX, y: frame.minY - height / 2 - 8)
+          }
         }
-        if let until = controller.snapshot.pause?.until {
-          Text("暂停至 \(until.formatted(date: .abbreviated, time: .shortened))")
-            .font(.caption).foregroundStyle(.secondary)
-        }
-        SmartBreakPauseControls(controller: controller)
-        Button(
-          "立即休息 \(controller.settings.breakDurationMinutes) 分钟", action: controller.startBreakNow
-        )
-        .controlSize(.small)
-        .disabled(!canStartBreak)
-        .accessibilityIdentifier("devpilot.smartBreak.menu.start")
-      } else {
-        Text("开启后，每 \(controller.settings.workIntervalMinutes) 分钟提醒休息。开会、镜像投屏时保持安静。")
-          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      }
-      if let message = controller.errorMessage ?? controller.store.errorMessage {
-        Text(message).font(.caption).foregroundStyle(.orange)
       }
     }
-    .padding(16)
     .accessibilityIdentifier("devpilot.smartBreak.menu")
-    .onAppear { relay.setVisible(isVisible) }
-    .onChange(of: isVisible) { _, visible in relay.setVisible(visible) }
+    .onAppear {
+      relay.setVisible(isVisible)
+      showsPauseMenu = initiallyShowsPauseMenu
+    }
+    .onChange(of: isVisible) { _, visible in
+      relay.setVisible(visible)
+      if !visible { showsPauseMenu = false }
+    }
     .onDisappear { relay.setVisible(false) }
   }
 
-  private var isManualScreensaver: Bool {
-    controller.snapshot.phase == .breakActive
-      && controller.snapshot.sessionKind == .manualScreensaver
-  }
-
-  private var isScheduledBreak: Bool {
-    controller.snapshot.phase == .breakActive
-      && controller.snapshot.sessionKind == .scheduled
-  }
-
-  private var screensaverCard: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 10) {
-        VStack(alignment: .leading, spacing: 3) {
-          HStack(spacing: 6) {
-            Text("前台屏保")
-              .font(.system(size: 12, weight: .semibold))
-            if controller.settings.shortcutEnabled {
-              Text(controller.settings.shortcut.displayTitle)
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
-            }
-          }
-          Text(
-            isManualScreensaver
-              ? "已开启 \(SmartBreakTime.clock(controller.snapshot.elapsedBreakSeconds)) · 仅手动退出"
-              : "随时静默屏幕，不受定时开关影响"
-          )
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .monospacedDigit()
-        }
-        Spacer(minLength: 8)
-        Button(isManualScreensaver ? "退出前台屏保" : "开启前台屏保") {
-          controller.toggleScreensaver()
-        }
-        .controlSize(.small)
-        .buttonStyle(.bordered)
-        .disabled(controller.store.requiresRecovery || isScheduledBreak)
-        .accessibilityIdentifier("devpilot.smartBreak.menu.screensaver")
+  private var header: some View {
+    HStack(spacing: 9) {
+      Image(systemName: "leaf").font(.system(size: 21, weight: .medium)).foregroundStyle(dialColor)
+        .accessibilityHidden(true)
+      Text("Smart Break").font(.system(size: 16, weight: .semibold))
+      HStack(spacing: 7) {
+        Circle().fill(dialColor).frame(width: 7, height: 7)
+          .accessibilityHidden(true)
+        Text(!enabled && !isManual ? "已关闭" : snapshot.statusText)
+          .font(.system(size: 12.5))
+          .foregroundStyle(dialColor)
+          .lineLimit(1)
       }
-      if let hotKeyError = controller.hotKeyErrorMessage {
-        Text(hotKeyError)
-          .font(.caption2)
-          .foregroundStyle(.orange)
-          .fixedSize(horizontal: false, vertical: true)
-      }
+      .padding(.leading, compact ? 7 : 12)
+      .accessibilityIdentifier("devpilot.smartBreak.status")
+      Spacer(minLength: 4)
+      Toggle(
+        "开启智能休息",
+        isOn: Binding(get: { controller.settings.enabled }, set: controller.setEnabled)
+      )
+      .labelsHidden().toggleStyle(SmartBreakMenuToggleStyle(color: mint))
+      .disabled(controller.store.requiresRecovery)
+      .accessibilityIdentifier("devpilot.smartBreak.menu.enabled")
     }
-    .padding(12)
-    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
   }
 
-  private var timerCard: some View {
-    HStack(alignment: .firstTextBaseline) {
-      VStack(alignment: .leading, spacing: 5) {
-        Text(timerCardTitle)
-          .font(.caption).foregroundStyle(.secondary)
-        Text(SmartBreakTime.clock(displayRemaining))
-          .font(.system(size: 30, weight: .light, design: .rounded)).monospacedDigit()
+  private var dial: some View {
+    let fraction: CGFloat =
+      isScheduled
+      ? SmartBreakRestScreen.remainingFraction(
+        remaining: snapshot.remainingBreakSeconds, elapsed: snapshot.elapsedBreakSeconds)
+      : SmartBreakRestScreen.remainingFraction(
+        remaining: snapshot.remainingWorkSeconds, elapsed: snapshot.elapsedWorkSeconds)
+    let graduated = enabled || isManual
+    let moving = dialColor == mint
+    return ZStack {
+      if design.usesDecoration {
+        SmartBreakDialWaves(
+          radius: design.menu.countdownRadius, color: dialColor, isLight: palette.isLight
+        )
+        .accessibilityHidden(true)
       }
-      Spacer()
-      VStack(alignment: .trailing, spacing: 5) {
-        Text("已工作").font(.caption).foregroundStyle(.secondary)
-        Text(SmartBreakTime.clock(controller.snapshot.elapsedWorkSeconds))
-          .font(.callout).monospacedDigit()
+      SmartBreakDial(
+        radius: design.menu.countdownRadius, color: dialColor, surface: palette.window,
+        fraction: graduated && !isManual ? fraction : 0,
+        endColor: moving ? (palette.isLight ? .blue : .cyan) : dialColor)
+      VStack(spacing: compact ? 2 : 4) {
+        Text(dialTitle).font(.system(size: 12.5)).foregroundStyle(palette.sub)
+        Text(graduated ? SmartBreakTime.clock(displayRemaining) : "已关闭")
+          .font(.system(size: graduated ? design.menu.timerDigits : 27, weight: .semibold))
+          .tracking(-1.5).monospacedDigit().lineLimit(1).minimumScaleFactor(0.62)
+          .foregroundStyle(graduated ? palette.text : palette.muted)
+          .frame(maxWidth: design.menu.countdownRadius * 1.65)
+        Text(dialDetail)
+          .font(.system(size: 12.5)).monospacedDigit()
+          .foregroundStyle(moving && !isScheduled && !isManual ? mint : palette.sub)
+          .lineLimit(1)
       }
+      .accessibilityElement(children: .combine)
     }
-    .padding(14).background(.teal.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
   }
 
-  private var timerCardTitle: String {
-    if isManualScreensaver { return "前台屏保已开启" }
-    if controller.snapshot.phase == .breakActive { return "本次休息剩余" }
+  private var dialTitle: String {
+    if isManual { return "前台屏保已开启" }
+    if !enabled { return "休息提醒" }
+    if isScheduled { return "本次休息剩余" }
+    if snapshot.phase == .paused {
+      return snapshot.pause?.meetingMode == true ? "会议期间暂停提醒" : "暂停提醒"
+    }
     return "距离下次休息"
   }
 
-  private var displayRemaining: TimeInterval {
-    if isManualScreensaver { return controller.snapshot.elapsedBreakSeconds }
-    return controller.snapshot.phase == .breakActive
-      ? controller.snapshot.remainingBreakSeconds
-      : controller.snapshot.remainingWorkSeconds + controller.snapshot.graceRemainingSeconds
+  private var dialDetail: String {
+    if isManual { return "仅手动退出" }
+    if !enabled { return "随时开启" }
+    if isScheduled { return "共 \(controller.settings.breakDurationMinutes) 分钟" }
+    if snapshot.pause?.meetingMode == true { return "结束后恢复计时" }
+    if let until = snapshot.pause?.until {
+      return "恢复于 \(until.formatted(date: .omitted, time: .shortened))"
+    }
+    return "已工作  \(SmartBreakTime.clock(snapshot.elapsedWorkSeconds))"
   }
 
-  private var canStartBreak: Bool {
-    [.monitoring, .warning, .completed].contains(controller.snapshot.phase)
-      && controller.snapshot.graceRemainingSeconds <= 0
+  private var displayRemaining: TimeInterval {
+    if isManual { return snapshot.elapsedBreakSeconds }
+    return isScheduled
+      ? snapshot.remainingBreakSeconds
+      : snapshot.remainingWorkSeconds + snapshot.graceRemainingSeconds
+  }
+
+  private var primaryAction: some View {
+    let title: String
+    let symbol: String
+    let identifier: String
+    let action: () -> Void
+    let disabled: Bool
+    if !enabled {
+      title = "启用智能休息"
+      symbol = "play"
+      identifier = "devpilot.smartBreak.menu.enableAction"
+      action = { controller.setEnabled(true) }
+      disabled = controller.store.requiresRecovery
+    } else if let pause = snapshot.pause {
+      title = pause.meetingMode ? "结束会议模式" : "恢复计时"
+      symbol = pause.meetingMode ? "video.slash" : "play"
+      identifier = "devpilot.smartBreak.resume"
+      action = controller.resume
+      disabled = false
+    } else {
+      title = "立即休息 \(controller.settings.breakDurationMinutes) 分钟"
+      symbol = "cup.and.saucer"
+      identifier = "devpilot.smartBreak.menu.start"
+      action = controller.startBreakNow
+      disabled =
+        ![.monitoring, .warning, .completed].contains(snapshot.phase)
+        || snapshot.graceRemainingSeconds > 0
+    }
+
+    return Button(action: action) {
+      Label(title, systemImage: symbol)
+        .font(.system(size: 13.5, weight: .semibold))
+        .frame(maxWidth: .infinity)
+    }
+    .buttonStyle(SmartBreakControlStyle(prominent: true, height: compact ? 36 : 39))
+    .disabled(disabled)
+    .accessibilityIdentifier(identifier)
+  }
+
+  private var screensaverCard: some View {
+    HStack(spacing: 10) {
+      Image(systemName: "display").font(.system(size: 18)).foregroundStyle(palette.sub)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 8) {
+          Text("前台屏保").font(.system(size: 13.5, weight: .semibold))
+          if controller.settings.shortcutEnabled {
+            Text(controller.settings.shortcut.displayTitle)
+              .font(.system(size: 11, weight: .medium, design: .monospaced))
+              .foregroundStyle(palette.sub)
+              .padding(.horizontal, 7).padding(.vertical, 3)
+              .background(palette.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+          }
+        }
+        Text(
+          isManual
+            ? "已开启 \(SmartBreakTime.clock(snapshot.elapsedBreakSeconds)) · 仅手动退出" : "独立于定时休息，随时可用"
+        )
+        .font(.system(size: 12)).foregroundStyle(palette.muted).monospacedDigit()
+        .fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 4)
+      Button(isManual ? "退出前台屏保" : "开启屏保", action: controller.toggleScreensaver)
+        .buttonStyle(SmartBreakControlStyle(height: 30))
+        .disabled(controller.store.requiresRecovery || isScheduled)
+        .accessibilityLabel(isManual ? "退出前台屏保" : "开启前台屏保")
+        .accessibilityIdentifier("devpilot.smartBreak.menu.screensaver")
+    }
+    .frame(minHeight: compact ? 51 : 63)
+  }
+
+  @ViewBuilder private var statusDetails: some View {
+    if !snapshot.reasons.isEmpty {
+      Text(snapshot.reasons.map(\.title).joined(separator: " · "))
+        .font(.caption).foregroundStyle(palette.muted)
+        .accessibilityIdentifier("devpilot.smartBreak.menu.reasons")
+    }
+    if let until = snapshot.pause?.until {
+      Text("暂停至 \(until.formatted(date: .abbreviated, time: .shortened))")
+        .font(.caption).foregroundStyle(palette.muted)
+    }
+    if let hotKeyError = controller.hotKeyErrorMessage {
+      Text(hotKeyError).font(.caption).foregroundStyle(palette.warning)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    if let message = controller.errorMessage ?? controller.store.errorMessage {
+      Text(message).font(.caption).foregroundStyle(palette.warning)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
+private struct SmartBreakDial: View {
+  let radius: CGFloat
+  let color: Color
+  let surface: Color
+  let fraction: CGFloat
+  let endColor: Color
+  var scale: CGFloat = 1
+
+  var body: some View {
+    let angle = -Double(fraction) * .pi * 2 - .pi / 2
+    ZStack {
+      Circle().fill(surface).frame(width: 2 * (radius + 12), height: 2 * (radius + 12))
+      Circle()
+        .fill(
+          RadialGradient(
+            colors: [color.opacity(0.09), color.opacity(0.025)], center: .top, startRadius: 0,
+            endRadius: 2 * radius)
+        )
+        .overlay { Circle().strokeBorder(color.opacity(0.18), lineWidth: 0.6) }
+        .frame(width: 2 * (radius + 12), height: 2 * (radius + 12))
+      Circle().stroke(color.opacity(0.16), lineWidth: 6 * scale)
+        .frame(width: 2 * radius, height: 2 * radius)
+      Canvas { context, size in
+        let tickRadius = radius - 12 * scale
+        for index in 0..<60 {
+          let major = index.isMultiple(of: 5)
+          let angle = Double(index) * .pi / 30 - .pi / 2
+          let tickEnd = tickRadius - (major ? 7 : 3.2) * scale
+          let center = CGPoint(x: size.width / 2, y: size.height / 2)
+          let path = Path { path in
+            path.move(
+              to: CGPoint(
+                x: center.x + tickRadius * cos(angle), y: center.y + tickRadius * sin(angle)))
+            path.addLine(
+              to: CGPoint(x: center.x + tickEnd * cos(angle), y: center.y + tickEnd * sin(angle)))
+          }
+          context.stroke(
+            path, with: .color(color.opacity(major ? 0.72 : 0.38)),
+            style: StrokeStyle(lineWidth: (major ? 1.5 : 1) * scale, lineCap: .round))
+        }
+      }
+      if fraction > 0 {
+        Circle().trim(from: 0, to: fraction)
+          .stroke(
+            LinearGradient(colors: [endColor, color], startPoint: .leading, endPoint: .trailing),
+            style: StrokeStyle(lineWidth: 6 * scale, lineCap: .round)
+          )
+          .rotationEffect(.degrees(-90))
+          .scaleEffect(x: -1, y: 1)
+          .frame(width: 2 * radius, height: 2 * radius)
+        Circle().fill(.white)
+          .frame(width: 6.4 * scale, height: 6.4 * scale)
+          .padding(2 * scale)
+          .background(color, in: Circle())
+          .shadow(color: color.opacity(0.85), radius: 5 * scale)
+          .offset(x: radius * cos(angle), y: radius * sin(angle))
+      }
+    }
+    .frame(width: 2 * (radius + 12), height: 2 * (radius + 12))
+    .accessibilityHidden(true)
+  }
+}
+
+private struct SmartBreakDialWaves: View {
+  let radius: CGFloat
+  let color: Color
+  let isLight: Bool
+
+  var body: some View {
+    Canvas { context, size in
+      let length = size.width / 2 - radius + 25
+      for side in 0..<2 {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+          if side == 0 { return CGPoint(x: x, y: size.height / 2 + y) }
+          return CGPoint(x: size.width - x, y: size.height / 2 - y)
+        }
+        for index in 0..<19 {
+          let p = CGFloat(index) / 18
+          let wave = Path { path in
+            path.move(to: point(-4, -7 + 60 * p))
+            path.addCurve(
+              to: point(length * 0.7, 8 - 51 * p),
+              control1: point(length * 0.4, -68 + 62 * p),
+              control2: point(length * 0.42, 66 - 76 * p))
+            path.addCurve(
+              to: point(length * 1.1, -6 + 20 * p),
+              control1: point(length * 0.98, -50 - 26 * p),
+              control2: point(length * 0.94, -70 + 30 * p))
+          }
+          context.stroke(
+            wave, with: .color(color.opacity((0.10 + 0.24 * p) * (isLight ? 0.7 : 1))),
+            lineWidth: 0.78)
+        }
+      }
+    }
+  }
+}
+
+private struct SmartBreakControlStyle: ButtonStyle {
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.isEnabled) private var isEnabled
+  var prominent = false
+  var height: CGFloat = 33
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.system(size: 13, weight: prominent ? .semibold : .regular))
+      .foregroundStyle(prominent ? .white : palette.text)
+      .padding(.horizontal, 12)
+      .frame(height: height)
+      .background(
+        prominent ? palette.primary : palette.raised.opacity(palette.isLight ? 1 : 0.77),
+        in: RoundedRectangle(cornerRadius: 8)
+      )
+      .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(palette.text.opacity(0.11)) }
+      .contentShape(RoundedRectangle(cornerRadius: 8))
+      .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.48)
+  }
+}
+
+private struct SmartBreakMenuToggleStyle: ToggleStyle {
+  let color: Color
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.isEnabled) private var isEnabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    Button {
+      configuration.isOn.toggle()
+    } label: {
+      ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+        Capsule().fill(configuration.isOn ? color : palette.raised)
+          .frame(width: 37, height: 21)
+        Circle().fill(.white)
+          .frame(width: 17, height: 17)
+          .padding(2)
+      }
+      .frame(height: 32)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .opacity(isEnabled ? 1 : 0.48)
+    .accessibilityRepresentation {
+      Toggle(isOn: configuration.$isOn) { configuration.label }
+        .toggleStyle(.switch)
+    }
   }
 }
 
 private struct SmartBreakPauseControls: View {
   let controller: SmartBreakController
+  var menuPresentation = false
+  var openPauseMenu: (() -> Void)?
+  @Environment(\.devPilotDesign) private var design
+  @Environment(\.devPilotPalette) private var palette
 
   var body: some View {
     HStack(spacing: 10) {
-      Menu {
-        Button("暂停 15 分钟") { controller.pause(minutes: 15) }
-        Button("暂停 30 分钟") { controller.pause(minutes: 30) }
-        Button("暂停 1 小时") { controller.pause(minutes: 60) }
-        Button("暂停至明天", action: controller.pauseUntilTomorrow)
-        Button("直到手动恢复") { controller.pause(minutes: nil) }
-      } label: {
-        Label("暂停休息", systemImage: "pause")
+      if let openPauseMenu {
+        Button(action: openPauseMenu) { label(pauseTitle, symbol: "pause") }
+          .buttonStyle(.plain)
+          .accessibilityIdentifier("devpilot.smartBreak.pause")
+          .anchorPreference(key: SmartBreakPauseAnchor.self, value: .bounds) { $0 }
+      } else {
+        Menu {
+          ForEach(SmartBreakPauseOption.allCases) { option in
+            Button(option.title) { option.apply(to: controller) }
+          }
+        } label: {
+          label(pauseTitle, symbol: "pause")
+        }
+        .menuStyle(.borderlessButton)
+        .accessibilityIdentifier("devpilot.smartBreak.pause")
       }
-      .accessibilityIdentifier("devpilot.smartBreak.pause")
-      Menu {
-        Button("会议 15 分钟") { controller.pause(minutes: 15, meeting: true) }
-        Button("会议 30 分钟") { controller.pause(minutes: 30, meeting: true) }
-        Button("会议 60 分钟") { controller.pause(minutes: 60, meeting: true) }
-        Button("直到手动恢复") { controller.pause(minutes: nil, meeting: true) }
-      } label: {
-        Label("会议模式", systemImage: "video")
-      }
-      .accessibilityIdentifier("devpilot.smartBreak.meeting")
-      if controller.snapshot.pause != nil {
+      meetingMenu
+      if !menuPresentation && controller.snapshot.pause != nil {
         Button("恢复", action: controller.resume)
           .accessibilityIdentifier("devpilot.smartBreak.resume")
       }
     }
-    .controlSize(.small).disabled(!controller.settings.enabled)
+    .controlSize(menuPresentation ? .regular : .small)
+    .disabled(!controller.settings.enabled)
+    .help("暂停期间不积压提醒。恢复后仍按其他暂停条件判断。")
+  }
+
+  private var meetingMenu: some View {
+    Menu {
+      Button("会议 15 分钟") { controller.pause(minutes: 15, meeting: true) }
+      Button("会议 30 分钟") { controller.pause(minutes: 30, meeting: true) }
+      Button("会议 60 分钟") { controller.pause(minutes: 60, meeting: true) }
+      Button("直到手动恢复") { controller.pause(minutes: nil, meeting: true) }
+    } label: {
+      Label(meetingTitle, systemImage: "video")
+        .font(menuPresentation ? .system(size: 13) : nil)
+    }
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.visible)
+    .tint(menuPresentation ? palette.text : nil)
+    .frame(maxWidth: menuPresentation ? .infinity : nil)
+    .frame(height: menuPresentation ? menuHeight : nil)
+    .background {
+      if menuPresentation { menuSurface }
+    }
+    .accessibilityIdentifier("devpilot.smartBreak.meeting")
+  }
+
+  private var meetingTitle: String {
+    controller.snapshot.pause?.meetingMode == true ? "会议中" : "会议模式"
+  }
+
+  private var pauseTitle: String {
+    controller.snapshot.pause?.meetingMode == false ? "调整暂停时间" : "暂停休息"
+  }
+
+  private var menuHeight: CGFloat { design.menu.width == 400 ? 32 : 35 }
+
+  private var menuSurface: some View {
+    RoundedRectangle(cornerRadius: 8)
+      .fill(palette.raised.opacity(palette.isLight ? 1 : 0.77))
+      .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(palette.text.opacity(0.11)) }
+  }
+
+  private func menuLabel(_ title: String, symbol: String) -> some View {
+    HStack(spacing: 8) {
+      Label(title, systemImage: symbol)
+      Image(systemName: "chevron.down").font(.system(size: 9))
+        .accessibilityHidden(true)
+    }
+    .font(.system(size: 13))
+    .foregroundStyle(palette.text)
+  }
+
+  @ViewBuilder
+  private func label(_ title: String, symbol: String) -> some View {
+    if menuPresentation {
+      menuLabel(title, symbol: symbol)
+        .frame(maxWidth: .infinity)
+        .frame(height: menuHeight)
+        .background { menuSurface }
+        .contentShape(RoundedRectangle(cornerRadius: 8))
+    } else {
+      Label(title, systemImage: symbol)
+    }
+  }
+}
+
+private enum SmartBreakPauseOption: Int, CaseIterable, Identifiable {
+  case quarterHour, halfHour, hour, tomorrow, manual
+
+  var id: Self { self }
+
+  var title: String {
+    switch self {
+    case .quarterHour: "暂停 15 分钟"
+    case .halfHour: "暂停 30 分钟"
+    case .hour: "暂停 1 小时"
+    case .tomorrow: "暂停至明天"
+    case .manual: "直到手动恢复"
+    }
+  }
+
+  @MainActor
+  func apply(to controller: SmartBreakController) {
+    switch self {
+    case .quarterHour: controller.pause(minutes: 15)
+    case .halfHour: controller.pause(minutes: 30)
+    case .hour: controller.pause(minutes: 60)
+    case .tomorrow: controller.pauseUntilTomorrow()
+    case .manual: controller.pause(minutes: nil)
+    }
+  }
+}
+
+private struct SmartBreakPauseAnchor: PreferenceKey {
+  static let defaultValue: Anchor<CGRect>? = nil
+  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+    value = nextValue() ?? value
+  }
+}
+
+private struct SmartBreakShowsPauseMenuKey: EnvironmentKey {
+  static let defaultValue = false
+}
+
+private struct SmartBreakRestAppearanceInitiallyOpenKey: EnvironmentKey {
+  static let defaultValue = false
+}
+
+private struct SmartBreakPreviewDateKey: EnvironmentKey {
+  static let defaultValue: Date? = nil
+}
+
+extension EnvironmentValues {
+  var smartBreakRestAppearanceInitiallyOpen: Bool {
+    get { self[SmartBreakRestAppearanceInitiallyOpenKey.self] }
+    set { self[SmartBreakRestAppearanceInitiallyOpenKey.self] = newValue }
+  }
+
+  var smartBreakPreviewDate: Date? {
+    get { self[SmartBreakPreviewDateKey.self] }
+    set { self[SmartBreakPreviewDateKey.self] = newValue }
+  }
+
+  var smartBreakShowsPauseMenu: Bool {
+    get { self[SmartBreakShowsPauseMenuKey.self] }
+    set { self[SmartBreakShowsPauseMenuKey.self] = newValue }
+  }
+}
+
+private struct SmartBreakPauseList: View {
+  let controller: SmartBreakController
+  let dismiss: () -> Void
+  @FocusState private var focused: SmartBreakPauseOption?
+  @Environment(\.devPilotPalette) private var palette
+  @Environment(\.devPilotDesign) private var design
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ForEach(SmartBreakPauseOption.allCases) { option in
+        let highlighted = (focused ?? .quarterHour) == option
+        Button {
+          option.apply(to: controller)
+          dismiss()
+        } label: {
+          HStack {
+            Text(option.title)
+              .font(.system(size: 13, weight: highlighted ? .semibold : .regular))
+            Spacer()
+            if highlighted {
+              Image(systemName: "return")
+                .foregroundStyle(palette.accent)
+                .accessibilityHidden(true)
+            }
+          }
+          .foregroundStyle(highlighted ? palette.text : palette.sub)
+          .padding(.horizontal, 12)
+          .frame(height: design.menu.width == 400 ? 31 : 34)
+          .background(
+            highlighted ? palette.selection : .clear, in: RoundedRectangle(cornerRadius: 7)
+          )
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable()
+        .focused($focused, equals: option)
+      }
+    }
+    .padding(6)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 12))
+    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(palette.text.opacity(0.23)) }
+    .shadow(color: .black.opacity(0.27), radius: 12, y: 4)
+    .onAppear { focused = .quarterHour }
+    .onKeyPress(.upArrow) { moveFocus(by: -1) }
+    .onKeyPress(.downArrow) { moveFocus(by: 1) }
+    .onKeyPress(.return) {
+      (focused ?? .quarterHour).apply(to: controller)
+      dismiss()
+      return .handled
+    }
+    .onExitCommand(perform: dismiss)
+    .accessibilityIdentifier("devpilot.smartBreak.menu.pauseOptions")
+  }
+
+  private func moveFocus(by offset: Int) -> KeyPress.Result {
+    let count = SmartBreakPauseOption.allCases.count
+    let index = (focused ?? .quarterHour).rawValue
+    focused = SmartBreakPauseOption(rawValue: (index + offset + count) % count)
+    return .handled
   }
 }
 
@@ -690,11 +1525,14 @@ private struct SmartBreakStatus: View {
 enum SmartBreakTime {
   static func clock(_ seconds: TimeInterval) -> String {
     let value = seconds.isFinite ? Int(max(0, min(86_400, seconds)).rounded(.up)) : 0
+    if value > 3_600 {
+      return String(format: "%d:%02d:%02d", value / 3_600, (value / 60) % 60, value % 60)
+    }
     return String(format: "%02d:%02d", value / 60, value % 60)
   }
 }
 
-private struct ShortcutRecorderRow: View {
+struct ShortcutRecorderRow: View {
   let controller: SmartBreakController
   let isVisible: Bool
   @StateObject private var recorder = ShortcutRecorderMonitor()
@@ -750,6 +1588,7 @@ private struct ShortcutRecorderRow: View {
           .accessibilityIdentifier("devpilot.smartBreak.shortcutValidationError")
       }
     }
+    .background(ShortcutRecorderWindowAnchor(recorder: recorder))
     .onChange(of: isVisible) { _, visible in
       if !visible { recorder.stop() }
     }
@@ -760,10 +1599,24 @@ private struct ShortcutRecorderRow: View {
   }
 }
 
+private struct ShortcutRecorderWindowAnchor: NSViewRepresentable {
+  let recorder: ShortcutRecorderMonitor
+
+  func makeNSView(context: Context) -> NSView {
+    let view = NSView()
+    recorder.hostView = view
+    return view
+  }
+
+  func updateNSView(_: NSView, context: Context) {}
+}
+
 @MainActor
 private final class ShortcutRecorderMonitor: ObservableObject {
   @Published var validationError: String?
+  weak var hostView: NSView?
   private weak var controller: SmartBreakController?
+  private var resignObserver: AnyCancellable?
   private nonisolated(unsafe) var monitor: Any?
 
   deinit {
@@ -774,11 +1627,16 @@ private final class ShortcutRecorderMonitor: ObservableObject {
 
   func start(controller: SmartBreakController) {
     stop()
+    guard let window = hostView?.window else { return }
+    let windowNumber = window.windowNumber
     self.controller = controller
     validationError = nil
     controller.setShortcutRecording(true)
+    resignObserver = NotificationCenter.default.publisher(
+      for: NSWindow.didResignKeyNotification, object: window
+    ).sink { [weak self] _ in self?.stop() }
     monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      guard Thread.isMainThread else { return event }
+      guard Thread.isMainThread, event.windowNumber == windowNumber else { return event }
       let keyCode = event.keyCode
       let rawFlags = event.modifierFlags.rawValue
       let consumed = MainActor.assumeIsolated {
@@ -789,11 +1647,13 @@ private final class ShortcutRecorderMonitor: ObservableObject {
   }
 
   func stop() {
+    resignObserver = nil
     if let monitor {
       NSEvent.removeMonitor(monitor)
       self.monitor = nil
     }
     controller?.setShortcutRecording(false)
+    controller = nil
   }
 
   private func handle(keyCode: UInt16, modifierFlagsRaw: UInt) -> Bool {
