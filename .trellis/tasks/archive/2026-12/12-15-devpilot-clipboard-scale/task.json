@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "本地实施与隔离测试完成。锁屏时设置窗口和 C06 无法获得键盘焦点，前台验收待复测，详见 acceptance.md。",
+  "notes": "本地实施与隔离测试完成。解锁后设置窗口及 C06 复测通过。已补验大图预览内存、单次 ENOSPC 回滚、逻辑配额恢复及 Carbon 注册。跨应用物理按键另行验收，详见 acceptance.md。",
   "meta": {}
 }
