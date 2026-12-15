@@ -586,18 +586,20 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
       if $0.pid != $1.pid { return $0.pid < $1.pid }
       return $0.fileDescriptor < $1.fileDescriptor
     }
-    rows += sockets.map { socket in
-      [
+    for socket in sockets {
+      var fields: [String] = [
         String(socket.pid), String(socket.uid), socket.processName, socket.fileDescriptor,
         socket.address, String(socket.port), socket.family.rawValue,
         socket.transportProtocol.rawValue, socket.tcpState.rawValue,
-        socket.identity.map { String($0.pid) } ?? "nil",
-        socket.identity.map { String($0.uid) } ?? "nil",
-        socket.identity.map { String($0.startedAt.timeIntervalSinceReferenceDate.bitPattern) }
-          ?? "nil",
-        socket.identity?.executableURL.absoluteString ?? "nil",
-        socket.identity?.workingDirectoryURL?.absoluteString ?? "nil",
       ]
+      let identity = socket.identity
+      fields.append(identity.map { String($0.pid) } ?? "nil")
+      fields.append(identity.map { String($0.uid) } ?? "nil")
+      fields.append(
+        identity.map { String($0.startedAt.timeIntervalSinceReferenceDate.bitPattern) } ?? "nil")
+      fields.append(identity?.executableURL.absoluteString ?? "nil")
+      fields.append(identity?.workingDirectoryURL?.absoluteString ?? "nil")
+      rows.append(fields)
     }
     if let external = snapshot.externalRoot {
       rows += [external.binary.signatureFields, external.metadata.signatureFields]
