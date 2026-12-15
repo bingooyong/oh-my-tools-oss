@@ -242,6 +242,19 @@ struct ClipboardSettingsView: View {
           .disabled(model.storageFault)
           .foregroundStyle(palette.danger)
         }
+        if model.storagePreferencesPending {
+          separator
+          HStack {
+            Text("存储设置已生效，但偏好保存失败。重启后可能使用旧设置。")
+              .foregroundStyle(palette.warning)
+              .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("重试保存", action: model.retryStoragePreferences)
+              .buttonStyle(DevPilotButtonStyle())
+              .accessibilityIdentifier("devpilot.clipboard.retryStoragePreferences")
+          }
+          .padding(12)
+        }
         if model.storageFault, model.settings.storageMode == .disk {
           separator
           HStack {

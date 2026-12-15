@@ -9,16 +9,22 @@
 3. 面板采用来源、类型和时间菜单，组合固定状态和关键字。清除筛选一并重置。未知来源有独立分类。面板合成截图中，五个筛选及清除控件、搜索框、四条记录、PNG 预览和底部操作完整可见。分类为本地启发式识别，任意编程语言与非 HTTP(S) 地址可能归入文本。
 4. [通用合同](../../spec/mac-devpilot/native/clipboard.md) 覆盖保留、磁盘计量、同一筛选结果、过期确认和故障边界。原生采集、权限、敏感信息过滤和已保存历史迁移纳入回归。
 
+## 故障复核与修复
+
+在 `1974887` 后对照存储审查进行故障注入。原实现面对未知版本和外部修改时，重复退出磁盘模式可能删除故障库。`core-fault-before.log` 记录了两组复现。修复后，普通退出始终检查数据库状态，原文件字节和可读快照保留。重试恢复永久库后，旧重置操作失效。
+
+独立复核发现，偏好写入失败会让重启后的保留期缩短或恢复磁盘采集。现已在延长限时策略、退出永久策略以及清除磁盘库前保存并读回偏好。过期确认会恢复原偏好。永久库写入成功后若偏好未保存，界面显示生效策略并保留重试按钮。三次控制器初始化验证了拒写后重开、保留原 UUID、有效确认后重新采集仅写会话。偏好验证覆盖进程内读回及控制器重建，断电和进程崩溃时的写入顺序仍待验证。
+
 ## 可重复验证
 
 本地日志目录 `apps/mac-devpilot/build/evidence/clipboard-library/`。日志首尾记录 UTC 命令及退出码。`sha256.txt` 绑定本次 Swift 源码、日志与面板截图。测试使用临时库、隔离偏好、假剪贴板或具名剪贴板。
 
 |验证|结果|日志|
 |---|---|---|
-|`swift test --package-path apps/mac-devpilot/Packages/DevPilotCore -Xswiftc -warnings-as-errors --filter Clipboard`|退出 0，4 套 59 项|`core-verified.log`|
-|`python3 apps/mac-devpilot/scripts/verify-clipboard-sampler.py`|退出 0，66 项断言|`clipboard-sampler.log`|
+|`swift test --package-path apps/mac-devpilot/Packages/DevPilotCore -Xswiftc -warnings-as-errors --filter Clipboard`|退出 0，4 套 60 项|`core-verified.log`|
+|`python3 apps/mac-devpilot/scripts/verify-clipboard-sampler.py`|退出 0，76 项断言|`clipboard-sampler.log`|
 |`python3 apps/mac-devpilot/scripts/verify-clipboard-preview.py`|退出 0，32 项断言|`clipboard-preview.log`|
-|`python3 apps/mac-devpilot/scripts/verify-settings-window.py`|退出 0，含图片、键盘、输入法和同应用回焦|`settings-window.log`|
+|`python3 apps/mac-devpilot/scripts/verify-settings-window.py --output-dir apps/mac-devpilot/build/evidence/clipboard-library/settings`|退出 0，34 个合成预览，含图片、键盘、模拟组词和同应用回焦|`settings-window.log`、`settings/clipboard-panel-image.png`|
 |`xcodebuild` MacDevPilot Debug arm64，禁用签名|退出 0|`debug-verified.log`|
 |变更 Swift 文件 `xcrun swift-format lint --strict` 及 `git diff --check`|退出 0|终端验证|
 

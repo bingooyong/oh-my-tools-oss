@@ -42,6 +42,7 @@ struct ClipboardOperationStatus: Equatable {
   @Published private(set) var isHistoryBusy = false
   @Published private(set) var preferencesNeedReset: Bool
   @Published private(set) var storageFault = false
+  @Published private(set) var storagePreferencesPending = false
   var onOpenPanel: @MainActor () -> Void = {}
   /// Reports a blocked clipboard secret by *rule identifier only* (for example `github-token`).
   /// The captured text and the matched bytes never leave the controller.
@@ -322,28 +323,23 @@ struct ClipboardOperationStatus: Equatable {
 
   func setStorageMode(_ mode: ClipboardStorageMode, confirming savedIDs: Set<UUID>? = nil) async {
     guard !preferencesNeedReset, mode != settings.storageMode || storageFault else { return }
-    await mutateHistory {
-      // The repository selects disk even when opening fails, so a later confirmed
-      // switch back can remove the failed store through the same recovery path.
-      do {
-        try await self.repository.setMode(mode, confirming: savedIDs)
-      } catch {
-        if mode == .disk {
-          var next = self.settings
-          next.storageMode = mode
-          _ = self.updateSettings(next)
-        }
-        throw error
-      }
-      var next = self.settings
-      next.storageMode = mode
-      next.retention = await self.repository.retention
-      if self.updateSettings(next) {
+    guard !storageFault || mode == .disk else { return }
+    // Revoke disk capture in preferences before clearing the database.
+    var sessionSettings = settings
+    sessionSettings.storageMode = .session
+    if sessionSettings.retention == .forever { sessionSettings.retention = .week }
+    await mutateHistory(saveFirst: mode == .session ? sessionSettings : nil) {
+      try await self.repository.setMode(mode, confirming: savedIDs)
+      let retention = await self.repository.retention
+      self.applyStorageSettings(mode, retention: retention)
+      if !self.storagePreferencesPending {
         self.setOperation(ClipboardOperationStatus(mode == .disk ? "已开启本机保留。" : "已清除磁盘历史。"))
-      } else {
-        self.settings = next
       }
       if self.storageFault { self.storageFault = false }
+    }
+    // A failed open still selects disk so the user can retry or explicitly reset it.
+    if mode == .disk, storageFault, settings.storageMode != .disk {
+      applyStorageSettings(.disk, retention: settings.retention)
     }
   }
 
@@ -366,10 +362,18 @@ struct ClipboardOperationStatus: Equatable {
   func setRetention(
     _ retention: ClipboardRetention, confirming preview: ClipboardRetentionPreview? = nil
   ) async {
-    guard !preferencesNeedReset, retention != settings.retention,
+    guard !preferencesNeedReset, !storageFault, retention != settings.retention,
       retention != .forever || settings.storageMode == .disk
     else { return }
-    await mutateHistory {
+    // A shorter stale preference could expire rows on restart. A v3 store protects
+    // against early trimming while leaving permanent retention. Timed reductions
+    // must wait for the repository to validate the confirmed deletion set first.
+    var next = settings
+    next.retention = retention
+    let saveFirst =
+      settings.storageMode == .disk && retention != .forever
+      && (settings.retention == .forever || retention.interval > settings.retention.interval)
+    await mutateHistory(success: "已更新保留时间。", saveFirst: saveFirst ? next : nil) {
       try await self.repository.setRetention(retention, confirming: preview)
     }
   }
@@ -409,15 +413,26 @@ struct ClipboardOperationStatus: Equatable {
   }
 
   func resetDisk() async {
-    guard !preferencesNeedReset, settings.storageMode == .disk else { return }
+    guard !preferencesNeedReset, storageFault, settings.storageMode == .disk else { return }
     await mutateHistory(success: "已重置本机历史。") {
       try await self.repository.resetDisk()
       if self.storageFault { self.storageFault = false }
     }
   }
 
-  private func mutateHistory(success: String? = nil, work: () async throws -> Void) async {
+  private func mutateHistory(
+    success: String? = nil, saveFirst: ClipboardSettings? = nil,
+    work: () async throws -> Void
+  ) async {
     guard running, !isHistoryBusy else { return }
+    let original = settings
+    if let saveFirst, !updateSettings(saveFirst) {
+      let message =
+        saveFirst.storageMode == .session
+        ? "无法保存设置，仍在使用本机保留。请重试。" : "无法保存设置，仍在使用原保留时间。请重试。"
+      setOperation(ClipboardOperationStatus(message, isError: true))
+      return
+    }
     isHistoryBusy = true
     historyRevision &+= 1
     invalidateSampler()
@@ -427,13 +442,21 @@ struct ClipboardOperationStatus: Equatable {
     }
     do {
       try await work()
-      guard running else { return }
-      try await refreshEntries()
-      if let success { setOperation(ClipboardOperationStatus(success)) }
     } catch {
+      if saveFirst != nil {
+        applyStorageSettings(original.storageMode, retention: original.retention)
+      }
       guard running, !(error is CancellationError) else { return }
       handleHistoryError(error)
+      return
     }
+    guard running else { return }
+    do {
+      try await refreshEntries()
+      if let success, !storagePreferencesPending { setOperation(ClipboardOperationStatus(success)) }
+    } catch  where running && !(error is CancellationError) {
+      handleHistoryError(error)
+    } catch {}
   }
 
   private func refreshEntries(forSample sampleGeneration: UInt64? = nil) async throws {
@@ -445,9 +468,7 @@ struct ClipboardOperationStatus: Equatable {
       sampleGeneration == nil || generation == sampleGeneration
     else { return }
     if snapshot.retention != settings.retention {
-      var effective = settings
-      effective.retention = snapshot.retention
-      if !updateSettings(effective) { settings = effective }
+      applyStorageSettings(settings.storageMode, retention: snapshot.retention)
     }
     usage = snapshot.usage
     if diskUsage != snapshot.disk { diskUsage = snapshot.disk }
@@ -465,7 +486,7 @@ struct ClipboardOperationStatus: Equatable {
     case .invalidText: message = "这条文本无法收录。"
     case .invalidImage: message = "这张图片超过大小限制或格式不支持，未收录。"
     case .unsafeStorage, .unsupportedSchema, .storageUnavailable, nil:
-      message = "无法访问本机历史。可重试、切换为会话模式，或确认后重置本机历史。"
+      message = "无法访问本机历史。请先重试本机存储。重置会删除已保存的历史。"
       if !storageFault { storageFault = true }
       reconcileRetentionMaintenance()
       invalidateSampler()
@@ -474,13 +495,32 @@ struct ClipboardOperationStatus: Equatable {
     setOperation(ClipboardOperationStatus(message, isError: true))
   }
 
+  // SQLite has already committed. Keep its effective policy visible even if defaults reject it.
+  private func applyStorageSettings(_ mode: ClipboardStorageMode, retention: ClipboardRetention) {
+    var effective = settings
+    effective.storageMode = mode
+    effective.retention = retention
+    if !updateSettings(effective) {
+      settings = effective
+      storagePreferencesPending = true
+    }
+  }
+
+  func retryStoragePreferences() {
+    guard storagePreferencesPending, !isHistoryBusy else { return }
+    if updateSettings(settings), !storageFault {
+      setOperation(ClipboardOperationStatus("已保存剪贴板设置。"))
+    }
+  }
+
   private func updateSettings(_ next: ClipboardSettings) -> Bool {
     guard !preferencesNeedReset else { return false }
-    if next == settings { return true }
+    if next == settings && !storagePreferencesPending { return true }
     guard preferences.save(next) else {
       setOperation(ClipboardOperationStatus("无法保存剪贴板设置。", isError: true))
       return false
     }
+    if storagePreferencesPending { storagePreferencesPending = false }
     settings = next
     return true
   }

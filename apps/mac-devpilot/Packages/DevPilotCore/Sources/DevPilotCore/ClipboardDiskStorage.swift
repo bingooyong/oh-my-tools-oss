@@ -316,16 +316,6 @@ final class ClipboardDiskStorage {
     }
   }
 
-  static func removeExisting(directory url: URL) throws {
-    guard try ClipboardPrivateDirectory.exists(at: url) else { return }
-    let directory = try ClipboardPrivateDirectory(url: url, create: false)
-    try recoverReset(in: directory)
-    // Validate all paths before deleting malformed local data.
-    for (name, expected) in try existingFiles(in: directory) {
-      try directory.removeFile(name, expected: expected)
-    }
-  }
-
   static func reset(directory url: URL) throws -> ClipboardDiskStorage {
     let directory = try ClipboardPrivateDirectory(url: url, create: true)
     try recoverReset(in: directory)

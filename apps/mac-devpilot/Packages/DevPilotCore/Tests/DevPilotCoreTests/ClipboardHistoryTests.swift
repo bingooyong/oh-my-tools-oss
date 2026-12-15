@@ -422,11 +422,48 @@ struct ClipboardHistoryTests {
     await #expect(throws: ClipboardHistoryError.unsupportedSchema) {
       try await repository.clear(keepingPinned: false)
     }
+    await #expect(throws: ClipboardHistoryError.unsupportedSchema) {
+      try await repository.setMode(.session, confirming: [])
+    }
+    for _ in 0..<2 {
+      await #expect(throws: ClipboardHistoryError.unsupportedSchema) {
+        try await repository.setMode(.session)
+      }
+    }
     #expect(try await repository.list().map(\.text) == ["memory"])
     #expect(try Data(contentsOf: db) == before)
     try await repository.resetDisk()
     try await repository.record(text: "after reset")
     #expect(try await repository.list().contains { $0.text == "after reset" && $0.isPersisted })
+    try await repository.setMode(.session)
+    #expect(try await repository.list().map(\.text) == ["memory"])
+  }
+
+  @Test func retryingDiskExitAfterExternalCommitPreservesPermanentLibrary() async throws {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    let repository = ClipboardHistoryRepository(directory: directory)
+    try await repository.setMode(.disk)
+    try await repository.setRetention(.forever)
+    try await repository.record(text: "saved before external change")
+    let prior = try await repository.list()
+    let ids = Set(try await repository.sessionRemovals().map(\.id))
+    let db = database(in: directory)
+    try executeSQL("UPDATE clipboard_entry SET pinned = 1", database: db)
+    let before = try Data(contentsOf: db)
+
+    await #expect(throws: ClipboardHistoryError.storageUnavailable) {
+      try await repository.setMode(.session, confirming: ids)
+    }
+    await #expect(throws: ClipboardHistoryError.storageUnavailable) {
+      try await repository.setMode(.session)
+    }
+    #expect(try await repository.list() == prior)
+    #expect(await repository.retention == .forever)
+    #expect(try Data(contentsOf: db) == before)
+
+    try await repository.setMode(.disk)
+    #expect(try await repository.list(pinnedOnly: true).map(\.id) == prior.map(\.id))
   }
 
   @Test func truncatedDatabaseRequiresExplicitReset() async throws {

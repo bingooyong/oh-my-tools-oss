@@ -51,11 +51,18 @@ Applies to the native menu entry, Alfred-style split-pane search panel (`Clipboa
 - Derive one local category per accepted row (`text`, `code`, `color`, `link`, `image`). Group sources by lowercased bundle ID, with an empty key for unknown and nil for all. Keep full-library facet counts. Intersect source, category, time, pin and query for the visible list and keyboard commands. Copy by displayed UUID only. Preserve IME composition, workbench handoff and source exclusions.
 - Regression fixtures must use isolated directories, preferences and named boards. Cover stale preferences on reopen, more than 500 rows past a year, full-library refusal and retry, mixed pins, stale deletion sets, finite expiry boundaries, byte reconciliation, unknown sources, filter intersections and selection changes. Release the exclusive database owner before simulating a restart.
 
+### Storage transitions and recovery
+
+- `ClipboardHistoryRepository.setMode(.session, confirming:)` checks store health even when the caller omits IDs. Clear rows only through the validated connection. A failed open or external write keeps the file and last good snapshot available for recovery. Retry with `.disk`. The controller accepts a confirmed `resetDisk()` only during an active fault, so an old reset action cannot clear a recovered library.
+- `ClipboardController` must save and read back session mode before clearing disk rows. Save a longer timed policy before adopting it, and save the selected duration before removing v3 protection. If saving fails, reject the requested transition. If the repository rejects the operation, restore the previous storage fields while preserving unrelated settings. A refresh error after commit must preserve the committed policy.
+- For a timed reduction, validate the deletion preview before publishing a shorter preference. When SQLite has committed a change and the preference write fails, display the effective policy and retain a separate `storagePreferencesPending` warning. `retryStoragePreferences()` writes that policy without replaying the transaction. An immediate `UserDefaults` readback verifies the process-visible value only.
+- Test both omitted and explicit IDs against an unsupported schema and a changed database. Compare file bytes before and after repeated exits. Inject rejected writes, reconstruct the controller with the same suite, verify the original UUID and policy, then confirm a successful exit and verify the next capture is session-only. Include a stale exit and a stale reset after recovery.
+
 ## Validation and error matrix
 
 | Condition | Handling |
 | --- | --- |
-| Invalid settings or unsupported database schema (`user_version` outside `{1, 2}` such as `9`, wrong `application_id`, or extra schema objects) | Keep original bytes untouched (fail closed with `.unsupportedSchema`). Default capture off for invalid settings. Provide explicit recovery. |
+| Invalid settings or unsupported database schema (`user_version` outside `{1, 2, 3}` such as `9`, wrong `application_id`, or extra schema objects) | Keep original bytes untouched (fail closed with `.unsupportedSchema`). Default capture off for invalid settings. Provide explicit recovery. |
 | Oversize/invalid image payload (raw > 32 MiB, normalized PNG > 10 MiB, bad PNG header, dimensions outside 1–16384, or > 64M pixels) or Finder `public.file-url` + `public.tiff` copy | Reject without storing or faulting the sampler. Repository mutations reject invalid images with `.invalidImage`. |
 | Newer macOS denies background access, or a read is ambiguous | Stop capture, preserve existing history, expose settings and retry. If the board-level type list is unavailable, stop before requesting items or payload. An explicit empty type list can describe an empty board. |
 | Clipboard changes after metadata validation | Reject the read result. Bind payload reads to the item whose metadata was validated. |

@@ -216,22 +216,19 @@ public actor ClipboardHistoryRepository {
     switch requested {
     case .session:
       guard mode == .disk else { return }
+      // Only an explicit reset may replace a faulted store.
+      try checkStorage()
       let sessionPolicy: ClipboardRetention = retention == .forever ? .week : retention
       let remaining = trimmed(
         entries.filter { !$0.isPersisted }, date: now(), policy: sessionPolicy)
       if let savedIDs {
-        try checkStorage()
         guard savedIDs == Set(entries.map(\.id)).subtracting(remaining.map(\.id)) else {
           throw ClipboardHistoryError.stalePreview
         }
       }
       try performStorageOperation {
-        if let storage, storageFault == nil {
-          try storage.apply(from: entries.filter(\.isPersisted), to: [])
-        } else {
-          storage = nil
-          try ClipboardDiskStorage.removeExisting(directory: directory)
-        }
+        guard let storage else { throw ClipboardHistoryError.storageUnavailable }
+        try storage.apply(from: entries.filter(\.isPersisted), to: [])
       }
       entries = remaining
       storage = nil
