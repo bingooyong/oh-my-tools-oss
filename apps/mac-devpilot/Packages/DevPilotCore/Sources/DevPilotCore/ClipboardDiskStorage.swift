@@ -48,6 +48,8 @@ final class ClipboardDiskStorage {
   private let connection: ClipboardSQLiteConnection
   private let file: stat
   private var dataVersion: Int?
+  // v3 keeps the v2 table and marks a permanent library. Older clients fail closed.
+  private(set) var isPermanent = false
 
   convenience init(directory url: URL) throws {
     let directory = try ClipboardPrivateDirectory(url: url, create: true)
@@ -100,6 +102,7 @@ final class ClipboardDiskStorage {
       }
     }
     let schemaVersion = try validateSchema()
+    isPermanent = schemaVersion == 3
     guard try connection.string("PRAGMA journal_mode = DELETE") == "delete",
       try connection.string("PRAGMA quick_check(1)") == "ok"
     else { throw ClipboardHistoryError.storageUnavailable }
@@ -118,6 +121,24 @@ final class ClipboardDiskStorage {
     try validateFiles()
   }
 
+  func usage() throws -> ClipboardDiskUsage {
+    try validateFiles()
+    try validateDataVersion()
+    let pageSize = try connection.integer("PRAGMA page_size")
+    let freePages = try connection.integer("PRAGMA freelist_count")
+    guard let current = try directory.file(Self.databaseName),
+      ClipboardPrivateDirectory.sameFile(current, file), freePages >= 0,
+      pageSize > 0, freePages <= Int(current.st_size) / pageSize
+    else {
+      throw ClipboardHistoryError.unsafeStorage
+    }
+    try validateDataVersion()
+    return ClipboardDiskUsage(
+      fileBytes: Int(current.st_size),
+      allocatedBytes: Int(current.st_blocks) * 512, reusableBytes: freePages * pageSize,
+      fileURL: directory.canonicalURL.appendingPathComponent(Self.databaseName))
+  }
+
   func readEntries() throws -> [ClipboardEntry] {
     try validateFiles()
     var entries: [ClipboardEntry] = []
@@ -127,8 +148,17 @@ final class ClipboardDiskStorage {
     var regularImageCount = 0
     var pinnedCount = 0
     let rowLimit =
-      ClipboardHistoryRepository.maximumRegularEntries
-      + ClipboardHistoryRepository.maximumPinnedEntries + 1
+      isPermanent
+      ? ClipboardHistoryRepository.libraryEntries + 1
+      : ClipboardHistoryRepository.maximumRegularEntries
+        + ClipboardHistoryRepository.maximumPinnedEntries + 1
+    let imageLimit =
+      isPermanent
+      ? ClipboardHistoryRepository.libraryImageBytes
+      : ClipboardHistoryRepository.maximumTotalImageBytes
+    let textLimit =
+      isPermanent
+      ? ClipboardHistoryRepository.libraryTextBytes : ClipboardHistoryRepository.maximumTextBytes
     let version = try connection.integer("PRAGMA data_version")
     try connection.statement(
       """
@@ -193,11 +223,12 @@ final class ClipboardDiskStorage {
             regularImageCount += 1
           }
         }
-        guard textBytes <= ClipboardHistoryRepository.maximumTextBytes,
-          imageBytes <= ClipboardHistoryRepository.maximumTotalImageBytes,
+        guard textBytes <= textLimit,
+          imageBytes <= imageLimit,
           pinnedCount <= ClipboardHistoryRepository.maximumPinnedEntries,
-          regularCount <= ClipboardHistoryRepository.maximumRegularEntries,
-          regularImageCount <= ClipboardHistoryRepository.maximumImageEntries
+          entries.count < rowLimit - 1,
+          isPermanent || regularCount <= ClipboardHistoryRepository.maximumRegularEntries,
+          isPermanent || regularImageCount <= ClipboardHistoryRepository.maximumImageEntries
         else { throw ClipboardHistoryError.storageUnavailable }
         entries.append(entry)
       }
@@ -212,18 +243,23 @@ final class ClipboardDiskStorage {
     return entries
   }
 
-  func apply(from previous: [ClipboardEntry], to next: [ClipboardEntry]) throws {
+  func apply(from previous: [ClipboardEntry], to next: [ClipboardEntry], permanent: Bool = false)
+    throws
+  {
     let previousByID = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
     let nextByID = Dictionary(uniqueKeysWithValues: next.map { ($0.id, $0) })
     let removals = previous.filter { nextByID[$0.id] == nil }
     let updates = next.filter { previousByID[$0.id] != $0 }
     try validateFiles()
-    guard !removals.isEmpty || !updates.isEmpty else {
+    guard permanent != isPermanent || !removals.isEmpty || !updates.isEmpty else {
       try validateDataVersion()
       return
     }
     try connection.transaction {
       try validateDataVersion()
+      if isPermanent != permanent {
+        try connection.execute("PRAGMA user_version = \(permanent ? 3 : 2)")
+      }
       try connection.statement("DELETE FROM clipboard_entry WHERE id = ?") { query in
         for entry in removals {
           try query.bind(entry.id.uuidString, at: 1)
@@ -271,6 +307,7 @@ final class ClipboardDiskStorage {
       }
       try validateFiles()
     }
+    isPermanent = permanent
   }
 
   private func validateDataVersion() throws {
@@ -552,7 +589,7 @@ final class ClipboardDiskStorage {
       header[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
     }
     let userVersion = bigEndianInteger(at: 60)
-    guard userVersion == 1 || userVersion == 2, bigEndianInteger(at: 68) == applicationID else {
+    guard (1...3).contains(userVersion), bigEndianInteger(at: 68) == applicationID else {
       throw ClipboardHistoryError.unsupportedSchema
     }
   }
@@ -576,7 +613,7 @@ final class ClipboardDiskStorage {
       throw ClipboardHistoryError.unsupportedSchema
     }
     let userVersion = try connection.integer("PRAGMA user_version")
-    guard userVersion == 1 || userVersion == 2 else {
+    guard (1...3).contains(userVersion) else {
       throw ClipboardHistoryError.unsupportedSchema
     }
     let query = "SELECT sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' LIMIT 2"
@@ -587,7 +624,7 @@ final class ClipboardDiskStorage {
       switch userVersion {
       case 1:
         guard sql == Self.schemaV1 else { throw ClipboardHistoryError.unsupportedSchema }
-      case 2:
+      case 2, 3:
         guard sql == Self.schemaV2 || sql == Self.schemaV2Renamed else {
           throw ClipboardHistoryError.unsupportedSchema
         }
@@ -1069,6 +1106,7 @@ private final class ClipboardSQLiteConnection {
   }
 
   fileprivate static func check(_ result: Int32, expected: Int32 = SQLITE_OK) throws {
+    if result == SQLITE_FULL { throw ClipboardHistoryError.capacityExceeded }
     guard result == expected else { throw ClipboardHistoryError.storageUnavailable }
   }
 }

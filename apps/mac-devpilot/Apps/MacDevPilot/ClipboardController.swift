@@ -33,6 +33,8 @@ struct ClipboardOperationStatus: Equatable {
 
 @MainActor final class ClipboardController: ObservableObject {
   @Published private(set) var settings: ClipboardSettings
+  private(set) var usage = ClipboardUsage([])
+  @Published private(set) var diskUsage: ClipboardDiskUsage?
   @Published private(set) var entries: [ClipboardEntry] = []
   @Published private(set) var captureStatus: ClipboardCaptureStatus = .disabled
   @Published private(set) var hotKeyStatus: ClipboardHotKeyStatus = .disabled
@@ -269,19 +271,29 @@ struct ClipboardOperationStatus: Equatable {
   }
 
   func filteredEntries(
-    query: String, pinnedOnly: Bool, kind: ClipboardEntryKind? = nil
+    query: String, pinnedOnly: Bool, kind: ClipboardEntryKind? = nil,
+    category: ClipboardContentCategory? = nil, sourceKey: String? = nil, since: Date? = nil
   ) -> [ClipboardEntry] {
-    entries.filter {
-      (!pinnedOnly || $0.isPinned)
-        && (kind == nil || $0.kind == kind)
-        && ClipboardCapturePolicy.matchesSearch($0.searchableText, query: query)
+    if query.isEmpty && !pinnedOnly && kind == nil && category == nil && sourceKey == nil
+      && since == nil
+    {
+      return entries
+    }
+    return entries.filter { entry in
+      (!pinnedOnly || entry.isPinned)
+        && (kind == nil || entry.kind == kind)
+        && (category == nil || entry.category == category)
+        && (sourceKey == nil || entry.sourceKey == sourceKey)
+        && (since.map { entry.copiedAt >= $0 } ?? true)
+        && (query.isEmpty
+          || ClipboardCapturePolicy.matchesSearch(entry.searchableText, query: query))
     }
   }
 
   @discardableResult func copy(id: UUID) -> Bool {
     guard running, sessionAvailable, !isHistoryBusy,
       let entry = entries.first(where: { $0.id == id }),
-      entry.isPinned
+      entry.isPinned || settings.retention == .forever
         || entry.copiedAt > retentionClock().addingTimeInterval(-settings.retention.interval)
     else {
       setOperation(ClipboardOperationStatus("这条历史已不可用。", isError: true))
@@ -308,13 +320,13 @@ struct ClipboardOperationStatus: Equatable {
     return true
   }
 
-  func setStorageMode(_ mode: ClipboardStorageMode) async {
+  func setStorageMode(_ mode: ClipboardStorageMode, confirming savedIDs: Set<UUID>? = nil) async {
     guard !preferencesNeedReset, mode != settings.storageMode || storageFault else { return }
-    await mutateHistory(success: mode == .disk ? "已开启本机保留。" : "已清除磁盘历史。") {
+    await mutateHistory {
       // The repository selects disk even when opening fails, so a later confirmed
       // switch back can remove the failed store through the same recovery path.
       do {
-        try await self.repository.setMode(mode)
+        try await self.repository.setMode(mode, confirming: savedIDs)
       } catch {
         if mode == .disk {
           var next = self.settings
@@ -325,19 +337,46 @@ struct ClipboardOperationStatus: Equatable {
       }
       var next = self.settings
       next.storageMode = mode
-      _ = self.updateSettings(next)
+      next.retention = await self.repository.retention
+      if self.updateSettings(next) {
+        self.setOperation(ClipboardOperationStatus(mode == .disk ? "已开启本机保留。" : "已清除磁盘历史。"))
+      } else {
+        self.settings = next
+      }
       if self.storageFault { self.storageFault = false }
     }
   }
 
-  func setRetention(_ retention: ClipboardRetention) async {
-    guard !preferencesNeedReset, retention != settings.retention else { return }
-    await mutateHistory {
-      try await self.repository.setRetention(retention)
-      var next = self.settings
-      next.retention = retention
-      _ = self.updateSettings(next)
+  func sessionRemovals() async -> [ClipboardEntry]? {
+    guard running, !isHistoryBusy, !storageFault else { return nil }
+    do { return try await repository.sessionRemovals() } catch {
+      handleHistoryError(error)
+      return nil
     }
+  }
+
+  func previewRetention(_ retention: ClipboardRetention) async -> ClipboardRetentionPreview? {
+    guard running, !isHistoryBusy, !storageFault else { return nil }
+    do { return try await repository.previewRetention(retention) } catch {
+      handleHistoryError(error)
+      return nil
+    }
+  }
+
+  func setRetention(
+    _ retention: ClipboardRetention, confirming preview: ClipboardRetentionPreview? = nil
+  ) async {
+    guard !preferencesNeedReset, retention != settings.retention,
+      retention != .forever || settings.storageMode == .disk
+    else { return }
+    await mutateHistory {
+      try await self.repository.setRetention(retention, confirming: preview)
+    }
+  }
+
+  func revealHistory() {
+    guard !storageFault, let url = diskUsage?.fileURL else { return }
+    NSWorkspace.shared.activateFileViewerSelecting([url])
   }
 
   func reloadHistory() async {
@@ -357,9 +396,9 @@ struct ClipboardOperationStatus: Equatable {
     }
   }
 
-  func clear(keepingPinned: Bool) async {
+  func clear(keepingPinned: Bool, confirming ids: Set<UUID>? = nil) async {
     await mutateHistory(success: keepingPinned ? "已清空普通历史。" : "已清空全部历史。") {
-      try await self.repository.clear(keepingPinned: keepingPinned)
+      try await self.repository.clear(keepingPinned: keepingPinned, confirming: ids)
     }
   }
 
@@ -400,10 +439,18 @@ struct ClipboardOperationStatus: Equatable {
   private func refreshEntries(forSample sampleGeneration: UInt64? = nil) async throws {
     historyRevision &+= 1
     let revision = historyRevision
-    let latest = try await repository.list()
+    let snapshot = try await repository.snapshot()
+    let latest = snapshot.entries
     guard running, revision == historyRevision, !Task.isCancelled,
       sampleGeneration == nil || generation == sampleGeneration
     else { return }
+    if snapshot.retention != settings.retention {
+      var effective = settings
+      effective.retention = snapshot.retention
+      if !updateSettings(effective) { settings = effective }
+    }
+    usage = snapshot.usage
+    if diskUsage != snapshot.disk { diskUsage = snapshot.disk }
     if entries != latest { entries = latest }
     reconcileRetentionMaintenance()
   }
@@ -411,6 +458,7 @@ struct ClipboardOperationStatus: Equatable {
   private func handleHistoryError(_ error: any Error) {
     let message: String
     switch error as? ClipboardHistoryError {
+    case .stalePreview: message = "历史已发生变化，请重新检查清理范围。"
     case .capacityExceeded: message = "剪贴板历史已达容量上限。请删除条目后再试。"
     case .entryNotFound: message = "这条历史已不可用。"
     case .diskModeRequired: message = "请先开启本机保留。"
@@ -502,7 +550,8 @@ struct ClipboardOperationStatus: Equatable {
   }
 
   private func reconcileRetentionMaintenance() {
-    guard running, !storageFault, entries.contains(where: { !$0.isPinned })
+    guard running, !storageFault, settings.retention != .forever,
+      entries.contains(where: { !$0.isPinned })
     else {
       maintenanceTask?.cancel()
       maintenanceTask = nil

@@ -603,6 +603,54 @@ private struct AssertionFailure: Error {
       maintained.entries.isEmpty && maintenanceBoard.versionReads == readsBeforeMaintenance,
       "retention prunes history while capture is disabled without accessing the pasteboard")
 
+    await maintained.setRetention(.forever)
+    maintained.setCaptureEnabled(true)
+    maintenanceBoard.replace(with: Data("https://example.com/library".utf8))
+    await maintained.pollNow()
+    maintained.setCaptureEnabled(false)
+    guard let saved = maintained.entries.first else {
+      throw AssertionFailure(label: "saved library row")
+    }
+    try check(
+      saved.isPersisted && saved.category == .link && maintained.diskUsage != nil
+        && ClipboardPreferences(defaults: maintenanceDefaults).load().settings.retention
+          == .forever,
+      "permanent library reports disk use, source type and persisted preference")
+    retentionDate.withLock { $0.addTimeInterval(400 * 86_400) }
+    await maintained.reloadHistory()
+    try check(maintained.copy(id: saved.id), "permanent history stays copyable beyond a year")
+    let proposed = await maintained.previewRetention(.month)
+    try check(proposed?.count == 1 && maintained.entries.count == 1, "preview does not delete")
+    await maintained.setPinned(true, id: saved.id)
+    let savedSource = saved.sourceKey
+    let matches = maintained.filteredEntries(
+      query: "LIBRARY", pinnedOnly: true, category: .link,
+      sourceKey: savedSource, since: saved.copiedAt)
+    try check(
+      matches.map(\.id) == [saved.id]
+        && maintained.filteredEntries(query: "", pinnedOnly: true, category: .color).isEmpty
+        && maintained.filteredEntries(
+          query: "", pinnedOnly: false, sourceKey: savedSource + ".other"
+        )
+        .isEmpty
+        && maintained.filteredEntries(
+          query: "", pinnedOnly: false, since: saved.copiedAt.addingTimeInterval(1)
+        ).isEmpty
+        && maintained.usage.categories[.link]?.count == 1
+        && maintained.usage.sources[savedSource]?.count == 1,
+      "source, category, pin, time and query filters intersect and counts agree")
+    await maintained.setRetention(.month, confirming: proposed)
+    try check(
+      maintained.settings.retention == .forever && maintained.entries.count == 1
+        && maintained.operationStatus?.isError == true,
+      "changed cleanup requires a fresh confirmation")
+    await maintained.setPinned(false, id: saved.id)
+    let accepted = await maintained.previewRetention(.week)
+    await maintained.setRetention(.week, confirming: accepted)
+    try check(
+      maintained.entries.isEmpty && maintained.settings.retention == .week,
+      "confirmed downgrade applies the new retention and updates the list")
+
     var itemRequests = 0
     let unreadableSnapshot = SystemClipboardPasteboard.snapshot(boardTypes: nil) {
       itemRequests += 1

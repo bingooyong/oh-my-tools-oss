@@ -7,16 +7,25 @@ public enum ClipboardStorageMode: String, Codable, Sendable {
 }
 
 public enum ClipboardRetention: String, CaseIterable, Codable, Sendable {
-  case day
-  case week
-  case month
+  case day, threeDays, week, fortnight, month, sixtyDays, ninetyDays, halfYear, year, forever
+
+  public var days: Int? {
+    switch self {
+    case .day: 1
+    case .threeDays: 3
+    case .week: 7
+    case .fortnight: 14
+    case .month: 30
+    case .sixtyDays: 60
+    case .ninetyDays: 90
+    case .halfYear: 180
+    case .year: 365
+    case .forever: nil
+    }
+  }
 
   public var interval: TimeInterval {
-    switch self {
-    case .day: 86_400
-    case .week: 7 * 86_400
-    case .month: 30 * 86_400
-    }
+    days.map { Double($0) * 86_400 } ?? .infinity
   }
 }
 
@@ -24,6 +33,7 @@ public enum ClipboardHistoryError: String, Error, Equatable, Sendable {
   case invalidText
   case invalidImage
   case capacityExceeded
+  case stalePreview
   case entryNotFound
   case diskModeRequired
   case unsafeStorage
@@ -67,6 +77,7 @@ public struct ClipboardImage: Equatable, Sendable {
 
 public struct ClipboardEntry: Identifiable, Equatable, Sendable {
   public let id: UUID
+  public let category: ClipboardContentCategory
   public let kind: ClipboardEntryKind
   public let text: String
   public let image: ClipboardImage?
@@ -87,6 +98,7 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
     isPersisted: Bool = false
   ) {
     self.id = id
+    self.category = kind == .image ? .image : .classify(text)
     self.kind = kind
     self.text = text
     self.image = image
@@ -174,11 +186,15 @@ public actor ClipboardHistoryRepository {
   static let maximumImageEntries = 100
   static let maximumTotalImageBytes = 64 * 1024 * 1024
 
+  public static let libraryEntries = 10_000
+  public static let libraryTextBytes = 24 * 1024 * 1024
+  public static let libraryImageBytes = 80 * 1024 * 1024
+
   private let directory: URL
   private let now: @Sendable () -> Date
   private let newID: @Sendable () -> UUID
   private var mode = ClipboardStorageMode.session
-  private var retention = ClipboardRetention.week
+  public private(set) var retention = ClipboardRetention.week
   private var entries: [ClipboardEntry] = []
   private var storage: ClipboardDiskStorage?
   private var storageFault: ClipboardHistoryError?
@@ -193,11 +209,22 @@ public actor ClipboardHistoryRepository {
   }
 
   /// Leaving disk mode clears persisted history. Callers must get explicit user confirmation.
-  public func setMode(_ requested: ClipboardStorageMode) throws {
+  public func setMode(_ requested: ClipboardStorageMode, confirming savedIDs: Set<UUID>? = nil)
+    throws
+  {
     try Task.checkCancellation()
     switch requested {
     case .session:
       guard mode == .disk else { return }
+      let sessionPolicy: ClipboardRetention = retention == .forever ? .week : retention
+      let remaining = trimmed(
+        entries.filter { !$0.isPersisted }, date: now(), policy: sessionPolicy)
+      if let savedIDs {
+        try checkStorage()
+        guard savedIDs == Set(entries.map(\.id)).subtracting(remaining.map(\.id)) else {
+          throw ClipboardHistoryError.stalePreview
+        }
+      }
       try performStorageOperation {
         if let storage, storageFault == nil {
           try storage.apply(from: entries.filter(\.isPersisted), to: [])
@@ -206,10 +233,11 @@ public actor ClipboardHistoryRepository {
           try ClipboardDiskStorage.removeExisting(directory: directory)
         }
       }
-      entries.removeAll(where: \.isPersisted)
+      entries = remaining
       storage = nil
       storageFault = nil
       mode = .session
+      retention = sessionPolicy
     case .disk:
       guard mode != .disk || storageFault != nil else { return }
       let priorMode = mode
@@ -220,6 +248,8 @@ public actor ClipboardHistoryRepository {
         try performStorageOperation {
           let database = try ClipboardDiskStorage(directory: directory)
           let saved = try database.readEntries()
+          // A restored preferences file must never expire a permanent library.
+          if database.isPermanent { retention = .forever }
           let date = now()
           let activeSaved = trimmed(saved, date: date)
           let persistedHashes = Set(activeSaved.map(\.contentHashHex))
@@ -230,17 +260,14 @@ public actor ClipboardHistoryRepository {
           guard Set(merged.map(\.id)).count == merged.count else {
             throw ClipboardHistoryError.storageUnavailable
           }
-          let pinnedEntries = merged.filter(\.isPinned)
-          let pinnedImageBytes = pinnedEntries.reduce(0) { total, entry in
-            total + (entry.image?.pngData.count ?? 0)
-          }
-          guard pinnedEntries.count <= Self.maximumPinnedEntries,
-            pinnedImageBytes <= Self.maximumTotalImageBytes
-          else {
+          // Session pins may coexist with a full permanent library until explicitly saved.
+          if retention != .forever && !Self.pinsFit(merged) {
             throw ClipboardHistoryError.storageUnavailable
           }
           let retained = trimmed(merged, date: date)
-          try database.apply(from: saved, to: retained.filter(\.isPersisted))
+          try validateLibraryCapacity(retained)
+          try database.apply(
+            from: saved, to: retained.filter(\.isPersisted), permanent: retention == .forever)
           entries = retained
           storage = database
         }
@@ -251,25 +278,77 @@ public actor ClipboardHistoryRepository {
     }
   }
 
-  public func setRetention(_ requested: ClipboardRetention) throws {
+  public func sessionRemovals() throws -> [ClipboardEntry] {
+    try checkStorage()
+    let sessionPolicy: ClipboardRetention = retention == .forever ? .week : retention
+    let remaining = trimmed(entries.filter { !$0.isPersisted }, date: now(), policy: sessionPolicy)
+    let ids = Set(remaining.map(\.id))
+    return entries.filter { !ids.contains($0.id) }
+  }
+
+  public func diskUsage() throws -> ClipboardDiskUsage? {
+    try checkStorage()
+    var result: ClipboardDiskUsage?
+    try performStorageOperation { result = try storage?.usage() }
+    return result
+  }
+
+  public func previewRetention(_ requested: ClipboardRetention) throws -> ClipboardRetentionPreview
+  {
+    try checkStorage()
+    return preview(requested, at: now())
+  }
+
+  private func preview(_ requested: ClipboardRetention, at date: Date) -> ClipboardRetentionPreview
+  {
+    let retained = Set(trimmed(entries, date: date, policy: requested).map(\.id))
+    let removed = entries.filter { !retained.contains($0.id) }
+    return ClipboardRetentionPreview(
+      retention: requested, removals: Set(removed.map(\.id)),
+      bytes: removed.reduce(0) { $0 + $1.contentBytes })
+  }
+
+  public func setRetention(
+    _ requested: ClipboardRetention, confirming expected: ClipboardRetentionPreview? = nil
+  ) throws {
     try Task.checkCancellation()
     guard requested != retention else { return }
+    let date = now()
+    if let expected {
+      guard expected == preview(requested, at: date) else {
+        throw ClipboardHistoryError.stalePreview
+      }
+    } else if (retention == .forever && mode == .disk) || preview(requested, at: date).count > 0 {
+      throw ClipboardHistoryError.stalePreview
+    }
+    guard requested == .forever || Self.pinsFit(entries) else {
+      throw ClipboardHistoryError.capacityExceeded
+    }
     let prior = retention
     retention = requested
     do {
-      try commit(trimmed(entries, date: now()))
+      try commit(trimmed(entries, date: date), verifyingDisk: true)
     } catch {
       retention = prior
       throw error
     }
   }
 
+  public func snapshot() throws -> (
+    entries: [ClipboardEntry], disk: ClipboardDiskUsage?, retention: ClipboardRetention,
+    usage: ClipboardUsage
+  ) {
+    let rows = try list()
+    return (rows, try diskUsage(), retention, ClipboardUsage(rows))
+  }
+
   public func list(
     query: String = "", pinnedOnly: Bool = false, kind: ClipboardEntryKind? = nil
   ) throws -> [ClipboardEntry] {
-    if storageFault == nil {
+    if storageFault == nil && retention != .forever {
       try commit(trimmed(entries, date: now()))
     }
+    if query.isEmpty && !pinnedOnly && kind == nil { return entries }
     return entries.filter {
       (!pinnedOnly || $0.isPinned)
         && (kind == nil || $0.kind == kind)
@@ -283,7 +362,7 @@ public actor ClipboardHistoryRepository {
     guard ClipboardCapturePolicy.permitsText(text) else { throw ClipboardHistoryError.invalidText }
 
     let date = now()
-    var next = trimmed(entries, date: date)
+    var next = retention == .forever ? entries : trimmed(entries, date: date)
     let existing = next.firstIndex {
       $0.kind == .text && $0.text.utf8.elementsEqual(text.utf8)
     }
@@ -367,7 +446,10 @@ public actor ClipboardHistoryRepository {
     try commit(entries.filter { $0.id != id })
   }
 
-  public func clear(keepingPinned: Bool) throws {
+  public func clear(keepingPinned: Bool, confirming ids: Set<UUID>? = nil) throws {
+    if let ids, ids != Set(entries.filter { !keepingPinned || !$0.isPinned }.map(\.id)) {
+      throw ClipboardHistoryError.stalePreview
+    }
     try commit(keepingPinned ? entries.filter(\.isPinned) : [], verifyingDisk: true)
   }
 
@@ -390,6 +472,7 @@ public actor ClipboardHistoryRepository {
     storage = nil
     try performStorageOperation {
       storage = try ClipboardDiskStorage.reset(directory: directory)
+      if retention == .forever { try storage?.apply(from: [], to: [], permanent: true) }
       entries.removeAll(where: \.isPersisted)
     }
   }
@@ -416,8 +499,35 @@ public actor ClipboardHistoryRepository {
     return index
   }
 
-  private func trimmed(_ candidates: [ClipboardEntry], date: Date) -> [ClipboardEntry] {
-    let boundary = date.addingTimeInterval(-retention.interval)
+  private static func pinsFit(_ rows: [ClipboardEntry]) -> Bool {
+    let pins = rows.filter(\.isPinned)
+    let bytes = pins.reduce(0) { $0 + ($1.image?.pngData.count ?? 0) }
+    return pins.count <= maximumPinnedEntries && bytes <= maximumTotalImageBytes
+  }
+
+  private func validateLibraryCapacity(_ candidates: [ClipboardEntry]) throws {
+    guard retention == .forever, mode == .disk else { return }
+    guard Self.pinsFit(candidates.filter(\.isPersisted)) else {
+      throw ClipboardHistoryError.capacityExceeded
+    }
+    var text = 0
+    var images = 0
+    var saved = 0
+    for entry in candidates where entry.isPersisted {
+      saved += 1
+      if entry.kind == .image { images += entry.contentBytes } else { text += entry.contentBytes }
+    }
+    guard saved <= Self.libraryEntries, text <= Self.libraryTextBytes,
+      images <= Self.libraryImageBytes
+    else { throw ClipboardHistoryError.capacityExceeded }
+  }
+
+  private func trimmed(
+    _ candidates: [ClipboardEntry], date: Date, policy: ClipboardRetention? = nil
+  ) -> [ClipboardEntry] {
+    let selected = policy ?? retention
+    if selected == .forever, mode == .disk { return candidates.sorted(by: Self.ordered) }
+    let boundary = date.addingTimeInterval(-selected.interval)
     var regularCount = 0
     var regularImageCount = 0
     var remainingTextBytes = Self.maximumTextBytes
@@ -467,9 +577,12 @@ public actor ClipboardHistoryRepository {
     try Task.checkCancellation()
     try checkStorage()
     guard verifyingDisk || next != entries else { return }
+    try validateLibraryCapacity(next)
     if let storage {
       try performStorageOperation {
-        try storage.apply(from: entries.filter(\.isPersisted), to: next.filter(\.isPersisted))
+        try storage.apply(
+          from: entries.filter(\.isPersisted), to: next.filter(\.isPersisted),
+          permanent: retention == .forever)
       }
     }
     entries = next
@@ -487,7 +600,7 @@ public actor ClipboardHistoryRepository {
       throw cancellation
     } catch {
       let failure = error as? ClipboardHistoryError ?? .storageUnavailable
-      storageFault = failure
+      if failure != .capacityExceeded || storage == nil { storageFault = failure }
       throw failure
     }
   }
