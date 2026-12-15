@@ -4,27 +4,18 @@ import Testing
 
 @testable import DevPilotCore
 
+private final class ProcessFixtureBundleMarker: NSObject {}
+
 func processFixtureExecutableURL() throws -> URL {
-  // Swift Testing runs the test bundle's executable as the main process.
-  // XCTest can instead load it into the xctest runner.
-  let testBundles = [Bundle.main] + Bundle.allBundles
-  let bundleProducts = testBundles.filter { $0.bundleURL.pathExtension == "xctest" }.map {
-    $0.bundleURL.deletingLastPathComponent()
+  // SwiftPM can load the tests into a separate runner. Resolve the bundle
+  // from a class defined in the tests to find the fixture built alongside it.
+  let bundle = Bundle(for: ProcessFixtureBundleMarker.self).bundleURL
+  let fixture = bundle.deletingLastPathComponent().appendingPathComponent("ProcessFixture")
+  guard bundle.pathExtension == "xctest", FileManager.default.isExecutableFile(atPath: fixture.path)
+  else {
+    throw ProcessExecutionError.invalidExecutable
   }
-  let packageDirectory = URL(fileURLWithPath: #filePath)
-    .deletingLastPathComponent()
-    .deletingLastPathComponent()
-    .deletingLastPathComponent()
-  let defaultProducts = [
-    ".build/debug", ".build/release", ".build/out/Products/Debug", ".build/out/Products/Release",
-  ].map { packageDirectory.appendingPathComponent($0, isDirectory: true) }
-  for directory in bundleProducts + defaultProducts {
-    let fixture = directory.appendingPathComponent("ProcessFixture")
-    if FileManager.default.isExecutableFile(atPath: fixture.path) {
-      return fixture
-    }
-  }
-  throw ProcessExecutionError.invalidExecutable
+  return fixture
 }
 
 @Suite("Process executor", .serialized, .timeLimit(.minutes(1)))
@@ -191,14 +182,22 @@ struct ProcessExecutorTests {
     let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
+    let ready = directory.appendingPathComponent("descendant-ready")
+    let release = directory.appendingPathComponent("descendant-release")
     let marker = directory.appendingPathComponent("descendant-survived")
     let output = try await executor(for: fixture).execute(
       CommandSpec(
-        executableURL: fixture, arguments: ["term-parent-with-descendant", marker.path],
-        workingDirectoryURL: directory, timeout: .milliseconds(50)))
+        executableURL: fixture,
+        arguments: ["term-parent-with-descendant", ready.path, release.path, marker.path],
+        workingDirectoryURL: directory, timeout: .seconds(2)))
+    #expect(FileManager.default.fileExists(atPath: ready.path))
     #expect(output.termination == .timedOut)
     #expect(output.outputIncomplete)
-    try await Task.sleep(for: .milliseconds(300))
+    try Data().write(to: release)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+    while !FileManager.default.fileExists(atPath: marker.path), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
     #expect(FileManager.default.fileExists(atPath: marker.path))
   }
 
