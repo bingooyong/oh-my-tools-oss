@@ -1057,3 +1057,26 @@ Extended native settings buttons to the whole sidebar row. Built, installed and 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 31: Mac DevPilot 剪贴板资料库与故障恢复
+<!-- trellis-session: v=2 fp=c69f1358ad01bb66 -->
+
+**Date**: 2026-12-15
+**Task**: Mac DevPilot 剪贴板资料库与故障恢复
+**Branch**: `main`
+
+### Summary
+
+对照 PasteMemo 完成容量统计、永久保留及来源与分类组合检索，修复故障退出和偏好写入失败后的重启风险。隔离 Core 60 项、采集 76 项、预览 32 项、设置窗口及 arm64 Debug 构建通过。现场快捷键与 VoiceOver 待验。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1974887` | feat(mac-devpilot): add permanent clipboard storage, usage and library filters |
+| `d948fbd` | fix(mac-devpilot): protect clipboard history across failed storage transitions |
+
+### Status
+
+[OK] **Completed**
