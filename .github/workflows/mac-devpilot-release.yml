@@ -152,6 +152,7 @@ jobs:
           cat > "$notes" <<EOF
           DevPilot ${RELEASE_VERSION} is a native macOS menu-bar service manager with bundled ToolDock web tools.
 
+          - Open ToolDock in your default browser from Toolbox Settings. The local service starts on demand, supports a configurable port, and can be stopped from Settings.
           - Manage Colima, DeepSeek Harness and additional Node/Python services from a configuration-driven Services page.
           - Start services, inspect health, confirm owned-service stops, and choose per-service menu visibility and startup preferences.
           - See configured service ports and explicitly open each HTTP(S) service entry in Google Chrome at its root address.
