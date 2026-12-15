@@ -137,7 +137,9 @@ struct ClipboardHistoryTests {
     let retained = try await entries(from: repository)
     #expect(retained.count == 128)
     #expect(retained.last?.text.hasPrefix("00001") == true)
-    #expect(retained.reduce(0) { $0 + $1.text.utf8.count } == 8 * 1024 * 1024)
+    let retainedByteCount = retained.reduce(0) { $0 + $1.text.utf8.count }
+    let expectedByteCount = 8 * 1024 * 1024
+    #expect(retainedByteCount == expectedByteCount)
   }
 
   @Test func byteLimitEvictsInAgeOrderEvenWhenTheOldestItemIsSmall() async throws {
