@@ -156,19 +156,25 @@ int main(int argc, char *argv[]) {
   }
 
   if (strcmp(argv[1], "term-parent-with-descendant") == 0) {
-    if (argc != 3) return 64;
+    if (argc != 5) return 64;
     pid_t child = fork();
     if (child < 0) return 70;
     if (child == 0) {
-      usleep(200 * 1000);
-      FILE *marker = fopen(argv[2], "w");
-      if (marker != NULL) {
-        fputs("descendant survived\n", marker);
-        fclose(marker);
+      // Hold the inherited pipes until the test has inspected the parent result.
+      // A finite deadline also covers cancellation or failure in the test.
+      for (size_t index = 0; index < 800; index++) {
+        if (access(argv[3], F_OK) == 0) {
+          FILE *marker = fopen(argv[4], "w");
+          if (marker == NULL) _exit(70);
+          _exit(fclose(marker) == 0 ? 0 : 70);
+        }
+        usleep(10 * 1000);
       }
-      _exit(0);
+      _exit(70);
     }
     signal(SIGTERM, terminate_handler);
+    FILE *ready = fopen(argv[2], "w");
+    if (ready == NULL || fclose(ready) != 0) return 70;
     for (size_t index = 0; index < 500 && !should_exit; index++) usleep(10 * 1000);
     return 0;
   }
