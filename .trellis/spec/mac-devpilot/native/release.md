@@ -4,6 +4,8 @@
 
 Native macOS App publication only. ToolDock/Tauri remains on its independent `v*` workflow. Mac DevPilot tags are `mac-devpilot-vX.Y.Z`, matching Info.plist; do not move an existing tag, overwrite a Release asset, change repository visibility or claim Developer ID/notarization for ad-hoc builds.
 
+Batch fixes and features for the next release. A new version, release tag, or GitHub publication requires the repository owner's explicit request for a new release. Normal development can use local builds for verification.
+
 ## Build and package
 
 Read `apps/mac-devpilot/docs/RELEASE.md`. Provision tmux and Node under the controlled Homebrew paths before Core integration tests; missing tools fail tests. Build from the exact clean tag using `build-app.sh --configuration Release --local`, then `package-release.py --tag <tag>`. That script packages an existing bundle; it cannot prove which source built an arbitrary externally supplied App, so the preceding same-checkout build is mandatory.
