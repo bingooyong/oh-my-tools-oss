@@ -88,7 +88,7 @@ struct ClipboardSettings: Codable, Equatable {
       return false
     }
     defaults.set(bytes, forKey: Self.key)
-    return true
+    return defaults.data(forKey: Self.key) == bytes
   }
 
   func reset() { defaults.removeObject(forKey: Self.key) }

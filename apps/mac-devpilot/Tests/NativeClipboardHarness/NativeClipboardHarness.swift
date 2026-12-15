@@ -107,6 +107,15 @@ import os
   }
 }
 
+private final class FixtureClipboardDefaults: UserDefaults {
+  var rejectWrites = false
+
+  override func set(_ value: Any?, forKey key: String) {
+    guard !rejectWrites else { return }
+    super.set(value, forKey: key)
+  }
+}
+
 private final class FixtureBodyProvider: NSObject, NSPasteboardItemDataProvider {
   private let lock = NSLock()
   private var reads = 0
@@ -558,7 +567,8 @@ private struct AssertionFailure: Error {
     session.shutdown()
 
     let failedDiskDirectory = fixtureRoot.appendingPathComponent("failed-store")
-    try Data().write(to: failedDiskDirectory)
+    let damagedStore = Data("inaccessible fixture".utf8)
+    try damagedStore.write(to: failedDiskDirectory)
     let failedDisk = ClipboardController(
       directory: failedDiskDirectory, defaults: defaults, pasteboard: board, hotKey: hotKey,
       automaticMonitoring: false)
@@ -569,9 +579,32 @@ private struct AssertionFailure: Error {
       failedDisk.storageFault && failedDisk.captureStatus == .disabled
         && failedDisk.operationStatus?.isError == true,
       "storage recovery remains visible while capture is disabled")
+    await failedDisk.setStorageMode(.session)
+    await failedDisk.setStorageMode(.session, confirming: [])
+    await failedDisk.setStorageMode(.disk)
+    let preservedStore = try Data(contentsOf: failedDiskDirectory)
+    try check(
+      failedDisk.storageFault && failedDisk.settings.storageMode == .disk
+        && failedDisk.operationStatus?.message.contains("重试本机存储") == true
+        && preservedStore == damagedStore,
+      "failed exit and retry preserve the unavailable store and disk recovery actions")
+    try FileManager.default.removeItem(at: failedDiskDirectory)
+    do {
+      let recovered = ClipboardHistoryRepository(directory: failedDiskDirectory)
+      try await recovered.setMode(.disk)
+      try await recovered.setRetention(.forever)
+      try await recovered.record(text: "restored fixture")
+    }
+    await failedDisk.setStorageMode(.disk)
+    await failedDisk.resetDisk()
+    try check(
+      !failedDisk.storageFault && failedDisk.settings.retention == .forever
+        && failedDisk.entries.map(\.text) == ["restored fixture"] && failedDisk.diskUsage != nil
+        && ClipboardPreferences(defaults: defaults).load().settings.retention == .forever,
+      "retry restores permanent data and a stale reset cannot clear the recovered library")
 
     let maintenanceSuiteName = suiteName + ".retention"
-    guard let maintenanceDefaults = UserDefaults(suiteName: maintenanceSuiteName) else {
+    guard let maintenanceDefaults = FixtureClipboardDefaults(suiteName: maintenanceSuiteName) else {
       throw AssertionFailure(label: "retention fixture defaults")
     }
     defer { maintenanceDefaults.removePersistentDomain(forName: maintenanceSuiteName) }
@@ -603,7 +636,22 @@ private struct AssertionFailure: Error {
       maintained.entries.isEmpty && maintenanceBoard.versionReads == readsBeforeMaintenance,
       "retention prunes history while capture is disabled without accessing the pasteboard")
 
+    maintenanceDefaults.rejectWrites = true
     await maintained.setRetention(.forever)
+    await maintained.reloadHistory()
+    maintained.retryStoragePreferences()
+    try check(
+      maintained.storagePreferencesPending && maintained.settings.retention == .forever
+        && maintained.operationStatus?.isError == true
+        && ClipboardPreferences(defaults: maintenanceDefaults).load().settings.retention == .week,
+      "failed preferences keep effective permanent retention and a retryable warning")
+    maintenanceDefaults.rejectWrites = false
+    maintained.retryStoragePreferences()
+    try check(
+      !maintained.storagePreferencesPending && maintained.operationStatus?.isError == false
+        && ClipboardPreferences(defaults: maintenanceDefaults).load().settings.retention
+          == .forever,
+      "retry persists the effective policy without changing the library")
     maintained.setCaptureEnabled(true)
     maintenanceBoard.replace(with: Data("https://example.com/library".utf8))
     await maintained.pollNow()
@@ -650,6 +698,79 @@ private struct AssertionFailure: Error {
     try check(
       maintained.entries.isEmpty && maintained.settings.retention == .week,
       "confirmed downgrade applies the new retention and updates the list")
+
+    let restartSuite = suiteName + ".restart"
+    guard let restartDefaults = FixtureClipboardDefaults(suiteName: restartSuite) else {
+      throw AssertionFailure(label: "restart fixture defaults")
+    }
+    defer { restartDefaults.removePersistentDomain(forName: restartSuite) }
+    let restartBoard = FakePasteboard()
+    func restartController() -> ClipboardController {
+      ClipboardController(
+        directory: fixtureRoot.appendingPathComponent("restart"), defaults: restartDefaults,
+        pasteboard: restartBoard, hotKey: FakeHotKey(), automaticMonitoring: false)
+    }
+    let restartID: UUID
+    do {
+      let first = restartController()
+      first.start()
+      defer { first.shutdown() }
+      await first.setStorageMode(.disk)
+      await first.setRetention(.day)
+      first.setCaptureEnabled(true)
+      restartBoard.replace(with: Data("restart fixture".utf8))
+      await first.pollNow()
+      guard let id = first.entries.first?.id else { throw AssertionFailure(label: "restart row") }
+      restartID = id
+      restartDefaults.rejectWrites = true
+      await first.setRetention(.month)
+      try check(
+        first.settings.retention == .day && first.operationStatus?.isError == true,
+        "reject an extension if the next launch would keep the shorter policy")
+      await first.setStorageMode(.session, confirming: [id])
+      try check(
+        first.settings.storageMode == .disk && first.operationStatus?.isError == true
+          && first.entries.map(\.id) == [id],
+        "a rejected session preference prevents deletion and reports continued disk storage")
+    }
+    do {
+      let second = restartController()
+      second.start()
+      defer { second.shutdown() }
+      let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+      while second.isHistoryBusy, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      try check(
+        second.entries.map(\.id) == [restartID] && second.settings.storageMode == .disk
+          && second.settings.retention == .day && second.captureStatus == .monitoring,
+        "immediate restart after failed preference writes reopens the original row and policy")
+      restartDefaults.rejectWrites = false
+      await second.setRetention(.month)
+      await second.setStorageMode(.session, confirming: [])
+      try check(
+        second.entries.map(\.id) == [restartID] && second.settings.storageMode == .disk
+          && second.settings.retention == .month
+          && ClipboardPreferences(defaults: restartDefaults).load().settings == second.settings,
+        "stale exit confirmation restores the previous disk preference and keeps the row")
+      await second.setStorageMode(.session, confirming: [restartID])
+      try check(
+        second.entries.isEmpty && second.settings.storageMode == .session,
+        "fresh exit confirmation clears the selected rows after saving session mode")
+    }
+    let third = restartController()
+    third.start()
+    defer { third.shutdown() }
+    let sessionDeadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while third.isHistoryBusy, ContinuousClock.now < sessionDeadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    restartBoard.replace(with: Data("session only after restart".utf8))
+    await third.pollNow()
+    try check(
+      third.settings.storageMode == .session && third.entries.first?.isPersisted == false
+        && third.diskUsage == nil,
+      "confirmed disk exit remains session-only on the next capture after restart")
 
     var itemRequests = 0
     let unreadableSnapshot = SystemClipboardPasteboard.snapshot(boardTypes: nil) {
