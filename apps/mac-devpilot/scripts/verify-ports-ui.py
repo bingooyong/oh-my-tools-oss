@@ -61,6 +61,7 @@ def main():
         root / "Apps/MacDevPilot/SmartBreakDetectors.swift",
         root / "Apps/MacDevPilot/SmartBreakViews.swift",
         root / "Apps/MacDevPilot/BreakOverlayCoordinator.swift",
+        root / "Apps/MacDevPilot/BundledToolbox.swift",
         root / "Apps/MacDevPilot/SettingsWindowController.swift",
         root / "Apps/MacDevPilot/ServicesSettingsView.swift",
         root / "Apps/MacDevPilot/PortsView.swift",

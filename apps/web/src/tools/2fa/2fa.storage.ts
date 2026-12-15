@@ -4,6 +4,11 @@ import { twoFactorError } from './2fa.errors';
 
 export const TWO_FACTOR_STORAGE_KEY = 'tooldock.2fa.accounts.v1';
 
+export function usesTemporaryAccounts(): boolean {
+  // Another local service can acquire the browser origin after DevPilot stops its listener.
+  return import.meta.env.MODE === 'tooldock-bundled';
+}
+
 function normalizeStoredAccount(value: unknown): TwoFactorAccount | null {
   if (!value || typeof value !== 'object') {
     return null;
@@ -49,10 +54,13 @@ export function normalizeAccounts(values: unknown): TwoFactorAccount[] {
     });
 }
 
-export function loadAccounts(storage: Pick<Storage, 'getItem'> = localStorage): AccountsLoadResult {
+export function loadAccounts(storage?: Pick<Storage, 'getItem'>): AccountsLoadResult {
+  if (usesTemporaryAccounts()) {
+    return { ok: true, accounts: [] };
+  }
   let raw: string | null;
   try {
-    raw = storage.getItem(TWO_FACTOR_STORAGE_KEY);
+    raw = (storage ?? localStorage).getItem(TWO_FACTOR_STORAGE_KEY);
   }
   catch {
     return { ok: false, accounts: [], reason: 'unavailable' };
@@ -92,11 +100,15 @@ export function loadAccounts(storage: Pick<Storage, 'getItem'> = localStorage): 
 
 export function saveAccounts(
   accounts: TwoFactorAccount[],
-  storage: Pick<Storage, 'setItem'> = localStorage,
+  storage?: Pick<Storage, 'setItem'>,
 ): TwoFactorAccount[] {
   const normalized = normalizeAccounts(accounts);
+  if (usesTemporaryAccounts()) {
+    return normalized;
+  }
   const payload: StoredAccountsPayload = { version: 1, accounts: normalized };
-  storage.setItem(TWO_FACTOR_STORAGE_KEY, JSON.stringify(payload));
+  const target = storage ?? localStorage;
+  target.setItem(TWO_FACTOR_STORAGE_KEY, JSON.stringify(payload));
   return normalized;
 }
 

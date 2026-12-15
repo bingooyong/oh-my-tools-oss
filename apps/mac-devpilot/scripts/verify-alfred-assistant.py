@@ -71,6 +71,7 @@ def main():
             "ClipboardPanel.swift",
             "ClipboardSettingsView.swift",
             "ServiceBrowserController.swift",
+            "BundledToolbox.swift",
             "SettingsWindowController.swift",
             "ServicesSettingsView.swift",
             "PortsView.swift",

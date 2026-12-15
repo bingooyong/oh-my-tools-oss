@@ -86,6 +86,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private let fileSearchSettingsBuilder: (() -> AnyView)?
   private let workflowSettingsBuilder: (() -> AnyView)?
   private let gatewaySettingsBuilder: (() -> AnyView)?
+  private let toolbox: BundledToolbox?
   private var needsWorkflowExpansion = false
   private var isTransitioningFullScreen = false
 
@@ -106,7 +107,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     petSettingsBuilder: (() -> AnyView)? = nil,
     fileSearchSettingsBuilder: (() -> AnyView)? = nil,
     workflowSettingsBuilder: (() -> AnyView)? = nil,
-    gatewaySettingsBuilder: (() -> AnyView)? = nil
+    gatewaySettingsBuilder: (() -> AnyView)? = nil, toolbox: BundledToolbox? = nil
   ) {
     self.preferences = preferences
     self.login = login
@@ -120,6 +121,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     self.fileSearchSettingsBuilder = fileSearchSettingsBuilder
     self.workflowSettingsBuilder = workflowSettingsBuilder
     self.gatewaySettingsBuilder = gatewaySettingsBuilder
+    self.toolbox = toolbox
     portsDraft = PortsSettingsDraft(store: portsPreferences, confirmationStore: confirmationStore)
     super.init(window: nil)
     navigation.onPaneChange = { [weak self] in self?.settingsPaneDidChange() }
@@ -253,7 +255,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
           fileSearchSettingsBuilder: fileSearchSettingsBuilder,
           workflowSettingsBuilder: workflowSettingsBuilder,
           gatewaySettingsBuilder: gatewaySettingsBuilder, portsModel: portsModel,
-          shortcutSettingsBuilder: shortcutSettingsBuilder))
+          shortcutSettingsBuilder: shortcutSettingsBuilder, toolbox: toolbox))
       // AppKit owns the window frame through pane changes and fullscreen transitions.
       hostingView.sizingOptions = []
       settingsWindow.contentView = hostingView
@@ -287,6 +289,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 enum SettingsPane: String, CaseIterable, Identifiable {
   case general = "通用设置"
   case services = "服务"
+  case toolbox = "内置工具箱"
   case ports = "端口"
   case smartBreak = "智能休息"
   case clipboard = "剪贴板"
@@ -302,6 +305,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     switch self {
     case .general: "gearshape"
     case .services: "server.rack"
+    case .toolbox: "wrench.and.screwdriver"
     case .ports: "network"
     case .smartBreak: "leaf"
     case .clipboard: "list.clipboard"
@@ -372,6 +376,7 @@ struct SettingsView: View {
   let gatewaySettingsBuilder: (() -> AnyView)?
   let portsModel: PortsViewModel?
   let shortcutSettingsBuilder: ((Bool) -> AnyView)?
+  let toolbox: BundledToolbox?
   @StateObject private var portsDraft: PortsSettingsDraft
   @StateObject private var navigation: SettingsNavigation
 
@@ -386,7 +391,7 @@ struct SettingsView: View {
     fileSearchSettingsBuilder: (() -> AnyView)? = nil,
     workflowSettingsBuilder: (() -> AnyView)? = nil,
     gatewaySettingsBuilder: (() -> AnyView)? = nil, portsModel: PortsViewModel? = nil,
-    shortcutSettingsBuilder: ((Bool) -> AnyView)? = nil
+    shortcutSettingsBuilder: ((Bool) -> AnyView)? = nil, toolbox: BundledToolbox? = nil
   ) {
     self.login = login
     self.portsPreferences = portsPreferences
@@ -401,6 +406,7 @@ struct SettingsView: View {
     self.gatewaySettingsBuilder = gatewaySettingsBuilder
     self.portsModel = portsModel
     self.shortcutSettingsBuilder = shortcutSettingsBuilder
+    self.toolbox = toolbox
     _portsDraft = StateObject(
       wrappedValue: portsDraft
         ?? PortsSettingsDraft(store: portsPreferences, confirmationStore: confirmationStore))
@@ -416,7 +422,7 @@ struct SettingsView: View {
       workflowSettingsBuilder: workflowSettingsBuilder,
       gatewaySettingsBuilder: gatewaySettingsBuilder, portsDraft: portsDraft,
       navigation: navigation, portsModel: portsModel,
-      shortcutSettingsBuilder: shortcutSettingsBuilder
+      shortcutSettingsBuilder: shortcutSettingsBuilder, toolbox: toolbox
     )
     .devPilotAppearance()
   }
@@ -440,12 +446,13 @@ private struct SettingsContent: View {
   @ObservedObject var navigation: SettingsNavigation
   let portsModel: PortsViewModel?
   let shortcutSettingsBuilder: ((Bool) -> AnyView)?
+  let toolbox: BundledToolbox?
   @State private var isWindowVisible = false
   @State private var showsShortcutRecording = false
 
   private var navGroups: [[SettingsPane]] {
     [
-      [.services, .ports, .workflow, .gateway],
+      [.services, .toolbox, .ports, .workflow, .gateway],
       [.clipboard, .fileSearch, .smartBreak, .pet],
       [.appearance, .shortcuts, .general],
     ]
@@ -453,6 +460,7 @@ private struct SettingsContent: View {
 
   private func hasPane(_ pane: SettingsPane) -> Bool {
     switch pane {
+    case .toolbox: toolbox != nil
     case .pet: petSettingsBuilder != nil
     case .fileSearch: fileSearchSettingsBuilder != nil
     case .workflow: workflowSettingsBuilder != nil
@@ -744,7 +752,13 @@ private struct SettingsContent: View {
       } else {
         ContentUnavailableView("网关设置暂不可用", systemImage: "sparkles")
       }
-    case .appearance: DevPilotAppearanceSettings()
+    case .appearance:
+      DevPilotAppearanceSettings(
+        onOpenToolbox: toolbox.map { _ in
+          { @MainActor in navigation.pane = .toolbox }
+        })
+    case .toolbox:
+      if let toolbox { BundledToolboxSettings(toolbox: toolbox) }
     case .services, .workflow, .shortcuts: EmptyView()
     }
   }
@@ -919,6 +933,7 @@ private struct SettingsContent: View {
     switch navigation.pane {
     case .general: "登录启动由 macOS 管理。"
     case .services: "服务配置需保存；显示偏好即时保存。自启在下次打开 App 时生效。"
+    case .toolbox: "ToolDock 网页资源随应用安装。"
     case .ports: "端口设置保存后立即影响下一次扫描和操作入口。"
     case .smartBreak: "设置即时保存，仅保存在本机。退出 DevPilot 后停止提醒。"
     case .clipboard: "剪贴板历史保存在当前 Mac。"

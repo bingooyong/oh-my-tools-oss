@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { useTimestamp } from '@vueuse/core';
+import { useEventListener, useTimestamp } from '@vueuse/core';
 import { useMessage } from 'naive-ui';
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { generateTOTP } from '../otp-code-generator-and-validator/otp.service';
 import { createAccount, normalizeSecret, parseAccountLines, parseOtpAuthPayload } from './2fa.parser';
-import { loadAccounts, parseAccountsJson, runConfirmedExport, saveAccounts } from './2fa.storage';
+import { loadAccounts, parseAccountsJson, runConfirmedExport, saveAccounts, usesTemporaryAccounts } from './2fa.storage';
 import type { ImportError, TwoFactorAccount } from './2fa.types';
 import { getTwoFactorErrorCode, twoFactorError } from './2fa.errors';
 import { useCopy } from '@/composable/copy';
@@ -34,6 +34,17 @@ const now = useTimestamp({ interval: 1000 });
 const message = useMessage();
 const { t } = useI18n();
 const { copy } = useCopy();
+const temporaryAccounts = usesTemporaryAccounts();
+
+if (temporaryAccounts) {
+  useEventListener('pagehide', () => {
+    accounts.value = [];
+    batchInput.value = '';
+    editing.value = null;
+    editSecret.value = '';
+    confirmation.value = null;
+  });
+}
 
 const secondsRemaining = computed(() => 30 - (Math.floor(now.value / 1000) % 30));
 const filteredAccounts = computed(() => {
@@ -312,7 +323,7 @@ function translateError(error: unknown, fallback: 'invalidLine' | 'jsonImport' |
         </div>
       </n-alert>
       <n-alert type="warning" :bordered="false">
-        {{ t('tools.2fa.storage.warning') }}
+        {{ t(temporaryAccounts ? 'tools.2fa.storage.temporary' : 'tools.2fa.storage.warning') }}
       </n-alert>
 
       <n-alert v-if="importSummary" type="info" :bordered="false">
@@ -547,7 +558,7 @@ function translateError(error: unknown, fallback: 'invalidLine' | 'jsonImport' |
         {{ t('tools.2fa.export.warning') }}
       </n-alert>
       <p v-else>
-        {{ t('tools.2fa.deleteAll.warning') }}
+        {{ t(temporaryAccounts ? 'tools.2fa.deleteAll.temporary' : 'tools.2fa.deleteAll.warning') }}
       </p>
       <template #footer>
         <div class="modal-actions">

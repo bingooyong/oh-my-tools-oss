@@ -46,6 +46,9 @@ For Clipboard work, read the [native clipboard history contract](clipboard.md). 
 
 For GitHub tags, packaging and publication, read [release contracts](release.md).
 
+For the in-app ToolDock entry and owned loopback web listener, read the
+[bundled toolbox contracts](bundled-toolbox.md).
+
 For Smart Break scheduling, versioned preference payloads/recovery, public system signals, fullscreen windows and synchronous shutdown, read [Smart Break contracts](smart-break.md). Its validation section separates real timer/active-resource exit evidence from injected signals and physical hardware acceptance.
 
 For the standalone desktop pet companion (`DevPilotPetKit`), `.petpack` open-format validation, `radar.v1.json` multi-agent integration, 0-TCC invariants and zero-coupling host hooks, read [Desktop Pet contracts](desktop-pet.md). For the open-source Desktop Pet Market (Awesome Codex Pet, Petdex, custom HTTPS Taps, Codex v1/v2 WebP/PNG transcoding, descriptor-anchored install, `~/.codex/pets` read-only scan, and `/pet` switcher), read [Pet Market contracts](pet-market.md).

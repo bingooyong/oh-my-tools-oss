@@ -33,7 +33,8 @@ struct MacDevPilotApp: App {
               stage: delegate.coordinator.pet.stage,
               onOpenPetSettings: { delegate.coordinator.settings.showPet() }))
         },
-        onOpenPortsPreferences: delegate.coordinator.settings.showPortsPreferences
+        onOpenPortsPreferences: delegate.coordinator.settings.showPortsPreferences,
+        onOpenToolbox: { delegate.coordinator.settings.showPane(.toolbox) }
       )
       .devPilotAppearance()
     } label: {
@@ -119,6 +120,7 @@ final class MaintenanceApplicationCoordinator {
   let commandCoordinator: AlfredCommandCoordinator
   let confirmationArbiter: ConfirmationArbiterStore
   let hotKeyRegistry: GlobalHotKeyRegistry
+  private let toolbox = BundledToolbox()
   /// Standalone desktop pet. Disabled by default: no panel, no task and no watcher.
   ///
   /// The bridge needs the settings controller, while the settings controller needs a way
@@ -204,7 +206,7 @@ final class MaintenanceApplicationCoordinator {
       },
       gatewaySettingsBuilder: {
         AnyView(GatewaySettingsView(coordinator: commandCoordinator))
-      })
+      }, toolbox: toolbox)
     if let ports = services.ports {
       let configuration: @Sendable () async -> DshLaunchConfiguration? = { @MainActor in
         LocalServiceCatalogRuntime.legacyConfiguration(in: catalog.activeSnapshot)
@@ -455,6 +457,7 @@ final class MaintenanceApplicationCoordinator {
   func shutdown() {
     // Termination must close windows synchronously, without another run-loop turn.
     pet.shutdown()
+    toolbox.stop()
     commandCoordinator.shutdown()
     clipboardPanel.close()
     quickCommandPanel.close()
