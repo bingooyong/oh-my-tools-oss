@@ -1134,10 +1134,150 @@ private struct AssertionFailure: Error {
         && realImageController.entries.first?.copiedAt == realTIFFEntry.copiedAt,
       "pollNow after TIFF-normalized restore does not recapture the restored image")
 
+    let libraryChecks = try await verifyLibrary(at: fixtureRoot)
+    assertions.append(contentsOf: libraryChecks)
+
     let report: [String: Any] = ["result": "PASS", "assertions": assertions]
     let output = try JSONSerialization.data(
       withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
     print(String(decoding: output, as: UTF8.self))
+  }
+
+  @MainActor private static func verifyLibrary(at root: URL) async throws -> [String] {
+    let suite = "devpilot.library.\(UUID().uuidString)"
+    guard let defaults = UserDefaults(suiteName: suite) else {
+      throw AssertionFailure(label: "library defaults")
+    }
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let board = FakePasteboard()
+    let model = ClipboardController(
+      directory: root.appendingPathComponent("Library"), defaults: defaults, pasteboard: board,
+      hotKey: FakeHotKey(), frontmost: { "org.example.library" }, automaticMonitoring: false)
+    model.start()
+    defer { model.shutdown() }
+    var checks: [String] = []
+    func check(_ condition: Bool, _ label: String) throws {
+      guard condition else { throw AssertionFailure(label: label) }
+      checks.append(label)
+    }
+    try check(!model.automaticOCR, "OCR starts disabled")
+    model.setCaptureEnabled(true)
+    board.replace(with: Data("session only".utf8))
+    await model.pollNow()
+    await model.setStorageMode(.disk)
+    board.replace(with: Data("saved text".utf8))
+    await model.pollNow()
+    let image = try makeOCRImage()
+    board.replace(with: image)
+    await model.pollNow()
+    guard let row = model.entries.first(where: { $0.kind == .image }) else {
+      throw AssertionFailure(label: "captured OCR fixture")
+    }
+    try check(
+      row.isPersisted && row.annotation.ocrText.isEmpty, "image capture without OCR consent")
+    let meta = ClipboardAnnotation(isFavorite: true, group: "工作", tags: ["资料"], note: "测试图")
+    try check(await model.updateAnnotation(meta, for: row), "save favorite, group, tag and note")
+    try check(await model.renameGroup("工作", to: "归档"), "rename without deleting image")
+    guard let updated = model.entries.first(where: { $0.id == row.id }) else {
+      throw AssertionFailure(label: "annotated image")
+    }
+    try check(await model.recognizeText(for: updated), "real Vision reads synthetic text")
+    let page = await model.page(
+      offset: 0, limit: 50, query: "Library", pinnedOnly: false, kind: .image,
+      category: .image, sourceKey: nil, since: nil, favoritesOnly: true, group: "归档", tag: "资料")
+    guard let match = page?.entries.first, match.id == row.id, page?.total == 1 else {
+      throw AssertionFailure(label: "OCR search with organization filters")
+    }
+    try check(
+      match.annotation.ocrText.contains("剪贴板") && !match.isPinned,
+      "bilingual OCR and favorite independent of pin")
+    let backup = root.appendingPathComponent("synthetic.dpclip")
+    let password = UUID().uuidString
+    try await model.exportBackup(to: backup, password: password)
+    let stale = try await model.previewBackup(from: backup, password: password, replacing: true)
+    try check(
+      stale.count == 2 && stale.duplicateCount == 2 && stale.existingCount == 2,
+      "backup excludes session records")
+    try check(await model.clearRecognizedText(for: match), "clear OCR without deleting original")
+    do {
+      try await model.restoreBackup(stale)
+      throw AssertionFailure(label: "accepted stale restore")
+    } catch is AssertionFailure {
+      throw AssertionFailure(label: "accepted stale restore")
+    } catch {
+      try check(
+        model.entries.count == 3 && model.entries.allSatisfy { $0.annotation.ocrText.isEmpty },
+        "changed annotation invalidates destructive confirmation")
+    }
+    await model.delete(id: match.id)
+    let merge = try await model.previewBackup(from: backup, password: password, replacing: false)
+    try check(merge.duplicateCount == 1, "merge previews saved duplicates")
+    try await model.restoreBackup(merge)
+    try check(model.entries.contains(match), "merge restores image and all annotations")
+    board.replace(with: Data("extra".utf8))
+    await model.pollNow()
+    let replacement = try await model.previewBackup(
+      from: backup, password: password, replacing: true)
+    try check(replacement.existingCount == 3, "replacement previews exact current count")
+    try await model.restoreBackup(replacement)
+    let recovered = await model.image(for: match)
+    try check(
+      model.entries.count == 3 && model.entries.contains(match)
+        && model.entries.contains { !$0.isPersisted && $0.text == "session only" }
+        && recovered?.pngData == image.pngData,
+      "replacement preserves session and exact image bytes")
+    try check(await model.clearRecognizedText(for: match), "recovered OCR can be cleared")
+    model.indexMissingImages()
+    model.cancelIndexing()
+    try check(
+      !model.isIndexing && model.entries.allSatisfy { $0.annotation.ocrText.isEmpty },
+      "cancelled batch leaves cleared result untouched")
+    model.indexMissingImages()
+    let limit = ContinuousClock.now.advanced(by: .seconds(60))
+    while model.isIndexing && ContinuousClock.now < limit {
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    try check(
+      !model.isIndexing && model.entries.contains(match), "batch rebuild indexes existing image")
+    await model.delete(id: row.id)
+    model.setAutomaticOCR(true)
+    board.replace(with: image)
+    await model.pollNow()
+    let deadline = ContinuousClock.now.advanced(by: .seconds(60))
+    while !model.entries.contains(where: { !$0.annotation.ocrText.isEmpty }),
+      ContinuousClock.now < deadline
+    {
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    try check(
+      model.entries.contains { $0.annotation.ocrText.contains("Library") && $0.id != row.id },
+      "automatic OCR indexes newly sampled identity")
+    model.setAutomaticOCR(false)
+    try check(
+      !ClipboardPreferences(defaults: defaults).load().settings.automaticOCR,
+      "automatic OCR opt out persists")
+    return checks
+  }
+
+  @MainActor private static func makeOCRImage() throws -> ClipboardImage {
+    guard
+      let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: 200, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0), let context = NSGraphicsContext(bitmapImageRep: rep)
+    else { throw AssertionFailure(label: "OCR canvas") }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    NSColor.white.setFill()
+    NSRect(x: 0, y: 0, width: 1200, height: 200).fill()
+    ("剪贴板历史  DevPilot Library" as NSString).draw(
+      at: NSPoint(x: 50, y: 60),
+      withAttributes: [.font: NSFont.systemFont(ofSize: 64), .foregroundColor: NSColor.black])
+    NSGraphicsContext.restoreGraphicsState()
+    guard let raw = rep.representation(using: .png, properties: [:]),
+      let png = ClipboardImageSanitizer.strippingTextChunks(raw)
+    else { throw AssertionFailure(label: "OCR synthetic PNG") }
+    return ClipboardImage(pngData: png, pixelWidth: 1200, pixelHeight: 200)
   }
 
   private static func makeSyntheticImageData(

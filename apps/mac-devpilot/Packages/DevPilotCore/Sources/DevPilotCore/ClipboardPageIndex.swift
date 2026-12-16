@@ -7,7 +7,7 @@ final class ClipboardPageIndex {
   private let connection: ClipboardSQLiteConnection
   private var rows: [String: ClipboardEntry] = [:]
   private var lastMatch: (filter: ClipboardPageFilter, ids: [String])?
-  private var search = ""
+  private var activeFilter: ClipboardPageFilter?
 
   init(connection: ClipboardSQLiteConnection) throws {
     self.connection = connection
@@ -27,7 +27,7 @@ final class ClipboardPageIndex {
     // synchronously from page(), and SQLite does not retain or release the index.
     try ClipboardSQLiteConnection.check(
       sqlite3_create_function_v2(
-        connection.database, "clipboard_matches_search", 1, SQLITE_UTF8 | SQLITE_DIRECTONLY,
+        connection.database, "clipboard_matches_metadata", 1, SQLITE_UTF8 | SQLITE_DIRECTONLY,
         Unmanaged.passUnretained(self).toOpaque(),
         { context, _, values in
           guard let context, let values,
@@ -39,10 +39,7 @@ final class ClipboardPageIndex {
             return
           }
           let entry = index.rows[String(cString: id)]
-          let matches =
-            entry.map {
-              ClipboardCapturePolicy.matchesSearch($0.searchableText, query: index.search)
-            } ?? false
+          let matches = entry.flatMap { index.activeFilter?.matchesMetadata($0) } ?? false
           sqlite3_result_int(context, matches ? 1 : 0)
         }, nil, nil, nil))
   }
@@ -100,11 +97,11 @@ final class ClipboardPageIndex {
       arguments.append(sourceKey)
     }
     if filter.since != nil { conditions.append("copied_at >= ?") }
-    if !filter.query.isEmpty { conditions.append("clipboard_matches_search(id)") }
+    if filter.needsMetadataMatch { conditions.append("clipboard_matches_metadata(id)") }
     let predicate = conditions.isEmpty ? "" : "WHERE " + conditions.joined(separator: " AND ")
 
-    search = filter.query
-    defer { search = "" }
+    activeFilter = filter
+    defer { activeFilter = nil }
     func bindFilters(_ statement: ClipboardSQLiteStatement) throws -> Int32 {
       var index: Int32 = 1
       for argument in arguments {

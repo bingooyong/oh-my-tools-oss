@@ -43,6 +43,16 @@ struct ClipboardOperationStatus: Equatable {
   @Published private(set) var preferencesNeedReset: Bool
   @Published private(set) var storageFault = false
   @Published private(set) var storagePreferencesPending = false
+  @Published private(set) var recognizingIDs: Set<UUID> = []
+  @Published private(set) var ocrMessage: String?
+  @Published private(set) var isIndexing = false
+  private let recognizer = ClipboardTextRecognizer()
+  private var indexingTask: Task<Void, Never>?
+  private var automaticTask: Task<Void, Never>?
+  private var automaticQueue: [UUID] = []
+  private var indexingGeneration: UInt64 = 0
+  private var activeRecognition: Task<Bool, Never>?
+  private var recognitionGeneration: UInt64 = 0
   var onOpenPanel: @MainActor () -> Void = {}
   /// Reports a blocked clipboard secret by *rule identifier only* (for example `github-token`).
   /// The captured text and the matched bytes never leave the controller.
@@ -146,6 +156,7 @@ struct ClipboardOperationStatus: Equatable {
   func shutdown() {
     guard running else { return }
     running = false
+    stopRecognition()
     invalidateSampler()
     workspaceGeneration &+= 1
     for subscription in workspaceSubscriptions { workspaceCenter.removeObserver(subscription) }
@@ -182,6 +193,7 @@ struct ClipboardOperationStatus: Equatable {
     var next = settings
     next.captureEnabled = enabled
     guard updateSettings(next) else { return }
+    if !enabled { stopAutomaticRecognition() }
     invalidateSampler()
     clearPause()
     captureFault = nil
@@ -194,6 +206,7 @@ struct ClipboardOperationStatus: Equatable {
     var next = settings
     next.captureImages = enabled
     guard updateSettings(next) else { return }
+    if !enabled { stopAutomaticRecognition() }
     invalidateSampler()
     reconcileCapture()
   }
@@ -294,14 +307,16 @@ struct ClipboardOperationStatus: Equatable {
 
   func page(
     offset: Int, limit: Int, query: String, pinnedOnly: Bool, kind: ClipboardEntryKind?,
-    category: ClipboardContentCategory?, sourceKey: String?, since: Date?
+    category: ClipboardContentCategory?, sourceKey: String?, since: Date?,
+    favoritesOnly: Bool = false, group: String? = nil, tag: String? = nil
   ) async -> (entries: [ClipboardEntry], total: Int, revision: UInt64)? {
     guard running, !Task.isCancelled else { return nil }
     let generation = workspaceGeneration
     do {
       let page = try await repository.page(
         offset: offset, limit: limit, query: query, pinnedOnly: pinnedOnly, kind: kind,
-        category: category, sourceKey: sourceKey, since: since)
+        category: category, sourceKey: sourceKey, since: since,
+        favoritesOnly: favoritesOnly, group: group, tag: tag)
       guard running, generation == workspaceGeneration, !Task.isCancelled else { return nil }
       return page
     } catch {
@@ -514,19 +529,19 @@ struct ClipboardOperationStatus: Equatable {
     }
   }
 
-  private func mutateHistory(
+  @discardableResult private func mutateHistory(
     success: String? = nil, saveFirst: ClipboardSettings? = nil,
     work: () async throws -> Void
-  ) async {
-    guard running, !isHistoryBusy else { return }
+  ) async -> Bool {
+    guard running, !isHistoryBusy else { return false }
     let original = settings
     if let saveFirst, !updateSettings(saveFirst) {
-      if saveFirst.diskLimitMiB != original.diskLimitMiB { return }
+      if saveFirst.diskLimitMiB != original.diskLimitMiB { return false }
       let message =
         saveFirst.storageMode == .session
         ? "无法保存设置，仍在使用本机保留。请重试。" : "无法保存设置，仍在使用原保留时间。请重试。"
       setOperation(ClipboardOperationStatus(message, isError: true))
-      return
+      return false
     }
     isHistoryBusy = true
     historyRevision &+= 1
@@ -548,17 +563,19 @@ struct ClipboardOperationStatus: Equatable {
           storagePreferencesPending = true
         }
       }
-      guard running, !(error is CancellationError) else { return }
+      guard running, !(error is CancellationError) else { return false }
       handleHistoryError(error)
-      return
+      return false
     }
-    guard running else { return }
+    guard running else { return false }
     do {
-      try await refreshEntries()
+      try await Task { try await self.refreshEntries() }.value
       if let success, !storagePreferencesPending { setOperation(ClipboardOperationStatus(success)) }
+      return true
     } catch  where running && !(error is CancellationError) {
       handleHistoryError(error)
     } catch {}
+    return false
   }
 
   private func refreshEntries(forSample sampleGeneration: UInt64? = nil) async throws {
@@ -872,9 +889,10 @@ struct ClipboardOperationStatus: Equatable {
       isSampling = true
       defer { isSampling = false }
       do {
-        try await repository.record(image: image, sourceBundleID: attributedSource)
+        let capturedID = try await repository.record(image: image, sourceBundleID: attributedSource)
         guard running, generation == sampleGeneration, !Task.isCancelled else { return }
         try await refreshEntries(forSample: sampleGeneration)
+        if automaticOCR, generation == sampleGeneration { enqueueRecognition(capturedID) }
       } catch {
         guard running, generation == sampleGeneration, !(error is CancellationError) else { return }
         handleHistoryError(error)
@@ -1000,7 +1018,270 @@ struct ClipboardOperationStatus: Equatable {
     case .screenSleep(let sleeping): areScreensSleeping = sleeping
     case .activeSession(let active): isSessionActive = active
     }
+    if !sessionAvailable { stopRecognition() }
     invalidateSampler()
     reconcileCapture()
+  }
+}
+
+// MARK: - Organization and on-device text recognition
+
+extension ClipboardController {
+  var automaticOCR: Bool { settings.automaticOCR }
+
+  func setAutomaticOCR(_ enabled: Bool) {
+    var next = settings
+    next.automaticOCR = enabled
+    if updateSettings(next), !enabled { stopAutomaticRecognition() }
+  }
+
+  @discardableResult
+  func updateAnnotation(_ annotation: ClipboardAnnotation, for entry: ClipboardEntry) async -> Bool
+  {
+    guard running, sessionAvailable, !isHistoryBusy, !storageFault else { return false }
+    do {
+      try await repository.updateAnnotation(annotation, for: entry)
+      // A late cancellation must still publish an already committed annotation.
+      try await Task { try await self.refreshEntries() }.value
+      return true
+    } catch {
+      if running, !(error is CancellationError) { handleHistoryError(error) }
+      return false
+    }
+  }
+
+  @discardableResult
+  func renameGroup(_ group: String, to name: String, confirming: [ClipboardEntry]? = nil) async
+    -> Bool
+  {
+    await mutateHistory {
+      try await self.repository.renameGroup(group, to: name, confirming: confirming)
+    }
+  }
+
+  @discardableResult
+  func clearRecognizedText(for entry: ClipboardEntry) async -> Bool {
+    guard entry.kind == .image, !recognizingIDs.contains(entry.id) else { return false }
+    var annotation = entry.annotation
+    annotation.ocrText = ""
+    let cleared = await updateAnnotation(annotation, for: entry)
+    if cleared { ocrMessage = "已清除识别文字。" }
+    return cleared
+  }
+
+  @discardableResult
+  func recognizeText(for entry: ClipboardEntry) async -> Bool {
+    guard entry.kind == .image, !recognizingIDs.contains(entry.id) else { return false }
+    let id = entry.id
+    let hash = entry.contentHashHex
+    return await recognizeImage(id: id, hash: hash)
+  }
+
+  private func recognizeImage(id: UUID, hash: String? = nil) async -> Bool {
+    // Wait before loading the PNG. Even rapid manual selections share a single decode slot.
+    let epoch = recognitionGeneration
+    while let activeRecognition {
+      _ = await activeRecognition.value
+      guard !Task.isCancelled, running, epoch == recognitionGeneration else { return false }
+    }
+    guard running, sessionAvailable, !isHistoryBusy, !storageFault, !Task.isCancelled,
+      let entry = entries.first(where: { $0.id == id }), entry.kind == .image,
+      entry.annotation.ocrText.isEmpty, hash == nil || hash == entry.contentHashHex
+    else { return false }
+    recognizingIDs.insert(id)
+    let task = Task { [weak self] in
+      guard let self else { return false }
+      defer {
+        self.activeRecognition = nil
+        self.recognizingIDs.remove(id)
+      }
+      return await self.recognizeSelectedImage(entry)
+    }
+    activeRecognition = task
+    return await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
+    }
+  }
+
+  private func recognizeSelectedImage(_ entry: ClipboardEntry) async -> Bool {
+    guard !Task.isCancelled else { return false }
+    ocrMessage = "正在本机识别图片文字…"
+    do {
+      let original = try await repository.image(id: entry.id)
+      let text = try await recognizer.recognize(original)
+      guard !Task.isCancelled, running, sessionAvailable else {
+        return false
+      }
+      var annotation = entry.annotation
+      annotation.ocrText = text
+      let saved = await updateAnnotation(annotation, for: entry)
+      guard !Task.isCancelled, running, sessionAvailable else { return saved }
+      ocrMessage = saved ? "识别完成，可按文字搜索图片。" : "未保存识别文字，请检查历史后重试。"
+      return saved
+    } catch {
+      guard !Task.isCancelled, running else { return false }
+      switch error {
+      case ClipboardTextRecognizer.Failure.empty: ocrMessage = "图片中未识别到文字。"
+      case ClipboardTextRecognizer.Failure.sensitive: ocrMessage = "识别结果可能含敏感信息，已跳过。"
+      case ClipboardTextRecognizer.Failure.tooLong: ocrMessage = "识别文字超过 16 KiB，已跳过。"
+      default: ocrMessage = "图片读取或识别失败，请重试。"
+      }
+      return false
+    }
+  }
+
+  // Keep only identities in the queue. Resolve each image just before its own Vision request.
+  private func enqueueRecognition(_ id: UUID) {
+    guard !automaticQueue.contains(id) else { return }
+    automaticQueue.append(id)
+    guard automaticTask == nil else { return }
+    automaticTask = Task { [weak self] in
+      guard let self else { return }
+      while !Task.isCancelled, !self.automaticQueue.isEmpty {
+        let next = self.automaticQueue.removeFirst()
+        _ = await self.recognizeImage(id: next)
+      }
+      if !Task.isCancelled { self.automaticTask = nil }
+    }
+  }
+
+  func indexMissingImages() {
+    guard running, sessionAvailable, !isIndexing, !storageFault, !isHistoryBusy else { return }
+    let ids = entries.compactMap { entry in
+      entry.kind == .image && entry.annotation.ocrText.isEmpty ? entry.id : nil
+    }
+    guard !ids.isEmpty else {
+      ocrMessage = "没有待识别的图片。"
+      return
+    }
+    isIndexing = true
+    let epoch = indexingGeneration
+    indexingTask = Task { [weak self] in
+      guard let self else { return }
+      var saved = 0
+      for (index, id) in ids.enumerated() {
+        guard !Task.isCancelled, epoch == self.indexingGeneration else { return }
+        if await self.recognizeImage(id: id) { saved += 1 }
+        guard !Task.isCancelled, epoch == self.indexingGeneration else { return }
+        self.ocrMessage = "已处理 \(index + 1)/\(ids.count) 张图片，已保存 \(saved) 张。"
+      }
+      self.ocrMessage = "已识别 \(saved) 张，跳过 \(ids.count - saved) 张。"
+      self.isIndexing = false
+      self.indexingTask = nil
+    }
+  }
+
+  func cancelIndexing() {
+    indexingGeneration &+= 1
+    indexingTask?.cancel()
+    indexingTask = nil
+    isIndexing = false
+    ocrMessage = "已停止，已识别的文字仍可搜索。"
+  }
+
+  private func stopAutomaticRecognition() {
+    automaticTask?.cancel()
+    automaticTask = nil
+    automaticQueue.removeAll()
+  }
+
+  private func stopRecognition() {
+    recognitionGeneration &+= 1
+    activeRecognition?.cancel()
+    stopAutomaticRecognition()
+    if isIndexing { cancelIndexing() }
+    ocrMessage = nil
+  }
+}
+
+// MARK: - Encrypted local backups
+
+struct ClipboardBackupPreview {
+  fileprivate let incoming: [ClipboardEntry]
+  fileprivate let saved: [ClipboardEntry]
+  fileprivate let policy: ClipboardRetention
+  fileprivate let allowLegacyText: Bool
+  let replacing: Bool
+  let duplicateCount: Int
+  let bytes: Int
+  var count: Int { incoming.count }
+  var existingCount: Int { saved.count }
+}
+
+private enum ClipboardBackupActionError: LocalizedError {
+  case unavailable, changed, empty, capacity, failed
+
+  var errorDescription: String? {
+    switch self {
+    case .unavailable: "请先确认本机保留已开启且可以使用。"
+    case .changed: "历史或保留策略已变化，或与会话记录冲突。请重新检查后再导入。"
+    case .empty: "没有可导入或导出的已保存记录。"
+    case .capacity: "导入会超过容量、固定数量或保留期限。请检查存储设置后重试。"
+    case .failed: "无法恢复备份，请检查本机历史和剩余空间。"
+    }
+  }
+}
+
+extension ClipboardController {
+  private func backupSnapshot() async throws -> [ClipboardEntry] {
+    guard running, sessionAvailable, settings.storageMode == .disk, !isHistoryBusy, !storageFault
+    else { throw ClipboardBackupActionError.unavailable }
+    do {
+      return try await repository.backupEntries()
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      handleHistoryError(error)
+      throw ClipboardBackupActionError.unavailable
+    }
+  }
+
+  func exportBackup(to url: URL, password: String) async throws {
+    let saved = try await backupSnapshot()
+    guard !saved.isEmpty else { throw ClipboardBackupActionError.empty }
+    try await ClipboardBackup.export(saved, to: url, password: password, repository: repository)
+  }
+
+  func previewBackup(
+    from url: URL, password: String, replacing: Bool, allowLegacyText: Bool = false
+  ) async throws
+    -> ClipboardBackupPreview
+  {
+    let incoming = try await ClipboardBackup.read(
+      from: url, password: password, allowLegacyText: allowLegacyText)
+    guard !incoming.isEmpty else { throw ClipboardBackupActionError.empty }
+    let saved = try await backupSnapshot()
+    let hashes = Set(saved.map(\.contentHashHex))
+    let duplicates = incoming.lazy.filter { hashes.contains($0.contentHashHex) }.count
+    return ClipboardBackupPreview(
+      incoming: incoming, saved: saved, policy: settings.retention,
+      allowLegacyText: allowLegacyText, replacing: replacing,
+      duplicateCount: duplicates, bytes: incoming.reduce(0) { $0 + $1.contentBytes })
+  }
+
+  func restoreBackup(_ preview: ClipboardBackupPreview) async throws {
+    guard running, sessionAvailable, !isHistoryBusy, !storageFault, settings.storageMode == .disk,
+      preview.policy == settings.retention
+    else { throw ClipboardBackupActionError.changed }
+    try Task.checkCancellation()
+    stopRecognition()
+    var failure = ClipboardBackupActionError.failed
+    let restored = await mutateHistory(success: preview.replacing ? "备份已恢复。" : "备份已合并。") {
+      do {
+        try await self.repository.restoreEntries(
+          preview.incoming, replacing: preview.replacing, confirming: preview.saved,
+          allowLegacyText: preview.allowLegacyText)
+      } catch {
+        switch error {
+        case ClipboardHistoryError.stalePreview: failure = .changed
+        case ClipboardHistoryError.capacityExceeded: failure = .capacity
+        default: break
+        }
+        throw error
+      }
+    }
+    if !restored { throw failure }
   }
 }

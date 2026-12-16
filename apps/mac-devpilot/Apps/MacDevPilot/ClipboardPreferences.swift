@@ -5,6 +5,7 @@ struct ClipboardSettings: Codable, Equatable {
   var diskLimitMiB = ClipboardHistoryRepository.defaultDiskLimitMiB
   var captureEnabled = false
   var captureImages = true
+  var automaticOCR = false
   var storageMode = ClipboardStorageMode.session
   var retention = ClipboardRetention.week
   var shortcut: ClipboardHotKey?
@@ -33,6 +34,7 @@ struct ClipboardSettings: Codable, Equatable {
       ?? ClipboardHistoryRepository.defaultDiskLimitMiB
     captureEnabled = try container.decodeIfPresent(Bool.self, forKey: .captureEnabled) ?? false
     captureImages = try container.decodeIfPresent(Bool.self, forKey: .captureImages) ?? true
+    automaticOCR = try container.decodeIfPresent(Bool.self, forKey: .automaticOCR) ?? false
     storageMode =
       try container.decodeIfPresent(ClipboardStorageMode.self, forKey: .storageMode) ?? .session
     retention =

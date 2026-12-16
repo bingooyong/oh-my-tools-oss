@@ -60,6 +60,13 @@ struct ClipboardPageFilter: Equatable {
   var category: ClipboardContentCategory? = nil
   var sourceKey: String? = nil
   var since: Date? = nil
+  var favoritesOnly: Bool = false
+  var group: String? = nil
+  var tag: String? = nil
+
+  var needsMetadataMatch: Bool {
+    favoritesOnly || group != nil || tag != nil || !query.isEmpty
+  }
 
   func matches(_ entry: ClipboardEntry) -> Bool {
     (!pinnedOnly || entry.isPinned)
@@ -67,7 +74,14 @@ struct ClipboardPageFilter: Equatable {
       && (category == nil || category == entry.category)
       && (sourceKey == nil || sourceKey == entry.sourceKey)
       && (since.map { entry.copiedAt >= $0 } ?? true)
-      && ClipboardCapturePolicy.matchesSearch(entry.searchableText, query: query)
+      && matchesMetadata(entry)
+  }
+
+  func matchesMetadata(_ entry: ClipboardEntry) -> Bool {
+    (!favoritesOnly || entry.annotation.isFavorite)
+      && (group == nil || group == entry.annotation.group)
+      && (tag.map(entry.annotation.tags.contains) ?? true)
+      && (query.isEmpty || ClipboardCapturePolicy.matchesSearch(entry.searchableText, query: query))
   }
 }
 

@@ -45,6 +45,10 @@ python3 apps/mac-devpilot/scripts/verify-alfred-assistant.py
 
 Carbon 定向回调与真实键盘组合键交付分别记结果。验证剪贴板、工作台或文件搜索的快捷唤起时，先打开 DevPilot 设置，再切换到另一个应用。记录目标面板及设置窗口的位置、输入焦点以及 Esc 后回到的窗口。实际组合键、输入法、VoiceOver、TCC、多屏和设备兼容性根据改动在目标环境验证。
 
+## 剪贴板整理、备份与 OCR 回归
+
+按上文构建 Debug Core 后，运行 `verify-clipboard-sampler.py`。夹具在临时库和独立偏好中生成中英文 PNG，使用系统 Vision 验证单图识别、批量取消和重建、新图自动识别、组合检索，以及加密导出、过期确认、合并和替换恢复。首次加载系统识别模型可能较慢。用 `swift test --package-path apps/mac-devpilot/Packages/DevPilotCore -Xswiftc -warnings-as-errors --filter Clipboard` 覆盖迁移、敏感内容拒收、错误密码、截断和篡改。手动验收时用合成图文检查编辑器中输入法组词、Esc、快速复制抑制、分组更名及文件选择取消。
+
 ## 剪贴板大库回归
 
 ```sh

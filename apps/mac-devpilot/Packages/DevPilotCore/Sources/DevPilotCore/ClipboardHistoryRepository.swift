@@ -88,6 +88,7 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
   public internal(set) var sourceBundleID: String?
   public internal(set) var isPinned: Bool
   public internal(set) var isPersisted: Bool
+  public internal(set) var annotation: ClipboardAnnotation
   private let cachedContentHashHex: String
 
   public init(
@@ -98,7 +99,8 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
     copiedAt: Date,
     sourceBundleID: String? = nil,
     isPinned: Bool = false,
-    isPersisted: Bool = false
+    isPersisted: Bool = false,
+    annotation: ClipboardAnnotation = .init()
   ) {
     self.init(
       id: id, kind: kind, text: text, image: image, copiedAt: copiedAt,
@@ -107,13 +109,15 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
       imageWidth: image?.pixelWidth ?? 0, imageHeight: image?.pixelHeight ?? 0,
       contentHashHex: kind == .text
         ? Self.contentHashHex(forText: text)
-        : Self.contentHashHex(forImageData: image?.pngData ?? Data()))
+        : Self.contentHashHex(forImageData: image?.pngData ?? Data()),
+      annotation: annotation)
   }
 
   init(
     id: UUID, kind: ClipboardEntryKind, text: String, image: ClipboardImage?, copiedAt: Date,
     sourceBundleID: String?, isPinned: Bool, isPersisted: Bool, contentBytes: Int,
-    imageWidth: Int, imageHeight: Int, contentHashHex: String
+    imageWidth: Int, imageHeight: Int, contentHashHex: String,
+    annotation: ClipboardAnnotation = .init()
   ) {
     self.id = id
     self.category = kind == .image ? .image : .classify(text)
@@ -124,6 +128,7 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
     self.sourceBundleID = sourceBundleID
     self.isPinned = isPinned
     self.isPersisted = isPersisted
+    self.annotation = annotation
     self.contentBytes = contentBytes
     self.imageWidth = imageWidth
     self.imageHeight = imageHeight
@@ -135,7 +140,7 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
       id: id, kind: kind, text: text, image: image, copiedAt: copiedAt,
       sourceBundleID: sourceBundleID, isPinned: isPinned, isPersisted: isPersisted,
       contentBytes: contentBytes, imageWidth: imageWidth, imageHeight: imageHeight,
-      contentHashHex: contentHashHex)
+      contentHashHex: contentHashHex, annotation: annotation)
   }
 
   func withoutPersistedImage() -> Self {
@@ -156,12 +161,16 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
   }
 
   public var searchableText: String {
+    let body: String
     switch kind {
     case .text:
-      text
+      body = text
     case .image:
-      "\(displayTitle) 图片 image png \(sourceBundleID ?? "")"
+      body = "\(displayTitle) 图片 image png \(sourceBundleID ?? "")"
     }
+    guard annotation != ClipboardAnnotation() else { return body }
+    return ([body, annotation.group, annotation.note, annotation.ocrText] + annotation.tags)
+      .filter { !$0.isEmpty }.joined(separator: "\n")
   }
 
   public var contentHashHex: String {
@@ -205,6 +214,7 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
       && left.imageHeight == right.imageHeight && left.contentHashHex == right.contentHashHex
       && left.copiedAt == right.copiedAt && left.sourceBundleID == right.sourceBundleID
       && left.isPinned == right.isPinned && left.isPersisted == right.isPersisted
+      && left.annotation == right.annotation
   }
 }
 
@@ -425,13 +435,14 @@ public actor ClipboardHistoryRepository {
 
   public func page(
     offset: Int, limit: Int, query: String, pinnedOnly: Bool, kind: ClipboardEntryKind?,
-    category: ClipboardContentCategory?, sourceKey: String?, since: Date?
+    category: ClipboardContentCategory?, sourceKey: String?, since: Date?,
+    favoritesOnly: Bool = false, group: String? = nil, tag: String? = nil
   ) throws -> (entries: [ClipboardEntry], total: Int, revision: UInt64) {
     try Task.checkCancellation()
     try expireTimedEntries()
     let filter = ClipboardPageFilter(
       query: query, pinnedOnly: pinnedOnly, kind: kind, category: category,
-      sourceKey: sourceKey, since: since)
+      sourceKey: sourceKey, since: since, favoritesOnly: favoritesOnly, group: group, tag: tag)
     let start = max(0, offset)
     let count = max(0, limit)
     if storageFault == nil, let storage {
@@ -487,7 +498,8 @@ public actor ClipboardHistoryRepository {
     let entry = ClipboardEntry(
       id: id, kind: .text, text: text, image: nil, copiedAt: date,
       sourceBundleID: Self.validBundleID(sourceBundleID),
-      isPinned: previous?.isPinned ?? false, isPersisted: mode == .disk)
+      isPinned: previous?.isPinned ?? false, isPersisted: mode == .disk,
+      annotation: previous?.annotation ?? .init())
     next.append(entry)
     next = trimmed(next, date: date)
     guard next.contains(where: { $0.id == entry.id }) else {
@@ -496,7 +508,8 @@ public actor ClipboardHistoryRepository {
     try commit(next)
   }
 
-  public func record(image: ClipboardImage, sourceBundleID: String? = nil) throws {
+  @discardableResult
+  public func record(image: ClipboardImage, sourceBundleID: String? = nil) throws -> UUID {
     try Task.checkCancellation()
     try checkStorage()
     guard
@@ -527,13 +540,15 @@ public actor ClipboardHistoryRepository {
     let entry = ClipboardEntry(
       id: id, kind: .image, text: "", image: canonicalImage, copiedAt: date,
       sourceBundleID: Self.validBundleID(sourceBundleID),
-      isPinned: previous?.isPinned ?? false, isPersisted: mode == .disk)
+      isPinned: previous?.isPinned ?? false, isPersisted: mode == .disk,
+      annotation: previous?.annotation ?? .init())
     next.append(entry)
     next = trimmed(next, date: date)
     guard next.contains(where: { $0.id == entry.id }) else {
       throw ClipboardHistoryError.capacityExceeded
     }
     try commit(next)
+    return entry.id
   }
 
   public func setPinned(_ pinned: Bool, id: UUID) throws {
@@ -555,6 +570,129 @@ public actor ClipboardHistoryRepository {
     }
     next[index].isPinned = pinned
     try commit(trimmed(next, date: date))
+  }
+
+  public func updateAnnotation(_ annotation: ClipboardAnnotation, for entry: ClipboardEntry) throws
+  {
+    try Task.checkCancellation()
+    try checkStorage()
+    let index = try indexOf(entry.id, in: entries)
+    let current = entries[index]
+    guard current.kind == entry.kind, current.contentHashHex == entry.contentHashHex,
+      current.annotation == entry.annotation, current.isPersisted == entry.isPersisted
+    else { throw ClipboardHistoryError.stalePreview }
+
+    var next = entries
+    next[index].annotation = try annotation.validated(for: current.kind)
+    try commit(next, verifyingDisk: current.isPersisted)
+  }
+
+  public func renameGroup(
+    _ group: String, to name: String, confirming: [ClipboardEntry]? = nil
+  ) throws {
+    try Task.checkCancellation()
+    try checkStorage()
+    let oldGroup = group.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !oldGroup.isEmpty else { throw ClipboardHistoryError.invalidText }
+    let memberIndexes = entries.indices.filter { entries[$0].annotation.group == oldGroup }
+    if let confirming {
+      let confirmedMembers = confirming.filter { $0.annotation.group == oldGroup }
+      let currentMembers = Dictionary(
+        uniqueKeysWithValues: memberIndexes.map { (entries[$0].id, entries[$0].contentHashHex) })
+      guard confirmedMembers.count == currentMembers.count,
+        Set(confirmedMembers.map(\.id)).count == confirmedMembers.count,
+        confirmedMembers.allSatisfy({ currentMembers[$0.id] == $0.contentHashHex })
+      else { throw ClipboardHistoryError.stalePreview }
+    }
+
+    let newGroup = try ClipboardAnnotation(group: name).validated(for: .text).group
+    var next = entries
+    for index in memberIndexes {
+      try Task.checkCancellation()
+      var annotation = next[index].annotation
+      annotation.group = newGroup
+      next[index].annotation = try annotation.validatedStructure(for: next[index].kind)
+    }
+    try commit(next, verifyingDisk: true)
+  }
+
+  public func backupEntries() throws -> [ClipboardEntry] {
+    try Task.checkCancellation()
+    guard mode == .disk else { throw ClipboardHistoryError.diskModeRequired }
+    try checkStorage()
+    guard let storage else { throw ClipboardHistoryError.storageUnavailable }
+    try performStorageOperation { try storage.verifyStore() }
+    return entries.filter(\.isPersisted)
+  }
+
+  public func restoreEntries(
+    _ incoming: [ClipboardEntry], replacing: Bool, confirming: [ClipboardEntry],
+    allowLegacyText: Bool = false
+  ) throws {
+    let saved = try backupEntries()
+    guard incoming.count <= Self.libraryEntries else {
+      throw ClipboardHistoryError.capacityExceeded
+    }
+    let confirmed = confirming.map { $0.withoutPersistedImage() }.sorted(by: Self.ordered)
+    guard saved == confirmed else { throw ClipboardHistoryError.stalePreview }
+
+    let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+    let byContent = Dictionary(uniqueKeysWithValues: entries.map { ($0.contentHashHex, $0) })
+    var incomingIDs: Set<UUID> = []
+    var incomingHashes: Set<String> = []
+    var next = replacing ? entries.filter { !$0.isPersisted } : entries
+    for row in incoming {
+      try Task.checkCancellation()
+      guard incomingIDs.insert(row.id).inserted, incomingHashes.insert(row.contentHashHex).inserted
+      else { throw ClipboardHistoryError.stalePreview }
+      if let local = byID[row.id] {
+        guard local.isPersisted, local.contentHashHex == row.contentHashHex
+        else { throw ClipboardHistoryError.stalePreview }
+      }
+      let restored = try validatedRestoreEntry(row, allowLegacyText: allowLegacyText)
+      if let local = byContent[row.contentHashHex] {
+        guard local.isPersisted else { throw ClipboardHistoryError.stalePreview }
+        if !replacing { continue }
+      }
+      next.append(restored)
+    }
+
+    let retained = trimmed(next, date: now())
+    guard Self.pinsFit(retention == .forever ? next.filter(\.isPersisted) : next),
+      retained.count == next.count
+    else { throw ClipboardHistoryError.capacityExceeded }
+    try commit(retained, verifyingDisk: true, replacingSavedRows: replacing)
+  }
+
+  private func validatedRestoreEntry(_ row: ClipboardEntry, allowLegacyText: Bool) throws
+    -> ClipboardEntry
+  {
+    guard row.isPersisted, row.copiedAt.timeIntervalSinceReferenceDate.isFinite,
+      Self.validBundleID(row.sourceBundleID) == row.sourceBundleID
+    else { throw ClipboardHistoryError.invalidText }
+    switch row.kind {
+    case .text:
+      // Older libraries can contain text adopted before the current capture scanner.
+      guard row.image == nil, !row.text.isEmpty,
+        row.text.utf8.count <= ClipboardCapturePolicy.maximumTextBytes,
+        row.contentHashHex == ClipboardEntry.contentHashHex(forText: row.text)
+      else { throw ClipboardHistoryError.invalidText }
+    case .image:
+      guard let image = row.image, row.text.isEmpty,
+        ClipboardCapturePolicy.permitsImage(
+          pngData: image.pngData, pixelWidth: image.pixelWidth, pixelHeight: image.pixelHeight),
+        row.contentHashHex == ClipboardEntry.contentHashHex(forImageData: image.pngData),
+        image.sha256Hex == ClipboardImage.sha256Hex(of: image.pngData)
+      else { throw ClipboardHistoryError.invalidImage }
+    }
+    var restored = row
+    restored.annotation =
+      if allowLegacyText {
+        try row.annotation.validatedStructure(for: row.kind)
+      } else {
+        try row.annotation.validated(for: row.kind)
+      }
+    return restored
   }
 
   public func delete(id: UUID) throws {
@@ -710,18 +848,22 @@ public actor ClipboardHistoryRepository {
     }
   }
 
-  private func commit(_ next: [ClipboardEntry], verifyingDisk: Bool = false) throws {
+  private func commit(
+    _ next: [ClipboardEntry], verifyingDisk: Bool = false, replacingSavedRows: Bool = false
+  ) throws {
     try Task.checkCancellation()
     try checkStorage()
-    guard verifyingDisk || next != entries else { return }
+    let changed = next != entries
+    guard verifyingDisk || changed else { return }
     try validateLibraryCapacity(next)
     if let storage {
       try performStorageOperation {
         try storage.applyHistory(
-          from: entries, to: next, permanent: retention == .forever)
+          from: entries, to: next, permanent: retention == .forever,
+          replacingSavedRows: replacingSavedRows)
       }
     }
-    entries = next.map { $0.withoutPersistedImage() }
+    if changed { entries = next.map { $0.withoutPersistedImage() } }
   }
 
   private func checkStorage() throws {
