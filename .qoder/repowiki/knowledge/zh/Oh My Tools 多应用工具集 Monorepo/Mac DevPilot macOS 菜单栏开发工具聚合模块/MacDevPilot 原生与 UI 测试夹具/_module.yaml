@@ -5,7 +5,9 @@ scope:
     - apps/mac-devpilot/Tests/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: mac_devpilot/smart_break_detection
+      reason: 测试夹具为 SmartBreakController/SwiftUI Views 提供隔离的 Settings/Ports/SmartBreak 宿主并断言进程启动与端口扫描结果。
 kk_module_id: 1e36fe51-c89d-45d6-8a12-eafc25b1fab0
 kk_ordinal: 2
 kk_cards:

@@ -34,10 +34,10 @@ kk_cards:
         title: pnpm workspace 多应用构建与 GitHub Actions CI/Release
     configuration_system:
         id: 58d7e463-6da5-49b7-ba64-12b137c8a6a4
-        title: 多宿主配置系统：Web (figue)、Tauri (tauri.conf.json)、macOS DevPilot (YAML + ConfigRepository) 与 Trellis/Codex 工具链配置
+        title: 多宿主配置系统：Web (figue)、Tauri (tauri.conf.json)、macOS DevPilot (YAML + JSON Preferences) 与 Trellis/Codex 工具链配置
     dependency_management:
         id: 873eab89-1c29-4ef0-ba2e-60797e53d703
-        title: pnpm monorepo 多语言依赖管理（JS/TS + Rust + SwiftPM）
+        title: pnpm + Cargo + SwiftPM 分层 monorepo 依赖管理
     error_handling:
         id: 3c384771-d0e3-4921-9d8f-a49cbbc168d4
         title: 多语言错误处理：TypeScript 领域错误类型 + Rust Result/panic + Vue 验证层

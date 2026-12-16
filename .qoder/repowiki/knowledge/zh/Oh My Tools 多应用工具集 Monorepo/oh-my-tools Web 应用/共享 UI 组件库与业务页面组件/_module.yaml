@@ -6,7 +6,9 @@ scope:
     - apps/web/src/ui/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: web_app/tools
+      reason: tools 子模块（如 converters、media_image）渲染统一 ToolCard/MenuLayout，消费 shared_ui_components 提供的原子组件与主题系统。
 kk_module_id: 0e0a1ae8-2a16-44da-9714-ecfcf9583db4
 kk_cards:
     architecture_design:

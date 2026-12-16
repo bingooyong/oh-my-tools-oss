@@ -7,7 +7,9 @@ scope:
     - apps/mac-devpilot/Apps/MacDevPilot/SmartBreakViews.swift
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: mac_devpilot/app_lifecycle_and_menu_bar_ui
+      reason: 菜单栏 UI 中的服务列表/端口管理弹窗消费 smart_break_detection 的摄像头、全屏、空闲等系统状态检测能力以判断休息场景。
 kk_module_id: 464a7940-be8c-4321-8416-da126e6f8ca7
 kk_ordinal: 1
 kk_cards:

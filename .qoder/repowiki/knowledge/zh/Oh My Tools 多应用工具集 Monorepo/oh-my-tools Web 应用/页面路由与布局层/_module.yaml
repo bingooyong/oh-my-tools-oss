@@ -6,7 +6,9 @@ scope:
     - apps/web/src/layouts/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: web_app/tools
+      reason: page_routes_and_layouts 中 base/tool 两层布局为所有 tool 子模块提供统一的导航外壳与路由装载逻辑。
 kk_module_id: 941c6803-9b96-4eed-ac1c-40fa1c8645ec
 kk_ordinal: 1
 kk_cards:

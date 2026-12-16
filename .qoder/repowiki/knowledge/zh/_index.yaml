@@ -1,9 +1,9 @@
 # 知识卡导出索引文件
 schema_version: 1
 locale: zh-CN
-commit: 51dde07e6f21f8f4d739c351172ca13560f42aeb
+commit: 0b25a24ecf098742f2eac5c49cbeea3eeedf03c4
 branch: main
-exported_at: "2026-11-22T16:31:23Z"
+exported_at: "2026-12-15T04:24:30Z"
 modules:
     agent_skills:
         dir_name: Trellis 多代理技能与平台钩子配置
@@ -25,7 +25,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: mac_devpilot
+              reason: CI workflow 通过 scripts/ 中 MacDevPilot 本地构建脚本编译并打包 apps/mac-devpilot，驱动桌面应用分发流程。
     desktop_shell:
         dir_name: ToolDock Tauri 2 桌面壳
         title: ToolDock Tauri 2 桌面壳
@@ -34,7 +36,13 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: build_scripts
+              reason: CI workflow 使用 build_scripts 中的通用二进制构建脚本分别产出 desktop_shell（Tauri）与 mac_devpilot（Xcode）的发布产物。
+            - path: plugin_sdk
+              reason: Tauri 桌面壳作为 ToolDock Host 消费 plugin_sdk 的 manifest/worker 协议来加载与校验插件包（如 example_plugins）。
+            - path: example_plugins
+              reason: ToolDock 桌面壳可装载并运行 example_plugins 提供的 Base64/Markdown 两类示例插件包，二者构成 Host–Plugin 对偶关系。
     documentation:
         dir_name: Oh My Tools 项目文档与 ADR
         title: Oh My Tools 项目文档与 ADR
@@ -54,8 +62,8 @@ modules:
         depends_on: []
         related_to: []
     mac_devpilot:
-        dir_name: Mac DevPilot macOS 菜单栏开发工具
-        title: Mac DevPilot macOS 菜单栏开发工具
+        dir_name: Mac DevPilot macOS 菜单栏开发工具聚合模块
+        title: Mac DevPilot macOS 菜单栏开发工具聚合模块
         scope:
             - apps/mac-devpilot/
         source_files: []
@@ -86,7 +94,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: mac_devpilot/app_lifecycle_and_menu_bar_ui
+              reason: build_scripts_and_docs 通过 scripts/ 编排 xcodebuild/build 和测试命令，并将 stdout/stderr/退出码固化为 docs/evidence JSON。
     mac_devpilot/smart_break_detection:
         dir_name: 智能休息控制与检测
         title: 智能休息控制与检测
@@ -97,7 +107,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: mac_devpilot/app_lifecycle_and_menu_bar_ui
+              reason: 菜单栏 UI 中的服务列表/端口管理弹窗消费 smart_break_detection 的摄像头、全屏、空闲等系统状态检测能力以判断休息场景。
     mac_devpilot/test_harnesses:
         dir_name: MacDevPilot 原生与 UI 测试夹具
         title: MacDevPilot 原生与 UI 测试夹具
@@ -106,7 +118,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: mac_devpilot/smart_break_detection
+              reason: 测试夹具为 SmartBreakController/SwiftUI Views 提供隔离的 Settings/Ports/SmartBreak 宿主并断言进程启动与端口扫描结果。
     plugin_sdk:
         dir_name: ToolDock 插件 SDK
         title: ToolDock 插件 SDK
@@ -115,7 +129,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: example_plugins
+              reason: 示例插件基于 plugin_sdk 的 Worker 运行时与 manifest 结构实现 Base64 编解码与 Markdown iframe 预览两种沙箱运行方式。
     root:
         dir_name: Oh My Tools 多应用工具集 Monorepo
         title: Oh My Tools 多应用工具集 Monorepo
@@ -154,7 +170,9 @@ modules:
             - web_app/tool_registry
             - web_app/tools
         depends_on: []
-        related_to: []
+        related_to:
+            - path: plugin_sdk
+              reason: Web 应用通过 ToolDock 插件协议与 plugin_sdk 定义的 Host↔Worker 消息协议协作，加载并运行独立工具插件。
     web_app/composables_and_utils:
         dir_name: Vue Composables、全局 Store 与纯工具函数库
         title: Vue Composables、全局 Store 与纯工具函数库
@@ -177,7 +195,9 @@ modules:
             - web_app/core_modules/dashboard
             - web_app/core_modules/utilities
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/plugins_and_app_shell
+              reason: web_app/plugins_and_app_shell 装配全局插件与 Naive UI 主题，为 core_modules（命令面板、dashboard）提供共享运行时 Shell。
     web_app/core_modules/command_palette:
         dir_name: Alfred 风格命令面板与工作流
         title: Alfred 风格命令面板与工作流
@@ -186,7 +206,11 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/tool_registry
+              reason: 命令面板模糊搜索工具列表依赖 web_app/tool_registry 的运行时注册表，作为 Web 端发现入口。
+            - path: web_app/core_modules/dashboard
+              reason: Dashboard 工作台与 command_palette 命令面板均作为 Web 应用首页的工具发现入口，分别承担可视化快捷面板和键盘输入两种路径。
     web_app/core_modules/dashboard:
         dir_name: Dashboard 工作台模块
         title: Dashboard 工作台模块
@@ -217,7 +241,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/tools
+              reason: page_routes_and_layouts 中 base/tool 两层布局为所有 tool 子模块提供统一的导航外壳与路由装载逻辑。
     web_app/plugins_and_app_shell:
         dir_name: Web 应用启动与插件容器
         title: Web 应用启动与插件容器
@@ -241,7 +267,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/tools
+              reason: tools 子模块（如 converters、media_image）渲染统一 ToolCard/MenuLayout，消费 shared_ui_components 提供的原子组件与主题系统。
     web_app/tool_registry:
         dir_name: 工具注册表与工具状态管理
         title: 工具注册表与工具状态管理
@@ -254,7 +282,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/core_modules/dashboard
+              reason: Dashboard 工作台快捷方式引用已注册工具并通过 tool_registry 获取 ToolDefinition 路由信息。
     web_app/tools:
         dir_name: Web 工具箱（oh-my-tools 工具插件集合）
         title: Web 工具箱（oh-my-tools 工具插件集合）
@@ -275,7 +305,9 @@ modules:
             - web_app/tools/text_manipulation
             - web_app/tools/web_utilities
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/composables_and_utils
+              reason: Web 应用通过 composables_and_utils 中的 Pinia store、URL/Storage 同步与 Base64 工具被各 tools 子模块复用。
     web_app/tools/converters:
         dir_name: 数字与日期格式转换工具集
         title: 数字与日期格式转换工具集
@@ -406,7 +438,11 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/tools/crypto_security
+              reason: web 工具箱的 defineTool + ToolDefinition 注册表与 runtime 适配器由 web_app/tools/shared_files 中的 index.ts、tools.types.ts 统一组织并提供最近使用/收藏持久化。
+            - path: web_app/tools/registry_and_runtime
+              reason: 各分类工具子模块（converters/web_utilities/media_image/network_ip）均通过 tools/shared_files 中的 index.ts 集中注册并纳入分类导航。
     web_app/tools/text_manipulation:
         dir_name: 文本工具集（Lorem Ipsum、文本统计、Emoji 选择器）
         title: 文本工具集（Lorem Ipsum、文本统计、Emoji 选择器）

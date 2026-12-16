@@ -9,7 +9,9 @@ scope:
     - apps/web/src/tools/recent-tools.ts
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: web_app/core_modules/dashboard
+      reason: Dashboard 工作台快捷方式引用已注册工具并通过 tool_registry 获取 ToolDefinition 路由信息。
 kk_module_id: 76151dce-3747-4a63-afc8-254d9261d3ee
 kk_ordinal: 3
 kk_cards:

@@ -46,6 +46,8 @@ Vitest unit tests are colocated as `*.test.ts`; Playwright tests use `*.e2e.spec
 
 History follows Conventional Commits, including `feat:`, `fix:`, `fix(ui):`, and `chore:`. Keep commits scoped and use imperative summaries. Pull requests should explain the user-visible result, list validation commands, link related issues, and include screenshots for UI changes. Call out changes to plugin manifests, Tauri capabilities, signing, or updater configuration because they affect security and release behavior.
 
+Include relevant Qoder RepoWiki updates under `.qoder/repowiki/` in the same branch as the changes they document so collaborators receive them through Git. Use repository-relative references and remove machine-specific private paths before committing.
+
 ## Project-Specific Safety Constraints
 
 - Treat OAuth credentials, session material, TOTP seeds, cookies, and exported account bundles as secrets. Never copy real values into source, tests, logs, screenshots, handoff documents, or issue text; use synthetic placeholders.
