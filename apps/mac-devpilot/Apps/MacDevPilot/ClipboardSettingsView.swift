@@ -1,7 +1,9 @@
 import AppKit
 import Carbon.HIToolbox
+import Darwin
 import DevPilotCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ClipboardSettingsView: View {
   @ObservedObject var model: ClipboardController
@@ -18,6 +20,9 @@ struct ClipboardSettingsView: View {
   @State private var cleanupSourceKey: String?
   @State private var cleanupCategory: ClipboardContentCategory?
   @State private var cleanupIncludesPinned = false
+  @State private var backupRequest: ClipboardBackupRequest?
+  @State private var backupWrite: ClipboardBackupWrite?
+  @State private var backupMessage: String?
   @State private var exclusionDraft = ""
   @State private var addingExclusion = false
   @FocusState private var exclusionFocused: Bool
@@ -29,6 +34,19 @@ struct ClipboardSettingsView: View {
     }
     .frame(maxWidth: 996, alignment: .leading)
     .accessibilityIdentifier("devpilot.clipboard.settings")
+    .background {
+      MenuWindowVisibility { visible in
+        if !visible { dismissBackup() }
+      }
+      .frame(width: 0, height: 0)
+    }
+    .onDisappear(perform: dismissBackup)
+    .sheet(item: $backupRequest) { request in
+      ClipboardBackupSheet(model: model, request: request, activeWrite: $backupWrite) { message in
+        backupMessage = message
+        if backupRequest?.id == request.id { backupRequest = nil }
+      }
+    }
     .alert(item: $confirmation) { request in
       if case .diskCleanup(let preview) = request, preview.rows.isEmpty {
         return Alert(
@@ -93,6 +111,8 @@ struct ClipboardSettingsView: View {
     VStack(alignment: .leading, spacing: 26) {
       captureSection
       storageSection
+      backupSection
+      ocrSection
       usageSection
       shortcutSection
     }
@@ -285,6 +305,142 @@ struct ClipboardSettingsView: View {
         }
       }
       .disabled(model.isHistoryBusy)
+    }
+  }
+
+  private var backupSection: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("加密备份").font(.system(size: 15, weight: .semibold))
+      settingsGroup {
+        VStack(alignment: .leading, spacing: 10) {
+          Text("用密码加密本机保存的历史，导出到新建的 .dpclip 文件。导入也需要该密码，仅写入本机库。")
+            .font(.system(size: 12)).foregroundStyle(palette.muted)
+            .fixedSize(horizontal: false, vertical: true)
+          HStack(spacing: 8) {
+            Button("导出备份…") { chooseBackupFile(.export) }
+              .accessibilityIdentifier("devpilot.clipboard.backup.export")
+            Button("合并导入…") { chooseBackupFile(.merge) }
+              .accessibilityIdentifier("devpilot.clipboard.backup.merge")
+            Button("替换恢复…") { chooseBackupFile(.replace) }
+              .accessibilityIdentifier("devpilot.clipboard.backup.replace")
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(!canUseBackup)
+          if model.storageFault {
+            Text("请先在「保存与清理」中修复本机存储。")
+              .font(.caption).foregroundStyle(palette.warning)
+          } else if model.settings.storageMode == .session {
+            Text("备份和恢复需要本机存储。仅在本次运行中保留的历史不包含在备份中。")
+              .font(.caption).foregroundStyle(palette.muted)
+            Button("启用本机存储…") { confirmation = .enableDisk }
+              .buttonStyle(DevPilotButtonStyle())
+              .disabled(model.isHistoryBusy)
+              .accessibilityIdentifier("devpilot.clipboard.backup.enableDisk")
+          }
+          if let backupMessage {
+            Text(verbatim: backupMessage).font(.caption).foregroundStyle(palette.sub)
+              .accessibilityIdentifier("devpilot.clipboard.backup.status")
+          }
+        }
+        .padding(16)
+      }
+    }
+  }
+
+  private var canUseBackup: Bool {
+    model.settings.storageMode == .disk && !model.storageFault && !model.isHistoryBusy
+      && backupWrite == nil
+  }
+
+  private func chooseBackupFile(_ action: ClipboardBackupRequest.Action) {
+    guard canUseBackup else { return }
+    backupMessage = nil
+    let panel: NSSavePanel
+    if action == .export {
+      let save = NSSavePanel()
+      save.nameFieldStringValue = "Clipboard.dpclip"
+      save.message = "请选择尚不存在的文件名。导出会创建新文件。"
+      panel = save
+    } else {
+      let open = NSOpenPanel()
+      open.canChooseDirectories = false
+      open.allowsMultipleSelection = false
+      panel = open
+    }
+    panel.title = action.title
+    panel.allowedContentTypes = [UTType(filenameExtension: "dpclip") ?? .data]
+    guard panel.runModal() == .OK, let url = panel.url, canUseBackup else { return }
+    guard url.pathExtension.lowercased() == "dpclip" else {
+      backupMessage = "请选择扩展名为 .dpclip 的文件。"
+      return
+    }
+    if action == .export, !Self.canCreateBackup(at: url) {
+      backupMessage = "无法使用该文件名。请选择尚不存在的 .dpclip 文件。"
+      return
+    }
+    backupRequest = ClipboardBackupRequest(action: action, url: url)
+  }
+
+  private static func canCreateBackup(at url: URL) -> Bool {
+    url.withUnsafeFileSystemRepresentation { path in
+      guard let path else { return false }
+      var info = stat()
+      return lstat(path, &info) == -1 && errno == ENOENT
+    }
+  }
+
+  private func dismissBackup() {
+    backupWrite?.task.cancel()
+    backupRequest = nil
+  }
+
+  private var ocrSection: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("图片文字识别").font(.system(size: 15, weight: .semibold))
+      settingsGroup {
+        settingsRow(
+          "自动识别新图片", detail: "开启后在本机识别新采集图片中的中文和英文，供搜索使用。",
+          icon: "text.viewfinder"
+        ) {
+          Toggle(
+            "自动识别新图片",
+            isOn: Binding(get: { model.automaticOCR }, set: { model.setAutomaticOCR($0) })
+          )
+          .labelsHidden()
+          .toggleStyle(ClipboardSettingsSwitch(showsLabel: false))
+          .disabled(model.storageFault || model.isHistoryBusy)
+          .accessibilityIdentifier("devpilot.clipboard.ocr.automatic")
+        }
+        separator
+        settingsRow(
+          "识别已有图片", detail: "仅处理缺少文字索引的图片。仅会话图片的索引随会话保留。",
+          icon: "photo.on.rectangle"
+        ) {
+          if model.isIndexing {
+            Button("取消批量识别", action: model.cancelIndexing)
+              .accessibilityIdentifier("devpilot.clipboard.ocr.cancelIndexing")
+          } else {
+            Button("开始批量识别", action: model.indexMissingImages)
+              .disabled(model.storageFault || model.isHistoryBusy)
+              .accessibilityIdentifier("devpilot.clipboard.ocr.indexMissing")
+          }
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        if model.isIndexing || model.ocrMessage != nil {
+          HStack(spacing: 8) {
+            if model.isIndexing {
+              ProgressView().controlSize(.small)
+                .accessibilityLabel("正在识别图片")
+                .accessibilityIdentifier("devpilot.clipboard.ocr.progress")
+            }
+            Text(verbatim: model.ocrMessage ?? "正在识别图片…")
+              .font(.caption).foregroundStyle(palette.sub)
+              .accessibilityIdentifier("devpilot.clipboard.ocr.status")
+          }
+          .padding(.horizontal, 16)
+          .padding(.bottom, 12)
+        }
+      }
     }
   }
 
@@ -826,6 +982,263 @@ struct ClipboardShortcutSettingsRow: View {
       let active = model.activeShortcut
     else { return nil }
     return "原快捷键 \(active.displayName) 仍可使用。"
+  }
+}
+
+private struct ClipboardBackupRequest: Identifiable {
+  enum Action {
+    case export, merge, replace
+
+    var title: String {
+      switch self {
+      case .export: "导出加密备份"
+      case .merge: "合并导入"
+      case .replace: "替换恢复"
+      }
+    }
+  }
+
+  let id = UUID()
+  let action: Action
+  let url: URL
+}
+
+private struct ClipboardBackupWrite {
+  let requestID: UUID
+  let task: Task<Void, Never>
+}
+
+private struct ClipboardBackupSheet: View {
+  @ObservedObject var model: ClipboardController
+  let request: ClipboardBackupRequest
+  @Binding var activeWrite: ClipboardBackupWrite?
+  let onSuccess: (String) -> Void
+
+  private enum PasswordField { case password, repeatedPassword }
+
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.devPilotPalette) private var palette
+  @FocusState private var passwordFocus: PasswordField?
+  @State private var password = ""
+  @State private var repeatedPassword = ""
+  @State private var preview: ClipboardBackupPreview?
+  @State private var previewTask: Task<Void, Never>?
+  @State private var needsLegacyConsent = false
+  @State private var allowLegacyText = false
+  @State private var error: String?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text(request.action.title).font(.headline)
+      Text(verbatim: request.url.lastPathComponent)
+        .lineLimit(1).truncationMode(.middle).foregroundStyle(palette.sub)
+      if isWriting || previewTask != nil {
+        ProgressView(
+          isWriting
+            ? (request.action == .export ? "正在加密导出…" : "正在写入本机历史…")
+            : "正在验证备份…"
+        )
+        .controlSize(.small)
+        .accessibilityIdentifier("devpilot.clipboard.backup.progress")
+      } else if let preview {
+        previewDetails(preview)
+      } else {
+        passwordFields
+      }
+      if let error {
+        Text(verbatim: error).foregroundStyle(palette.danger)
+          .accessibilityIdentifier("devpilot.clipboard.backup.error")
+      } else if !isWriting, previewTask == nil, !canUseBackup {
+        Text("本机历史暂不可用。请等待当前操作完成，或检查本机存储。")
+          .font(.caption).foregroundStyle(palette.warning)
+      }
+      HStack {
+        Spacer()
+        Button("取消", action: cancel)
+          .keyboardShortcut(.cancelAction)
+          .accessibilityIdentifier("devpilot.clipboard.backup.cancel")
+        if !isWriting, previewTask == nil {
+          if let preview {
+            Button(
+              preview.replacing ? "确认替换" : "确认合并",
+              role: preview.replacing ? .destructive : nil
+            ) {
+              restore(preview)
+            }
+            .disabled(!canUseBackup)
+            .accessibilityIdentifier("devpilot.clipboard.backup.confirm")
+          } else {
+            Button(request.action == .export ? "加密导出" : "验证并预览", action: submitPassword)
+              .disabled(!canUseBackup || !canSubmitPassword)
+              .accessibilityIdentifier("devpilot.clipboard.backup.submitPassword")
+          }
+        }
+      }
+    }
+    .padding(22)
+    .frame(width: 440)
+    .accessibilityIdentifier("devpilot.clipboard.backup.sheet")
+    .onDisappear(perform: clearDraft)
+    .onReceive(
+      NSWorkspace.shared.notificationCenter.publisher(
+        for: NSWorkspace.sessionDidResignActiveNotification)
+    ) { _ in
+      cancel()
+    }
+    .onReceive(
+      NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)
+    ) { _ in
+      cancel()
+    }
+    .onReceive(
+      NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
+    ) { _ in
+      cancel()
+    }
+  }
+
+  private var isWriting: Bool { activeWrite?.requestID == request.id }
+
+  private var canUseBackup: Bool {
+    model.settings.storageMode == .disk && !model.storageFault && !model.isHistoryBusy
+  }
+
+  private var passwordsMatch: Bool { password.utf8.elementsEqual(repeatedPassword.utf8) }
+
+  private var canSubmitPassword: Bool {
+    password.count >= 8 && (request.action != .export || passwordsMatch)
+      && (!needsLegacyConsent || allowLegacyText)
+  }
+
+  @ViewBuilder
+  private var passwordFields: some View {
+    SecureField(request.action == .export ? "设置备份密码" : "输入备份密码", text: $password)
+      .focused($passwordFocus, equals: .password)
+      .accessibilityIdentifier("devpilot.clipboard.backup.password")
+      .onSubmit {
+        if request.action == .export {
+          passwordFocus = .repeatedPassword
+        } else {
+          submitPassword()
+        }
+      }
+      .onAppear { passwordFocus = .password }
+    if request.action == .export {
+      SecureField("再次输入备份密码", text: $repeatedPassword)
+        .focused($passwordFocus, equals: .repeatedPassword)
+        .accessibilityIdentifier("devpilot.clipboard.backup.repeatPassword")
+        .onSubmit(submitPassword)
+      if !repeatedPassword.isEmpty, !passwordsMatch {
+        Text("两次输入的密码不一致。")
+          .font(.caption).foregroundStyle(palette.warning)
+      }
+    }
+    Text(
+      request.action == .export
+        ? "密码至少 8 个字符。请保管密码，恢复时需要输入同一密码。"
+        : "请输入至少 8 个字符的备份密码。验证通过后才会显示恢复预览。"
+    )
+    .font(.caption).foregroundStyle(palette.muted)
+    if needsLegacyConsent {
+      Text("此备份含旧版已保存、现被识别为敏感的文字或整理信息。仅在信任此加密备份时勾选，并重新输入密码。")
+        .font(.caption).foregroundStyle(palette.warning)
+      Toggle("允许从此加密备份恢复这些敏感信息", isOn: $allowLegacyText)
+        .toggleStyle(.checkbox)
+        .accessibilityIdentifier("devpilot.clipboard.backup.allowLegacyText")
+    }
+  }
+
+  private func previewDetails(_ preview: ClipboardBackupPreview) -> some View {
+    let size = ClipboardEntry.formattedByteSize(preview.bytes)
+    return VStack(alignment: .leading, spacing: 6) {
+      Text(preview.replacing ? "替换预览" : "合并预览").font(.subheadline.weight(.semibold))
+      Text("备份含 \(preview.count) 条 · 内容大小 \(size)")
+      Text("当前已保存 \(preview.existingCount) 条 · 重复内容 \(preview.duplicateCount) 条")
+      Text(
+        preview.replacing
+          ? "将用备份中的 \(preview.count) 条替换当前已保存的全部 \(preview.existingCount) 条（含固定项）。仅会话历史保留。"
+          : "相同内容保留本机版本，将新增 \(preview.count - preview.duplicateCount) 条。仅会话历史保留。"
+      )
+      .foregroundStyle(preview.replacing ? palette.danger : palette.sub)
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .accessibilityIdentifier("devpilot.clipboard.backup.preview")
+  }
+
+  private func submitPassword() {
+    guard canUseBackup, !isWriting, previewTask == nil, preview == nil, canSubmitPassword
+    else { return }
+    let enteredPassword = password
+    password = ""
+    repeatedPassword = ""
+    error = nil
+    if request.action == .export {
+      performWrite(success: "已导出加密备份。") {
+        try await model.exportBackup(to: request.url, password: enteredPassword)
+      }
+    } else {
+      let legacyConsent = allowLegacyText
+      allowLegacyText = false
+      previewTask = Task {
+        defer { previewTask = nil }
+        do {
+          try Task.checkCancellation()
+          let result = try await model.previewBackup(
+            from: request.url, password: enteredPassword, replacing: request.action == .replace,
+            allowLegacyText: legacyConsent)
+          try Task.checkCancellation()
+          needsLegacyConsent = false
+          preview = result
+        } catch ClipboardBackup.Failure.legacyTextRequiresConsent {
+          if !Task.isCancelled { needsLegacyConsent = true }
+        } catch {
+          if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+      }
+    }
+  }
+
+  private func restore(_ preview: ClipboardBackupPreview) {
+    guard canUseBackup, !isWriting, self.preview != nil,
+      request.action != .export, preview.replacing == (request.action == .replace)
+    else { return }
+    self.preview = nil
+    performWrite(success: preview.replacing ? "已完成替换恢复。" : "已完成合并导入。") {
+      try await model.restoreBackup(preview)
+    }
+  }
+
+  private func performWrite(
+    success: String, operation: @escaping @MainActor () async throws -> Void
+  ) {
+    let task = Task {
+      defer { activeWrite = nil }
+      do {
+        try Task.checkCancellation()
+        try await operation()
+        // A successful return takes precedence over cancellation after publication.
+        onSuccess(success)
+      } catch {
+        if !Task.isCancelled { self.error = error.localizedDescription }
+      }
+    }
+    activeWrite = ClipboardBackupWrite(requestID: request.id, task: task)
+  }
+
+  private func cancel() {
+    clearDraft()
+    dismiss()
+  }
+
+  private func clearDraft() {
+    password = ""
+    repeatedPassword = ""
+    preview = nil
+    needsLegacyConsent = false
+    allowLegacyText = false
+    error = nil
+    previewTask?.cancel()
+    if isWriting { activeWrite?.task.cancel() }
   }
 }
 

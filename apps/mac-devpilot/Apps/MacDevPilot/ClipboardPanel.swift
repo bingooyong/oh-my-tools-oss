@@ -48,10 +48,29 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   private weak var searchField: NSTextField?
   private var previousFocus: PanelFocusTarget?
   private var copyTask: Task<Void, Never>?
+  private var presentationObservers: Set<AnyCancellable> = []
 
-  init(model: ClipboardController) {
+  init(
+    model: ClipboardController,
+    workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+    appCenter: NotificationCenter = .default
+  ) {
     self.model = model
     super.init(window: nil)
+    for (center, name) in [
+      (workspaceCenter, NSWorkspace.willSleepNotification),
+      (workspaceCenter, NSWorkspace.screensDidSleepNotification),
+      (workspaceCenter, NSWorkspace.sessionDidResignActiveNotification),
+      (appCenter, NSApplication.didResignActiveNotification),
+    ] {
+      center.publisher(for: name)
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+          guard let self, self.window != nil else { return }
+          self.close()
+        }
+        .store(in: &presentationObservers)
+    }
   }
 
   required init?(coder: NSCoder) { nil }
@@ -59,7 +78,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   // An exclusive Carbon registration consumes the matching local ⌘1…9 event.
   func handleQuickCopyShortcut(_ shortcut: ClipboardHotKey?) -> Bool {
     guard window?.isKeyWindow == true, let index = shortcut?.quickCopyIndex else { return false }
-    if !hasMarkedText { quickCopy(at: index) }
+    if selection.editor == nil, !hasMarkedText { quickCopy(at: index) }
     return true
   }
 
@@ -98,6 +117,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     selection.stop()
     selection.reset(
       filters: .init(query: query), selecting: entryID, compactPreview: entryID != nil)
+    searchField?.isHidden = false
     updateSearchField(query)
     selection.start(model: model)
   }
@@ -113,7 +133,11 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     guard window === sender else { return true }
-    dismiss(restoringFocus: true)
+    if selection.editor != nil {
+      closeEditor()
+    } else {
+      dismiss(restoringFocus: true)
+    }
     return false
   }
 
@@ -157,9 +181,13 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     }
     panel.delegate = self
     panel.handleKey = { [weak self] in self?.handleKey($0) ?? false }
+    panel.isComposingInEditor = { [weak self] in
+      guard let self, self.selection.editor != nil else { return false }
+      return self.hasMarkedText
+    }
 
     let field = NSSearchField(string: "")
-    field.placeholderString = "搜索剪贴板历史、内容或来源"
+    field.placeholderString = "搜索内容、来源、分组、标签、备注或图片文字"
     field.font = .systemFont(ofSize: 13)
     field.delegate = self
     field.target = self
@@ -175,6 +203,9 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
         onCopy: { [weak self] id in self?.copy(id: id) },
         onClear: { [weak self] in self?.clearFilters() },
         onClose: { [weak self] in self?.dismiss(restoringFocus: true) },
+        onOpenEditor: { [weak self] in self?.openEditor($0) },
+        onCloseEditor: { [weak self] in self?.closeEditor() },
+        canUseEditorControls: { [weak self] in self?.canUseEditorControls == true },
         onOpenSettings: { [weak self] in self?.openSettings() },
         onOpenQuickCommand: onOpenQuickCommand
       )
@@ -232,6 +263,22 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     updateSearchField("")
   }
 
+  private func openEditor(_ mode: ClipboardPanelEditor.Mode) {
+    guard selection.editor == nil, !hasMarkedText else { return }
+    copyTask?.cancel()
+    copyTask = nil
+    window?.makeFirstResponder(nil)
+    searchField?.isHidden = true
+    selection.editor = ClipboardPanelEditor(mode: mode)
+  }
+
+  private func closeEditor() {
+    guard canUseEditorControls else { return }
+    selection.editor = nil
+    searchField?.isHidden = false
+    if let searchField, window?.isKeyWindow == true { window?.makeFirstResponder(searchField) }
+  }
+
   #if DEV_PILOT_UI_FIXTURES
     func fixtureWindow(
       defaults: UserDefaults, entryID: UUID?, query: String = "", pinnedOnly: Bool = false,
@@ -274,7 +321,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   private func orderFront(_ panel: NSWindow) {
     panel.orderFrontRegardless()
     panel.makeKey()
-    if let searchField { panel.makeFirstResponder(searchField) }
+    if selection.editor == nil, let searchField { panel.makeFirstResponder(searchField) }
   }
 
   private func dismiss(restoringFocus: Bool) {
@@ -312,6 +359,11 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
       || (searchField?.currentEditor() as? NSTextView)?.hasMarkedText() == true
   }
 
+  private var canUseEditorControls: Bool {
+    selection.editor != nil && !selection.editorIsSaving && !hasMarkedText
+      && (window as? ClipboardHistoryPanel)?.editorClickBeganWithMarkedText != true
+  }
+
   private func quickCopy(at index: Int) {
     guard let id = selection.shortcutEntryID(at: index) else { return }
     copy(id: id)
@@ -323,6 +375,13 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     let focusedText = window?.firstResponder as? NSTextView
     // Let the active input method consume its candidate navigation and commit keys.
     guard !hasMarkedText else { return false }
+    if selection.editor != nil {
+      if modifiers.isEmpty, event.keyCode == kVK_Escape {
+        closeEditor()
+        return true
+      }
+      return modifiers == .command && Self.quickCopyIndex(for: event) != nil
+    }
     if let editor { updateQuery(editor.string) }
 
     if modifiers.isEmpty, event.keyCode == kVK_Escape {
@@ -389,7 +448,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   private func copy(id: UUID) {
-    guard !hasMarkedText, !model.isHistoryBusy,
+    guard selection.editor == nil, !hasMarkedText, !model.isHistoryBusy,
       let panel = window, let entry = selection.entries.first(where: { $0.id == id })
     else { return }
     copyTask?.cancel()
@@ -402,7 +461,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     copyTask = Task { [weak self, weak panel, weak model] in
       let image = await model?.image(for: entry)
       guard !Task.isCancelled, let self, let panel, self.window === panel, panel.isKeyWindow,
-        !self.hasMarkedText, self.selection.interactionRevision == revision,
+        self.selection.editor == nil, !self.hasMarkedText,
+        self.selection.interactionRevision == revision,
         self.selection.entries.contains(where: {
           $0.id == id && $0.contentHashHex == entry.contentHashHex
         })
@@ -423,12 +483,30 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
 
 private final class ClipboardHistoryPanel: NSPanel {
   var handleKey: ((NSEvent) -> Bool)?
+  var isComposingInEditor: (() -> Bool)?
+  private(set) var editorClickBeganWithMarkedText = false
+  private var clickSequence: UInt64 = 0
 
   override var canBecomeMain: Bool { false }
 
   override func sendEvent(_ event: NSEvent) {
+    if event.type == .leftMouseDown {
+      clickSequence &+= 1
+      // AppKit can end composition and change the responder before a button's action runs.
+      editorClickBeganWithMarkedText = isComposingInEditor?() == true
+    }
     if isKeyWindow, event.type == .keyDown, handleKey?(event) == true { return }
     super.sendEvent(event)
+    if editorClickBeganWithMarkedText,
+      event.type == .leftMouseUp
+        || (event.type == .leftMouseDown && NSEvent.pressedMouseButtons & 1 == 0)
+    {
+      let sequence = clickSequence
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.clickSequence == sequence else { return }
+        self.editorClickBeganWithMarkedText = false
+      }
+    }
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -441,6 +519,17 @@ private final class ClipboardHistoryPanel: NSPanel {
   }
 }
 
+private struct ClipboardPanelEditor: Identifiable {
+  enum Mode {
+    case organize(ClipboardEntry)
+    case group(String, members: [ClipboardEntry])
+    case recognizedText(UUID)
+  }
+
+  let id = UUID()
+  let mode: Mode
+}
+
 @MainActor
 final class ClipboardPanelSelection: ObservableObject {
   struct Filters: Equatable {
@@ -450,6 +539,15 @@ final class ClipboardPanelSelection: ObservableObject {
     var category: ClipboardContentCategory?
     var sourceKey: String?
     var recency = ClipboardRecency.all
+    var favoritesOnly = false
+    var group: String?
+    var tag: String?
+
+    func matchesAnnotation(_ annotation: ClipboardAnnotation) -> Bool {
+      (!favoritesOnly || annotation.isFavorite)
+        && (group == nil || group == annotation.group)
+        && (tag.map { annotation.tags.contains($0) } ?? true)
+    }
   }
 
   static let pageSize = 50
@@ -474,6 +572,8 @@ final class ClipboardPanelSelection: ObservableObject {
   @Published private(set) var id: UUID?
   @Published var compactPreview = false
   @Published var showRaw = false
+  @Published fileprivate var editor: ClipboardPanelEditor?
+  @Published fileprivate var editorIsSaving = false
   private(set) var interactionRevision: UInt64 = 0
 
   private weak var model: ClipboardController?
@@ -497,6 +597,8 @@ final class ClipboardPanelSelection: ObservableObject {
     filters: Filters = .init(), selecting entryID: UUID? = nil,
     compactPreview: Bool = false, showRaw: Bool = false
   ) {
+    editor = nil
+    editorIsSaving = false
     self.filters = filters
     recencyReference = Date()
     destinationID = entryID
@@ -535,7 +637,8 @@ final class ClipboardPanelSelection: ObservableObject {
     guard model.entries.count <= Self.pageSize else { return }
     let seed = model.filteredEntries(
       query: filters.query, pinnedOnly: filters.pinnedOnly, kind: filters.kind,
-      category: filters.category, sourceKey: filters.sourceKey, since: since)
+      category: filters.category, sourceKey: filters.sourceKey, since: since
+    ).filter { filters.matchesAnnotation($0.annotation) }
     publishResults(seed, total: seed.count, provisional: true)
     displayShortcuts(seed.prefix(9).map(\.id))
   }
@@ -614,7 +717,8 @@ final class ClipboardPanelSelection: ObservableObject {
         let page = await model.page(
           offset: loaded.count, limit: requestLimit, query: filters.query,
           pinnedOnly: filters.pinnedOnly, kind: filters.kind,
-          category: filters.category, sourceKey: filters.sourceKey, since: cutoff)
+          category: filters.category, sourceKey: filters.sourceKey, since: cutoff,
+          favoritesOnly: filters.favoritesOnly, group: filters.group, tag: filters.tag)
         guard !Task.isCancelled else { return }
         guard let page else {
           self.finishLoading(failed: true)
@@ -643,6 +747,7 @@ final class ClipboardPanelSelection: ObservableObject {
               && (filters.category == nil || filters.category == row.category)
               && (filters.sourceKey == nil || filters.sourceKey == row.sourceKey)
               && (cutoff.map { row.copiedAt >= $0 } ?? true)
+              && filters.matchesAnnotation(row.annotation)
               && ClipboardCapturePolicy.matchesSearch(row.searchableText, query: filters.query)
           }
         }
@@ -1043,6 +1148,9 @@ private struct ClipboardHistoryView: View {
   let onCopy: (UUID) -> Void
   let onClear: () -> Void
   let onClose: () -> Void
+  let onOpenEditor: (ClipboardPanelEditor.Mode) -> Void
+  let onCloseEditor: () -> Void
+  let canUseEditorControls: () -> Bool
   let onOpenSettings: () -> Void
   let onOpenQuickCommand: (() -> Void)?
 
@@ -1050,9 +1158,26 @@ private struct ClipboardHistoryView: View {
   @State private var captureRetryCooldown = false
 
   var body: some View {
+    Group {
+      if let editor = selection.editor {
+        ClipboardPanelEditorView(
+          editor: editor, model: model, selection: selection, onClose: onCloseEditor,
+          canUseControls: canUseEditorControls
+        )
+        .id(editor.id)
+      } else {
+        history
+      }
+    }
+    .background(palette.window)
+    .font(.system(size: 13))
+    .accessibilityIdentifier("devpilot.clipboard.history")
+  }
+
+  private var history: some View {
     let entries = selection.entries
     let selectedEntry = entries.first { $0.id == selection.id }
-    GeometryReader { geometry in
+    return GeometryReader { geometry in
       let width = geometry.size.width
       let compact = width < 800
       let listWidth = width < 960 ? 312.0 : 375.0
@@ -1061,6 +1186,7 @@ private struct ClipboardHistoryView: View {
         // The native NSSearchField is overlaid on this space by the panel controller.
         Color.clear.frame(height: 65).accessibilityHidden(true)
         filterBar
+        organizationFilters
         divider
         if model.captureStatus != .monitoring {
           statusRow
@@ -1091,10 +1217,7 @@ private struct ClipboardHistoryView: View {
         divider
         actionRow(selectedEntry, compact: compact)
       }
-      .background(palette.window)
     }
-    .font(.system(size: 13))
-    .accessibilityIdentifier("devpilot.clipboard.history")
     .onChange(of: entries.prefix(9).map(\.id), initial: true) { _, ids in
       selection.displayShortcuts(ids)
     }
@@ -1212,7 +1335,74 @@ private struct ClipboardHistoryView: View {
         .accessibilityIdentifier("devpilot.clipboard.clearFilters")
     }
     .padding(.horizontal, 20)
-    .frame(height: 48)
+    .frame(height: 41)
+  }
+
+  private var organizationFilters: some View {
+    let groups = model.clipboardGroups
+    let tags = Set(model.entries.lazy.flatMap(\.annotation.tags))
+    return HStack(spacing: 12) {
+      Toggle(isOn: $selection.filters.favoritesOnly) {
+        Label("只看收藏", systemImage: selection.filters.favoritesOnly ? "star.fill" : "star")
+      }
+      .toggleStyle(ClipboardSettingsSwitch())
+      .fixedSize()
+      .accessibilityIdentifier("devpilot.clipboard.favoritesOnly")
+
+      filterMenu(
+        "分组", value: selection.filters.group ?? "全部分组",
+        active: selection.filters.group != nil, id: "groupFilter"
+      ) {
+        Picker("分组", selection: $selection.filters.group) {
+          Text("全部分组").tag(nil as String?)
+          ForEach(filterValues(groups, selected: selection.filters.group), id: \.self) { name in
+            Text(verbatim: name).tag(Optional(name))
+          }
+        }
+        .pickerStyle(.inline)
+        if !groups.isEmpty {
+          Divider()
+          Menu("管理分组") {
+            ForEach(groups, id: \.self) { name in
+              Button {
+                let members = model.entries.filter { $0.annotation.group == name }
+                guard !members.isEmpty else { return }
+                onOpenEditor(.group(name, members: members))
+              } label: {
+                Text(verbatim: name)
+              }
+              .accessibilityIdentifier("devpilot.clipboard.editGroup.\(name)")
+            }
+          }
+          .disabled(model.isHistoryBusy || model.storageFault)
+          .accessibilityIdentifier("devpilot.clipboard.manageGroups")
+        }
+      }
+      .frame(maxWidth: 180, alignment: .leading)
+
+      filterMenu(
+        "标签", value: selection.filters.tag ?? "全部标签",
+        active: selection.filters.tag != nil, id: "tagFilter"
+      ) {
+        Picker("标签", selection: $selection.filters.tag) {
+          Text("全部标签").tag(nil as String?)
+          ForEach(filterValues(tags, selected: selection.filters.tag), id: \.self) { tag in
+            Text(verbatim: tag).tag(Optional(tag))
+          }
+        }
+        .pickerStyle(.inline)
+      }
+      .frame(maxWidth: 180, alignment: .leading)
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 20)
+    .frame(height: 35)
+  }
+
+  private func filterValues(_ values: some Sequence<String>, selected: String?) -> [String] {
+    var choices = Set(values)
+    if let selected { choices.insert(selected) }
+    return choices.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
   }
 
   private func filterMenu<Options: View>(
@@ -1368,6 +1558,12 @@ private struct ClipboardHistoryView: View {
           rowMetadataSubtitle(for: entry)
         }
         Spacer(minLength: 4)
+        if entry.annotation.isFavorite {
+          Image(systemName: "star.fill")
+            .font(.system(size: 13))
+            .foregroundStyle(palette.warning)
+            .accessibilityLabel("已收藏")
+        }
         if entry.isPinned {
           Image(systemName: "pin")
             .font(.system(size: 13))
@@ -1450,10 +1646,18 @@ private struct ClipboardHistoryView: View {
   @ViewBuilder
   private func previewPane(_ entry: ClipboardEntry?, compact: Bool) -> some View {
     if let entry {
-      ClipboardHistoryPreview(
-        entry: entry, imageCache: imageCache, appCache: appCache, model: model,
-        showRaw: $selection.showRaw, onBack: compact ? { selection.compactPreview = false } : nil
-      )
+      GeometryReader { geometry in
+        let preview = ClipboardHistoryPreview(
+          entry: entry, imageCache: imageCache, appCache: appCache, model: model,
+          showRaw: $selection.showRaw, onBack: compact ? { selection.compactPreview = false } : nil,
+          onViewRecognizedText: { onOpenEditor(.recognizedText(entry.id)) }
+        )
+        if geometry.size.height < 250 {
+          ScrollView { preview.frame(height: 285) }
+        } else {
+          preview
+        }
+      }
       .id(entry.id)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -1486,6 +1690,32 @@ private struct ClipboardHistoryView: View {
       }
       Spacer(minLength: 0)
       if let entry {
+        let isFavorite = entry.annotation.isFavorite
+        let favoriteLabel = isFavorite ? "取消收藏" : "收藏"
+        Button {
+          var annotation = entry.annotation
+          annotation.isFavorite.toggle()
+          Task { await model.updateAnnotation(annotation, for: entry) }
+        } label: {
+          Image(systemName: isFavorite ? "star.fill" : "star")
+            .foregroundStyle(isFavorite ? palette.warning : palette.text)
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .disabled(model.isHistoryBusy || model.storageFault)
+        .help(favoriteLabel)
+        .accessibilityLabel(favoriteLabel)
+        .accessibilityValue(isFavorite ? "已收藏" : "未收藏")
+        .accessibilityIdentifier("devpilot.clipboard.favorite")
+
+        Button {
+          onOpenEditor(.organize(entry))
+        } label: {
+          Label("整理", systemImage: "tag")
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .disabled(model.isHistoryBusy || model.storageFault)
+        .accessibilityIdentifier("devpilot.clipboard.organize")
+
         Menu {
           Button(entry.isPinned ? "取消固定" : "固定") {
             Task { await model.setPinned(!entry.isPinned, id: entry.id) }
@@ -1528,6 +1758,359 @@ private struct ClipboardHistoryView: View {
   }
 }
 
+extension ClipboardController {
+  fileprivate var clipboardGroups: [String] {
+    Set(entries.lazy.map(\.annotation.group).filter { !$0.isEmpty })
+      .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+  }
+}
+
+private struct ClipboardPanelEditorView: View {
+  let editor: ClipboardPanelEditor
+  @ObservedObject var model: ClipboardController
+  @ObservedObject var selection: ClipboardPanelSelection
+  let onClose: () -> Void
+  let canUseControls: () -> Bool
+
+  @Environment(\.devPilotPalette) private var palette
+  @FocusState private var focus: Field?
+  @State private var group: String
+  @State private var tags: [TagDraft]
+  @State private var note: String
+  @State private var confirmingDissolve = false
+  @State private var error: String?
+
+  private enum Field: Hashable {
+    case group
+    case tag(UUID)
+    case note
+  }
+
+  private struct TagDraft: Identifiable {
+    let id = UUID()
+    var title: String
+  }
+
+  init(
+    editor: ClipboardPanelEditor, model: ClipboardController, selection: ClipboardPanelSelection,
+    onClose: @escaping () -> Void, canUseControls: @escaping () -> Bool
+  ) {
+    self.editor = editor
+    self.model = model
+    self.selection = selection
+    self.onClose = onClose
+    self.canUseControls = canUseControls
+    switch editor.mode {
+    case .organize(let entry):
+      _group = State(initialValue: entry.annotation.group)
+      _tags = State(initialValue: entry.annotation.tags.map { TagDraft(title: $0) })
+      _note = State(initialValue: entry.annotation.note)
+    case .group(let name, _):
+      _group = State(initialValue: name)
+      _tags = State(initialValue: [])
+      _note = State(initialValue: "")
+    case .recognizedText:
+      _group = State(initialValue: "")
+      _tags = State(initialValue: [])
+      _note = State(initialValue: "")
+    }
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 10) {
+        Image(systemName: symbol).foregroundStyle(palette.accent)
+        Text(title).accessibilityAddTraits(.isHeader)
+      }
+      .font(.system(size: 17, weight: .semibold))
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.leading, 94)
+      .frame(height: 56)
+      divider
+      if case .recognizedText(let id) = editor.mode {
+        recognizedText(model.entries.first { $0.id == id })
+      } else {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 16) {
+            switch editor.mode {
+            case .organize(let entry): organize(entry)
+            case .group(let name, let members): editGroup(name, memberCount: members.count)
+            case .recognizedText: EmptyView()
+            }
+          }
+          .frame(maxWidth: 520, alignment: .leading)
+          .padding(22)
+          .frame(maxWidth: .infinity)
+        }
+        .disabled(selection.editorIsSaving)
+      }
+      if let error {
+        Label(error, systemImage: "exclamationmark.circle")
+          .foregroundStyle(palette.warning)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 22)
+          .padding(.bottom, 8)
+          .accessibilityIdentifier("devpilot.clipboard.editorError")
+      }
+      divider
+      controls
+    }
+    .accessibilityIdentifier("devpilot.clipboard.editor")
+    .task {
+      if case .recognizedText = editor.mode { return }
+      focus = .group
+    }
+  }
+
+  private var title: String {
+    switch editor.mode {
+    case .organize: "整理剪贴板条目"
+    case .group: "管理分组"
+    case .recognizedText: "图片识别文字"
+    }
+  }
+
+  private var symbol: String {
+    switch editor.mode {
+    case .organize: "tag"
+    case .group: "folder"
+    case .recognizedText: "text.viewfinder"
+    }
+  }
+
+  private var divider: some View {
+    Rectangle().fill(palette.separator).frame(height: 1)
+  }
+
+  private func organize(_ entry: ClipboardEntry) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text(verbatim: ClipboardPanelDisplayTitle.title(for: entry))
+        .font(.headline).lineLimit(1)
+      HStack(alignment: .firstTextBaseline, spacing: 10) {
+        groupField("输入现有或新分组名称")
+        Menu("选择分组") {
+          Button("无分组") { if canUseControls() { group = "" } }
+          ForEach(model.clipboardGroups, id: \.self) { name in
+            Button {
+              if canUseControls() { group = name }
+            } label: {
+              Text(verbatim: name)
+            }
+          }
+        }
+        .fixedSize()
+        .accessibilityIdentifier("devpilot.clipboard.chooseGroup")
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        HStack {
+          Label("标签", systemImage: "tag")
+            .font(.subheadline.weight(.semibold))
+          Spacer()
+          Button {
+            guard canUseControls() else { return }
+            let tag = TagDraft(title: "")
+            tags.append(tag)
+            focus = .tag(tag.id)
+          } label: {
+            Label("添加标签", systemImage: "plus")
+          }
+          .disabled(tags.count >= 16)
+          .accessibilityIdentifier("devpilot.clipboard.addTag")
+        }
+        ForEach($tags) { $tag in
+          HStack(spacing: 8) {
+            TextField("标签", text: $tag.title)
+              .textFieldStyle(.roundedBorder)
+              .focused($focus, equals: .tag(tag.id))
+              .accessibilityIdentifier("devpilot.clipboard.tagField")
+            Button {
+              guard canUseControls() else { return }
+              let id = tag.id
+              if focus == .tag(id) { focus = nil }
+              tags.removeAll { $0.id == id }
+            } label: {
+              Image(systemName: "minus.circle").foregroundStyle(palette.sub)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(tag.title.isEmpty ? "移除标签" : "移除标签 \(tag.title)")
+            .accessibilityIdentifier("devpilot.clipboard.removeTag")
+          }
+        }
+      }
+      VStack(alignment: .leading, spacing: 5) {
+        Label("备注", systemImage: "note.text")
+          .font(.subheadline.weight(.semibold))
+        TextEditor(text: $note)
+          .scrollContentBackground(.hidden)
+          .padding(4)
+          .frame(height: 80)
+          .background(palette.well, in: RoundedRectangle(cornerRadius: 6))
+          .focused($focus, equals: .note)
+          .accessibilityLabel("备注")
+          .accessibilityIdentifier("devpilot.clipboard.note")
+      }
+    }
+  }
+
+  private func editGroup(_ name: String, memberCount: Int) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text(verbatim: name).font(.headline)
+      if confirmingDissolve {
+        Text("解散后，\(memberCount) 条记录会保留，并移出该分组。")
+          .foregroundStyle(palette.sub)
+      } else {
+        Text("\(memberCount) 条记录").foregroundStyle(palette.sub)
+        groupField("输入新的分组名称")
+        Button("解散分组…", role: .destructive) {
+          guard canUseControls() else { return }
+          error = nil
+          confirmingDissolve = true
+        }
+        .accessibilityIdentifier("devpilot.clipboard.dissolveGroup")
+      }
+    }
+  }
+
+  private func groupField(_ prompt: String) -> some View {
+    TextField("分组名称", text: $group, prompt: Text(prompt))
+      .textFieldStyle(.roundedBorder)
+      .focused($focus, equals: .group)
+      .accessibilityIdentifier("devpilot.clipboard.groupName")
+  }
+
+  @ViewBuilder
+  private func recognizedText(_ entry: ClipboardEntry?) -> some View {
+    if let entry, !entry.annotation.ocrText.isEmpty {
+      ClipboardRawText(text: entry.annotation.ocrText, monospaced: false)
+        .padding(.horizontal, 14)
+        .accessibilityIdentifier("devpilot.clipboard.recognizedText")
+    } else {
+      Text("没有可查看的识别文字")
+        .foregroundStyle(palette.sub)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+  }
+
+  private var controls: some View {
+    HStack(spacing: 10) {
+      if selection.editorIsSaving {
+        ProgressView().controlSize(.small).accessibilityLabel("正在保存")
+      }
+      Spacer(minLength: 0)
+      switch editor.mode {
+      case .organize(let entry):
+        Button("取消", action: onClose)
+          .accessibilityIdentifier("devpilot.clipboard.cancelEditor")
+        Button("保存") { saveEntry(entry) }
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
+          .disabled(model.isHistoryBusy || model.storageFault)
+          .accessibilityIdentifier("devpilot.clipboard.saveAnnotation")
+      case .group(let name, let members):
+        Button("取消", action: onClose)
+          .accessibilityIdentifier("devpilot.clipboard.cancelEditor")
+        Button(confirmingDissolve ? "确认解散" : "保存名称", role: confirmingDissolve ? .destructive : nil)
+        {
+          saveGroup(name, members: members)
+        }
+        .disabled(model.isHistoryBusy || model.storageFault)
+        .accessibilityIdentifier(
+          confirmingDissolve ? "devpilot.clipboard.confirmDissolve" : "devpilot.clipboard.saveGroup"
+        )
+      case .recognizedText(let id):
+        if let entry = model.entries.first(where: { $0.id == id }),
+          !entry.annotation.ocrText.isEmpty
+        {
+          Button("清除识别文字", role: .destructive) {
+            perform(failure: "无法清除识别文字。请重试。", ocr: true) {
+              await model.clearRecognizedText(for: entry)
+            }
+          }
+          .disabled(model.isHistoryBusy || model.storageFault || model.recognizingIDs.contains(id))
+          .accessibilityIdentifier("devpilot.clipboard.clearRecognizedText")
+        }
+        Button("完成", action: onClose)
+          .accessibilityIdentifier("devpilot.clipboard.closeRecognizedText")
+      }
+    }
+    .buttonStyle(DevPilotButtonStyle())
+    .disabled(selection.editorIsSaving)
+    .padding(.horizontal, 22)
+    .frame(height: 56)
+  }
+
+  private func saveEntry(_ original: ClipboardEntry) {
+    guard canUseControls() else { return }
+    let group = group.trimmingCharacters(in: .whitespacesAndNewlines)
+    let tags = tags.map { $0.title.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+    guard group.count <= 64, tags.allSatisfy({ $0.count <= 32 }), note.count <= 2048 else {
+      error = "分组最多 64 字符，每个标签最多 32 字符，备注最多 2048 字符。"
+      return
+    }
+    guard let current = model.entries.first(where: { $0.id == original.id }),
+      current.contentHashHex == original.contentHashHex,
+      current.annotation.group == original.annotation.group,
+      current.annotation.tags == original.annotation.tags,
+      current.annotation.note == original.annotation.note
+    else {
+      error = "此条目的整理信息已改变。请取消后重新打开。"
+      return
+    }
+    var annotation = current.annotation
+    annotation.group = group
+    annotation.tags = tags
+    annotation.note = note
+    if annotation == current.annotation {
+      onClose()
+    } else {
+      perform(failure: "无法保存整理信息。请检查内容后重试。") {
+        await model.updateAnnotation(annotation, for: current)
+      }
+    }
+  }
+
+  private func saveGroup(_ oldName: String, members: [ClipboardEntry]) {
+    guard canUseControls() else { return }
+    let name = confirmingDissolve ? "" : group.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard confirmingDissolve || (!name.isEmpty && name.count <= 64) else {
+      error = "请输入 1 至 64 字符的分组名称。"
+      return
+    }
+    guard name != oldName else {
+      onClose()
+      return
+    }
+    perform(failure: "无法更新分组。请检查名称后重试。") {
+      guard await model.renameGroup(oldName, to: name, confirming: members) else { return false }
+      if selection.editor?.id == editor.id, selection.filters.group == oldName {
+        selection.filters.group = name.isEmpty ? nil : name
+      }
+      return true
+    }
+  }
+
+  private func perform(
+    failure: String, ocr: Bool = false, action: @escaping @MainActor () async -> Bool
+  ) {
+    guard selection.editor?.id == editor.id, canUseControls() else { return }
+    error = nil
+    selection.editorIsSaving = true
+    Task {
+      guard selection.editor?.id == editor.id else { return }
+      let success = await action()
+      guard selection.editor?.id == editor.id else { return }
+      selection.editorIsSaving = false
+      if success {
+        onClose()
+      } else if ocr {
+        error = model.ocrMessage ?? failure
+      } else {
+        error = model.operationStatus.flatMap { $0.isError ? $0.message : nil } ?? failure
+      }
+    }
+  }
+}
+
 private struct ClipboardHistoryPreview: View {
   let entry: ClipboardEntry
   let imageCache: ClipboardImageCache
@@ -1535,6 +2118,7 @@ private struct ClipboardHistoryPreview: View {
   @ObservedObject var model: ClipboardController
   @Binding var showRaw: Bool
   let onBack: (() -> Void)?
+  let onViewRecognizedText: () -> Void
 
   @Environment(\.devPilotPalette) private var palette
   @State private var imageRetries = 0
@@ -1555,6 +2139,10 @@ private struct ClipboardHistoryPreview: View {
           .accessibilityIdentifier("devpilot.clipboard.preview.text")
       }
       divider
+      if hasAnnotation || entry.kind == .image {
+        annotationDetails
+        divider
+      }
       footer
     }
     .padding(.horizontal, 26)
@@ -1663,6 +2251,66 @@ private struct ClipboardHistoryPreview: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .accessibilityIdentifier("devpilot.clipboard.preview.image")
+  }
+
+  private var hasAnnotation: Bool {
+    let annotation = entry.annotation
+    return !annotation.group.isEmpty || !annotation.tags.isEmpty || !annotation.note.isEmpty
+  }
+
+  private var annotationDetails: some View {
+    VStack(alignment: .leading, spacing: 5) {
+      if hasAnnotation {
+        let annotation = entry.annotation
+        HStack(spacing: 10) {
+          if !annotation.group.isEmpty {
+            Label(annotation.group, systemImage: "folder")
+              .foregroundStyle(palette.accent)
+              .accessibilityIdentifier("devpilot.clipboard.preview.group")
+          }
+          if !annotation.tags.isEmpty {
+            Label(annotation.tags.joined(separator: " · "), systemImage: "tag")
+              .accessibilityIdentifier("devpilot.clipboard.preview.tags")
+          }
+        }
+        .lineLimit(1)
+        if !annotation.note.isEmpty {
+          Label(annotation.note, systemImage: "note.text")
+            .lineLimit(2)
+            .accessibilityIdentifier("devpilot.clipboard.preview.note")
+        }
+      }
+      if entry.kind == .image {
+        HStack(spacing: 8) {
+          if model.recognizingIDs.contains(entry.id) {
+            ProgressView().controlSize(.small)
+              .accessibilityLabel("正在识别图片文字")
+            Text("正在识别图片文字…")
+          } else if entry.annotation.ocrText.isEmpty {
+            Button {
+              Task { await model.recognizeText(for: entry) }
+            } label: {
+              Label("识别文字", systemImage: "text.viewfinder")
+            }
+            .disabled(model.isHistoryBusy || model.storageFault || entry.contentBytes == 0)
+            .accessibilityIdentifier("devpilot.clipboard.recognizeText")
+          } else {
+            Button(action: onViewRecognizedText) {
+              Label("查看识别文字", systemImage: "text.viewfinder")
+            }
+            .accessibilityIdentifier("devpilot.clipboard.viewRecognizedText")
+          }
+          if let message = model.ocrMessage {
+            Text(message).lineLimit(2)
+              .accessibilityIdentifier("devpilot.clipboard.ocrMessage")
+          }
+        }
+      }
+    }
+    .font(.system(size: 12))
+    .foregroundStyle(palette.sub)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.vertical, 7)
   }
 
   private var metadata: String {

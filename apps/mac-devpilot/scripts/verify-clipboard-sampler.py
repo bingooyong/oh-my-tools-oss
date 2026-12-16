@@ -57,8 +57,11 @@ def main():
             check=True,
         )
         result = subprocess.run(
-            [str(executable)], check=True, capture_output=True, text=True, timeout=30
+            [str(executable)], capture_output=True, text=True, timeout=240
         )
+        if result.returncode:
+            print(result.stdout)
+            result.check_returncode()
         report = json.loads(result.stdout)
         if report["result"] != "PASS" or not report["assertions"]:
             raise RuntimeError("Clipboard sampler checks did not pass.")

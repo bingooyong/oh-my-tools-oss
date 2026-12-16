@@ -15,6 +15,7 @@ final class ClipboardDiskStorage {
     "\(databaseName)-journal", "\(databaseName)-wal", "\(databaseName)-shm", databaseName,
   ]
   private static let applicationID = 0x4450_4342
+  private static let supportedVersions = 1...5
   private static let mebibyte = 1024 * 1024
   private static let databaseLimit =
     ClipboardHistoryRepository.diskLimitMiBRange.upperBound * mebibyte
@@ -45,6 +46,12 @@ final class ClipboardDiskStorage {
     of: "CREATE TABLE clipboard_entry (", with: "CREATE TABLE clipboard_entry_v2 (")
   private static let schemaV2Renamed = schemaV2.replacingOccurrences(
     of: "CREATE TABLE clipboard_entry (", with: "CREATE TABLE \"clipboard_entry\" (")
+  private static let schemaAnnotation = """
+    CREATE TABLE clipboard_annotation (
+      id TEXT PRIMARY KEY NOT NULL REFERENCES clipboard_entry(id) ON DELETE CASCADE,
+      metadata BLOB NOT NULL CHECK(length(metadata) BETWEEN 1 AND \(ClipboardAnnotation.maximumEncodedBytes))
+    ) STRICT, WITHOUT ROWID
+    """
 
   private let directory: ClipboardPrivateDirectory
   private let connection: ClipboardSQLiteConnection
@@ -52,7 +59,8 @@ final class ClipboardDiskStorage {
   private var dataVersion: Int?
   private var pageLimit = 0
   private var pageIndex: ClipboardPageIndex?
-  // v3 keeps the v2 table and marks a permanent library. Older clients fail closed.
+  // v2/v3 have no annotations. v4/v5 add the annotation table on its first saved edit.
+  private var hasAnnotationTable = false
   private(set) var isPermanent = false
 
   convenience init(
@@ -103,6 +111,7 @@ final class ClipboardDiskStorage {
     try validateFiles()
     try connection.execute("PRAGMA trusted_schema = OFF")
     try connection.execute("PRAGMA temp_store = MEMORY")
+    try connection.execute("PRAGMA foreign_keys = ON")
     if isNew {
       try connection.transaction {
         try connection.execute("PRAGMA application_id = \(Self.applicationID)")
@@ -111,7 +120,8 @@ final class ClipboardDiskStorage {
       }
     }
     let schemaVersion = try validateSchema()
-    isPermanent = schemaVersion == 3
+    isPermanent = schemaVersion == 3 || schemaVersion == 5
+    hasAnnotationTable = schemaVersion >= 4
     guard try connection.string("PRAGMA journal_mode = DELETE") == "delete",
       try connection.string("PRAGMA quick_check(1)") == "ok"
     else { throw ClipboardHistoryError.storageUnavailable }
@@ -153,8 +163,7 @@ final class ClipboardDiskStorage {
   }
 
   func usage() throws -> ClipboardDiskUsage {
-    try validateFiles()
-    try validateDataVersion()
+    try verifyStore()
     let pageSize = try connection.integer("PRAGMA page_size")
     let freePages = try connection.integer("PRAGMA freelist_count")
     guard let current = try directory.file(Self.databaseName),
@@ -191,12 +200,27 @@ final class ClipboardDiskStorage {
       isPermanent
       ? ClipboardHistoryRepository.libraryTextBytes : ClipboardHistoryRepository.maximumTextBytes
     let version = try connection.integer("PRAGMA data_version")
+    if hasAnnotationTable {
+      let orphans = try connection.integer(
+        """
+        SELECT EXISTS (
+          SELECT 1 FROM clipboard_annotation
+          WHERE NOT EXISTS (SELECT 1 FROM clipboard_entry WHERE id = clipboard_annotation.id)
+        )
+        """)
+      guard orphans == 0 else { throw ClipboardHistoryError.storageUnavailable }
+    }
+    let annotationColumn = hasAnnotationTable ? "annotation.metadata" : "NULL"
+    let annotationJoin =
+      hasAnnotationTable
+      ? "LEFT JOIN clipboard_annotation AS annotation USING (id)" : ""
+    let decoder = JSONDecoder()
     try connection.statement(
       """
-      SELECT rowid, id, kind, content_hash, length(body),
+      SELECT clipboard_entry.rowid, id, kind, content_hash, length(body),
              CASE WHEN kind = 'text' THEN body END,
-             pixel_width, pixel_height, copied_at, source, pinned
-      FROM clipboard_entry LIMIT \(rowLimit)
+             pixel_width, pixel_height, copied_at, source, pinned, \(annotationColumn)
+      FROM clipboard_entry \(annotationJoin) LIMIT \(rowLimit)
       """
     ) { query in
       while let row = try query.next() {
@@ -241,11 +265,23 @@ final class ClipboardDiskStorage {
           text = ""
           imageBytes += bytes
         }
+        let annotation: ClipboardAnnotation
+        if !row.isNull(at: 11) {
+          guard let data = row.data(at: 11, maximum: ClipboardAnnotation.maximumEncodedBytes),
+            let stored = try? decoder.decode(ClipboardAnnotation.self, from: data),
+            stored != ClipboardAnnotation(),
+            (try? stored.validatedStructure(for: kind)) == stored
+          else { throw ClipboardHistoryError.storageUnavailable }
+          annotation = stored
+        } else {
+          annotation = .init()
+        }
         let entry = ClipboardEntry(
           id: id, kind: kind, text: text, image: nil,
           copiedAt: Date(timeIntervalSinceReferenceDate: timestamp), sourceBundleID: source,
           isPinned: isPinned, isPersisted: true, contentBytes: bytes,
-          imageWidth: pixelWidth, imageHeight: pixelHeight, contentHashHex: contentHash)
+          imageWidth: pixelWidth, imageHeight: pixelHeight, contentHashHex: contentHash,
+          annotation: annotation)
         if isPinned {
           pinnedCount += 1
         } else {
@@ -329,19 +365,33 @@ final class ClipboardDiskStorage {
   }
 
   func applyHistory(
-    from previous: [ClipboardEntry], to next: [ClipboardEntry], permanent: Bool = false
+    from previous: [ClipboardEntry], to next: [ClipboardEntry], permanent: Bool = false,
+    replacingSavedRows: Bool = false
   ) throws {
     let previousByID = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
     let nextByID = Dictionary(uniqueKeysWithValues: next.map { ($0.id, $0) })
     let removals = previous.filter { nextByID[$0.id] == nil }
     let updates = next.filter { previousByID[$0.id] != $0.withoutPersistedImage() }
     let diskRemovals = previous.filter {
-      $0.isPersisted && nextByID[$0.id]?.isPersisted != true
+      $0.isPersisted && (replacingSavedRows || nextByID[$0.id]?.isPersisted != true)
     }
-    let diskUpdates = updates.filter(\.isPersisted)
-    let hasInsert = diskUpdates.contains { previousByID[$0.id]?.isPersisted != true }
+    let diskUpdates = (replacingSavedRows ? next : updates).filter(\.isPersisted)
+    let inserts = diskUpdates.filter {
+      replacingSavedRows || previousByID[$0.id]?.isPersisted != true
+    }
+    let annotationUpdates = diskUpdates.filter {
+      let prior: ClipboardAnnotation =
+        if !replacingSavedRows, let previous = previousByID[$0.id], previous.isPersisted {
+          previous.annotation
+        } else { .init() }
+      return prior != $0.annotation
+    }
+    let needsAnnotationTable =
+      (hasAnnotationTable || !annotationUpdates.isEmpty)
+      && next.contains { $0.isPersisted && $0.annotation != ClipboardAnnotation() }
     try validateFiles()
-    guard permanent != isPermanent || !removals.isEmpty || !updates.isEmpty else {
+    guard replacingSavedRows || permanent != isPermanent || !removals.isEmpty || !updates.isEmpty
+    else {
       try validateDataVersion()
       return
     }
@@ -349,8 +399,14 @@ final class ClipboardDiskStorage {
     try connection.transaction {
       try validateDataVersion()
       let before = try livePages()
-      if isPermanent != permanent {
-        try connection.execute("PRAGMA user_version = \(permanent ? 3 : 2)")
+      if needsAnnotationTable && !hasAnnotationTable {
+        try connection.execute(Self.schemaAnnotation)
+      } else if hasAnnotationTable && !needsAnnotationTable {
+        try connection.execute("DROP TABLE clipboard_annotation")
+      }
+      if isPermanent != permanent || hasAnnotationTable != needsAnnotationTable {
+        let version = (needsAnnotationTable ? 4 : 2) + (permanent ? 1 : 0)
+        try connection.execute("PRAGMA user_version = \(version)")
       }
       try connection.statement("DELETE FROM clipboard_entry WHERE id = ?") { query in
         for entry in diskRemovals {
@@ -358,17 +414,45 @@ final class ClipboardDiskStorage {
           try query.runAndReset()
         }
       }
-      try writeMetadata(diskUpdates.filter { previousByID[$0.id]?.isPersisted == true })
-      try writeNew(diskUpdates.filter { previousByID[$0.id]?.isPersisted != true })
+      if !replacingSavedRows {
+        try writeMetadata(diskUpdates.filter { previousByID[$0.id]?.isPersisted == true })
+      }
+      try writeNew(inserts)
+      if needsAnnotationTable && !annotationUpdates.isEmpty {
+        try writeAnnotations(annotationUpdates)
+      }
       let after = try livePages()
-      if after > pageLimit && (hasInsert || after > before) {
+      if after > pageLimit && (!inserts.isEmpty || after > before) {
         throw ClipboardHistoryError.capacityExceeded
       }
       try pageIndex?.write(removals: removals, updates: updates)
       try validateFiles()
     }
     isPermanent = permanent
+    hasAnnotationTable = needsAnnotationTable
     pageIndex?.publish(removals: removals, updates: updates)
+  }
+
+  private func writeAnnotations(_ entries: [ClipboardEntry]) throws {
+    let encoder = JSONEncoder()
+    let empty = ClipboardAnnotation()
+    try connection.statement("DELETE FROM clipboard_annotation WHERE id = ?") { query in
+      for entry in entries where entry.annotation == empty {
+        try Task.checkCancellation()
+        try query.bind(entry.id.uuidString, at: 1)
+        try query.runAndReset()
+      }
+    }
+    try connection.statement(
+      "INSERT OR REPLACE INTO clipboard_annotation (id, metadata) VALUES (?, ?)"
+    ) { query in
+      for entry in entries where entry.annotation != empty {
+        try Task.checkCancellation()
+        try query.bind(entry.id.uuidString, at: 1)
+        try query.bind(encoder.encode(entry.annotation), at: 2)
+        try query.runAndReset()
+      }
+    }
   }
 
   private func writeMetadata(_ entries: [ClipboardEntry]) throws {
@@ -421,6 +505,11 @@ final class ClipboardDiskStorage {
     guard let dataVersion, try connection.integer("PRAGMA data_version") == dataVersion else {
       throw ClipboardHistoryError.storageUnavailable
     }
+  }
+
+  func verifyStore() throws {
+    try validateFiles()
+    try validateDataVersion()
   }
 
   static func reset(directory url: URL) throws -> ClipboardDiskStorage {
@@ -686,7 +775,7 @@ final class ClipboardDiskStorage {
       header[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
     }
     let userVersion = bigEndianInteger(at: 60)
-    guard (1...3).contains(userVersion), bigEndianInteger(at: 68) == applicationID else {
+    guard supportedVersions.contains(userVersion), bigEndianInteger(at: 68) == applicationID else {
       throw ClipboardHistoryError.unsupportedSchema
     }
   }
@@ -710,24 +799,30 @@ final class ClipboardDiskStorage {
       throw ClipboardHistoryError.unsupportedSchema
     }
     let userVersion = try connection.integer("PRAGMA user_version")
-    guard (1...3).contains(userVersion) else {
+    guard Self.supportedVersions.contains(userVersion) else {
       throw ClipboardHistoryError.unsupportedSchema
     }
-    let query = "SELECT sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' LIMIT 2"
+    let query = "SELECT sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY name DESC"
     try connection.statement(query) { statement in
-      guard let sql = try statement.next()?.text(at: 0), try statement.next() == nil else {
+      guard let sql = try statement.next()?.text(at: 0) else {
         throw ClipboardHistoryError.unsupportedSchema
       }
       switch userVersion {
       case 1:
         guard sql == Self.schemaV1 else { throw ClipboardHistoryError.unsupportedSchema }
-      case 2, 3:
+      case 2...5:
         guard sql == Self.schemaV2 || sql == Self.schemaV2Renamed else {
           throw ClipboardHistoryError.unsupportedSchema
         }
       default:
         throw ClipboardHistoryError.unsupportedSchema
       }
+      if userVersion >= 4 {
+        guard try statement.next()?.text(at: 0) == Self.schemaAnnotation else {
+          throw ClipboardHistoryError.unsupportedSchema
+        }
+      }
+      guard try statement.next() == nil else { throw ClipboardHistoryError.unsupportedSchema }
     }
     return userVersion
   }
