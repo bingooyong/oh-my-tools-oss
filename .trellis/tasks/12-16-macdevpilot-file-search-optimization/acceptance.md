@@ -35,6 +35,6 @@
 
 在仓库根执行 `python3 apps/mac-devpilot/scripts/verify-alfred-assistant.py --file-search-only`。查看生成的 `result.json`，核对 `scope` 为 `file-search` 且 `result` 为 `PASS`。首次专项在等待两个 Markdown 结果时超时，同一二进制复跑通过。完整模式省略专项参数，额外覆盖工作流窗口、全屏切换和剪贴板交接。
 
-早期完整模式 `integration/result.json` 通过 265 项。后续 `full-recheck/result.json` 在 216 项后未能确认设置窗口位于外部夹具后方。最新 `full-validation/result.json` 在 191 项后等待设置窗口获得焦点超时。该轮 `clipboard-focus.txt` 在等待起止均记录其他应用位于前台。保留完整模式失败记录，待稳定前台会话复核。物理快捷键、真实输入法候选窗、VoiceOver 朗读及系统目录隐私授权仍需实机验证。
+早期完整模式 `integration/result.json` 通过 265 项。此前失败由菜单栏代理应用的首次 WindowServer 激活竞态引起。修复 `SettingsWindowController.showSettings()` 的激活顺序和下一主循环重试后，`full-focus-fixed-2/result.json` 通过 272 项，覆盖完整工作流、剪贴板、文件搜索、外部夹具排序、目录选择器取消回焦、Esc 返回、快捷键循环和设置窗口尺寸。物理快捷键、真实输入法候选窗、VoiceOver 朗读及系统目录隐私授权仍需实机验证。
 
 本次交付为本地源码、测试和验收记录。安装版与发布流程独立于本轮验证。
