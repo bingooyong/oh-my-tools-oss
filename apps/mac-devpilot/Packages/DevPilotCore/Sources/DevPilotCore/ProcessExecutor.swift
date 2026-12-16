@@ -512,7 +512,7 @@ private final class StreamDrainer: @unchecked Sendable {
   }
 }
 
-private struct ProcessIdentityStamp: Equatable, Sendable {
+struct ProcessIdentityStamp: Equatable, Sendable {
   let startSeconds: UInt64
   let startMicroseconds: UInt64
 

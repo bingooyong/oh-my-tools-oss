@@ -4,6 +4,7 @@ import DevPilotCore
 import DevPilotPetCore
 import DevPilotPetUI
 import SwiftUI
+import UserNotifications
 
 /// Late-binding holder so the Settings pane builder can reach the pet stage that is
 /// created after the settings window controller.
@@ -183,7 +184,8 @@ final class MaintenanceApplicationCoordinator {
     self.hotKeyRegistry = hotKeyRegistry
     let commandCoordinator = AlfredCommandCoordinator(
       hotKeyController: hotKeyRegistry.makeQuickCommandAdapter(),
-      fileSearchHotKeyController: hotKeyRegistry.makeFileSearchAdapter())
+      fileSearchHotKeyController: hotKeyRegistry.makeFileSearchAdapter(),
+      workflowHotKeyFactory: { hotKeyRegistry.makeWorkflowAdapter($0) })
     self.commandCoordinator = commandCoordinator
     let quickCommandPanel = QuickCommandPanelController(clipboard: clipboard)
     self.quickCommandPanel = quickCommandPanel
@@ -301,6 +303,20 @@ final class MaintenanceApplicationCoordinator {
     }
     commandCoordinator.onDismissPanel = { [weak self] in
       self?.quickCommandPanel.close()
+    }
+    commandCoordinator.onShowWorkflow = { [weak self] keyword in
+      guard let self, self.canShowPanel else { return false }
+      return self.quickCommandPanel.showWorkflow(keyword, returningTo: self.prepareWorkbench())
+    }
+    commandCoordinator.postWorkflowNotification = {
+      let center = UNUserNotificationCenter.current()
+      guard try await center.requestAuthorization(options: [.alert]) else { return false }
+      let content = UNMutableNotificationContent()
+      content.title = "MacDevPilot"
+      content.body = "工作流已完成，可在工作台查看结果。"
+      try await center.add(
+        UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+      return true
     }
     commandCoordinator.onToggleQuickCommand = { [weak self] in
       self?.toggleQuickCommand()

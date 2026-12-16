@@ -288,6 +288,8 @@ struct WorkflowSettingsView: View {
     AlfredWorkflowEditorView(
       documents: coordinator.workflowDocuments,
       loadError: coordinator.workflowDocumentLoadError,
+      hotKeyErrors: coordinator.workflowHotKeyErrors,
+      onHotKeyRecording: coordinator.setHotKeyRecording,
       isEntryApproved: coordinator.isWorkflowDocumentEntryApproved,
       isEntryRemembered: coordinator.isWorkflowDocumentEntryRemembered,
       authorizationChanges: coordinator.$approvedDocumentEntries.dropFirst().map { _ in () }

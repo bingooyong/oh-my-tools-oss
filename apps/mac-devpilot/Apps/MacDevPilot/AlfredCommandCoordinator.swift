@@ -127,6 +127,11 @@ final class AlfredCommandCoordinator: ObservableObject {
   private let fileSearchHotKeyController: (any SmartBreakHotKeyControlling)?
   private var registerFileSearchFirst = false
   private let workflowRuntime = WorkflowRuntime()
+  private let workflowHotKeyFactory: (@MainActor (UUID) -> any SmartBreakHotKeyControlling)?
+  private var workflowHotKeys: [UUID: any SmartBreakHotKeyControlling] = [:]
+  @Published private(set) var workflowHotKeyErrors: [String] = []
+  var onShowWorkflow: (@MainActor (String) -> Bool)?
+  var postWorkflowNotification: (@MainActor () async throws -> Bool)?
   private let workflowDocumentStore: WorkflowDocumentStore
   private let commandPasteboard: () -> NSPasteboard
   private let gatewayConnection: GatewayConnection?
@@ -182,6 +187,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     fileSearchHotKeyStore: QuickCommandHotKeyPreferencesStore = .fileSearch(),
     fileSearchHotKeyController: (any SmartBreakHotKeyControlling)? = nil,
     workflowDocumentStore: WorkflowDocumentStore = WorkflowDocumentStore(),
+    workflowHotKeyFactory: (@MainActor (UUID) -> any SmartBreakHotKeyControlling)? = nil,
     commandPasteboard: @escaping () -> NSPasteboard = { .general },
     gatewayConnection: GatewayConnection? = nil,
     clipboardLocalModel: ClipboardLocalModel? = nil
@@ -197,6 +203,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     self.gatewaySettings = gatewayStore.values
     self.hotKeySettings = hotKeyStore.values
     self.workflowDocumentStore = workflowDocumentStore
+    self.workflowHotKeyFactory = workflowHotKeyFactory
     self.commandPasteboard = commandPasteboard
     self.gatewayConnection = gatewayConnection
     self.clipboardLocalModel =
@@ -230,6 +237,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     // A custom file shortcut can predate the new workbench default.
     registerFileSearchFirst = hotKeySettings.shortcut == .defaultQuickCommand
     syncPanelHotKeys()
+    syncWorkflowHotKeys()
     if commandFlags.fileSearchEnabled { restoreSavedRoots() }
   }
 
@@ -248,6 +256,7 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   func setWorkflowEnabled(_ enabled: Bool) {
     commandFlags.workflowEnabled = enabled
+    syncWorkflowHotKeys()
     fileSearchStore.commandFlags = commandFlags
     if !enabled {
       cancelWorkflow()
@@ -476,6 +485,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   func shutdown() {
     guard !isTerminated else { return }
     isTerminated = true
+    syncWorkflowHotKeys()
     isRecordingHotKey = false
     hotKeyController?.unregister()
     isHotKeyRegistered = false
@@ -492,12 +502,14 @@ final class AlfredCommandCoordinator: ObservableObject {
     guard !isTerminated, isRecordingHotKey != recording else { return }
     isRecordingHotKey = recording
     syncPanelHotKeys()
+    syncWorkflowHotKeys()
   }
 
   func setFileSearchHotKeyRecording(_ recording: Bool) {
     guard !isTerminated, isFileSearchHotKeyRecording != recording else { return }
     isFileSearchHotKeyRecording = recording
     syncPanelHotKeys()
+    syncWorkflowHotKeys()
   }
 
   func saveHotKeySettings(_ updated: QuickCommandHotKeySettings) {
@@ -548,6 +560,41 @@ final class AlfredCommandCoordinator: ObservableObject {
     fileSearchHotKeyStore.resetCorruptStorage()
     fileSearchHotKeySettings = fileSearchHotKeyStore.values
     syncFileSearchHotKey()
+  }
+
+  private func syncWorkflowHotKeys() {
+    for controller in workflowHotKeys.values { controller.unregister() }
+    workflowHotKeys.removeAll()
+    workflowHotKeyErrors = []
+    guard let workflowHotKeyFactory, !isTerminated, commandFlags.workflowEnabled,
+      !isRecordingHotKey, !isFileSearchHotKeyRecording
+    else { return }
+    for entry in workflowEntries.values.sorted(by: { $0.id.uuidString < $1.id.uuidString }) {
+      guard approvedDocumentEntries.contains(entry.behaviorSignature),
+        let shortcut = entry.trigger.hotKey?.shortcut
+      else { continue }
+      let controller = workflowHotKeyFactory(entry.id)
+      let id = entry.id
+      let signature = entry.behaviorSignature
+      let registered = controller.register(shortcut: shortcut) { [weak self] in
+        guard let self, !self.isTerminated, self.commandFlags.workflowEnabled,
+          self.workflowHotKeys[id]?.isRegistered == true,
+          let current = self.workflowEntries[id], current.behaviorSignature == signature,
+          self.approvedDocumentEntries.contains(signature), self.workflowTask == nil,
+          !self.isStreaming, self.onShowWorkflow?(current.trigger.keyword) == true
+        else { return }
+        if current.trigger.argument != .required {
+          self.runWorkflowDocumentEntry(current, input: "", inHUD: true)
+        }
+      }
+      if registered {
+        workflowHotKeys[id] = controller
+      } else {
+        let issue = controller.registrationError ?? "快捷键已占用，请重新绑定。"
+        workflowHotKeyErrors.append(
+          "\(entry.trigger.keyword) · \(shortcut.displayTitle) · \(issue)")
+      }
+    }
   }
 
   private func syncPanelHotKeys() {
@@ -1584,6 +1631,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     {
       revokeDocumentEntry(entry)
     }
+    syncWorkflowHotKeys()
   }
 
   // Bind local consent to the compiled behavior and source, never to the name or canvas layout.
@@ -1610,7 +1658,8 @@ final class AlfredCommandCoordinator: ObservableObject {
         guard entry.isRunnable else { continue }
         let digest = entry.manifest?.stableDigest
         if let manifest = entry.manifest {
-          guard manifest.permissions == [.localReadOnly], manifest.importID == nil,
+          guard manifest.permissions == (entry.hasScript ? [.executeScript] : [.localReadOnly]),
+            manifest.importID == nil,
             digest?.isEmpty == false
           else { continue }
         }
@@ -1663,6 +1712,7 @@ final class AlfredCommandCoordinator: ObservableObject {
       throw WorkflowLibraryError.needsSavedEntry
     }
     approvedDocumentEntries.insert(entry.behaviorSignature)
+    syncWorkflowHotKeys()
   }
 
   func rememberWorkflowDocumentEntry(_ document: WorkflowDocument, triggerID: String) async throws {
@@ -1680,7 +1730,8 @@ final class AlfredCommandCoordinator: ObservableObject {
       guard document.isEnabled, workflowDocuments.contains(document) else {
         throw WorkflowLibraryError.needsSavedEntry
       }
-      entries.append(contentsOf: document.compiledEntries().filter(\.isRunnable))
+      entries.append(
+        contentsOf: document.compiledEntries().filter { $0.isRunnable && !$0.hasScript })
     }
     entries.removeAll(where: isRemembered)
     guard Set(entries.map(\.id)) == reviewedIDs else { throw WorkflowLibraryError.needsSavedEntry }
@@ -1699,6 +1750,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     }
     saveApprovals(rememberedApprovals.union(keys))
     approvedDocumentEntries.formUnion(entries.map(\.behaviorSignature))
+    syncWorkflowHotKeys()
   }
 
   func revokeWorkflowDocumentEntry(_ document: WorkflowDocument, triggerID: String) {
@@ -1707,10 +1759,12 @@ final class AlfredCommandCoordinator: ObservableObject {
       saveApprovals(rememberedApprovals.subtracting([key]))
     }
     revokeDocumentEntry(entry)
+    syncWorkflowHotKeys()
   }
 
   private func revokeDocumentEntry(_ entry: WorkflowDocument.Entry) {
     approvedDocumentEntries.remove(entry.behaviorSignature)
+    workflowHotKeys.removeValue(forKey: entry.id)?.unregister()
     if runningWorkflowID == entry.id { cancelWorkflow() }
     if publishedWorkflowEntryID == entry.id { clearWorkflowPanelResult() }
     if testedWorkflowEntryID == entry.id { clearWorkflowTestResult() }
@@ -1940,6 +1994,21 @@ final class AlfredCommandCoordinator: ObservableObject {
         workflowTestCandidate = result
       }
       feedback(nil)
+      if inHUD && !result.isSecret { notifyWorkflowCompletion(entry.id) }
+    }
+  }
+
+  private func notifyWorkflowCompletion(_ id: UUID) {
+    guard let entry = workflowEntries[id], entry.sendsNotification,
+      let postWorkflowNotification
+    else { return }
+    Task { [weak self] in
+      guard let self, self.publishedWorkflowEntryID == id,
+        self.approvedDocumentEntries.contains(entry.behaviorSignature)
+      else { return }
+      let sent = try? await postWorkflowNotification()
+      guard self.publishedWorkflowEntryID == id, sent != true else { return }
+      self.statusBanner = "工作流已完成。系统通知未送达，请检查通知权限。"
     }
   }
 
@@ -2077,6 +2146,7 @@ final class AlfredCommandCoordinator: ObservableObject {
         if inHUD {
           self.publishedWorkflowEntryID = manifest.id
           self.workflowCopyOutput = result.output
+          if documentEntry { self.notifyWorkflowCompletion(manifest.id) }
           self.streamOutput = output
           self.statusBanner =
             origin == .clipboardFiltered ? "工作流完成，可点按「复制」保存结果。" : "工作流完成，按 ⌘C 复制结果"
@@ -2089,8 +2159,14 @@ final class AlfredCommandCoordinator: ObservableObject {
           self.workflowTestStatus = "已完成 \(result.record.nodeCount) 个步骤。"
         }
       case .failure(let error):
-        let message =
-          (error as? WorkflowRuntimeError) == .invalidJSON ? "请输入有效的 JSON。" : "工作流失败，请检查输入内容和大小。"
+        let message: String
+        switch error as? WorkflowRuntimeError {
+        case .invalidJSON: message = "请输入有效的 JSON。"
+        case .scriptFailed(let detail): message = GatewayTextSanitizer.sanitize(detail)
+        case .timedOut: message = "工作流运行超时。"
+        case .outputTooLarge: message = "工作流输出超过大小限制。"
+        default: message = "工作流失败，请检查输入内容和大小。"
+        }
         if inHUD {
           self.streamError = message
         } else if documentEntry {

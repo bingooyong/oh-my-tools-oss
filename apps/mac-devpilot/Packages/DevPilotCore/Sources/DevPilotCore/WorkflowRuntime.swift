@@ -8,6 +8,7 @@ public enum WorkflowRunStatus: String, Sendable {
 public enum WorkflowRuntimeError: Error, Equatable, Sendable {
   case busy, disabled, unauthorized, cancelled, timedOut, invalidInput
   case unsupportedAction, invalidJSON, outputTooLarge, unknown
+  case scriptFailed(String)
 }
 
 /// The history owns metadata only. Output belongs to the caller of run().
@@ -107,6 +108,14 @@ public struct DeterministicWorkflowActionExecutor: WorkflowActionExecuting {
       return decoded
     case .hashSHA256:
       return SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+    case .runScript(let script):
+      do {
+        return try await script.run(input: input)
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch {
+        throw WorkflowRuntimeError.scriptFailed(String(error.localizedDescription.prefix(4096)))
+      }
     case .gateway:
       throw WorkflowRuntimeError.unsupportedAction
     }
@@ -376,7 +385,8 @@ public actor WorkflowRuntime {
       status = .succeeded
       error = nil
     case .failure(let failure):
-      error = failure
+      // Diagnostics belong to the caller. Never retain script output in history.
+      if case .scriptFailed = failure { error = .scriptFailed("") } else { error = failure }
       switch failure {
       case .cancelled: status = .cancelled
       case .timedOut: status = .timedOut

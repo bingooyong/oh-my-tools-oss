@@ -4,6 +4,108 @@ import Testing
 @testable import DevPilotCore
 
 struct WorkflowDocumentTests {
+  @Test func scriptChainRequiresExactApprovalAndPreservesData() async throws {
+    var document = WorkflowDocument(
+      name: "Script",
+      nodes: [
+        .init(id: "trigger", kind: .keyword, keyword: "example", argument: .required),
+        .init(
+          id: "python", kind: .runScript,
+          script: .init(source: "import sys; sys.stdout.write(sys.argv[1])")),
+        .init(
+          id: "shell", kind: .runScript,
+          script: .init(language: .zsh, input: .stdin, source: "/bin/cat")),
+        .init(id: "result", kind: .result),
+      ],
+      edges: [
+        .init(source: "trigger", destination: "python"),
+        .init(source: "python", destination: "shell"),
+        .init(source: "shell", destination: "result"),
+      ])
+    let original = try #require(document.compiledEntries().first)
+    let manifest = try #require(original.manifest)
+    #expect(original.hasScript && !original.sendsNotification)
+    #expect(manifest.permissions == [.executeScript])
+    let encoded = try JSONEncoder().encode(manifest)
+    let decoded = try WorkflowManifest.decode(encoded)
+    #expect(decoded.stableDigest == manifest.stableDigest)
+    let unapproved = String(decoding: encoded, as: UTF8.self).replacingOccurrences(
+      of: "executeScript", with: "localReadOnly")
+    #expect(throws: WorkflowManifestError.unsupportedAction) {
+      try WorkflowManifest.decode(Data(unapproved.utf8))
+    }
+    let exported = try WorkflowDocumentStore.exportNative(document)
+    let imported = try WorkflowDocumentStore.importNative(exported)
+    #expect(imported.nodes == document.nodes && !imported.isEnabled)
+    let runtime = WorkflowRuntime()
+    let input = "  两行 '$HOME' \"quoted\"\nsecond\n"
+    await #expect(throws: WorkflowRuntimeError.unauthorized) {
+      try await runtime.run(manifest, input: input)
+    }
+    try await approve(manifest, in: runtime)
+    #expect(try await runtime.run(manifest, input: input).output == input)
+    document.nodes[1].x += 10
+    #expect(document.compiledEntries().first?.behaviorSignature == original.behaviorSignature)
+    document.nodes[1].script?.source += "\n# change"
+    let edited = try #require(document.compiledEntries().first?.manifest)
+    await #expect(throws: WorkflowRuntimeError.unauthorized) {
+      try await runtime.run(edited, input: input)
+    }
+    document.nodes[1].script?.source = "import sys; sys.stderr.write('fixture-detail'); sys.exit(7)"
+    let failing = try #require(document.compiledEntries().first?.manifest)
+    try await approve(failing, in: runtime)
+    do {
+      _ = try await runtime.run(failing, input: input)
+      Issue.record("Expected failure")
+    } catch WorkflowRuntimeError.scriptFailed(let detail) {
+      #expect(detail.contains("fixture-detail") && detail.contains("7"))
+    }
+    #expect(await runtime.recentRuns().last?.error == .scriptFailed(""))
+    document.nodes[0].hotKey = .init(keyCode: 122, modifiers: 0x900)
+    #expect(document.compiledEntries().first?.manifest?.stableDigest != failing.stableDigest)
+    document.nodes[0].hotKey = .init(keyCode: 122, modifiers: 0)
+    #expect(document.compiledEntries().first?.isRunnable == false)
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["DEVPILOT_ALFRED_FIXTURE_DIR"] != nil))
+  func base64PackageRestoresEditableActions() async throws {
+    let directory = try #require(ProcessInfo.processInfo.environment["DEVPILOT_ALFRED_FIXTURE_DIR"])
+    let file = URL(fileURLWithPath: directory).appendingPathComponent(
+      "macdevpilot-alfred-base64-8a63.alfredworkflow")
+    let archive = try AlfredWorkflowArchive.read(Data(contentsOf: file))
+    let document = try WorkflowDocument.importAlfred(archive)
+    let entries = document.compiledEntries()
+    #expect(entries.filter(\.hasScript).count == 2)
+    #expect(entries.allSatisfy { $0.isRunnable })
+    let input = "  中文 $HOME\nsecond line  \n"
+    let encoded = Data(input.utf8).base64EncodedString()
+    let runtime = WorkflowRuntime()
+    for (keyword, value, expected) in [("encode", input, encoded), ("decode", encoded, input)] {
+      let entry = try #require(entries.first { $0.trigger.keyword == keyword })
+      #expect(entry.sendsNotification && entry.outputKind == .clipboard)
+      let manifest = try #require(entry.manifest)
+      try await approve(manifest, in: runtime)
+      #expect(try await runtime.run(manifest, input: value).output == expected)
+    }
+    var old = try #require(
+      JSONSerialization.jsonObject(with: JSONEncoder().encode(document)) as? [String: Any])
+    old.removeValue(forKey: "scriptActionsReviewed")
+    var nodes = try #require(old["nodes"] as? [[String: Any]])
+    for index in nodes.indices where nodes[index]["kind"] as? String == "runScript" {
+      nodes[index]["kind"] =
+        nodes[index]["id"] as? String == "22486A2E-E6B1-40A7-BD5C-57631EC9C919"
+        ? "base64Encode" : "base64Decode"
+      nodes[index].removeValue(forKey: "script")
+      nodes[index].removeValue(forKey: "importedScriptSource")
+    }
+    old["nodes"] = nodes
+    let legacy = try JSONDecoder().decode(
+      WorkflowDocument.self, from: JSONSerialization.data(withJSONObject: old))
+    let restored = legacy.resolvingLegacyBase64Actions()
+    #expect(restored.compiledEntries().map(\.behaviorSignature) == entries.map(\.behaviorSignature))
+    #expect(restored.resolvingLegacyBase64Actions() == restored)
+  }
+
   @MainActor
   @Test func legacyBase64RepairRespectsEditsAndSourceIdentity() throws {
     let suite = "WorkflowDocumentTests." + UUID().uuidString
@@ -151,7 +253,7 @@ struct WorkflowDocumentTests {
   }
 
   @Test(.enabled(if: ProcessInfo.processInfo.environment["DEVPILOT_ALFRED_FIXTURE_DIR"] != nil))
-  func publishedPasswordGeneratorCompilesWithInertNotificationAfterClipboard() throws {
+  func publishedPasswordGeneratorPreservesNotificationAfterClipboard() throws {
     let directory = try #require(ProcessInfo.processInfo.environment["DEVPILOT_ALFRED_FIXTURE_DIR"])
     let file = URL(fileURLWithPath: directory, isDirectory: true)
       .appendingPathComponent("macdevpilot-alfred-password-8a63.alfredworkflow")

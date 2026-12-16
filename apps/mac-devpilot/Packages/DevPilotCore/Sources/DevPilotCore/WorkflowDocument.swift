@@ -1,11 +1,31 @@
 import CryptoKit
 import Foundation
 
+public struct WorkflowHotKey: Codable, Hashable, Sendable {
+  public let keyCode: UInt32
+  public let modifiers: UInt32
+
+  public init(keyCode: UInt32, modifiers: UInt32) {
+    self.keyCode = keyCode
+    self.modifiers = modifiers
+  }
+
+  public var shortcut: SmartBreakShortcut? {
+    guard let code = UInt16(exactly: keyCode), modifiers & ~0x1B00 == 0 else { return nil }
+    let value = SmartBreakShortcut(
+      keyCode: code, command: modifiers & 0x100 != 0,
+      shift: modifiers & 0x200 != 0, option: modifiers & 0x800 != 0,
+      control: modifiers & 0x1000 != 0)
+    guard (try? value.validate()) != nil else { return nil }
+    return value
+  }
+}
+
 public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
   public enum NodeKind: String, Codable, CaseIterable, Sendable {
     case keyword, unsupported, base64Encode, base64Decode, trim, parseJSON, formatJSON
     case urlEncode, timestamp, uuid, password, clipboard, notification
-    case minifyJSON, hashSHA256
+    case minifyJSON, hashSHA256, runScript, result
 
     fileprivate var action: WorkflowAction? {
       switch self {
@@ -19,7 +39,8 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
       case .urlEncode: .urlEncode
       case .timestamp: .timestamp
       case .hashSHA256: .hashSHA256
-      case .clipboard: .output
+      case .clipboard, .result: .output
+      case .runScript: nil
       case .unsupported, .uuid, .password, .notification: nil
       }
     }
@@ -72,13 +93,42 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
     public var sourceType: String?
     public var sourceVersion: Int?
     public var password: PasswordOptions
+    public var script: WorkflowScript?
+    public var hotKey: WorkflowHotKey?
+    public var importedScriptSource: String?
+
+    public var editableScript: WorkflowScript? {
+      if let script { return script }
+      if kind == .base64Encode || kind == .base64Decode {
+        let source =
+          kind == .base64Encode
+          ? #"set -o pipefail; /usr/bin/base64 | /usr/bin/tr -d '\n'"#
+          : """
+          set -eo pipefail
+          data=$(/usr/bin/tr '_-' '/+' | /usr/bin/tr -d '[:space:]')
+          [[ -n "$data" ]] || exit 1
+          case $((${#data} % 4)) in
+            1) exit 1 ;;
+            2) data+="==" ;;
+            3) data+="=" ;;
+          esac
+          printf '%s' "$data" | /usr/bin/base64 --decode
+          """
+        return WorkflowScript(language: .bash, input: .stdin, source: source)
+      }
+      if let importedScriptSource {
+        return WorkflowScript(language: .bash, source: importedScriptSource)
+      }
+      return nil
+    }
 
     public init(
       id: String = UUID().uuidString, kind: NodeKind, x: Double = Self.defaultX,
       y: Double = Self.defaultY, keyword: String = "", title: String = "", subtitle: String = "",
       argument: Argument = Self.defaultArgument, withSpace: Bool = Self.defaultWithSpace,
       sourceType: String? = nil, sourceVersion: Int? = nil,
-      password: PasswordOptions = .defaults
+      password: PasswordOptions = .defaults, script: WorkflowScript? = nil,
+      hotKey: WorkflowHotKey? = nil
     ) {
       self.id = id
       self.kind = kind
@@ -92,6 +142,8 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
       self.sourceType = sourceType
       self.sourceVersion = sourceVersion
       self.password = password
+      self.script = script
+      self.hotKey = hotKey
     }
   }
 
@@ -147,6 +199,8 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
     public let outputKind: OutputKind
     public let nativeCandidate: NativeCandidate?
     public let behaviorSignature: String
+    public let sendsNotification: Bool
+    public var hasScript: Bool { manifest?.permissions.contains(.executeScript) == true }
     public var isRunnable: Bool { manifest != nil || nativeCandidate != nil }
 
     public func validateInput(_ input: String) throws {
@@ -189,6 +243,7 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
   public var sourceCreator: String?
   public var sourceWebsite: String?
   private var base64ActionsReviewed: Bool?
+  private var scriptActionsReviewed: Bool?
 
   public init(
     id: UUID = UUID(), name: String, isEnabled: Bool = false, nodes: [Node] = [],
@@ -218,6 +273,7 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
       sourceVersion: sourceVersion,
       sourceCreator: sourceCreator, sourceWebsite: sourceWebsite)
     copy.base64ActionsReviewed = base64ActionsReviewed
+    copy.scriptActionsReviewed = scriptActionsReviewed
     return copy
   }
 
@@ -265,6 +321,7 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
       let kind: NodeKind
       switch object.type {
       case "alfred.workflow.input.keyword", scriptFilter: kind = .keyword
+      case "alfred.workflow.action.script" where object.inlineScript != nil: kind = .runScript
       case "alfred.workflow.output.clipboard": kind = .clipboard
       case "alfred.workflow.output.notification": kind = .notification
       default: kind = .unsupported
@@ -279,7 +336,13 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
         Node(
           id: object.id, kind: kind, x: object.x, y: object.y, keyword: object.keyword ?? "",
           title: object.title, subtitle: object.subtitle, argument: argument,
-          withSpace: object.withSpace, sourceType: object.type, sourceVersion: object.version))
+          withSpace: object.withSpace, sourceType: object.type, sourceVersion: object.version,
+          script: object.inlineScript))
+      if kind == .unsupported, let source = object.rawScript,
+        Self.validText(source, maxBytes: WorkflowLimits.maxScriptBytes)
+      {
+        nodes[nodes.count - 1].importedScriptSource = source
+      }
       if object.type == scriptFilter {
         // Keep the original object's ID on the keyword and reroute its outgoing connections.
         var stepID = "script-filter-" + stableID([object.id]).uuidString
@@ -317,10 +380,9 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
   }
 
   // skynebula/Base64. Match the reviewed archive and original wiring, since users can
-  // rename keywords and saved documents deliberately omit the Alfred script body.
+  // rename keywords and legacy documents omitted the Alfred script body.
   func resolvingLegacyBase64Actions() -> Self {
-    guard base64ActionsReviewed == nil,
-      sourceDigest == "7e320bffdba58acd8bb2166fbb0330827b4ce15d4e78ab76f27a69ab65f72fa3"
+    guard sourceDigest == "7e320bffdba58acd8bb2166fbb0330827b4ce15d4e78ab76f27a69ab65f72fa3"
     else { return self }
     let actions: [(trigger: String, step: String, type: String, kind: NodeKind)] = [
       (
@@ -343,13 +405,21 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
     var document = self
     for action in actions {
       guard let step = nodes.firstIndex(where: { $0.id == action.step }),
-        nodes[step].kind == .unsupported, nodes[step].sourceType == action.type,
+        nodes[step].sourceType == action.type,
+        (base64ActionsReviewed == nil && nodes[step].kind == .unsupported)
+          || (scriptActionsReviewed == nil && nodes[step].kind == action.kind
+            && action.type == "alfred.workflow.action.script"),
         let trigger = nodes.firstIndex(where: { $0.id == action.trigger && $0.kind == .keyword }),
         edges.filter({ $0.destination == action.step }).map(\.source) == [action.trigger]
       else { continue }
       // Respect any subsequent manual change back to an unsupported step.
       document.base64ActionsReviewed = true
       document.nodes[step].kind = action.kind
+      if action.type == "alfred.workflow.action.script" {
+        document.scriptActionsReviewed = true
+        document.nodes[step].script = Node(kind: action.kind).editableScript
+        document.nodes[step].kind = .runScript
+      }
       if action.type == "alfred.workflow.action.terminalcommand" {
         let encode = action.kind == .base64Encode
         if nodes[trigger].title == (encode ? "Encode in Terminal" : "Decode in Terminal") {
@@ -432,6 +502,10 @@ extension WorkflowDocument {
       && (-1_000_000...1_000_000).contains(node.x) && (-1_000_000...1_000_000).contains(node.y)
       && validText(node.keyword, maxBytes: 512) && validText(node.title, maxBytes: 1_024)
       && validText(node.subtitle, maxBytes: 2_048)
+      && (node.hotKey.map { $0.shortcut != nil } ?? true)
+      && (node.script.map { validText($0.source, maxBytes: WorkflowLimits.maxScriptBytes) } ?? true)
+      && (node.importedScriptSource.map { validText($0, maxBytes: WorkflowLimits.maxScriptBytes) }
+        ?? true)
       && (node.sourceType.map { validText($0, maxBytes: 512) } ?? true)
   }
 
@@ -518,8 +592,11 @@ extension WorkflowDocument {
     struct Step: Encodable {
       let id: String
       let kind: NodeKind
+      let script: WorkflowScript?
     }
 
+    let hotKey: WorkflowHotKey?
+    let notification: Bool?
     let version = 1
     let entryID: UUID
     let keyword: String
@@ -547,19 +624,24 @@ extension WorkflowDocument {
       }
       let graph = try reachableGraph(from: trigger, nodesByID: nodesByID, outgoing: outgoing)
       let includesNotification = graph.nodes.contains { $0.kind == .notification }
+      let isPassword = graph.nodes.contains { $0.kind == .password }
       let executable: Subgraph = (
         graph.nodes.filter { $0.kind != .notification },
         graph.edges.filter { nodesByID[$0.destination]?.kind != .notification }
       )
       let candidate = try nativeCandidate(in: executable, trigger: trigger)
-      let output = try outputKind(for: executable, candidate: candidate)
+      let output = try outputKind(
+        for: executable, candidate: candidate, outgoingNotification: includesNotification)
       let entryID = entryID(for: trigger)
       let signature = try Self.behaviorSignature(
         Behavior(
+          hotKey: trigger.hotKey, notification: includesNotification ? true : nil,
           entryID: entryID, keyword: Self.foldedKeyword(trigger.keyword),
           argument: trigger.argument,
           withSpace: trigger.withSpace,
-          steps: executable.nodes.map { Behavior.Step(id: $0.id, kind: $0.kind) },
+          steps: executable.nodes.map {
+            Behavior.Step(id: $0.id, kind: $0.kind, script: $0.kind == .runScript ? $0.script : nil)
+          },
           edges: executable.edges.map(\.id), outputKind: output, nativeCandidate: candidate))
       let manifest =
         candidate == nil
@@ -568,8 +650,9 @@ extension WorkflowDocument {
         : nil
       return Entry(
         id: entryID, trigger: trigger, manifest: manifest,
-        diagnostic: includesNotification ? "通知节点已保留在流程图中，运行时不会发送通知。" : nil,
-        outputKind: output, nativeCandidate: candidate, behaviorSignature: signature)
+        diagnostic: includesNotification ? (isPassword ? "密码候选已关闭通知。" : "运行完成后发送通知。") : nil,
+        outputKind: output, nativeCandidate: candidate, behaviorSignature: signature,
+        sendsNotification: includesNotification && !isPassword)
     } catch CompileError.invalid(let diagnostic) {
       return blocked(trigger, diagnostic)
     } catch {
@@ -594,7 +677,14 @@ extension WorkflowDocument {
         throw CompileError.invalid("入口不能连接到另一个关键词节点。")
       case .unsupported:
         throw CompileError.invalid("请替换不兼容的节点「\(node.sourceType ?? node.id)」。")
-      case .clipboard
+      case .runScript:
+        guard let script = node.script,
+          !script.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+          throw CompileError.invalid("请先填写脚本。")
+        }
+      case .result where next.contains(where: { nodesByID[$0.destination]?.kind != .notification }),
+        .clipboard
       where next.contains(where: { nodesByID[$0.destination]?.kind != .notification }),
         .notification where !next.isEmpty:
         throw CompileError.invalid("输出节点必须位于分支末尾。")
@@ -623,12 +713,12 @@ extension WorkflowDocument {
     guard candidates.count == 1, graph.nodes.count <= 3,
       graph.edges.contains(where: { $0.source == trigger.id && $0.destination == generator.id }),
       graph.nodes.allSatisfy({
-        $0.id == trigger.id || $0.id == generator.id || $0.kind == .clipboard
+        $0.id == trigger.id || $0.id == generator.id || $0.kind == .clipboard || $0.kind == .result
       }),
       graph.edges.filter({ $0.destination != generator.id }).allSatisfy({
         $0.source == generator.id
       })
-    else { throw CompileError.invalid("候选生成节点须直接连接关键词，只能接入可选的剪贴板输出。") }
+    else { throw CompileError.invalid("候选生成节点须直接连接关键词，只能接入可选的剪贴板或结果输出。") }
     if generator.kind == .uuid { return .uuid }
     guard generator.password.isValid else {
       throw CompileError.invalid("请设置 1–128 位密码并至少启用一种字符集。")
@@ -636,9 +726,11 @@ extension WorkflowDocument {
     return .password(generator.password)
   }
 
-  private func outputKind(for graph: Subgraph, candidate: NativeCandidate?) throws -> OutputKind {
+  private func outputKind(
+    for graph: Subgraph, candidate: NativeCandidate?, outgoingNotification: Bool
+  ) throws -> OutputKind {
     if candidate != nil { return .candidate }
-    guard graph.nodes.count > 1 else {
+    guard graph.nodes.count > 1 || outgoingNotification else {
       throw CompileError.invalid("请为关键词连接至少一个可执行节点。")
     }
     guard graph.nodes.contains(where: { $0.kind == .clipboard }) else { return .text }
@@ -654,7 +746,14 @@ extension WorkflowDocument {
     for graph: Subgraph, trigger: Node, entryID: UUID, signature: String
   ) throws -> WorkflowManifest {
     let nodes = try graph.nodes.map { node in
-      guard let action = node.kind.action else { throw WorkflowManifestError.unsupportedAction }
+      let action: WorkflowAction
+      if node.kind == .runScript, let script = node.script {
+        action = .runScript(script)
+      } else if let value = node.kind.action {
+        action = value
+      } else {
+        throw WorkflowManifestError.unsupportedAction
+      }
       return try WorkflowNode(
         id: stableID([entryID.uuidString, node.id]), name: node.kind.rawValue, action: action)
     }
@@ -670,7 +769,8 @@ extension WorkflowDocument {
     return try WorkflowManifest(
       id: entryID, name: "Workflow " + entryID.uuidString, nodes: nodes, edges: edges,
       inputSchema: inputFields, variables: ["behaviorSignature": signature],
-      permissions: [.localReadOnly], timeoutSeconds: 15)
+      permissions: graph.nodes.contains { $0.kind == .runScript }
+        ? [.executeScript] : [.localReadOnly], timeoutSeconds: 15)
   }
 
   private func blocked(_ trigger: Node, _ diagnostic: String) -> Entry {
@@ -681,7 +781,8 @@ extension WorkflowDocument {
     ]
     return Entry(
       id: id, trigger: trigger, manifest: nil, diagnostic: diagnostic, outputKind: .text,
-      nativeCandidate: nil, behaviorSignature: Self.digestHex(Self.identityPayload(behavior)))
+      nativeCandidate: nil, behaviorSignature: Self.digestHex(Self.identityPayload(behavior)),
+      sendsNotification: false)
   }
 
   private func entryID(for trigger: Node) -> UUID {

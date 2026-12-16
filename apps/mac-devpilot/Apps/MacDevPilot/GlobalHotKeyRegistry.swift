@@ -14,6 +14,7 @@ final class GlobalHotKeyRegistry {
     case smartBreak
     case quickCommand
     case fileSearch
+    case workflow(UUID)
   }
 
   private struct Shortcut: Hashable {
@@ -61,9 +62,9 @@ final class GlobalHotKeyRegistry {
 
   private lazy var clipboardAdapter = GlobalClipboardHotKeyAdapter(registry: self)
   private lazy var smartBreakAdapter = GlobalSmartBreakHotKeyAdapter(registry: self)
-  private lazy var quickCommandAdapter = GlobalQuickCommandHotKeyAdapter(
+  private lazy var quickCommandAdapter = GlobalCommandHotKeyAdapter(
     registry: self, owner: .quickCommand)
-  private lazy var fileSearchAdapter = GlobalQuickCommandHotKeyAdapter(
+  private lazy var fileSearchAdapter = GlobalCommandHotKeyAdapter(
     registry: self, owner: .fileSearch)
 
   func makeClipboardAdapter() -> any ClipboardHotKeyRegistering { clipboardAdapter }
@@ -74,11 +75,14 @@ final class GlobalHotKeyRegistry {
 
   func makeFileSearchAdapter() -> any SmartBreakHotKeyControlling { fileSearchAdapter }
 
+  func makeWorkflowAdapter(_ id: UUID) -> any SmartBreakHotKeyControlling {
+    GlobalCommandHotKeyAdapter(registry: self, owner: .workflow(id))
+  }
+
   func shutdown() {
-    unregister(owner: .clipboard)
-    unregister(owner: .smartBreak)
-    unregister(owner: .quickCommand)
-    unregister(owner: .fileSearch)
+    for owner in Array(registrations.keys) {
+      unregister(owner: owner)
+    }
     removeHandler()
   }
 
@@ -121,24 +125,32 @@ final class GlobalHotKeyRegistry {
 
   fileprivate func unregisterSmartBreak() { unregister(owner: .smartBreak) }
 
-  fileprivate func registerQuickCommand(
+  fileprivate func registerCommand(
     owner: Owner, shortcut: SmartBreakShortcut, onTrigger: @escaping @MainActor () -> Void
   ) -> (registered: Bool, error: String?) {
     guard (try? shortcut.validate()) != nil else {
-      return (false, owner == .fileSearch ? "文件搜索快捷键无效。" : "工作台快捷键无效。")
+      let feature =
+        switch owner {
+        case .workflow: "工作流"
+        case .fileSearch: "文件搜索"
+        default: "工作台"
+        }
+      return (false, "\(feature)快捷键无效。")
     }
     let candidate = Shortcut(shortcut)
     guard canUse(candidate, for: owner) else {
       return (false, "全局快捷键 \(shortcut.displayTitle) 已被 DevPilot 的其他功能使用。")
     }
     let result = replace(candidate, owner: owner, callback: onTrigger)
-    return (
-      result.status == ReplacementStatus.registered,
-      result.status == ReplacementStatus.registered
-        ? nil
-        : "全局快捷键 \(shortcut.displayTitle) 已被其他应用占用，请在设置中更换组合键。"
-    )
+    switch result.status {
+    case .registered: return (true, nil)
+    case .conflict:
+      return (false, "全局快捷键 \(shortcut.displayTitle) 已被其他应用占用，请在设置中更换组合键。")
+    case .unavailable: return (false, result.error)
+    }
   }
+
+  fileprivate func isRegistered(owner: Owner) -> Bool { registrations[owner] != nil }
 
   private func canUse(_ candidate: Shortcut, for owner: Owner) -> Bool {
     registrations.values.allSatisfy { registration in
@@ -299,10 +311,10 @@ private final class GlobalSmartBreakHotKeyAdapter: SmartBreakHotKeyControlling {
 }
 
 @MainActor
-private final class GlobalQuickCommandHotKeyAdapter: SmartBreakHotKeyControlling {
+private final class GlobalCommandHotKeyAdapter: SmartBreakHotKeyControlling {
   weak var registry: GlobalHotKeyRegistry?
   private let owner: GlobalHotKeyRegistry.Owner
-  private(set) var isRegistered = false
+  var isRegistered: Bool { registry?.isRegistered(owner: owner) ?? false }
   private(set) var registrationError: String?
 
   init(registry: GlobalHotKeyRegistry, owner: GlobalHotKeyRegistry.Owner) {
@@ -312,16 +324,14 @@ private final class GlobalQuickCommandHotKeyAdapter: SmartBreakHotKeyControlling
 
   func register(shortcut: SmartBreakShortcut, onTrigger: @escaping @MainActor () -> Void) -> Bool {
     let result =
-      registry?.registerQuickCommand(owner: owner, shortcut: shortcut, onTrigger: onTrigger)
+      registry?.registerCommand(owner: owner, shortcut: shortcut, onTrigger: onTrigger)
       ?? (false, "全局快捷键注册器不可用。")
-    isRegistered = result.registered
     registrationError = result.error
     return result.registered
   }
 
   func unregister() {
     registry?.unregister(owner: owner)
-    isRegistered = false
     registrationError = nil
   }
 }
