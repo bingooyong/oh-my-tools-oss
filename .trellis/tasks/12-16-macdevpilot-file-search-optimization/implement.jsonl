@@ -1,0 +1,7 @@
+{"file":".trellis/spec/mac-devpilot/native/alfred-assistant.md","reason":"File search routing, authorization roots, type filters, and acceptance contracts"}
+{"file":".trellis/spec/mac-devpilot/native/contracts.md","reason":"Native window, focus, and settings interaction constraints"}
+{"file":".trellis/spec/mac-devpilot/native/domain.md","reason":"Core query DTO, persistence, migration, and bounded index contracts"}
+{"file":".trellis/spec/mac-devpilot/native/processes.md","reason":"Cancellation, task generation, and process/resource boundaries"}
+{"file":".trellis/tasks/12-16-macdevpilot-file-search-optimization/research/routing.md","reason":"Observed command routing and marked-text acceptance evidence"}
+{"file":".trellis/tasks/12-16-macdevpilot-file-search-optimization/research/roots.md","reason":"Observed root authorization, persistence, and suggested-directory security evidence"}
+{"file":".trellis/tasks/12-16-macdevpilot-file-search-optimization/research/types.md","reason":"Observed query DTO and document-type filter gap"}

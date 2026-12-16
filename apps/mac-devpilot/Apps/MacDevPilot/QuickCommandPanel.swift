@@ -393,6 +393,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
         clipboardSearchLocked = false
         hudState.clipboardLocked = false
         editor.string = routed.remainder
+        editor.setSelectedRange(NSRange(location: routed.remainder.utf16.count, length: 0))
         updateModeButton()
       }
     }
@@ -637,6 +638,12 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     guard let editor, !editor.hasMarkedText(), hudState.clipboardAction == nil else { return }
     defer { restoreAfterDirectoryPicker() }
     let currentText = editor.string
+    if mode == .clipboardSearch, !clipboardSearchLocked, featureFlags.fileSearchEnabled,
+      FileSearchCommandParser.isCommand(currentText)
+    {
+      applyInputText(currentText + " ")
+      return
+    }
     let routed = QuickCommandRouter.route(
       submittedText: currentText, currentMode: mode, featureFlags: featureFlags,
       hasMarkedText: editor.hasMarkedText(), clipboardSearchLocked: clipboardSearchLocked)
@@ -917,6 +924,13 @@ struct QuickCommandHUDContentView: View {
 
   private var primaryTitle: String {
     if opensHistory { return "打开历史" }
+    switch state.selectedCandidate?.id {
+    case "fs.browse": return "浏览目录"
+    case "fs.chooseRoot": return "选择目录"
+    case "fs.recover", "fs.empty": return "打开设置"
+    case "cat.find": return "文件搜索"
+    default: break
+    }
     if state.selectedCandidate?.copyValue != nil, state.selectedCandidate?.fileResult == nil,
       state.selectedCandidate?.id.hasPrefix("tr.run.") != true
     {

@@ -151,8 +151,10 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
   private var report: [String: Any] = [:]
   private var cancellables = Set<AnyCancellable>()
   private var tempRoot: URL?
+  private var fileSearchOnly: Bool { CommandLine.arguments.contains("--file-search-only") }
   private var fixturePaths: [String] {
-    Array(CommandLine.arguments.dropFirst(2).filter { $0 != "--workflow-window-only" })
+    if fileSearchOnly { return [] }
+    return Array(CommandLine.arguments.dropFirst(2).filter { $0 != "--workflow-window-only" })
   }
 
   func runClipboardHandoffOnly() async {
@@ -230,8 +232,55 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     panel.onSearch = { _ in executions += 1 }
     panel.onTargetSubmit = { _ in executions += 1 }
 
+    for command in ["find", "/find"] {
+      panel.applyInputText(command)
+      let editor = try require(panel.window?.firstResponder as? NSTextView, "find editor")
+      try check(panel.mode == .clipboardSearch, "\(command) waits for Return or a separator")
+      let range = NSRange(location: 0, length: command.utf16.count)
+      editor.setMarkedText(command, selectedRange: range, replacementRange: range)
+      let enter = #selector(NSResponder.insertNewline(_:))
+      try check(
+        editor.hasMarkedText() && !panel.textView(editor, doCommandBy: enter)
+          && panel.mode == .clipboardSearch && executions == 0,
+        "Return belongs to the input method while composing \(command)")
+      editor.unmarkText()
+      deliveries.removeAll()
+      editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+      try check(
+        panel.mode == .fileSearch && editor.string.isEmpty && executions == 0
+          && deliveries == [QuickCommandRoute(mode: .fileSearch, remainder: "")],
+        "\(command) Return enters once without activating any candidate")
+      panel.applyInputText("")
+      editor.insertText(command + " 方案 甲", replacementRange: NSRange(location: 0, length: 0))
+      try check(
+        panel.mode == .fileSearch && editor.string == "方案 甲" && executions == 0,
+        "pasted \(command) keeps Unicode query and does not execute")
+    }
+    let directFind = QuickCommandRouter.route(
+      submittedText: "find invoice.pdf",
+      featureFlags: PanelFeatureFlags(fileSearchEnabled: true, workflowEnabled: false))
+    try check(
+      directFind.mode == .fileSearch && directFind.remainder == "invoice.pdf",
+      "find-space enters file search with the query preserved")
+    let slashFind = QuickCommandRouter.route(
+      submittedText: "/find invoice.pdf",
+      featureFlags: PanelFeatureFlags(fileSearchEnabled: true, workflowEnabled: false))
+    try check(
+      slashFind.mode == .fileSearch && slashFind.remainder == "invoice.pdf",
+      "/find-space enters file search with the query preserved")
+    for literal in ["find", "/find", "please find invoice.pdf", "/finder invoice.pdf"] {
+      try check(
+        QuickCommandRouter.route(
+          submittedText: literal,
+          featureFlags: PanelFeatureFlags(fileSearchEnabled: true, workflowEnabled: false)
+        ).mode
+          == .clipboardSearch,
+        "bare or embedded find remains literal: \(literal)")
+    }
+
     let cases: [(String, QuickCommandMode, String, Bool)] = [
       ("/find ", .fileSearch, "invoice.pdf", false),
+      ("find ", .fileSearch, "invoice.pdf", false),
       ("/find ", .fileSearch, "/svc demo", false),
       ("@bot ", .bot(""), "整理这段文本", false),
       ("", .clipboardSearch, "/etc/hosts", false),
@@ -317,6 +366,29 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       "cancelling recording preserves the current owner even when startup priority differs")
   }
 
+  private func verifyInlineTools(_ panel: QuickCommandPanelController) async throws {
+    // 2. Inline built-in tools: b64, pwd, calc, tr
+    panel.applyInputText("b64 MacDevPilot")
+    try await Task.sleep(for: .milliseconds(80))
+    try check(
+      panel.hudState.candidates.first?.copyValue == "TWFjRGV2UGlsb3Q=",
+      "inline b64 produces exact Base64 candidate")
+
+    panel.applyInputText("= 1024 * 768")
+    try await waitFor("inline calculator computes decimal and hex candidates") {
+      panel.hudState.candidates.first?.copyValue == "786432"
+        && panel.hudState.candidates.contains { $0.id == "calc.hex" && $0.copyValue == "0xC0000" }
+    }
+
+    panel.applyInputText("pwd 20")
+    try await Task.sleep(for: .milliseconds(120))
+    try check(
+      panel.hudState.candidates.count == 4
+        && panel.hudState.candidates.allSatisfy { $0.isSecretTransient },
+      "pwd generates 4 CSPRNG transient secret candidates")
+    if let win = panel.window { try capture(win, name: "hud-tools-pwd.png") }
+  }
+
   private func runAll() async throws {
     let defaults = try require(UserDefaults(suiteName: suite), "isolated defaults")
     defaults.removePersistentDomain(forName: suite)
@@ -336,8 +408,12 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       settings.window?.close()
       return
     }
-    try await verifyWorkflowApprovals()
-    try await verifyClipboardActionDrafts()
+    if fileSearchOnly {
+      report["scope"] = "file-search"
+    } else {
+      try await verifyWorkflowApprovals()
+      try await verifyClipboardActionDrafts()
+    }
     let digit = SmartBreakShortcut(keyCode: 18, command: true, shift: false)
     let legacy = SmartBreakShortcut(keyCode: 49, command: false, shift: false, option: true)
     try verifyShortcutUpgrade(defaults, workbench: digit, file: .defaultFileSearch)
@@ -408,27 +484,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
     if let win = panel.window { try capture(win, name: "hud-catalog.png") }
 
-    // 2. Inline built-in tools: b64, pwd, calc, tr
-    panel.applyInputText("b64 MacDevPilot")
-    try await Task.sleep(for: .milliseconds(80))
-    try check(
-      panel.hudState.candidates.first?.copyValue == "TWFjRGV2UGlsb3Q=",
-      "inline b64 produces exact Base64 candidate")
-
-    panel.applyInputText("= 1024 * 768")
-    try await Task.sleep(for: .milliseconds(80))
-    try check(
-      panel.hudState.candidates.first?.copyValue == "786432"
-        && panel.hudState.candidates.contains { $0.id == "calc.hex" && $0.copyValue == "0xC0000" },
-      "inline calculator computes decimal and hex candidates")
-
-    panel.applyInputText("pwd 20")
-    try await Task.sleep(for: .milliseconds(120))
-    try check(
-      panel.hudState.candidates.count == 4
-        && panel.hudState.candidates.allSatisfy { $0.isSecretTransient },
-      "pwd generates 4 CSPRNG transient secret candidates")
-    if let win = panel.window { try capture(win, name: "hud-tools-pwd.png") }
+    if !fileSearchOnly { try await verifyInlineTools(panel) }
 
     // Verify transient + concealed pasteboard markers on an isolated named pasteboard
     let namedBoard = NSPasteboard(
@@ -544,6 +600,27 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       let names = panel.hudState.candidates.compactMap { $0.fileResult?.displayName }
       return names.contains("README.md") && names.contains("architecture-plan.md")
     }
+    panel.applyInputText("find ")
+    try check(
+      coordinator.candidates.first?.id == "fs.browse", "empty query offers explicit browsing")
+    fileEditor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    try check(fileEditor.string == "/", "empty Return navigates without opening a file")
+    try coordinator.saveFileTypes(FileSearchTypePreferences(groups: [.image], customText: ""))
+    try await waitFor("filtered browsing preserves child directories") {
+      coordinator.candidates.compactMap { $0.fileResult?.displayName } == ["Docs"]
+    }
+    panel.applyInputText("find md")
+    try await waitFor("type selection applies to a typed query") {
+      coordinator.candidates.first?.id == "fs.empty"
+    }
+    try coordinator.saveFileTypes(FileSearchTypePreferences(groups: [.image], customText: ".MD"))
+    try await waitFor("custom extensions reissue the active query") {
+      coordinator.candidates.compactMap(\.fileResult).count == 2
+    }
+    try check(
+      FileSearchPreferencesStore(preferences: defaults).types == fsStore.types,
+      "type selection survives store recreation")
+    coordinator.resetFileTypes()
     try await verifyLiveIndex(rootDir, panel: panel)
     panel.applyInputText("/find /")
     try await waitFor("root navigation excludes .env and .pem") {
@@ -559,6 +636,13 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     try await waitFor("both authorized roots return Docs") {
       coordinator.candidates.filter { $0.fileResult?.relativePath == "Docs" }.count == 2
     }
+    let expectedOrder = [rootID, secondID].sorted { $0.uuidString < $1.uuidString }
+    let matchingDirectories = coordinator.candidates.compactMap(\.fileResult).filter {
+      $0.relativePath == "Docs"
+    }
+    try check(
+      matchingDirectories.map(\.rootID) == expectedOrder,
+      "identical cross-root hits use stable UUID order")
     let docsIndex = try require(
       coordinator.candidates.firstIndex {
         $0.fileResult?.rootID == rootID && $0.fileResult?.relativePath == "Docs"
@@ -578,6 +662,31 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       workflowDocumentStore: WorkflowDocumentStore(defaults: defaults))
     restored.start()
     try check(restored.rootStates.first?.id == rootID, "saved root restores the original ID")
+    restored.setFileSearchEnabled(false)
+    let originalRoots = restored.fileSearchStore.roots
+    let moved = fixture.appendingPathComponent("Moved")
+    try FileManager.default.moveItem(at: rootDir, to: moved)
+    try FileManager.default.createDirectory(at: rootDir, withIntermediateDirectories: false)
+    restored.setFileSearchEnabled(true)
+    restored.updateLiveInput(mode: .fileSearch, text: "md", clipboardLocked: false)
+    try check(
+      restored.rootStates.first?.status == .permissionDenied
+        && restored.candidates.first?.id == "fs.recover",
+      "replaced directory requires a new selection before searching")
+    restored.authorizeFileSearchRoot(
+      url: moved.appendingPathComponent("missing"), replacing: rootID)
+    try check(
+      FileSearchPreferencesStore(preferences: defaults).roots == originalRoots,
+      "failed replacement preserves the saved root")
+    restored.authorizeFileSearchRoot(url: moved, replacing: rootID)
+    try await waitFor("reselecting the moved root reissues the active query") {
+      restored.candidates.compactMap(\.fileResult).count == 2
+    }
+    let recovered = FileSearchPreferencesStore(preferences: defaults).roots
+    try check(
+      recovered.count == 1 && recovered.first?.id == rootID
+        && recovered.first?.normalizedPath.hasSuffix("/Moved") == true,
+      "reauthorization preserves the root UUID and persists the new path")
     restored.revokeFileSearchRoot(id: rootID)
     try check(
       FileSearchPreferencesStore(preferences: defaults).roots.isEmpty, "revocation survives restart"
@@ -591,6 +700,20 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     // 4. Deterministic Workflow execution inside HUD
     coordinator.setWorkflowEnabled(true)
     try verifyLiveRouting(panel)
+    if fileSearchOnly {
+      panel.close()
+      let settings = try await verifySettingsPanes(defaults: defaults, coordinator: coordinator)
+      defer { settings.window?.close() }
+      let original = try require(settings.window, "file settings focus target")
+      panel.isChoosingDirectory = { coordinator.isChoosingFileSearchRoot }
+      try await verifyPanelFocus(
+        from: original, panel: panel, defaults: defaults, coordinator: coordinator,
+        openWorkbench: { workbenchKey.trigger?() }, openFileSearch: { fileKey.trigger?() })
+      coordinator.shutdown()
+      try check(
+        !fileKey.isRegistered && !workbenchKey.isRegistered, "shutdown releases both hotkeys")
+      return
+    }
     let preset = try require(
       coordinator.workflowPresets.first { $0.commandAlias == "json" }, "json preset")
     coordinator.runWorkflowPreset(preset, input: "{}", inHUD: true)
@@ -1379,6 +1502,8 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
         && original.contentLayoutRect.width <= 1280,
       "settings uses the screen-constrained V2.1 window with sidebar")
     try capture(original, name: "settings-file-search.png")
+    try await verifyFileSettingsLayout(coordinator)
+    if fileSearchOnly { return settings }
     try await verifyWorkflowWindowSizing(settings, window: original)
     try capture(original, name: "settings-workflow.png")
     for (index, label) in ["base64", "uuid", "password"].enumerated() where !paths.isEmpty {
@@ -1401,6 +1526,38 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     if let w = settings.window { try capture(w, name: "settings-gateway.png") }
 
     return settings
+  }
+
+  private func verifyFileSettingsLayout(_ coordinator: AlfredCommandCoordinator) async throws {
+    let saved = coordinator.fileSearchStore.roots
+    let types = coordinator.fileSearchStore.types
+    defer { try? coordinator.saveFileTypes(types) }
+    try coordinator.saveFileTypes(
+      FileSearchTypePreferences(groups: [.image, .office], customText: "fig"))
+    for theme in [DevPilotTheme.daylight, .midnight] {
+      let palette = DevPilotPalette(theme)
+      for width: CGFloat in [560, 1100] {
+        let content = FileSearchSettingsView(coordinator: coordinator)
+          .frame(width: width).fixedSize(horizontal: false, vertical: true)
+          .padding(12).background(palette.window).foregroundStyle(palette.text)
+          .environment(\.devPilotPalette, palette)
+          .environment(\.colorScheme, palette.isLight ? .light : .dark)
+        let host = NSHostingView(rootView: content)
+        let size = host.fittingSize
+        let window = NSWindow(
+          contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+          backing: .buffered, defer: false)
+        window.contentView = host
+        window.appearance = NSAppearance(named: palette.isLight ? .aqua : .darkAqua)
+        try await Task.sleep(for: .milliseconds(50))
+        try check(
+          abs(host.bounds.width - width - 24) < 1 && host.bounds.height > 500,
+          "file settings \(theme.name) \(width) fits requested width")
+        try capture(window, name: "files-\(theme.name)-\(Int(width)).png")
+      }
+    }
+    try check(
+      coordinator.fileSearchStore.roots == saved, "suggestions do not authorize any directory")
   }
 
   private func verifyScriptSheet(in window: NSWindow, store: WorkflowEditorStore) async throws {
@@ -1951,26 +2108,30 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
     original.makeKeyAndOrderFront(nil)
     try await waitFor("settings window takes focus") { original.isKeyWindow }
-    focusTrace.record("before Workbench handoff")
-    clipboard.start()
-    try await verifyClipboardHistoryHandoff(
-      from: original, board: board, clipboard: clipboard, history: history)
-    focusTrace.record("after Workbench handoff")
-    history.show()
-    try await waitFor("clipboard takes focus") { history.window?.isKeyWindow == true }
-    panel.show(returningTo: history.closeForPanelSwitch())
-    try await waitFor("workbench takes focus from clipboard") { panel.window?.isKeyWindow == true }
-    panel.dismissReturningFocus()
-    try await waitFor("switching panels restores the original window") { original.isKeyWindow }
-    history.show()
-    try await waitFor("clipboard becomes key again before the Settings handoff") {
-      history.window?.isKeyWindow == true
+    if !fileSearchOnly {
+      focusTrace.record("before Workbench handoff")
+      clipboard.start()
+      try await verifyClipboardHistoryHandoff(
+        from: original, board: board, clipboard: clipboard, history: history)
+      focusTrace.record("after Workbench handoff")
+      history.show()
+      try await waitFor("clipboard takes focus") { history.window?.isKeyWindow == true }
+      panel.show(returningTo: history.closeForPanelSwitch())
+      try await waitFor("workbench takes focus from clipboard") {
+        panel.window?.isKeyWindow == true
+      }
+      panel.dismissReturningFocus()
+      try await waitFor("switching panels restores the original window") { original.isKeyWindow }
+      history.show()
+      try await waitFor("clipboard becomes key again before the Settings handoff") {
+        history.window?.isKeyWindow == true
+      }
+      // Let WindowServer settle the nonactivating panel's focus claim before requesting the next one.
+      await Task.yield()
+      original.makeKeyAndOrderFront(nil)
+      try await waitFor("settings retakes focus from clipboard") { original.isKeyWindow }
+      try check(history.closeForPanelSwitch() == nil, "inactive panel drops its stale focus target")
     }
-    // Let WindowServer settle the nonactivating panel's focus claim before requesting the next one.
-    await Task.yield()
-    original.makeKeyAndOrderFront(nil)
-    try await waitFor("settings retakes focus from clipboard") { original.isKeyWindow }
-    try check(history.closeForPanelSwitch() == nil, "inactive panel drops its stale focus target")
 
     let fixture = Bundle.main.bundleURL.deletingLastPathComponent()
       .appendingPathComponent("FocusFixture.app")
@@ -2024,22 +2185,24 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     try await waitFor("Settings is ordered behind the fixture document") {
       hasWindowOrder()
     }
-    history.show()
-    let historyWindow = try require(history.window, "clipboard history window")
-    try await checkSettledOrder(historyWindow, "clipboard sits above the fixture and Settings")
-    try sendKey("x", keyCode: kVK_ANSI_X, to: historyWindow)
-    try check(
-      (historyWindow.firstResponder as? NSTextView)?.string == "x",
-      "the background clipboard shortcut accepts text in its search field")
-    panel.show(returningTo: history.closeForPanelSwitch())
-    let switchedWindow = try require(panel.window, "workbench after clipboard switch")
-    try await checkSettledOrder(
-      switchedWindow, "switched workbench sits above the fixture and Settings")
-    try check(history.window == nil, "switching to the workbench closes clipboard")
-    try sendKey("\u{1B}", keyCode: kVK_Escape, to: switchedWindow)
-    try await waitFor("Escape hands focus back with Settings still behind the fixture") {
-      panel.window == nil && hasWindowOrder()
-        && NSWorkspace.shared.frontmostApplication?.processIdentifier == foreground
+    if !fileSearchOnly {
+      history.show()
+      let historyWindow = try require(history.window, "clipboard history window")
+      try await checkSettledOrder(historyWindow, "clipboard sits above the fixture and Settings")
+      try sendKey("x", keyCode: kVK_ANSI_X, to: historyWindow)
+      try check(
+        (historyWindow.firstResponder as? NSTextView)?.string == "x",
+        "the background clipboard shortcut accepts text in its search field")
+      panel.show(returningTo: history.closeForPanelSwitch())
+      let switchedWindow = try require(panel.window, "workbench after clipboard switch")
+      try await checkSettledOrder(
+        switchedWindow, "switched workbench sits above the fixture and Settings")
+      try check(history.window == nil, "switching to the workbench closes clipboard")
+      try sendKey("\u{1B}", keyCode: kVK_Escape, to: switchedWindow)
+      try await waitFor("Escape hands focus back with Settings still behind the fixture") {
+        panel.window == nil && hasWindowOrder()
+          && NSWorkspace.shared.frontmostApplication?.processIdentifier == foreground
+      }
     }
 
     openWorkbench()
@@ -2095,6 +2258,8 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       panel.window == nil && !fileWindow.isVisible && hasWindowOrder()
         && NSWorkspace.shared.frontmostApplication?.processIdentifier == foreground
     }
+
+    if fileSearchOnly { return }
 
     // The receiver accepts only marked writes from the production copy path.
     let expected = "Queue handoff\n测试 🧪"

@@ -677,6 +677,11 @@ final class AlfredCommandCoordinator: ObservableObject {
         selectedIndex = 0
         return
       }
+      if commandFlags.fileSearchEnabled, FileSearchCommandParser.isCommand(text) {
+        candidates = BuiltInToolsEngine.emptyStateCatalog().filter { $0.id == "cat.find" }
+        selectedIndex = 0
+        return
+      }
       if trimmed == "/pet" || trimmed.lowercased().hasPrefix("/pet ") {
         let query =
           trimmed.count > 4 ? String(trimmed.dropFirst(4)).trimmingCharacters(in: .whitespaces) : ""
@@ -1076,9 +1081,51 @@ final class AlfredCommandCoordinator: ObservableObject {
     statusBanner = "请在系统设置的“隐私与安全”中选择“完全磁盘访问权限”。"
   }
 
-  func chooseFileSearchRoot() {
+  enum SuggestedRoot: String, CaseIterable {
+    case documents, downloads, desktop, pictures
+
+    var title: String {
+      switch self {
+      case .documents: "文稿"
+      case .downloads: "下载"
+      case .desktop: "桌面"
+      case .pictures: "图片"
+      }
+    }
+
+    var url: URL? {
+      let directory: FileManager.SearchPathDirectory =
+        switch self {
+        case .documents: .documentDirectory
+        case .downloads: .downloadsDirectory
+        case .desktop: .desktopDirectory
+        case .pictures: .picturesDirectory
+        }
+      return FileManager.default.urls(for: directory, in: .userDomainMask).first
+    }
+  }
+
+  func saveFileTypes(_ types: FileSearchTypePreferences) throws {
+    try fileSearchStore.saveTypes(types)
+    if let fileQuery { scheduleFileSearch(queryText: fileQuery) }
+  }
+
+  func resetFileTypes() {
+    fileSearchStore.resetTypes()
+    if let fileQuery { scheduleFileSearch(queryText: fileQuery) }
+  }
+
+  func resetFileSearchRoots() {
+    fileSearchStore.resetCorruptStorage()
+    updateFileSearchSummaryMessage()
+    if let fileQuery { scheduleFileSearch(queryText: fileQuery) }
+  }
+
+  func chooseFileSearchRoot(startingAt directory: URL? = nil, replacing id: UUID? = nil) {
     guard commandFlags.fileSearchEnabled, !fileSearchStore.requiresRecovery else { return }
+    guard !isChoosingFileSearchRoot else { return }
     let panel = NSOpenPanel()
+    panel.directoryURL = directory
     panel.canChooseFiles = false
     panel.canChooseDirectories = true
     panel.allowsMultipleSelection = false
@@ -1088,22 +1135,33 @@ final class AlfredCommandCoordinator: ObservableObject {
     isChoosingFileSearchRoot = true
     defer { isChoosingFileSearchRoot = false }
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    authorizeFileSearchRoot(url: url)
+    authorizeFileSearchRoot(url: url, replacing: id)
   }
 
-  func authorizeFileSearchRoot(url: URL) {
+  func authorizeFileSearchRoot(url: URL, replacing id: UUID? = nil) {
     guard commandFlags.fileSearchEnabled, !fileSearchStore.requiresRecovery else { return }
     do {
-      let authorized = try FileSearchRoot.authorize(directory: url)
       var next = fileSearchStore.roots
+      if let id, !next.contains(where: { $0.id == id }) { return }
+      let authorized = try FileSearchRoot(id: id ?? UUID(), url: url)
       let previous = next.first { $0.normalizedPath == authorized.url.path }
+      if let id, let previous, id != previous.id {
+        fileSearchStatusMessage = "该目录已在搜索范围内，请选择其他目录。"
+        return
+      }
+      if let id { next.removeAll { $0.id == id } }
+      if previous == nil && next.count >= FileSearchPreferencesStore.maxRoots {
+        fileSearchStatusMessage = "最多可添加 \(FileSearchPreferencesStore.maxRoots) 个目录，请先移除一个。"
+        statusBanner = fileSearchStatusMessage
+        return
+      }
       if let previous { next.removeAll { $0.id == previous.id } }
       next.append(
         SavedFileSearchRoot(
           id: authorized.id, normalizedPath: authorized.url.path,
           identitySnapshot: authorized.snapshot))
       try fileSearchStore.save(next)
-      if let previous { detachRoot(id: previous.id) }
+      if let replaced = id ?? previous?.id { detachRoot(id: replaced) }
       authorizedRoots[authorized.id] = authorized
       let index = FileSearchIndex(root: authorized)
       fileIndexes[authorized.id] = index
@@ -1236,6 +1294,27 @@ final class AlfredCommandCoordinator: ObservableObject {
     }
     fileQuery = queryText
     invalidateSearch(clearResults: !refreshing)
+    if !queryText.hasPrefix("/") && !queryText.hasPrefix("~/") && queryText != "~" {
+      navigationRootID = nil
+    }
+    let typeSummary = fileSearchStore.types.summary
+    let scope =
+      navigationRootID.flatMap { authorizedRoots[$0]?.url.lastPathComponent }
+      ?? "\(authorizedRoots.count) 个目录"
+    statusBanner = "\(scope) · \(typeSummary)"
+    if fileSearchStore.requiresRecovery || fileSearchStore.typesRequireRecovery
+      || (authorizedRoots.isEmpty && !rootStates.isEmpty)
+    {
+      statusBanner = nil
+      candidates = [
+        CommandCandidateItem(
+          id: "fs.recover", title: "请在文件设置中恢复搜索范围或文档类型",
+          subtitle: "按 ↩ 打开设置", badge: "文件", icon: "exclamationmark.triangle",
+          secondaryAction: .openSettings("fileSearch"))
+      ]
+      selectedIndex = 0
+      return
+    }
     if authorizedRoots.isEmpty {
       candidates = [
         CommandCandidateItem(
@@ -1248,7 +1327,10 @@ final class AlfredCommandCoordinator: ObservableObject {
       selectedIndex = 0
       return
     }
-    guard let parsed = try? FileSearchQuery.parse(queryText, limit: 30) else {
+    guard
+      let parsed = try? FileSearchQuery.parse(
+        queryText, limit: 30, fileExtensions: fileSearchStore.types.fileExtensions)
+    else {
       candidates = [
         CommandCandidateItem(
           id: "fs.invalid", title: "查询路径非法（禁止 .. 越界或 NUL）",
@@ -1257,7 +1339,18 @@ final class AlfredCommandCoordinator: ObservableObject {
       selectedIndex = 0
       return
     }
-    if parsed.mode != .navigate { navigationRootID = nil }
+    if parsed.mode != .navigate {
+      if parsed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        candidates = [
+          CommandCandidateItem(
+            id: "fs.browse", title: "输入文件名，或按 ↩ 浏览已添加的目录",
+            subtitle: "⌘↩ 管理搜索范围与文档类型", badge: "文件", icon: "folder",
+            secondaryAction: .openSettings("fileSearch"), insertCommandText: "/find /")
+        ]
+        selectedIndex = 0
+        return
+      }
+    }
     let gen = searchGeneration
     let rootsSnapshot = authorizedRoots.filter {
       navigationRootID == nil || $0.key == navigationRootID
@@ -1281,24 +1374,15 @@ final class AlfredCommandCoordinator: ObservableObject {
           }
         }
         guard let self, !Task.isCancelled, self.searchGeneration == gen else { return }
-        collected.sort { lhs, rhs in
-          if parsed.foldersFirst, lhs.0.dto.kind != rhs.0.dto.kind {
-            return lhs.0.dto.kind == .directory
-          }
-          if lhs.0.score != rhs.0.score { return lhs.0.score > rhs.0.score }
-          if lhs.0.dto.relativePath == rhs.0.dto.relativePath {
-            return lhs.0.dto.rootID.uuidString < rhs.0.dto.rootID.uuidString
-          }
-          return lhs.0.dto.relativePath < rhs.0.dto.relativePath
-        }
-        let top = collected.prefix(30)
+        collected.sort { $0.0.precedesByRelevance($1.0, foldersFirst: parsed.foldersFirst) }
+        let top = collected.prefix(parsed.limit)
         let selection = refreshing ? self.currentFileSelection?() : nil
         if top.isEmpty {
           self.candidates = [
             CommandCandidateItem(
               id: "fs.empty",
               title: queryText.isEmpty ? "输入文件名、/ 或 ~ 开始查找" : "未找到匹配「\(queryText)」的文件",
-              subtitle: "已搜索 \(rootsSnapshot.count) 个应用内目录 · 支持 open / find / *通配",
+              subtitle: "按 ↩ 检查搜索范围和文档类型",
               badge: "文件", icon: "magnifyingglass",
               secondaryAction: .openSettings("fileSearch"))
           ]

@@ -133,6 +133,41 @@ public final class FileSearchPreferencesStore: ObservableObject {
   public static let storageKey = "devpilot.fileSearch.roots.v1"
   public static let maxStoredBytes = 65_536
   public static let maxRoots = 16
+  public static let typesKey = "devpilot.fileSearch.types.v1"
+
+  private struct TypeEnvelope: Codable {
+    let schemaVersion: Int
+    let types: FileSearchTypePreferences
+  }
+
+  @Published public private(set) var types = FileSearchTypePreferences()
+  @Published public private(set) var typesRequireRecovery = false
+
+  private func reloadTypes() {
+    types = FileSearchTypePreferences()
+    typesRequireRecovery = false
+    guard let object = defaults.object(forKey: Self.typesKey) else { return }
+    guard let data = object as? Data, data.count <= Self.maxStoredBytes,
+      let envelope = try? JSONDecoder().decode(TypeEnvelope.self, from: data),
+      envelope.schemaVersion == 1
+    else {
+      typesRequireRecovery = true
+      return
+    }
+    types = envelope.types
+  }
+
+  public func saveTypes(_ updated: FileSearchTypePreferences) throws {
+    guard !typesRequireRecovery else { throw SmartBreakSettingsError.recoveryRequired }
+    let data = try JSONEncoder().encode(TypeEnvelope(schemaVersion: 1, types: updated))
+    defaults.set(data, forKey: Self.typesKey)
+    types = updated
+  }
+
+  public func resetTypes() {
+    defaults.removeObject(forKey: Self.typesKey)
+    reloadTypes()
+  }
   private static let searchEnabledKey = "devpilot.commands.fileSearch.enabled"
   private static let workflowEnabledKey = "devpilot.commands.workflow.enabled"
 
@@ -170,6 +205,7 @@ public final class FileSearchPreferencesStore: ObservableObject {
   }
 
   public func reload() {
+    reloadTypes()
     guard let rawObject = defaults.object(forKey: Self.storageKey) else {
       roots = []
       requiresRecovery = false

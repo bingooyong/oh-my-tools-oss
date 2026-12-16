@@ -33,6 +33,9 @@ public struct FileSearchQueryDTO: Codable, Equatable, Hashable, Sendable {
   public let generation: UInt64
   public let relativePath: String
   public let query: String
+  public let mode: FileSearchQueryMode
+  public let kind: FileKind?
+  public let fileExtensions: Set<String>
   public let limit: Int
   public let rootSnapshot: FileIdentitySnapshot
   public let origin: ActionOrigin
@@ -41,7 +44,8 @@ public struct FileSearchQueryDTO: Codable, Equatable, Hashable, Sendable {
 
   public init(
     rootID: UUID, generation: UInt64, relativePath: String, query: String, limit: Int,
-    rootSnapshot: FileIdentitySnapshot
+    rootSnapshot: FileIdentitySnapshot, mode: FileSearchQueryMode = .name, kind: FileKind? = nil,
+    fileExtensions: Set<String> = []
   ) throws {
     guard (1...100).contains(limit) else {
       throw FileSearchContractError.invalidLimit
@@ -53,6 +57,9 @@ public struct FileSearchQueryDTO: Codable, Equatable, Hashable, Sendable {
     self.generation = generation
     self.relativePath = relativePath
     self.query = query
+    self.mode = mode
+    self.kind = kind
+    self.fileExtensions = try FileSearchTypePreferences.normalized(fileExtensions)
     self.limit = limit
     self.rootSnapshot = rootSnapshot
     self.origin = .fileSearch
@@ -61,7 +68,8 @@ public struct FileSearchQueryDTO: Codable, Equatable, Hashable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case rootID, generation, relativePath, query, limit, rootSnapshot, origin, sensitiveClass,
+    case rootID, generation, relativePath, query, mode, kind, fileExtensions, limit, rootSnapshot,
+      origin, sensitiveClass,
       localOnly
   }
 
@@ -81,7 +89,11 @@ public struct FileSearchQueryDTO: Codable, Equatable, Hashable, Sendable {
     }
     try self.init(
       rootID: rootID, generation: generation, relativePath: relativePath, query: query,
-      limit: limit, rootSnapshot: rootSnapshot)
+      limit: limit, rootSnapshot: rootSnapshot,
+      mode: container.decodeIfPresent(FileSearchQueryMode.self, forKey: .mode) ?? .name,
+      kind: container.decodeIfPresent(FileKind.self, forKey: .kind),
+      fileExtensions: container.contains(.fileExtensions)
+        ? container.decode(Set<String>.self, forKey: .fileExtensions) : [])
   }
 }
 

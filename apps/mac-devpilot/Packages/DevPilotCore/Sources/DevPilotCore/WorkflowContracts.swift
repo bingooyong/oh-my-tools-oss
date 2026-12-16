@@ -54,6 +54,22 @@ public struct PanelRoutingResult: Equatable, Sendable {
   }
 }
 
+public enum FileSearchCommandParser {
+  public static func isCommand(_ text: String) -> Bool {
+    text == "find" || text == "/find"
+  }
+
+  static func parse(_ input: String) -> PanelRoutingResult? {
+    guard
+      let separator = input.prefix(6).firstIndex(where: { $0 == " " || $0 == "　" || $0 == "\t" }),
+      isCommand(String(input[..<separator]))
+    else { return nil }
+    let end = input.index(after: separator)
+    return PanelRoutingResult(
+      mode: .fileSearch, text: String(input[end...]), matchedPrefix: String(input[..<end]))
+  }
+}
+
 /// Pure routing for the shared panel. It performs no side effects or execution.
 public enum PanelRouter {
   private static let prefixes: [(String, PanelMode)] = [
@@ -75,8 +91,8 @@ public enum PanelRouter {
     }
 
     var available = prefixes
-    if featureFlags.fileSearchEnabled {
-      available.append(("/find ", .fileSearch))
+    if featureFlags.fileSearchEnabled, let result = FileSearchCommandParser.parse(input) {
+      return result
     }
     if featureFlags.workflowEnabled {
       available.append(("/wf ", .workflow))
