@@ -33,7 +33,7 @@ Applies to the native menu entry, Alfred-style split-pane search panel (`Clipboa
 - Timed retention supports 1, 3, 7, 14, 30, 60, 90, 180 and 365 days, default 7 days. Budgets are enforced separately by kind: 500 regular entries total and 8 MiB total text, plus up to 100 regular images and 64 MiB total images (evicting oldest regular entries in age order within their budget without evicting the other kind); 50 pinned entries max. Pinned entries do not expire, and pinned image bytes count toward the 64 MiB total image cap. Deduplication matches exact UTF-8 bytes for `.text` and domain-separated SHA-256 `contentHashHex` plus canonical PNG bytes for `.image`, refreshing timestamp/source while preserving `id` and pin state. Initial persistence consent applies to subsequent captures and explicit saves.
 - SQLite uses transactions, rollback journaling (`DELETE`), `PRAGMA trusted_schema = OFF`, `PRAGMA synchronous = FULL`, `PRAGMA secure_delete = ON`, header/schema/identity validation, in-transaction `v1 -> v2` migration, and last-good read-only behavior on faults. The primary database and rollback journal safety ceilings are 1024 MiB and 1280 MiB. A transaction can need temporary filesystem space beyond the configured main-file quota. Logical deletion applies to live history and does not erase separately retained OS snapshots.
 - Persisted text is validated as data at the storage boundary. Both v2–v5 loading and v1 migration require nonempty, exact UTF-8 bytes within 64 KiB, together with the existing schema, hash, identity, source, timestamp and capacity checks. They do not re-run the evolving capture secret scanner against previously adopted rows. `permitsText` remains mandatory for new capture and `record(text:)`. Changing capture patterns must not make an existing valid store unavailable, omit its rows or delete old history during the next write.
-- `ClipboardHistoryPanel` uses an Alfred-style split-pane layout with search, source, category and time filters and `只看固定` toggle:
+- `ClipboardHistoryPanel` uses an Alfred-style split-pane layout with search, source, category and time filters and adjacent `只看收藏` and `只看固定` toggles:
   - Left pane shows rows with source app icon, `64px` `ImageIO` thumbnail (`CGImageSourceCreateThumbnailAtIndex`) or text/`displayTitle`, pin/persistence indicators, and `⌘1`–`⌘9` quick copy (in addition to `↑`/`↓`, `↩`/`⌘C`, `Esc`).
   - Right pane shows a live aspect-fit image preview or full text preview with a metadata footer (image dimensions/byte size/format or text metrics, capture time, source app, pin/persistence state).
 - **Instant-dismiss & focus-handback contract (`ClipboardPanelController`)**:
@@ -187,3 +187,16 @@ private func finishCopy(_ entry: ClipboardEntry, image: ClipboardImage?) {
 - Every stored PNG, from both the PNG fast path and the re-encode path, passes `ClipboardImageSanitizer.strippingTextChunks`, which drops `tEXt`/`iTXt`/`zTXt`/`eXIf`/`tIME` and unknown ancillary chunks, keeps critical chunks plus the rendering allow-list, and returns nil (reject) for malformed input. Stored bytes therefore differ from the source bytes; tests must compare against sanitized fixtures, never raw fixture bytes.
 - Images whose QR payload is `otpauth://` / `otpauth-migration://` are rejected. QR detection runs inside the off-main normalizer, never on the main actor.
 - Animated PNG frames (`acTL`/`fcTL`) are dropped, so APNG degrades to its first frame. This is intentional.
+
+### Filter contrast and layout
+
+Run this regression when editing the clipboard filter bar, shared switch or palette. Build the Debug Core library with Swift Build first.
+
+```sh
+python3 apps/mac-devpilot/scripts/verify-clipboard-preview.py --filters --output-dir apps/mac-devpilot/build/evidence/clipboard-filters
+```
+
+- Exercise four themes at 560, 959, 960 and 1100 pt with neither filter, favorites, pins and both. Keep both controls adjacent and inside the panel at 80 × 28 pt or larger. Inspect full labels, hollow versus filled glyphs and the one-row transition at 960 pt on the resulting images.
+- Locate each control by its AX identifier and measure the rendered text against its fill (4.5:1), icon against fill (3:1) and edge against panel (3:1). Require a distinct selected fill (3:1 against panel). Check AX checkbox names, states, press actions, intersection and clear on synthetic records.
+- Measure each daylight switch thumb against its track and each track against the adjacent surface (3:1). A white thumb on daylight `palette.raised` gives 1:1. Reintroducing that pair or matching the label color to the filter fill must fail the suite.
+- The command exits nonzero on a failed assertion. Keep the JSON receipt and 64 panel captures plus the switch image together. Verify physical input and VoiceOver separately from offscreen AX actions.

@@ -35,6 +35,7 @@ python3 apps/mac-devpilot/scripts/verify-alfred-assistant.py
 | --- | --- |
 | 设置窗口、服务冲突导航、剪贴板回焦 | [verify-settings-window.py](../scripts/verify-settings-window.py) |
 | 文本和图片采样、配额、跨页选择与按需预览 | [verify-clipboard-sampler.py](../scripts/verify-clipboard-sampler.py) · [verify-clipboard-preview.py](../scripts/verify-clipboard-preview.py) |
+| 收藏和固定筛选、浅色开关可读性 | [verify-clipboard-preview.py](../scripts/verify-clipboard-preview.py) 加 `--filters --output-dir apps/mac-devpilot/build/evidence/clipboard-filters`，按[验收条件](../../../.trellis/spec/mac-devpilot/native/clipboard.md#filter-contrast-and-layout)复核 64 个面板状态和开关截图 |
 | Carbon 注册、冲突及定向回调 | [verify-clipboard-hotkey.py](../scripts/verify-clipboard-hotkey.py) |
 | 工作台、授权目录、Alfred 导入与工作流窗口 | [verify-alfred-assistant.py](../scripts/verify-alfred-assistant.py) |
 | 监听列表、确认和终止保护 | [verify-ports-ui.py](../scripts/verify-ports-ui.py) · [verify-ports-lsof.py](../scripts/verify-ports-lsof.py) |
