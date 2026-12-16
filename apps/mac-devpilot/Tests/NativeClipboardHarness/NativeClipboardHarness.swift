@@ -624,10 +624,13 @@ private struct AssertionFailure: Error {
     guard let expiring = maintained.entries.first, expiring.isPersisted else {
       throw AssertionFailure(label: "retention fixture entry captured")
     }
+    maintained.enqueuePaste(expiring)
     maintained.setCaptureEnabled(false)
     let readsBeforeMaintenance = maintenanceBoard.versionReads
     retentionDate.withLock { $0.addTimeInterval(ClipboardRetention.week.interval) }
     try check(!maintained.copy(id: expiring.id), "copy rejects an expired item before maintenance")
+    try check(
+      maintained.actionText(for: expiring) == nil, "expired action rejected before maintenance")
     let maintenanceDeadline = ContinuousClock.now.advanced(by: .seconds(2))
     while !maintained.entries.isEmpty, ContinuousClock.now < maintenanceDeadline {
       try await Task.sleep(for: .milliseconds(20))
@@ -1134,6 +1137,7 @@ private struct AssertionFailure: Error {
         && realImageController.entries.first?.copiedAt == realTIFFEntry.copiedAt,
       "pollNow after TIFF-normalized restore does not recapture the restored image")
 
+    assertions.append(contentsOf: try await verifyPasteActions(at: fixtureRoot))
     let libraryChecks = try await verifyLibrary(at: fixtureRoot)
     assertions.append(contentsOf: libraryChecks)
 
@@ -1141,6 +1145,151 @@ private struct AssertionFailure: Error {
     let output = try JSONSerialization.data(
       withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
     print(String(decoding: output, as: UTF8.self))
+  }
+
+  @MainActor private static func verifyPasteActions(at root: URL) async throws -> [String] {
+    let suite = "devpilot.paste.\(UUID().uuidString)"
+    guard let defaults = UserDefaults(suiteName: suite) else {
+      throw AssertionFailure(label: "paste defaults")
+    }
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let board = FakePasteboard()
+    let center = NotificationCenter()
+    var denied = false
+    var posts = 0
+    var dismissals = 0
+    var acceptsPost = true
+    let delivery = ClipboardPasteDelivery(
+      validate: { target in denied || target == nil ? "unavailable" : nil },
+      post: { _ in
+        guard acceptsPost else { return false }
+        posts += 1
+        return true
+      })
+    let model = ClipboardController(
+      directory: root.appendingPathComponent("Paste"), defaults: defaults, pasteboard: board,
+      hotKey: FakeHotKey(), frontmost: { "org.example.paste" }, pasteDelivery: delivery,
+      workspaceCenter: center)
+    model.start()
+    defer { model.shutdown() }
+    var checks: [String] = []
+    func check(_ condition: Bool, _ label: String) throws {
+      guard condition else { throw AssertionFailure(label: label) }
+      checks.append(label)
+    }
+    func deliver(_ entry: ClipboardEntry, copyOnly: Bool = false, onDismiss: () -> Void = {})
+      -> Bool
+    {
+      model.performPasteAction(
+        entry, text: nil, image: entry.image, queued: true, copyOnly: copyOnly, target: .current
+      ) {
+        dismissals += 1
+        onDismiss()
+      }
+    }
+    for (layout, expected) in [("US", kVK_ANSI_V), ("Dvorak", kVK_ANSI_Period)] {
+      let properties = [kTISPropertyInputSourceID as String: "com.apple.keylayout." + layout]
+      guard
+        let sources = TISCreateInputSourceList(properties as CFDictionary, true)?
+          .takeRetainedValue() as? [TISInputSource], let source = sources.first
+      else {
+        throw AssertionFailure(label: "missing keyboard layout fixture " + layout)
+      }
+      try check(
+        ClipboardPasteDelivery.pasteKey(in: source) == CGKeyCode(expected),
+        "Command-V follows layout " + layout)
+    }
+    model.setCaptureEnabled(true)
+    let original = Data("  /wf demo\n@bot 多行  ".utf8)
+    board.replace(with: original)
+    await model.pollNow()
+    let png = try makeOCRImage()
+    board.replace(with: png)
+    await model.pollNow()
+    guard let first = model.entries.first(where: { $0.kind == .text }),
+      let second = model.entries.first(where: { $0.kind == .image })
+    else { throw AssertionFailure(label: "paste fixtures") }
+    model.enqueuePaste(first)
+    model.enqueuePaste(first)
+    model.enqueuePaste(second)
+    try check(
+      model.pasteQueue == [first.id, second.id], "FIFO de-duplicates and follows selection order")
+    let initialCount = board.changeCount
+    try check(!deliver(second) && board.changeCount == initialCount, "out of order paste rejected")
+    denied = true
+    try check(
+      !deliver(first) && board.changeCount == initialCount && dismissals == 0,
+      "permission failure preserves board and panel")
+    denied = false
+    board.writeSucceeds = false
+    try check(
+      !deliver(first) && model.pasteQueue.first == first.id && dismissals == 0,
+      "write failure keeps head")
+    board.writeSucceeds = true
+    try check(!deliver(first) { denied = true } && posts == 0, "focus race suppresses delivery")
+    denied = false
+    try check(
+      !deliver(first) { board.replace(with: Data("external".utf8)) } && posts == 0,
+      "board race suppresses delivery")
+    acceptsPost = false
+    try check(!deliver(first) && model.pasteQueue.first == first.id, "post failure keeps head")
+    acceptsPost = true
+    try check(
+      !deliver(first) { model.clearPasteQueue() } && posts == 0
+        && model.pendingPasteID == nil && model.pasteQueue.isEmpty,
+      "clearing the queue during dismissal suppresses the pending post")
+    model.enqueuePaste(first)
+    model.enqueuePaste(second)
+    try check(
+      deliver(first) && posts == 1 && model.pendingPasteID == first.id
+        && board.snapshot()?.readText() == original, "retry delivers exact text once")
+    await model.pollNow()
+    try check(
+      model.entries.count == 2 && model.entries.last == first,
+      "paste does not reorder or recapture history")
+    model.confirmQueuedPaste(second.id)
+    try check(
+      !deliver(second) && model.pasteQueue == [first.id, second.id]
+        && board.snapshot()?.readText() == original,
+      "delayed reader still gets the first payload until explicit acknowledgment")
+    try check(
+      deliver(first) && posts == 2 && model.pendingPasteID == first.id,
+      "ignored paste request can retry the same item")
+    model.confirmQueuedPaste(first.id)
+    try check(
+      model.pasteQueue == [second.id] && model.pendingPasteID == nil,
+      "confirm advances exactly one item")
+    denied = true
+    try check(
+      deliver(second, copyOnly: true) && model.pasteQueue.isEmpty && posts == 2
+        && board.metadataResult?.itemTypes.first?.contains("public.png") == true,
+      "manual fallback copies original image without posting")
+    denied = false
+    try check(
+      model.actionText(for: second) == nil && model.actionText(for: first) == first.text,
+      "action input is restricted to text or OCR")
+    try check(
+      model.performPasteAction(
+        first, text: "转换", image: nil, queued: false, copyOnly: false, target: .current
+      ) {} && posts == 3 && board.snapshot()?.readText() == Data("转换".utf8),
+      "explicit transformed paste uses preview")
+    await model.pollNow()
+    try check(
+      model.entries.last == first && model.entries.count == 2,
+      "transformation preserves original history")
+    model.enqueuePaste(second)
+    model.enqueuePaste(first)
+    model.removePaste(first.id)
+    try check(model.pasteQueue == [second.id], "remove only selected queued item")
+    await model.delete(id: second.id)
+    try check(
+      model.pasteQueue.isEmpty && model.actionText(for: second) == nil, "deletion prunes queue")
+    model.enqueuePaste(first)
+    center.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+    try check(
+      model.pasteQueue.isEmpty && !deliver(first) && posts == 3,
+      "sleep clears queue and blocks pending paste")
+    return checks
   }
 
   @MainActor private static func verifyLibrary(at root: URL) async throws -> [String] {

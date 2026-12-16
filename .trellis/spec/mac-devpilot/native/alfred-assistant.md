@@ -73,6 +73,14 @@ Applies to `QuickCommandPanel.swift`, `FileSearchMonitor.swift`, `AlfredCommandC
 
 Reading the recorder target after `stop()` routes a file shortcut to the workbench because teardown resets the target. Capture it first and exercise both directions of conflict. Isolate synthetic asynchronous HUD checks from unrelated desktop focus changes. Restore the window delegate for the explicit focus-loss and picker checks. Verify actual shortcut recording and default restoration in the installed app with its normal delegate.
 
+### Clipboard handoff
+
+- Pass exactly the selected text or OCR to an in-memory draft. Keep multi-line input, whitespace and command prefixes as data. Carry the original focus target through the panel switch. Close, cancel and session loss must discard transient work.
+- Require an explicit, current, version-bound and authorized workflow choice. Preserve `.clipboardFiltered` provenance and expose the result through the drawer Copy button.
+- Start each Bot request with a fresh context. Editing text or changing the destination invalidates review. Guard composition from mouse-down through review. Check secrets, request bounds and destination again on the separate send action.
+- Default to an available Apple on-device model on macOS 26+ with a fresh session. Require independent verified local model identity and forwarding disabled for gateway clipboard traffic. Endpoint labels and loopback addresses alone cannot authorize it. Preserve the draft on preflight refusal and keep the existing egress gate.
+- Run `verify-alfred-assistant.py --clipboard-handoff-only` with synthetic text and injected models. Check exact bytes, cancellation, stale configuration and both attested and unverified gateway paths. Record hardware inference separately.
+
 ### Shortcut window presentation
 
 - Clipboard and workbench are keyboard-capable floating `NSPanel`s created with `.nonactivatingPanel`. Their presentation makes only the target panel key and focuses its editor. App-wide activation belongs to explicit Settings navigation.

@@ -123,6 +123,9 @@ final class QuickCommandHUDState: ObservableObject {
   @Published var isInputEmpty = true
   @Published var inputHasSelection = false
   @Published var inputHasMarkedText = false
+  @Published var clipboardAction: AlfredCommandCoordinator?
+  var onCloseClipboardAction: (() -> Void)?
+  var canConfirmClipboardAction: (() -> Bool)?
   var onShowCommands: (() -> Void)?
   var onShowClipboard: (() -> Void)?
   var onOpenShortcuts: (() -> Void)?
@@ -203,7 +206,13 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     hudState.onActivateRow = { [weak self] idx in
       self?.activateCandidate(at: idx)
     }
-    hudState.onStopStream = { [weak self] in self?.onCancelStream?() }
+    hudState.onStopStream = { [weak self] in
+      if let action = self?.hudState.clipboardAction {
+        action.clearStreamDrawer()
+      } else {
+        self?.onCancelStream?()
+      }
+    }
     hudState.onShowCommands = { [weak self] in self?.showCommandsMode() }
     hudState.onShowClipboard = { [weak self] in
       guard let self, self.editor?.hasMarkedText() != true else { return }
@@ -211,6 +220,10 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
       self.window?.makeFirstResponder(self.editor)
     }
     hudState.onSubmit = { [weak self] in self?.submit() }
+    hudState.onCloseClipboardAction = { [weak self] in self?.dismissReturningFocus() }
+    hudState.canConfirmClipboardAction = { [weak self] in
+      (self?.window as? QuickCommandPanelWindow)?.allowsClipboardDraftAction == true
+    }
     historyObservation = clipboard?.$entries
       .receive(on: DispatchQueue.main)
       .sink { [weak self] _ in
@@ -224,12 +237,26 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   var isPanelVisible: Bool { window?.isVisible == true }
 
   func show(returningTo target: PanelFocusTarget? = nil) {
+    guard hudState.clipboardAction == nil else { return }
     presentPanel(returningTo: target)
     notifyLiveQuery()
   }
 
+  func showClipboardAction(
+    _ text: String, isBot: Bool, coordinator: AlfredCommandCoordinator,
+    returningTo target: PanelFocusTarget?
+  ) {
+    let previous = closeForPanelSwitch()
+    coordinator.openClipboardDraft(text, isBot: isBot)
+    guard coordinator.clipboardDraft != nil else { return }
+    hudState.clipboardAction = coordinator
+    presentPanel(returningTo: target ?? previous)
+  }
+
   func toggleFileSearch(returningTo target: PanelFocusTarget? = nil) {
-    guard featureFlags.fileSearchEnabled, !isChoosingDirectory(), editor?.hasMarkedText() != true
+    guard featureFlags.fileSearchEnabled, !isChoosingDirectory(),
+      editor?.hasMarkedText() != true
+        && hudState.clipboardAction == nil
     else { return }
     if isPanelVisible, mode == .fileSearch {
       dismissReturningFocus()
@@ -266,9 +293,15 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   override func close() {
     guard let panel = window else { return }
     panel.delegate = nil
-    onClose?()
+    let clipboardAction = hudState.clipboardAction
+    if let clipboardAction {
+      clipboardAction.closePanel()
+    } else {
+      onClose?()
+    }
     previousFocus = nil
     panel.orderOut(nil)
+    if clipboardAction != nil { panel.contentView = nil }
     window = nil
     editor = nil
     shouldRestoreAfterDirectoryPicker = false
@@ -279,9 +312,11 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     hudState.inputHasSelection = false
     hudState.inputHasMarkedText = false
     hudState.statusBanner = nil
+    hudState.clipboardAction = nil
   }
 
   func forceClipboardSearch() {
+    guard hudState.clipboardAction == nil else { return }
     mode = .clipboardSearch
     clipboardSearchLocked = true
     hudState.clipboardLocked = true
@@ -294,7 +329,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   func applyInputText(_ text: String) {
-    guard let editor else { return }
+    guard let editor, hudState.clipboardAction == nil else { return }
     mode = .clipboardSearch
     clipboardSearchLocked = false
     hudState.clipboardLocked = false
@@ -507,8 +542,13 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     ])
 
     panel.contentView = content
-    panel.initialFirstResponder = editor
-    panel.makeFirstResponder(editor)
+    if hudState.clipboardAction == nil {
+      panel.initialFirstResponder = editor
+      panel.makeFirstResponder(editor)
+    } else {
+      scroll.isHidden = true
+      panel.tracksClipboardDraftClicks = true
+    }
     panel.handleKey = { [weak self] event in self?.handleKey(event) ?? false }
     return panel
   }
@@ -532,7 +572,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     defer { isPresentingPanel = false }
     panel.orderFrontRegardless()
     panel.makeKey()
-    panel.makeFirstResponder(editor)
+    if hudState.clipboardAction == nil { panel.makeFirstResponder(editor) }
   }
 
   private func restoreAfterDirectoryPicker() {
@@ -550,7 +590,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   private func activateCandidate(at index: Int) {
-    guard let editor, !editor.hasMarkedText() else { return }
+    guard let editor, !editor.hasMarkedText(), hudState.clipboardAction == nil else { return }
     defer { restoreAfterDirectoryPicker() }
     if clipboardSearchLocked {
       hudState.selectedIndex = index
@@ -574,7 +614,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   private func submit() {
-    guard let editor, !editor.hasMarkedText() else { return }
+    guard let editor, !editor.hasMarkedText(), hudState.clipboardAction == nil else { return }
     defer { restoreAfterDirectoryPicker() }
     let currentText = editor.string
     let routed = QuickCommandRouter.route(
@@ -615,7 +655,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   func cancelByEscape() {
-    if hudState.isStreaming {
+    if hudState.clipboardAction == nil && hudState.isStreaming {
       onCancelStream?()
       return
     }
@@ -630,6 +670,13 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   private func handleKey(_ event: NSEvent) -> Bool {
     guard event.type == .keyDown, editor?.hasMarkedText() != true else { return false }
     let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+    if hudState.clipboardAction != nil {
+      guard modifiers.isEmpty, event.keyCode == UInt16(kVK_Escape),
+        (window?.firstResponder as? NSTextView)?.hasMarkedText() != true
+      else { return false }
+      cancelByEscape()
+      return true
+    }
     if modifiers == .control, event.keyCode == UInt16(kVK_Tab) {
       forceClipboardSearch()
       return true
@@ -675,26 +722,21 @@ struct QuickCommandHUDContentView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      header
-      divider
-      if let banner = state.statusBanner, !banner.isEmpty {
-        Label(banner, systemImage: banner == "复制失败" ? "exclamationmark.circle" : "info.circle")
-          .font(.system(size: 12)).lineLimit(2)
-          .foregroundStyle(banner == "复制失败" ? palette.warning : palette.sub)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 26).padding(.vertical, 7)
-          .background(palette.raised)
-      }
-
-      if state.streamTitle != nil || !state.streamOutput.isEmpty || state.streamError != nil {
-        streamDrawer
+      if let clipboardAction = state.clipboardAction {
+        clipboardActionContent(clipboardAction)
+      } else {
+        header
         divider
+        statusBanner
+        if hasStreamDrawer {
+          streamDrawer
+          divider
+        }
+        resultsHeader
+        results
+        divider
+        footer
       }
-
-      resultsHeader
-      results
-      divider
-      footer
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background {
@@ -708,6 +750,39 @@ struct QuickCommandHUDContentView: View {
     .overlay {
       RoundedRectangle(cornerRadius: 24).strokeBorder(palette.separator, lineWidth: 1)
         .allowsHitTesting(false)
+    }
+  }
+
+  private var hasStreamDrawer: Bool {
+    state.streamTitle != nil || !state.streamOutput.isEmpty || state.streamError != nil
+  }
+
+  @ViewBuilder private var statusBanner: some View {
+    if let banner = state.statusBanner, !banner.isEmpty {
+      Label(banner, systemImage: banner == "复制失败" ? "exclamationmark.circle" : "info.circle")
+        .font(.system(size: 12)).lineLimit(2)
+        .foregroundStyle(banner == "复制失败" ? palette.warning : palette.sub)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 26).padding(.vertical, 7)
+        .background(palette.raised)
+    }
+  }
+
+  private func clipboardActionContent(_ coordinator: AlfredCommandCoordinator) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack {
+        Label("剪贴板文本", systemImage: "doc.on.clipboard")
+          .font(.headline)
+        Spacer()
+        Button("关闭") { state.onCloseClipboardAction?() }
+      }
+      .padding(.horizontal, 26).padding(.vertical, 18)
+      divider
+      statusBanner
+      ClipboardActionDraftView(
+        coordinator: coordinator, canConfirm: { state.canConfirmClipboardAction?() == true })
+      if hasStreamDrawer { streamDrawer }
+      Spacer(minLength: 0)
     }
   }
 
@@ -1020,15 +1095,175 @@ struct QuickCommandHUDContentView: View {
   }
 }
 
+private struct ClipboardActionDraftView: View {
+  @ObservedObject var coordinator: AlfredCommandCoordinator
+  let canConfirm: () -> Bool
+  @State private var workflowChoiceID: String?
+
+  var body: some View {
+    if let draft = coordinator.clipboardDraft {
+      VStack(alignment: .leading, spacing: 14) {
+        switch draft.destination {
+        case .workflow:
+          workflow(draft)
+        case .bot(let profile):
+          bot(draft, profile: profile)
+        }
+      }
+      .padding(26)
+      .onChange(of: draft.id) { workflowChoiceID = nil }
+    }
+  }
+
+  private func workflow(_ draft: AlfredCommandCoordinator.ClipboardDraft) -> some View {
+    let choices = coordinator.clipboardWorkflowChoices
+    let selected = choices.first { $0.id == workflowChoiceID }
+    return VStack(alignment: .leading, spacing: 14) {
+      preview(draft.text)
+      if choices.isEmpty {
+        Text("请在「设置 → 工作流」启用接受文本的工作流。")
+          .foregroundStyle(.secondary)
+      } else {
+        Picker("工作流", selection: $workflowChoiceID) {
+          Text("请选择工作流").tag(nil as String?)
+          ForEach(choices) { choice in
+            Text(choice.isApproved ? choice.title : choice.title + "（待授权）")
+              .tag(Optional(choice.id))
+          }
+        }
+        .accessibilityIdentifier("devpilot.quickCommand.clipboardWorkflow")
+        if selected?.isApproved == false {
+          Text("请先在「设置 → 工作流」授权此工作流。")
+            .foregroundStyle(.secondary)
+        }
+        Button("运行工作流") {
+          if let selected, canConfirm() {
+            coordinator.runClipboardWorkflow(id: draft.id, choiceID: selected.id)
+          }
+        }
+        .disabled(selected?.isApproved != true)
+      }
+    }
+  }
+
+  private func bot(_ draft: AlfredCommandCoordinator.ClipboardDraft, profile: GatewayProfile?)
+    -> some View
+  {
+    return VStack(alignment: .leading, spacing: 14) {
+      if !draft.isReviewing {
+        Picker(
+          "处理方式",
+          selection: Binding(
+            get: { coordinator.clipboardDraft?.botTarget ?? .appleModel },
+            set: { coordinator.selectClipboardBotTarget(id: draft.id, target: $0) })
+        ) {
+          Text("Apple 本机模型").tag(AlfredCommandCoordinator.ClipboardBotTarget.appleModel)
+          Text("已配置的网关").tag(AlfredCommandCoordinator.ClipboardBotTarget.gateway)
+        }
+      }
+      if draft.botTarget == .appleModel {
+        LabeledContent("处理位置", value: "此 Mac")
+        LabeledContent("模型", value: "Apple 本机模型")
+        if let unavailable = coordinator.clipboardLocalModelUnavailableMessage {
+          Text(unavailable).foregroundStyle(.secondary)
+        }
+      } else {
+        if let profile {
+          LabeledContent("网关") {
+            Text(verbatim: profile.baseURL + "/chat/completions").textSelection(.enabled)
+          }
+          LabeledContent("模型") {
+            Text(verbatim: profile.modelID).textSelection(.enabled)
+          }
+        }
+        if let unavailable = coordinator.clipboardGatewayUnavailableMessage(profile: profile) {
+          Text(unavailable).foregroundStyle(.secondary)
+        }
+      }
+      if draft.isReviewing {
+        preview(draft.text)
+        HStack {
+          Button("返回编辑") { coordinator.returnToClipboardBotEditing(id: draft.id) }
+          Button(draft.botTarget == .appleModel ? "确认在本机处理" : "确认发送到网关") {
+            if canConfirm() { coordinator.sendClipboardBot(id: draft.id) }
+          }
+          .buttonStyle(.borderedProminent)
+          .accessibilityIdentifier("devpilot.quickCommand.confirmClipboardBot")
+        }
+      } else {
+        TextEditor(
+          text: Binding(
+            get: { coordinator.clipboardDraft?.text ?? "" },
+            set: { coordinator.editClipboardBotDraft(id: draft.id, text: $0) })
+        )
+        .font(.system(.body, design: .monospaced))
+        .autocorrectionDisabled()
+        .frame(height: 220)
+        .accessibilityLabel("Bot 单次发送文本")
+        .accessibilityIdentifier("devpilot.quickCommand.clipboardBotDraft")
+        Button("核对处理内容") {
+          if canConfirm() { coordinator.reviewClipboardBot(id: draft.id) }
+        }
+      }
+    }
+  }
+
+  private func preview(_ text: String) -> some View {
+    ScrollView {
+      Text(verbatim: text)
+        .font(.system(.body, design: .monospaced))
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .frame(height: 220)
+  }
+}
+
+struct ClipboardDraftClickGuard {
+  private(set) var sequence: UInt64 = 0
+  private(set) var beganWithMarkedText = false
+
+  mutating func begin(hasMarkedText: Bool) {
+    sequence &+= 1
+    beganWithMarkedText = hasMarkedText
+  }
+
+  mutating func end(sequence: UInt64) {
+    if self.sequence == sequence { beganWithMarkedText = false }
+  }
+
+  func allowsAction(hasMarkedText: Bool) -> Bool {
+    !beganWithMarkedText && !hasMarkedText
+  }
+}
+
 private final class QuickCommandPanelWindow: NSPanel {
   var handleKey: ((NSEvent) -> Bool)?
+  var tracksClipboardDraftClicks = false
+  private var clickGuard = ClipboardDraftClickGuard()
 
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
 
+  private var hasMarkedText: Bool { (firstResponder as? NSTextView)?.hasMarkedText() == true }
+  var allowsClipboardDraftAction: Bool {
+    isKeyWindow && clickGuard.allowsAction(hasMarkedText: hasMarkedText)
+  }
+
   override func sendEvent(_ event: NSEvent) {
+    if tracksClipboardDraftClicks && event.type == .leftMouseDown {
+      // Capture before AppKit changes the first responder or commits marked text.
+      clickGuard.begin(hasMarkedText: hasMarkedText)
+    }
     if isKeyWindow, event.type == .keyDown, handleKey?(event) == true { return }
     super.sendEvent(event)
+    if clickGuard.beganWithMarkedText,
+      event.type == .leftMouseUp
+        || (event.type == .leftMouseDown && NSEvent.pressedMouseButtons & 1 == 0)
+    {
+      let sequence = clickGuard.sequence
+      DispatchQueue.main.async { [weak self] in self?.clickGuard.end(sequence: sequence) }
+    }
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {

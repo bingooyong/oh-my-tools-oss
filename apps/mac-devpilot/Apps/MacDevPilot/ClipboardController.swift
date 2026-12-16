@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import DevPilotCore
 import Foundation
@@ -32,6 +33,10 @@ struct ClipboardOperationStatus: Equatable {
 }
 
 @MainActor final class ClipboardController: ObservableObject {
+  @Published private(set) var pasteQueue: [UUID] = []
+  @Published private(set) var pendingPasteID: UUID?
+  private var queuedHashes: [UUID: String] = [:]
+  private let pasteDelivery: ClipboardPasteDelivery
   @Published private(set) var settings: ClipboardSettings
   private(set) var usage = ClipboardUsage([])
   @Published private(set) var diskUsage: ClipboardDiskUsage?
@@ -100,6 +105,7 @@ struct ClipboardOperationStatus: Equatable {
       NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     },
     automaticMonitoring: Bool = true,
+    pasteDelivery: ClipboardPasteDelivery = .system,
     workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
     retentionClock: @escaping @Sendable () -> Date = Date.init,
     maintenanceInterval: Duration = .seconds(5 * 60)
@@ -107,6 +113,7 @@ struct ClipboardOperationStatus: Equatable {
     repository = ClipboardHistoryRepository(directory: directory, now: retentionClock)
     preferences = ClipboardPreferences(defaults: defaults)
     self.pasteboard = pasteboard
+    self.pasteDelivery = pasteDelivery
     self.hotKey = hotKey
     self.frontmost = frontmost
     self.automaticMonitoring = automaticMonitoring
@@ -156,6 +163,7 @@ struct ClipboardOperationStatus: Equatable {
   func shutdown() {
     guard running else { return }
     running = false
+    clearPasteQueue()
     stopRecognition()
     invalidateSampler()
     workspaceGeneration &+= 1
@@ -354,6 +362,11 @@ struct ClipboardOperationStatus: Equatable {
   }
 
   @discardableResult func copyResolved(_ entry: ClipboardEntry, image: ClipboardImage?) -> Bool {
+    guard isAvailable(entry) else { return false }
+    return writePayload(text: entry.kind == .text ? entry.text : nil, image: image)
+  }
+
+  private func isAvailable(_ entry: ClipboardEntry) -> Bool {
     guard running, sessionAvailable, !isHistoryBusy, entries.contains(entry),
       entry.isPinned || settings.retention == .forever
         || entry.copiedAt > retentionClock().addingTimeInterval(-settings.retention.interval)
@@ -361,12 +374,15 @@ struct ClipboardOperationStatus: Equatable {
       setOperation(ClipboardOperationStatus("这条历史已不可用。", isError: true))
       return false
     }
+    return true
+  }
+
+  private func writePayload(text: String?, image: ClipboardImage?) -> Bool {
     let marker = Data(UUID().uuidString.utf8)
     let restoredCount: Int?
-    switch entry.kind {
-    case .text:
-      restoredCount = pasteboard.restore(text: entry.text, marker: marker)
-    case .image:
+    if let text {
+      restoredCount = pasteboard.restore(text: text, marker: marker)
+    } else {
       guard let image else {
         setOperation(ClipboardOperationStatus("这条历史已不可用。", isError: true))
         return false
@@ -591,7 +607,10 @@ struct ClipboardOperationStatus: Equatable {
     }
     usage = snapshot.usage
     if diskUsage != snapshot.disk { diskUsage = snapshot.disk }
-    if entries != latest { entries = latest }
+    if entries != latest {
+      entries = latest
+      reconcilePasteQueue()
+    }
     reconcileRetentionMaintenance()
   }
 
@@ -1018,7 +1037,10 @@ struct ClipboardOperationStatus: Equatable {
     case .screenSleep(let sleeping): areScreensSleeping = sleeping
     case .activeSession(let active): isSessionActive = active
     }
-    if !sessionAvailable { stopRecognition() }
+    if !sessionAvailable {
+      clearPasteQueue()
+      stopRecognition()
+    }
     invalidateSampler()
     reconcileCapture()
   }
@@ -1283,5 +1305,158 @@ extension ClipboardController {
       }
     }
     if !restored { throw failure }
+  }
+}
+
+// MARK: - Explicit paste actions
+
+@MainActor struct ClipboardPasteDelivery {
+  var validate: (NSRunningApplication?) -> String?
+  var post: (NSRunningApplication) -> Bool
+
+  // Command can use a different mapping from unmodified keys (for example Dvorak-QWERTY).
+  static func pasteKey(in source: TISInputSource) -> CGKeyCode? {
+    guard let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
+      return nil
+    }
+    let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue()
+    guard let bytes = CFDataGetBytePtr(data),
+      CFDataGetLength(data) >= MemoryLayout<UCKeyboardLayout>.size
+    else { return nil }
+    let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
+    let keyboardType = UInt32(LMGetKbdType())
+    return withExtendedLifetime(data) {
+      for key in UInt16(0)...UInt16(127) {
+        var state: UInt32 = 0
+        var length = 0
+        var character: UniChar = 0
+        let status = UCKeyTranslate(
+          layout, key, UInt16(kUCKeyActionDown), UInt32(cmdKey >> 8), keyboardType,
+          OptionBits(kUCKeyTranslateNoDeadKeysMask), &state, 1, &length, &character)
+        if status == noErr, length == 1, character == 118 || character == 86 { return key }
+      }
+      return nil
+    }
+  }
+
+  static let system = ClipboardPasteDelivery(
+    validate: { target in
+      guard let target, !target.isTerminated, target.processIdentifier > 0,
+        target.processIdentifier != NSRunningApplication.current.processIdentifier,
+        NSWorkspace.shared.frontmostApplication == target
+      else { return "请从目标应用重新唤起面板，或使用复制。" }
+      guard !IsSecureEventInputEnabled() else { return "安全输入已开启，请手动复制。" }
+      guard CGPreflightPostEventAccess() else {
+        return "请在系统设置 → 隐私与安全性 → 辅助功能中允许 Mac DevPilot，或使用复制。"
+      }
+      guard pasteKey(in: TISCopyCurrentKeyboardLayoutInputSource().takeRetainedValue()) != nil
+      else {
+        return "无法确定当前布局的 ⌘V，请手动复制。"
+      }
+      return nil
+    },
+    post: { target in
+      guard let key = pasteKey(in: TISCopyCurrentKeyboardLayoutInputSource().takeRetainedValue())
+      else { return false }
+      guard let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
+        let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false)
+      else { return false }
+      down.flags = .maskCommand
+      up.flags = .maskCommand
+      down.postToPid(target.processIdentifier)
+      up.postToPid(target.processIdentifier)
+      return true
+    })
+}
+
+extension ClipboardController {
+  func actionText(for entry: ClipboardEntry) -> String? {
+    guard isAvailable(entry) else { return nil }
+    let text = entry.kind == .text ? entry.text : entry.annotation.ocrText
+    return text.isEmpty ? nil : text
+  }
+
+  func enqueuePaste(_ entry: ClipboardEntry) {
+    guard isAvailable(entry), queuedHashes[entry.id] == nil else { return }
+    guard pasteQueue.count < 50 else {
+      setOperation(ClipboardOperationStatus("连续粘贴最多可加入 50 条。", isError: true))
+      return
+    }
+    queuedHashes[entry.id] = entry.contentHashHex
+    pasteQueue.append(entry.id)
+    setOperation(ClipboardOperationStatus("已加入连续粘贴。"))
+  }
+
+  func confirmQueuedPaste(_ id: UUID) {
+    guard pendingPasteID == id, pasteQueue.first == id else { return }
+    removePaste(id)
+  }
+
+  func removePaste(_ id: UUID) {
+    if pendingPasteID == id { pendingPasteID = nil }
+    queuedHashes[id] = nil
+    pasteQueue.removeAll { $0 == id }
+  }
+
+  func clearPasteQueue() {
+    pendingPasteID = nil
+    queuedHashes.removeAll()
+    pasteQueue.removeAll()
+  }
+
+  private func reconcilePasteQueue() {
+    guard !pasteQueue.isEmpty else { return }
+    let valid = Set(
+      entries.compactMap { entry in
+        queuedHashes[entry.id] == entry.contentHashHex ? entry.id : nil
+      })
+    if valid.count != pasteQueue.count {
+      if let pendingPasteID, !valid.contains(pendingPasteID) { self.pendingPasteID = nil }
+      queuedHashes = queuedHashes.filter { valid.contains($0.key) }
+      pasteQueue.removeAll { !valid.contains($0) }
+    }
+  }
+
+  @discardableResult func performPasteAction(
+    _ entry: ClipboardEntry, text: String?, image: ClipboardImage?, queued: Bool,
+    copyOnly: Bool, target: NSRunningApplication?, dismiss: () -> Void
+  ) -> Bool {
+    func queueIsCurrent() -> Bool {
+      guard queued else { return true }
+      guard pasteQueue.first == entry.id, queuedHashes[entry.id] == entry.contentHashHex else {
+        setOperation(ClipboardOperationStatus("粘贴队列已变化，请重新选择。", isError: true))
+        return false
+      }
+      return true
+    }
+    guard !Task.isCancelled, isAvailable(entry), queueIsCurrent() else { return false }
+    if !copyOnly, let error = pasteDelivery.validate(target) {
+      setOperation(ClipboardOperationStatus(error, isError: true))
+      return false
+    }
+    if queued || text == nil {
+      guard copyResolved(entry, image: image) else { return false }
+    } else if let text {
+      guard !text.isEmpty, text.utf8.count <= ClipboardCapturePolicy.maximumTextBytes,
+        !text.utf8.contains(0), writePayload(text: text, image: nil)
+      else { return false }
+    }
+    dismiss()
+    guard queueIsCurrent() else { return false }
+    if !copyOnly {
+      // Closing the panel can synchronously switch apps or invalidate the pasteboard.
+      guard let target, running, sessionAvailable, pasteDelivery.validate(target) == nil,
+        recentRestore?.count == pasteboard.changeCount, pasteDelivery.post(target)
+      else {
+        setOperation(ClipboardOperationStatus("粘贴目标或剪贴板已变化，请重新选择。", isError: true))
+        return false
+      }
+      setOperation(ClipboardOperationStatus("已发送粘贴请求。"))
+    }
+    if queued {
+      // Posting an event has no consumption receipt. Keep the original head for retry.
+      if copyOnly { removePaste(entry.id) } else { pendingPasteID = entry.id }
+    }
+    return true
   }
 }

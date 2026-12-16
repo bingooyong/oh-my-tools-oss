@@ -176,6 +176,7 @@ def main():
     assert report["browserConflictReadOnlyAndStaleGatesVerified"]
     assert report["bundledToolboxLifecycleAndBrowserDispatchVerified"]
     assert report["namedClipboardMarkedTextKeysVerified"]
+    assert report["namedClipboardActionsVerified"]
     assert report["namedClipboardSameAppFocusReturnVerified"]
     assert report["namedClipboardSessionAndPersistedImagePixelsVerified"]
     assert report["namedClipboardRapidImageSelectionVerified"]

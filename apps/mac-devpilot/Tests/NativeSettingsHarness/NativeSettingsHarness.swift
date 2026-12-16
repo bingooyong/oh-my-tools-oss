@@ -420,6 +420,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       "namedClipboardSessionAndPersistedImagePixelsVerified": true,
       "namedClipboardRapidImageSelectionVerified": true,
       "namedClipboardMarkedTextKeysVerified": true,
+      "namedClipboardActionsVerified": true,
       "namedClipboardSameAppFocusReturnVerified": true,
       "previewCount": try FileManager.default.contentsOfDirectory(atPath: output.path)
         .filter { $0.hasSuffix(".png") }.count,
@@ -621,6 +622,8 @@ private enum HarnessFailure: Error { case assertion(String) }
       defaults: defaults, pasteboard: SystemClipboardPasteboard(pasteboard: { board }),
       frontmost: { "com.devpilot.synthetic-editor" }, automaticMonitoring: false)
     let presenter = ClipboardPanelController(model: clipboard)
+    var handoffs: [(String, Bool)] = []
+    presenter.onOpenClipboardAction = { handoffs.append(($0, $1)) }
     let focusTrace = ClipboardFocusTrace(presenter: presenter)
     defer {
       focusTrace.record("end")
@@ -707,6 +710,8 @@ private enum HarnessFailure: Error { case assertion(String) }
       (125, "\u{F701}", [], "Down"),
       (126, "\u{F700}", [], "Up"),
       (18, "1", [.command], "Command-1"),
+      (0, "a", [.option, .command], "enqueue"),
+      (11, "b", [.option, .command], "bot"),
       (36, "\r", [], "Return"),
     ]
     let beforeMarkedKeys = board.changeCount
@@ -726,7 +731,7 @@ private enum HarnessFailure: Error { case assertion(String) }
       }
       try await sendLocalKey(code, characters, modifiers: modifiers, to: window)
       guard presenter.window === window, window.isVisible,
-        board.changeCount == beforeMarkedKeys
+        board.changeCount == beforeMarkedKeys, clipboard.pasteQueue.isEmpty, handoffs.isEmpty
       else {
         throw HarnessFailure.assertion("Marked-text \(label) copied history or closed the panel")
       }
@@ -772,6 +777,40 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     presenter.show()
     try await waitUntil("clip panel reopens") { presenter.window?.isKeyWindow == true }
+    guard let actionWindow = presenter.window, let latest = clipboard.entries.first else {
+      throw HarnessFailure.assertion("Missing clipboard action target")
+    }
+    let actionModifiers: NSEvent.ModifierFlags = [.option, .command]
+    let beforeActions = board.changeCount
+    try await sendLocalKey(0, "a", modifiers: actionModifiers, to: actionWindow)
+    guard clipboard.pasteQueue == [latest.id] else {
+      throw HarnessFailure.assertion("Clipboard enqueue shortcut missed displayed entry")
+    }
+    for (code, key) in [(UInt16(12), "q"), (UInt16(17), "t")] {
+      try await sendLocalKey(code, key, modifiers: actionModifiers, to: actionWindow)
+      try await sendLocalKey(53, "\u{1B}", to: actionWindow)
+      guard presenter.window === actionWindow, actionWindow.isKeyWindow else {
+        throw HarnessFailure.assertion("Escape in queue or preview must return to browsing")
+      }
+    }
+    try await sendLocalKey(3, "f", modifiers: actionModifiers, to: actionWindow)
+    try await sendLocalKey(11, "b", modifiers: actionModifiers, to: actionWindow)
+    guard handoffs.count == 2, !handoffs[0].1, handoffs[1].1,
+      handoffs.allSatisfy({ $0.0 == latest.text }), board.changeCount == beforeActions
+    else {
+      throw HarnessFailure.assertion("Clipboard handoff changed the board or the selected text")
+    }
+    try await sendLocalKey(8, "c", modifiers: actionModifiers, to: actionWindow)
+    guard clipboard.pasteQueue.isEmpty, presenter.window == nil,
+      board.changeCount != beforeActions, board.data(forType: .string) == Data(latest.text.utf8)
+    else { throw HarnessFailure.assertion("Clipboard copy-next did not consume the visible head") }
+    try await waitUntil("copy-next returns focus to settings") {
+      hasForegroundFocus(returnFocusWindow)
+    }
+    presenter.show()
+    try await waitUntil("clipboard reopens after queue copy") {
+      presenter.window?.isKeyWindow == true
+    }
     let beforeEscape = board.changeCount
     guard let escapeWindow = presenter.window else {
       throw HarnessFailure.assertion("Clipboard panel disappeared before Escape")

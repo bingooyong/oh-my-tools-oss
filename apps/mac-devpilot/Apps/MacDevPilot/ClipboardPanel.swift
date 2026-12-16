@@ -9,7 +9,7 @@ import SwiftUI
 @MainActor
 struct PanelFocusTarget {
   private weak var window: NSWindow?
-  private let application: NSRunningApplication?
+  let application: NSRunningApplication?
 
   init() {
     let front = NSWorkspace.shared.frontmostApplication
@@ -40,6 +40,7 @@ struct PanelFocusTarget {
 final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
   var onOpenSettings: @MainActor () -> Void = {}
   var onOpenQuickCommand: (@MainActor () -> Void)?
+  var onOpenClipboardAction: (@MainActor (String, Bool) -> Void)?
 
   private let model: ClipboardController
   private let selection = ClipboardPanelSelection()
@@ -48,6 +49,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   private weak var searchField: NSTextField?
   private var previousFocus: PanelFocusTarget?
   private var copyTask: Task<Void, Never>?
+  private var queuedImageTask: Task<Void, Never>?
   private var presentationObservers: Set<AnyCancellable> = []
 
   init(
@@ -78,7 +80,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   // An exclusive Carbon registration consumes the matching local ⌘1…9 event.
   func handleQuickCopyShortcut(_ shortcut: ClipboardHotKey?) -> Bool {
     guard window?.isKeyWindow == true, let index = shortcut?.quickCopyIndex else { return false }
-    if selection.editor == nil, !hasMarkedText { quickCopy(at: index) }
+    if selection.editor == nil, selection.actionPage == nil, !hasMarkedText { quickCopy(at: index) }
     return true
   }
 
@@ -114,6 +116,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
 
   private func startBrowsing(query: String, selecting entryID: UUID?) {
     copyTask?.cancel()
+    cancelQueuedImage()
     selection.stop()
     selection.reset(
       filters: .init(query: query), selecting: entryID, compactPreview: entryID != nil)
@@ -135,6 +138,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     guard window === sender else { return true }
     if selection.editor != nil {
       closeEditor()
+    } else if selection.actionPage != nil {
+      closeActionPage()
     } else {
       dismiss(restoringFocus: true)
     }
@@ -143,6 +148,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
 
   func windowDidResignKey(_ notification: Notification) {
     guard let panel = notification.object as? NSWindow, window === panel else { return }
+    cancelQueuedImage()
     // AppKit can briefly resign the existing key window while ordering it forward.
     Task { [weak self, weak panel] in
       guard let self, let panel, self.window === panel, !panel.isKeyWindow else { return }
@@ -181,10 +187,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     }
     panel.delegate = self
     panel.handleKey = { [weak self] in self?.handleKey($0) ?? false }
-    panel.isComposingInEditor = { [weak self] in
-      guard let self, self.selection.editor != nil else { return false }
-      return self.hasMarkedText
-    }
+    panel.hasMarkedText = { [weak self] in self?.hasMarkedText == true }
 
     let field = NSSearchField(string: "")
     field.placeholderString = "搜索内容、来源、分组、标签、备注或图片文字"
@@ -193,6 +196,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     field.target = self
     field.action = #selector(submitSearchField(_:))
     field.translatesAutoresizingMaskIntoConstraints = false
+    field.isHidden = selection.editor != nil || selection.actionPage != nil
     field.setAccessibilityLabel("搜索剪贴板历史")
     field.setAccessibilityIdentifier("devpilot.clipboard.search")
     searchField = field
@@ -206,8 +210,11 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
         onOpenEditor: { [weak self] in self?.openEditor($0) },
         onCloseEditor: { [weak self] in self?.closeEditor() },
         canUseEditorControls: { [weak self] in self?.canUseEditorControls == true },
+        onAction: { [weak self] in self?.handleAction($0, expectedEntry: $1) },
+        onCloseActionPage: { [weak self] in self?.closeActionPage() },
         onOpenSettings: { [weak self] in self?.openSettings() },
-        onOpenQuickCommand: onOpenQuickCommand
+        onOpenQuickCommand: onOpenQuickCommand,
+        canHandoff: onOpenClipboardAction != nil
       )
       .background {
         DevPilotPanelColorBridge { [weak field] palette in
@@ -264,9 +271,10 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   private func openEditor(_ mode: ClipboardPanelEditor.Mode) {
-    guard selection.editor == nil, !hasMarkedText else { return }
+    guard selection.editor == nil, selection.actionPage == nil, !hasMarkedText else { return }
     copyTask?.cancel()
     copyTask = nil
+    cancelQueuedImage()
     window?.makeFirstResponder(nil)
     searchField?.isHidden = true
     selection.editor = ClipboardPanelEditor(mode: mode)
@@ -321,7 +329,9 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   private func orderFront(_ panel: NSWindow) {
     panel.orderFrontRegardless()
     panel.makeKey()
-    if selection.editor == nil, let searchField { panel.makeFirstResponder(searchField) }
+    if selection.editor == nil, selection.actionPage == nil, let searchField {
+      panel.makeFirstResponder(searchField)
+    }
   }
 
   private func dismiss(restoringFocus: Bool) {
@@ -344,6 +354,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     panel.close()
     copyTask?.cancel()
     copyTask = nil
+    cancelQueuedImage()
     selection.stop()
     selection.reset()
     imageCache.clearPreviews()
@@ -361,7 +372,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
 
   private var canUseEditorControls: Bool {
     selection.editor != nil && !selection.editorIsSaving && !hasMarkedText
-      && (window as? ClipboardHistoryPanel)?.editorClickBeganWithMarkedText != true
+      && (window as? ClipboardHistoryPanel)?.clickBeganWithMarkedText != true
   }
 
   private func quickCopy(at index: Int) {
@@ -385,8 +396,24 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     if let editor { updateQuery(editor.string) }
 
     if modifiers.isEmpty, event.keyCode == kVK_Escape {
-      dismiss(restoringFocus: true)
+      if selection.actionPage != nil {
+        closeActionPage()
+      } else {
+        dismiss(restoringFocus: true)
+      }
       return true
+    }
+
+    if let action = ClipboardHistoryAction.keyboardAction(
+      key: event.charactersIgnoringModifiers, modifiers: modifiers
+    ),
+      selection.actionPage == nil || (selection.actionPage?.isQueue == true && action.isQueueAction)
+    {
+      if !event.isARepeat { handleAction(action) }
+      return true
+    }
+    if selection.actionPage != nil {
+      return modifiers == .command && Self.quickCopyIndex(for: event) != nil
     }
 
     if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c" {
@@ -448,9 +475,11 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   private func copy(id: UUID) {
-    guard selection.editor == nil, !hasMarkedText, !model.isHistoryBusy,
+    guard selection.editor == nil, selection.actionPage == nil, !hasMarkedText,
+      !model.isHistoryBusy,
       let panel = window, let entry = selection.entries.first(where: { $0.id == id })
     else { return }
+    cancelQueuedImage()
     copyTask?.cancel()
     if entry.kind != .image || entry.image != nil {
       finishCopy(entry, image: entry.image)
@@ -475,16 +504,188 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   private func finishCopy(_ entry: ClipboardEntry, image: ClipboardImage?) {
     guard model.copyResolved(entry, image: image) else { return }
     dismiss(restoringFocus: true)
+    announce("已复制")
+  }
+
+  private func announce(_ message: String) {
     NSAccessibility.post(
       element: NSApp as Any, notification: .announcementRequested,
-      userInfo: [.announcement: "已复制", .priority: NSAccessibilityPriorityLevel.high.rawValue])
+      userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+  }
+
+  private var canUseActionControls: Bool {
+    window?.isKeyWindow == true && selection.editor == nil && !hasMarkedText
+      && (window as? ClipboardHistoryPanel)?.clickBeganWithMarkedText != true
+  }
+
+  private func closeActionPage() {
+    guard canUseActionControls, selection.actionPage != nil else { return }
+    cancelQueuedImage()
+    selection.actionPage = nil
+    selection.actionMessage = nil
+    searchField?.isHidden = false
+    if let searchField { window?.makeFirstResponder(searchField) }
+  }
+
+  private func openActionPage(_ page: ClipboardPanelActionPage) {
+    window?.makeFirstResponder(nil)
+    searchField?.isHidden = true
+    selection.actionPage = page
+  }
+
+  private func cancelQueuedImage() {
+    queuedImageTask?.cancel()
+    queuedImageTask = nil
+    if selection.isResolvingQueuedImage { selection.isResolvingQueuedImage = false }
+  }
+
+  private func handleAction(_ action: ClipboardHistoryAction, expectedEntry: ClipboardEntry? = nil)
+  {
+    guard canUseActionControls, !model.isHistoryBusy else { return }
+    copyTask?.cancel()
+    copyTask = nil
+    cancelQueuedImage()
+    selection.actionMessage = nil
+
+    switch action {
+    case .showQueue:
+      showQueue()
+    case .pasteNext, .copyNext:
+      if model.pendingPasteID != nil {
+        showQueue()
+      } else {
+        deliverQueuedHead(copyOnly: action == .copyNext)
+      }
+    case .confirmQueuedPaste(let id):
+      guard selection.actionPage?.isQueue == true, model.pendingPasteID == id else { return }
+      model.confirmQueuedPaste(id)
+    case .retryQueuedPaste(let id), .copyPendingPaste(let id):
+      guard selection.actionPage?.isQueue == true, model.pendingPasteID == id else { return }
+      deliverQueuedHead(expectedID: id, copyOnly: action == .copyPendingPaste(id))
+    case .removeQueued(let id):
+      model.removePaste(id)
+    case .clearQueue:
+      model.clearPasteQueue()
+    case .applyTransform(let result, let copyOnly):
+      guard case .transform(let entry, let source) = selection.actionPage,
+        let current = model.actionText(for: entry), source.utf8.elementsEqual(current.utf8)
+      else {
+        selection.actionMessage = "源内容已变化，请返回历史后重新预览。"
+        return
+      }
+      guard Self.isActionText(result) else { return }
+      deliver(
+        entry, text: result, image: nil, queued: false, copyOnly: copyOnly,
+        target: previousFocus?.application)
+    default:
+      guard selection.actionPage == nil, let id = selection.selectedIDForCopy,
+        let entry = selection.entries.first(where: { $0.id == id }),
+        expectedEntry == nil || expectedEntry == entry
+      else { return }
+      handleSelectedAction(action, entry: entry)
+    }
+  }
+
+  private func handleSelectedAction(_ action: ClipboardHistoryAction, entry: ClipboardEntry) {
+    if action == .toggleQueue {
+      if model.pasteQueue.contains(entry.id) {
+        model.removePaste(entry.id)
+      } else {
+        model.enqueuePaste(entry)
+      }
+      return
+    }
+    guard let text = model.actionText(for: entry), Self.isActionText(text) else {
+      selection.actionMessage = "此条目没有可用的文本。"
+      return
+    }
+    switch action {
+    case .pastePlain, .copyPlain:
+      deliver(
+        entry, text: text, image: nil, queued: false, copyOnly: action == .copyPlain,
+        target: previousFocus?.application)
+    case .transform:
+      openActionPage(.transform(entry, text))
+    case .workflow, .bot:
+      guard ClipboardCapturePolicy.permitsText(text) else {
+        selection.actionMessage = "此文本未通过工作台的内容检查。"
+        return
+      }
+      onOpenClipboardAction?(text, action == .bot)
+    default:
+      break
+    }
+  }
+
+  private static func isActionText(_ text: String) -> Bool {
+    !text.isEmpty && text.utf8.count <= ClipboardCapturePolicy.maximumTextBytes
+      && !text.utf8.contains(0)
+  }
+
+  private func showQueue() {
+    if selection.actionPage?.isQueue != true { openActionPage(.queue) }
+  }
+
+  private func deliverQueuedHead(expectedID: UUID? = nil, copyOnly: Bool) {
+    guard let id = model.pasteQueue.first, expectedID == nil || expectedID == id,
+      let entry = model.entries.first(where: { $0.id == id })
+    else { return }
+    deliverQueuedEntry(entry, copyOnly: copyOnly)
+  }
+
+  private func deliverQueuedEntry(_ entry: ClipboardEntry, copyOnly: Bool) {
+    let target = previousFocus?.application
+    guard entry.kind == .image, entry.image == nil else {
+      deliver(
+        entry, text: nil, image: entry.image, queued: true, copyOnly: copyOnly, target: target)
+      return
+    }
+    guard let panel = window else { return }
+    let revision = selection.interactionRevision
+    let pendingID = model.pendingPasteID
+    selection.isResolvingQueuedImage = true
+    queuedImageTask = Task { [weak self, weak panel, weak model] in
+      let image = await model?.image(for: entry)
+      guard !Task.isCancelled, let self else { return }
+      self.queuedImageTask = nil
+      self.selection.isResolvingQueuedImage = false
+      guard let panel, self.window === panel, self.canUseActionControls,
+        self.selection.actionPage?.isQueue == true
+          || self.selection.interactionRevision == revision,
+        self.model.pasteQueue.first == entry.id,
+        self.model.pendingPasteID == pendingID,
+        let current = self.model.entries.first(where: {
+          $0.id == entry.id && $0.contentHashHex == entry.contentHashHex
+        })
+      else { return }
+      self.deliver(
+        current, text: nil, image: image, queued: true, copyOnly: copyOnly, target: target)
+    }
+  }
+
+  private func deliver(
+    _ entry: ClipboardEntry, text: String?, image: ClipboardImage?, queued: Bool,
+    copyOnly: Bool, target: NSRunningApplication?
+  ) {
+    guard canUseActionControls else { return }
+    let success = model.performPasteAction(
+      entry, text: text, image: image, queued: queued, copyOnly: copyOnly,
+      target: target,
+      dismiss: { dismiss(restoringFocus: true) })
+    if success {
+      if copyOnly {
+        announce("已复制")
+      } else {
+        announce(queued ? "已发送粘贴请求，队首待确认" : "已发送粘贴请求")
+      }
+    }
   }
 }
 
 private final class ClipboardHistoryPanel: NSPanel {
   var handleKey: ((NSEvent) -> Bool)?
-  var isComposingInEditor: (() -> Bool)?
-  private(set) var editorClickBeganWithMarkedText = false
+  var hasMarkedText: (() -> Bool)?
+  private(set) var clickBeganWithMarkedText = false
   private var clickSequence: UInt64 = 0
 
   override var canBecomeMain: Bool { false }
@@ -493,18 +694,18 @@ private final class ClipboardHistoryPanel: NSPanel {
     if event.type == .leftMouseDown {
       clickSequence &+= 1
       // AppKit can end composition and change the responder before a button's action runs.
-      editorClickBeganWithMarkedText = isComposingInEditor?() == true
+      clickBeganWithMarkedText = hasMarkedText?() == true
     }
     if isKeyWindow, event.type == .keyDown, handleKey?(event) == true { return }
     super.sendEvent(event)
-    if editorClickBeganWithMarkedText,
+    if clickBeganWithMarkedText,
       event.type == .leftMouseUp
         || (event.type == .leftMouseDown && NSEvent.pressedMouseButtons & 1 == 0)
     {
       let sequence = clickSequence
       DispatchQueue.main.async { [weak self] in
         guard let self, self.clickSequence == sequence else { return }
-        self.editorClickBeganWithMarkedText = false
+        self.clickBeganWithMarkedText = false
       }
     }
   }
@@ -528,6 +729,55 @@ private struct ClipboardPanelEditor: Identifiable {
 
   let id = UUID()
   let mode: Mode
+}
+
+private enum ClipboardPanelActionPage {
+  case queue
+  case transform(ClipboardEntry, String)
+
+  var isQueue: Bool {
+    if case .queue = self { return true }
+    return false
+  }
+}
+
+private enum ClipboardHistoryAction: Equatable {
+  case pastePlain
+  case copyPlain
+  case toggleQueue
+  case showQueue
+  case removeQueued(UUID)
+  case clearQueue
+  case pasteNext
+  case copyNext
+  case confirmQueuedPaste(UUID)
+  case retryQueuedPaste(UUID)
+  case copyPendingPaste(UUID)
+  case transform
+  case applyTransform(String, copyOnly: Bool)
+  case workflow
+  case bot
+
+  private static let optionKeys: [(String, Self)] = [
+    ("a", .toggleQueue), ("q", .showQueue), ("v", .pasteNext), ("c", .copyNext),
+    ("t", .transform), ("f", .workflow), ("b", .bot),
+  ]
+
+  static func keyboardAction(key: String?, modifiers: NSEvent.ModifierFlags) -> Self? {
+    guard let key = key?.lowercased() else { return nil }
+    if modifiers == [.command, .shift], key == "v" { return .pastePlain }
+    guard modifiers == [.command, .option] else { return nil }
+    return optionKeys.first { $0.0 == key }?.1
+  }
+
+  var keyboardHint: String? {
+    if self == .pastePlain { return "⇧⌘V" }
+    return Self.optionKeys.first { $0.1 == self }.map { "⌥⌘" + $0.0.uppercased() }
+  }
+
+  var isQueueAction: Bool {
+    self == .showQueue || self == .pasteNext || self == .copyNext
+  }
 }
 
 @MainActor
@@ -574,6 +824,9 @@ final class ClipboardPanelSelection: ObservableObject {
   @Published var showRaw = false
   @Published fileprivate var editor: ClipboardPanelEditor?
   @Published fileprivate var editorIsSaving = false
+  @Published fileprivate var actionPage: ClipboardPanelActionPage?
+  @Published fileprivate var actionMessage: String?
+  @Published fileprivate var isResolvingQueuedImage = false
   private(set) var interactionRevision: UInt64 = 0
 
   private weak var model: ClipboardController?
@@ -589,6 +842,10 @@ final class ClipboardPanelSelection: ObservableObject {
   var isFiltered: Bool { filters != Filters() }
   var selectedIDForCopy: UUID? { pendingKeyboardIndex == nil ? id : nil }
 
+  fileprivate func actionError(_ status: ClipboardOperationStatus?) -> String? {
+    actionMessage ?? status.flatMap { $0.isError ? $0.message : nil }
+  }
+
   private var since: Date? {
     filters.recency.interval.map { recencyReference.addingTimeInterval(-$0) }
   }
@@ -599,6 +856,8 @@ final class ClipboardPanelSelection: ObservableObject {
   ) {
     editor = nil
     editorIsSaving = false
+    actionPage = nil
+    actionMessage = nil
     self.filters = filters
     recencyReference = Date()
     destinationID = entryID
@@ -1151,8 +1410,11 @@ private struct ClipboardHistoryView: View {
   let onOpenEditor: (ClipboardPanelEditor.Mode) -> Void
   let onCloseEditor: () -> Void
   let canUseEditorControls: () -> Bool
+  let onAction: (ClipboardHistoryAction, ClipboardEntry?) -> Void
+  let onCloseActionPage: () -> Void
   let onOpenSettings: () -> Void
   let onOpenQuickCommand: (() -> Void)?
+  let canHandoff: Bool
 
   @Environment(\.devPilotPalette) private var palette
   @State private var captureRetryCooldown = false
@@ -1165,6 +1427,10 @@ private struct ClipboardHistoryView: View {
           canUseControls: canUseEditorControls
         )
         .id(editor.id)
+      } else if let page = selection.actionPage {
+        ClipboardPanelActionView(
+          page: page, model: model, selection: selection, onAction: { onAction($0, nil) },
+          onBack: onCloseActionPage)
       } else {
         history
       }
@@ -1205,7 +1471,7 @@ private struct ClipboardHistoryView: View {
           if selection.compactPreview {
             previewPane(selectedEntry, compact: true)
           } else {
-            resultsList(entries, compact: true)
+            resultsList(entries, compact: true, showsHeader: geometry.size.height >= 410)
           }
         } else {
           HStack(spacing: 0) {
@@ -1488,17 +1754,21 @@ private struct ClipboardHistoryView: View {
     .accessibilityIdentifier("devpilot.clipboard.empty")
   }
 
-  private func resultsList(_ entries: [ClipboardEntry], compact: Bool) -> some View {
+  private func resultsList(_ entries: [ClipboardEntry], compact: Bool, showsHeader: Bool = true)
+    -> some View
+  {
     VStack(spacing: 0) {
-      HStack {
-        Text(selection.filters.pinnedOnly ? "固定记录" : "最近复制")
-          .fontWeight(.semibold)
-        Spacer()
-        Text("按时间排序")
+      if showsHeader {
+        HStack {
+          Text(selection.filters.pinnedOnly ? "固定记录" : "最近复制")
+            .fontWeight(.semibold)
+          Spacer()
+          Text("按时间排序")
+        }
+        .font(.system(size: 12)).foregroundStyle(palette.muted)
+        .padding(.horizontal, 22)
+        .frame(height: 46)
       }
-      .font(.system(size: 12)).foregroundStyle(palette.muted)
-      .padding(.horizontal, 22)
-      .frame(height: 46)
 
       ScrollViewReader { reader in
         ScrollView {
@@ -1664,15 +1934,28 @@ private struct ClipboardHistoryView: View {
   }
 
   private func actionRow(_ entry: ClipboardEntry?, compact: Bool) -> some View {
-    HStack(spacing: 12) {
-      if let status = model.operationStatus, status.isError {
-        Label(status.message, systemImage: "exclamationmark.circle")
+    VStack(spacing: 0) {
+      if selection.isResolvingQueuedImage {
+        ProgressView("读取队首原图…")
+          .controlSize(.small)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding([.horizontal, .top], 20)
+      } else if let message = selection.actionError(model.operationStatus) {
+        Label(message, systemImage: "exclamationmark.circle")
           .foregroundStyle(palette.warning).lineLimit(2)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 20)
+          .padding(.top, 8)
           .accessibilityIdentifier("devpilot.clipboard.operationStatus")
-      } else {
+      }
+      HStack(spacing: compact ? 8 : 12) {
         HStack(spacing: 9) {
-          Label("选择", systemImage: "arrow.up.arrow.down")
-          Label("复制", systemImage: "return")
+          if !compact {
+            Label("选择", systemImage: "arrow.up.arrow.down")
+          }
+          if !compact || model.pendingPasteID == nil {
+            Label("复制", systemImage: "return")
+          }
           if !compact {
             DevPilotKeycap(title: "⌘1–9")
             Text("快速复制")
@@ -1687,74 +1970,385 @@ private struct ClipboardHistoryView: View {
         }
         .foregroundStyle(palette.muted)
         .font(.system(size: 12))
-      }
-      Spacer(minLength: 0)
-      if let entry {
-        let isFavorite = entry.annotation.isFavorite
-        let favoriteLabel = isFavorite ? "取消收藏" : "收藏"
-        Button {
-          var annotation = entry.annotation
-          annotation.isFavorite.toggle()
-          Task { await model.updateAnnotation(annotation, for: entry) }
-        } label: {
-          Image(systemName: isFavorite ? "star.fill" : "star")
-            .foregroundStyle(isFavorite ? palette.warning : palette.text)
-        }
-        .buttonStyle(DevPilotButtonStyle())
-        .disabled(model.isHistoryBusy || model.storageFault)
-        .help(favoriteLabel)
-        .accessibilityLabel(favoriteLabel)
-        .accessibilityValue(isFavorite ? "已收藏" : "未收藏")
-        .accessibilityIdentifier("devpilot.clipboard.favorite")
-
-        Button {
-          onOpenEditor(.organize(entry))
-        } label: {
-          Label("整理", systemImage: "tag")
-        }
-        .buttonStyle(DevPilotButtonStyle())
-        .disabled(model.isHistoryBusy || model.storageFault)
-        .accessibilityIdentifier("devpilot.clipboard.organize")
-
-        Menu {
-          Button(entry.isPinned ? "取消固定" : "固定") {
-            Task { await model.setPinned(!entry.isPinned, id: entry.id) }
-          }
-          if model.settings.storageMode == .disk, !entry.isPersisted {
-            Button("保存到本机") { Task { await model.saveToDisk(id: entry.id) } }
-          }
-          Button("删除此条", role: .destructive) { Task { await model.delete(id: entry.id) } }
-        } label: {
-          Image(systemName: "ellipsis.circle")
-        }
         .fixedSize()
-        .disabled(model.isHistoryBusy)
-        .accessibilityLabel("管理所选历史")
-        .accessibilityIdentifier("devpilot.clipboard.manage")
-
-        if entry.isPinned, !compact {
-          Button {
-            Task { await model.setPinned(false, id: entry.id) }
-          } label: {
-            Label("取消固定", systemImage: "pin.slash").frame(minWidth: 100)
-          }
-          .buttonStyle(DevPilotButtonStyle())
-          .disabled(model.isHistoryBusy)
+        Spacer(minLength: 0)
+        actionMenu(entry, compact: compact)
+        if let entry {
+          historyEntryActions(entry, compact: compact)
         }
+      }
+      .padding(.horizontal, 20)
+      .frame(height: 58)
+    }
+  }
 
-        Button {
-          onCopy(entry.id)
-        } label: {
-          Label("复制", systemImage: "document.on.document").frame(minWidth: compact ? 0 : 71)
-        }
-        .buttonStyle(DevPilotButtonStyle(prominent: true))
-        .disabled(model.isHistoryBusy)
-        .help("复制原始内容")
-        .accessibilityIdentifier("devpilot.clipboard.copy")
+  @ViewBuilder private func historyEntryActions(_ entry: ClipboardEntry, compact: Bool) -> some View
+  {
+    let isFavorite = entry.annotation.isFavorite
+    let favoriteLabel = isFavorite ? "取消收藏" : "收藏"
+    Button {
+      var annotation = entry.annotation
+      annotation.isFavorite.toggle()
+      Task { await model.updateAnnotation(annotation, for: entry) }
+    } label: {
+      Image(systemName: isFavorite ? "star.fill" : "star")
+        .foregroundStyle(isFavorite ? palette.warning : palette.text)
+    }
+    .buttonStyle(DevPilotButtonStyle())
+    .disabled(model.isHistoryBusy || model.storageFault)
+    .help(favoriteLabel)
+    .accessibilityLabel(favoriteLabel)
+    .accessibilityValue(isFavorite ? "已收藏" : "未收藏")
+    .accessibilityIdentifier("devpilot.clipboard.favorite")
+
+    Button {
+      onOpenEditor(.organize(entry))
+    } label: {
+      Label("整理", systemImage: "tag")
+    }
+    .buttonStyle(DevPilotButtonStyle())
+    .disabled(model.isHistoryBusy || model.storageFault)
+    .accessibilityIdentifier("devpilot.clipboard.organize")
+
+    Menu {
+      Button(entry.isPinned ? "取消固定" : "固定") {
+        Task { await model.setPinned(!entry.isPinned, id: entry.id) }
+      }
+      if model.settings.storageMode == .disk, !entry.isPersisted {
+        Button("保存到本机") { Task { await model.saveToDisk(id: entry.id) } }
+      }
+      Button("删除此条", role: .destructive) { Task { await model.delete(id: entry.id) } }
+    } label: {
+      Image(systemName: "ellipsis.circle")
+    }
+    .fixedSize()
+    .disabled(model.isHistoryBusy)
+    .accessibilityLabel("管理所选历史")
+    .accessibilityIdentifier("devpilot.clipboard.manage")
+
+    if entry.isPinned, !compact {
+      Button {
+        Task { await model.setPinned(false, id: entry.id) }
+      } label: {
+        Label("取消固定", systemImage: "pin.slash").frame(minWidth: 100)
+      }
+      .buttonStyle(DevPilotButtonStyle())
+      .disabled(model.isHistoryBusy)
+    }
+
+    Button {
+      onCopy(entry.id)
+    } label: {
+      Label("复制", systemImage: "document.on.document").frame(minWidth: compact ? 0 : 71)
+    }
+    .buttonStyle(DevPilotButtonStyle(prominent: true))
+    .disabled(model.isHistoryBusy)
+    .help("复制原始内容")
+    .accessibilityIdentifier("devpilot.clipboard.copy")
+  }
+
+  private func actionMenu(_ entry: ClipboardEntry?, compact: Bool) -> some View {
+    let hasText = entry.map { $0.kind == .text || !$0.annotation.ocrText.isEmpty } ?? false
+    let isQueued = entry.map { model.pasteQueue.contains($0.id) } ?? false
+    let count = model.pasteQueue.count
+    let hasPendingPaste = model.pendingPasteID != nil
+    return Menu {
+      actionItem("粘贴纯文本", symbol: "text.alignleft", action: .pastePlain, entry: entry)
+        .disabled(!hasText)
+      actionItem("复制纯文本", symbol: "doc.on.doc", action: .copyPlain, entry: entry)
+        .disabled(!hasText)
+      actionItem("转换文本…", symbol: "textformat", action: .transform, entry: entry)
+        .disabled(!hasText)
+      Divider()
+      actionItem(
+        isQueued ? "移出粘贴队列" : "加入粘贴队列",
+        symbol: isQueued ? "minus.circle" : "plus.circle", action: .toggleQueue, entry: entry
+      )
+      .disabled(entry == nil)
+      if hasPendingPaste {
+        actionItem("查看待确认的粘贴…", symbol: "clock", action: .showQueue)
+      } else {
+        actionItem("查看粘贴队列（\(count)）", symbol: "list.number", action: .showQueue)
+        actionItem("粘贴下一条", symbol: "arrow.right.doc.on.clipboard", action: .pasteNext)
+          .disabled(count == 0)
+        actionItem("复制下一条", symbol: "doc.on.doc", action: .copyNext)
+          .disabled(count == 0)
+      }
+      if canHandoff {
+        Divider()
+        actionItem(
+          "交给工作流…", symbol: "point.3.connected.trianglepath.dotted", action: .workflow,
+          entry: entry
+        )
+        .disabled(!hasText)
+        actionItem("交给 AI Bot…", symbol: "sparkles", action: .bot, entry: entry)
+          .disabled(!hasText)
+      }
+    } label: {
+      if hasPendingPaste {
+        Label("待确认", systemImage: "clock")
+      } else {
+        Label(count == 0 || compact ? "操作" : "操作（\(count)）", systemImage: "bolt")
       }
     }
-    .padding(.horizontal, 20)
-    .frame(height: 58)
+    .fixedSize()
+    .disabled(model.isHistoryBusy)
+    .help("纯文本、连续粘贴和内容转换")
+    .accessibilityLabel("剪贴板操作")
+    .accessibilityValue(
+      hasPendingPaste ? "粘贴待确认，队列有 \(count) 条" : count == 0 ? "队列为空" : "队列有 \(count) 条"
+    )
+    .accessibilityIdentifier("devpilot.clipboard.actions")
+  }
+
+  private func actionItem(
+    _ title: String, symbol: String, action: ClipboardHistoryAction, entry: ClipboardEntry? = nil
+  ) -> some View {
+    Button {
+      onAction(action, entry)
+    } label: {
+      Label(
+        action.keyboardHint.map { "\(title)    \($0)" } ?? title,
+        systemImage: symbol)
+    }
+  }
+}
+
+private struct ClipboardPanelActionView: View {
+  let page: ClipboardPanelActionPage
+  @ObservedObject var model: ClipboardController
+  @ObservedObject var selection: ClipboardPanelSelection
+  let onAction: (ClipboardHistoryAction) -> Void
+  let onBack: () -> Void
+
+  @Environment(\.devPilotPalette) private var palette
+  @State private var transformation = ClipboardTextTransform.trim
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 10) {
+        Image(systemName: page.isQueue ? "list.number" : "textformat")
+          .foregroundStyle(palette.accent)
+        Text(page.isQueue ? "连续粘贴队列" : "文本转换预览")
+          .accessibilityAddTraits(.isHeader)
+        Spacer()
+        Button(action: onBack) {
+          HStack(spacing: 6) {
+            DevPilotKeycap(title: "Esc")
+            Text("返回历史")
+          }
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .accessibilityIdentifier("devpilot.clipboard.actionBack")
+      }
+      .font(.system(size: 16, weight: .semibold))
+      .padding(.leading, 94)
+      .padding(.trailing, 20)
+      .frame(height: 56)
+      Rectangle().fill(palette.separator).frame(height: 1)
+
+      switch page {
+      case .queue:
+        queue
+      case .transform(let entry, let text):
+        transform(entry, text: text)
+      }
+    }
+  }
+
+  private var queue: some View {
+    let ids = model.pasteQueue
+    let pendingID = model.pendingPasteID
+    let entries = Dictionary(uniqueKeysWithValues: model.entries.map { ($0.id, $0) })
+    return VStack(spacing: 0) {
+      if pendingID != nil {
+        Label(
+          "已发送粘贴请求。请在目标应用看到内容后确认，或重试本条。",
+          systemImage: "clock"
+        )
+        .foregroundStyle(palette.warning)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .accessibilityIdentifier("devpilot.clipboard.pendingPaste")
+      }
+      if ids.isEmpty {
+        VStack(spacing: 8) {
+          Image(systemName: "list.bullet.clipboard").font(.system(size: 26))
+            .foregroundStyle(palette.muted)
+          Text("队列为空").font(.headline)
+          Text("在历史的操作菜单中加入条目。").foregroundStyle(palette.sub)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        ScrollView {
+          LazyVStack(spacing: 6) {
+            ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+              queueRow(index: index, id: id, entry: entries[id], isPending: id == pendingID)
+            }
+          }
+          .padding(20)
+        }
+      }
+      actionStatus
+      footer {
+        Button("清空队列", role: .destructive) { onAction(.clearQueue) }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(ids.isEmpty || model.isHistoryBusy)
+        Spacer()
+        if let pendingID {
+          pendingQueueActions(pendingID)
+        } else {
+          Button {
+            onAction(.copyNext)
+          } label: {
+            Label("复制下一条", systemImage: "doc.on.doc")
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(ids.isEmpty || model.isHistoryBusy)
+          .help("复制队首，返回原应用后可手动粘贴（⌥⌘C）")
+          .accessibilityIdentifier("devpilot.clipboard.copyNext")
+          Button {
+            onAction(.pasteNext)
+          } label: {
+            Label("粘贴下一条", systemImage: "arrow.right.doc.on.clipboard")
+          }
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
+          .disabled(ids.isEmpty || model.isHistoryBusy)
+          .help("向原应用发送一次粘贴请求（⌥⌘V）")
+          .accessibilityIdentifier("devpilot.clipboard.pasteNext")
+        }
+      }
+    }
+    .accessibilityIdentifier("devpilot.clipboard.pasteQueue")
+  }
+
+  @ViewBuilder private func pendingQueueActions(_ id: UUID) -> some View {
+    Button("复制本条") { onAction(.copyPendingPaste(id)) }
+      .buttonStyle(DevPilotButtonStyle())
+      .disabled(model.isHistoryBusy || selection.isResolvingQueuedImage)
+      .help("复制本条并将它移出队列，返回原应用后手动粘贴")
+      .accessibilityIdentifier("devpilot.clipboard.copyPendingPaste")
+    Button("重试本条") { onAction(.retryQueuedPaste(id)) }
+      .buttonStyle(DevPilotButtonStyle())
+      .disabled(model.isHistoryBusy || selection.isResolvingQueuedImage)
+      .help("重新发送本条的粘贴请求")
+      .accessibilityIdentifier("devpilot.clipboard.retryQueuedPaste")
+    Button("确认已粘贴") { onAction(.confirmQueuedPaste(id)) }
+      .buttonStyle(DevPilotButtonStyle(prominent: true))
+      .disabled(model.isHistoryBusy)
+      .help("完成本条，并在队列中显示下一条")
+      .accessibilityIdentifier("devpilot.clipboard.confirmQueuedPaste")
+  }
+
+  private func queueRow(index: Int, id: UUID, entry: ClipboardEntry?, isPending: Bool) -> some View
+  {
+    HStack(spacing: 12) {
+      Text("\(index + 1)")
+        .monospacedDigit()
+        .foregroundStyle(palette.muted)
+        .frame(width: 24)
+      Image(systemName: entry?.kind == .image ? "photo" : "doc.text")
+        .foregroundStyle(palette.accent)
+        .accessibilityHidden(true)
+      Text(verbatim: entry.map(ClipboardPanelDisplayTitle.title(for:)) ?? "条目已不可用")
+        .lineLimit(1)
+      Spacer(minLength: 8)
+      if isPending {
+        Text("待确认").font(.caption).foregroundStyle(palette.warning)
+      } else if index == 0 {
+        Text("下一条").font(.caption).foregroundStyle(palette.accent)
+      }
+      Button {
+        onAction(.removeQueued(id))
+      } label: {
+        Image(systemName: "xmark")
+      }
+      .buttonStyle(DevPilotButtonStyle())
+      .disabled(model.isHistoryBusy)
+      .help("移出队列")
+      .accessibilityLabel("移出第 \(index + 1) 条")
+    }
+    .padding(.horizontal, 10)
+    .padding(.vertical, 6)
+    .background(
+      index == 0 ? palette.selection : palette.well, in: RoundedRectangle(cornerRadius: 8))
+  }
+
+  private func transform(_ entry: ClipboardEntry, text: String) -> some View {
+    let result = Result { try transformation.apply(text) }
+    let usableResult = try? result.get()
+    return VStack(spacing: 0) {
+      HStack {
+        Picker("转换", selection: $transformation) {
+          ForEach(ClipboardTextTransform.allCases, id: \.self) { transform in
+            Text(transform.title).tag(transform)
+          }
+        }
+        .fixedSize()
+        .accessibilityIdentifier("devpilot.clipboard.transformChoice")
+        Spacer()
+        Text(entry.kind == .image ? "来源为图片识别文字" : "来源为所选文本")
+          .foregroundStyle(palette.muted)
+      }
+      .padding(20)
+      Group {
+        if let usableResult {
+          ClipboardRawText(text: usableResult, monospaced: true)
+            .padding(.horizontal, 14)
+            .accessibilityIdentifier("devpilot.clipboard.transformResult")
+        } else if case .failure(let error) = result {
+          Label(
+            (error as? LocalizedError)?.errorDescription ?? "无法转换，请检查源文本或选择其他转换。",
+            systemImage: "exclamationmark.circle"
+          )
+          .foregroundStyle(palette.warning)
+          .padding(16)
+        }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+      .padding([.horizontal, .bottom], 20)
+      actionStatus
+      footer {
+        Spacer()
+        Button("复制结果") {
+          if let usableResult { onAction(.applyTransform(usableResult, copyOnly: true)) }
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .disabled(usableResult == nil || model.isHistoryBusy)
+        .accessibilityIdentifier("devpilot.clipboard.copyTransform")
+        Button("粘贴结果") {
+          if let usableResult { onAction(.applyTransform(usableResult, copyOnly: false)) }
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: true))
+        .disabled(usableResult == nil || model.isHistoryBusy)
+        .accessibilityIdentifier("devpilot.clipboard.pasteTransform")
+      }
+    }
+    .accessibilityIdentifier("devpilot.clipboard.transform")
+  }
+
+  @ViewBuilder private var actionStatus: some View {
+    if selection.isResolvingQueuedImage {
+      ProgressView("正在读取队首原图…")
+        .controlSize(.small)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding([.horizontal, .bottom], 12)
+    } else if let message = selection.actionError(model.operationStatus) {
+      Label(message, systemImage: "exclamationmark.circle")
+        .foregroundStyle(palette.warning)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding([.horizontal, .bottom], 20)
+        .accessibilityIdentifier("devpilot.clipboard.operationStatus")
+    }
+  }
+
+  private func footer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    HStack(spacing: 10, content: content)
+      .padding(.horizontal, 20)
+      .frame(height: 58)
+      .overlay(alignment: .top) { Rectangle().fill(palette.separator).frame(height: 1) }
   }
 }
 

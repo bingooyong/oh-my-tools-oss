@@ -6,6 +6,10 @@ import DevPilotCore
 import Foundation
 import SwiftUI
 
+#if canImport(FoundationModels)
+  import FoundationModels
+#endif
+
 /// Give existing custom bindings priority over the new clipboard default on upgrade.
 @MainActor
 func startPanelControllers(clipboard: ClipboardController, commands: AlfredCommandCoordinator) {
@@ -22,6 +26,42 @@ func startPanelControllers(clipboard: ClipboardController, commands: AlfredComma
 /// Deterministic Workflows, and OpenAI-Compatible `@bot` Gateway.
 @MainActor
 final class AlfredCommandCoordinator: ObservableObject {
+  enum ClipboardBotTarget: Hashable {
+    case appleModel, gateway
+  }
+
+  struct ClipboardLocalModel {
+    let unavailableMessage: @MainActor () -> String?
+    let respond: @MainActor (String) async throws -> String
+  }
+
+  struct ClipboardDraft: Identifiable {
+    enum Destination {
+      case workflow
+      case bot(GatewayProfile?)
+    }
+
+    let id = UUID()
+    let destination: Destination
+    var text: String
+    var botTarget: ClipboardBotTarget = .appleModel
+    var isReviewing = false
+  }
+
+  struct ClipboardWorkflowChoice: Identifiable {
+    let id: String
+    let title: String
+    let isApproved: Bool
+  }
+
+  struct GatewayConnection {
+    let hasClipboardAttestation: @MainActor (GatewayProfile) -> Bool
+    let connect:
+      @MainActor (GatewayProfile) async throws -> (
+        any GatewayTransport, GatewayEndpointEvidence
+      )
+  }
+
   struct RootRuntimeState: Identifiable, Equatable {
     let id: UUID
     let path: String
@@ -39,6 +79,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   @Published var streamOutput: String = ""
   @Published var isStreaming: Bool = false
   @Published var streamError: String?
+  @Published private(set) var clipboardDraft: ClipboardDraft?
 
   // MARK: - Published File Search State
   @Published private(set) var rootStates: [RootRuntimeState] = []
@@ -88,6 +129,8 @@ final class AlfredCommandCoordinator: ObservableObject {
   private let workflowRuntime = WorkflowRuntime()
   private let workflowDocumentStore: WorkflowDocumentStore
   private let commandPasteboard: () -> NSPasteboard
+  private let gatewayConnection: GatewayConnection?
+  private let clipboardLocalModel: ClipboardLocalModel
   @Published private(set) var runningWorkflowID: UUID?
   private var workflowTask: Task<Void, Never>?
   private var workflowInPanel = false
@@ -139,7 +182,9 @@ final class AlfredCommandCoordinator: ObservableObject {
     fileSearchHotKeyStore: QuickCommandHotKeyPreferencesStore = .fileSearch(),
     fileSearchHotKeyController: (any SmartBreakHotKeyControlling)? = nil,
     workflowDocumentStore: WorkflowDocumentStore = WorkflowDocumentStore(),
-    commandPasteboard: @escaping () -> NSPasteboard = { .general }
+    commandPasteboard: @escaping () -> NSPasteboard = { .general },
+    gatewayConnection: GatewayConnection? = nil,
+    clipboardLocalModel: ClipboardLocalModel? = nil
   ) {
     self.commandFlags = fileSearchStore.commandFlags
     self.fileSearchStore = fileSearchStore
@@ -153,6 +198,11 @@ final class AlfredCommandCoordinator: ObservableObject {
     self.hotKeySettings = hotKeyStore.values
     self.workflowDocumentStore = workflowDocumentStore
     self.commandPasteboard = commandPasteboard
+    self.gatewayConnection = gatewayConnection
+    self.clipboardLocalModel =
+      clipboardLocalModel
+      ?? ClipboardLocalModel(
+        unavailableMessage: Self.appleModelUnavailableMessage, respond: Self.respondWithAppleModel)
     do {
       workflowDocuments = try workflowDocumentStore.load()
       rebuildWorkflowEntries()
@@ -204,6 +254,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 
   func closePanel() {
+    clipboardDraft = nil
     if workflowInPanel { cancelWorkflow() }
     clearWorkflowPanelResult()
     clearStreamDrawer()
@@ -213,6 +264,186 @@ final class AlfredCommandCoordinator: ObservableObject {
     candidates = []
     selectedIndex = 0
     statusBanner = nil
+  }
+
+  func openClipboardDraft(_ text: String, isBot: Bool) {
+    guard !isTerminated else { return }
+    closePanel()
+    clipboardDraft = ClipboardDraft(
+      destination: isBot ? .bot(try? gatewaySettings.makeProfile()) : .workflow,
+      text: text)
+  }
+
+  func editClipboardBotDraft(id: UUID, text: String) {
+    guard var draft = clipboardDraft, draft.id == id, case .bot = draft.destination else {
+      return
+    }
+    guard !draft.text.utf8.elementsEqual(text.utf8) else { return }
+    draft.text = text
+    draft.isReviewing = false
+    clipboardDraft = draft
+    statusBanner = nil
+  }
+
+  func selectClipboardBotTarget(id: UUID, target: ClipboardBotTarget) {
+    guard var draft = clipboardDraft, draft.id == id, case .bot = draft.destination,
+      draft.botTarget != target
+    else { return }
+    draft.botTarget = target
+    draft.isReviewing = false
+    clipboardDraft = draft
+    statusBanner = nil
+  }
+
+  var clipboardLocalModelUnavailableMessage: String? { clipboardLocalModel.unavailableMessage() }
+
+  func clipboardGatewayUnavailableMessage(profile: GatewayProfile?) -> String? {
+    guard let profile, gatewaySettings.isConfigured, hasStoredGatewayKey else {
+      return "请先在「设置 → 网关」配置本机端侧网关、模型和会话密钥。"
+    }
+    guard profile == (try? gatewaySettings.makeProfile()) else {
+      return "网关或模型配置已更改，请重新从剪贴板打开草稿。"
+    }
+    guard profile.trustClass == .onDevice,
+      gatewayConnection?.hasClipboardAttestation(profile) == true
+    else {
+      return "无法验证此网关在本机运行且不会转发。请选择 Apple 本机模型处理剪贴板文本。"
+    }
+    return nil
+  }
+
+  func returnToClipboardBotEditing(id: UUID) {
+    guard clipboardDraft?.id == id else { return }
+    clipboardDraft?.isReviewing = false
+    statusBanner = nil
+  }
+
+  func reviewClipboardBot(id: UUID) {
+    guard let draft = clipboardDraft, draft.id == id,
+      prepareClipboardBot(draft) != nil
+    else { return }
+    clipboardDraft?.isReviewing = true
+    statusBanner = nil
+  }
+
+  func sendClipboardBot(id: UUID) {
+    guard let draft = clipboardDraft, draft.id == id, draft.isReviewing,
+      let request = prepareClipboardBot(draft)
+    else { return }
+    clipboardDraft = nil
+    statusBanner = nil
+    switch request {
+    case .appleModel:
+      runClipboardLocalModel(draft.text)
+    case .gateway(let profile, let message):
+      runGatewayChat(
+        title: "@bot · \(profile.modelID)", messages: [message], origin: .clipboardFiltered)
+    }
+  }
+
+  private enum ClipboardBotRequest {
+    case appleModel
+    case gateway(GatewayProfile, OpenAIChatMessage)
+  }
+
+  private func prepareClipboardBot(_ draft: ClipboardDraft) -> ClipboardBotRequest? {
+    guard case .bot(let profile) = draft.destination else { return nil }
+    guard workflowTask == nil, !isStreaming else {
+      statusBanner = "请等待当前任务完成，或先取消。"
+      return nil
+    }
+    guard draft.text.utf8.count <= GatewayLimits.maxRequestBytes else {
+      statusBanner = "文本超出请求大小上限，请缩短后再发送。"
+      return nil
+    }
+    guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      statusBanner = "请输入要发送的文本。"
+      return nil
+    }
+    guard !draft.text.utf8.contains(0) else {
+      statusBanner = "文本含有无效字符。"
+      return nil
+    }
+    guard ClipboardSecretScanner.shared.firstMatch(in: draft.text) == nil else {
+      statusBanner = "检测到疑似密钥或口令，发送已拦截。"
+      return nil
+    }
+    if draft.botTarget == .appleModel {
+      if let unavailable = clipboardLocalModelUnavailableMessage {
+        statusBanner = unavailable
+        return nil
+      }
+      return .appleModel
+    }
+    if let unavailable = clipboardGatewayUnavailableMessage(profile: profile) {
+      statusBanner = unavailable
+      return nil
+    }
+    guard let profile else { return nil }
+    do {
+      let message = try OpenAIChatMessage(
+        role: "user", content: draft.text, origins: [.clipboardFiltered])
+      let request = try OpenAIChatRequest(
+        model: profile.modelID, messages: [message], stream: profile.streamMode == .enabled)
+      guard try JSONEncoder().encode(request).count <= GatewayLimits.maxRequestBytes else {
+        statusBanner = "编码后的请求超出大小上限，请缩短文本后再发送。"
+        return nil
+      }
+      return .gateway(profile, message)
+    } catch {
+      statusBanner = "请求含有无效字符或超过大小上限。"
+      return nil
+    }
+  }
+
+  private func runClipboardLocalModel(_ text: String) {
+    clearStreamDrawer()
+    streamTitle = "@bot · Apple 本机模型"
+    let requestID = beginStream()
+    streamTask = Task { [weak self] in
+      guard let self, self.activeStreamID == requestID, !Task.isCancelled else { return }
+      defer { self.finishStream(requestID) }
+      if let unavailable = self.clipboardLocalModelUnavailableMessage {
+        self.streamError = unavailable
+        return
+      }
+      do {
+        let output = try await self.clipboardLocalModel.respond(text)
+        guard self.activeStreamID == requestID, !Task.isCancelled else { return }
+        self.streamOutput = GatewayTextSanitizer.sanitize(output)
+      } catch {
+        guard self.activeStreamID == requestID, !Task.isCancelled else { return }
+        self.streamError =
+          self.clipboardLocalModelUnavailableMessage
+          ?? "本机模型无法完成请求，请检查文本语言或缩短文本后重试。"
+      }
+    }
+  }
+
+  private static func appleModelUnavailableMessage() -> String? {
+    #if canImport(FoundationModels)
+      if #available(macOS 26, *) {
+        switch SystemLanguageModel.default.availability {
+        case .available: return nil
+        case .unavailable(.deviceNotEligible): return "此 Mac 不支持 Apple 本机模型。"
+        case .unavailable(.appleIntelligenceNotEnabled): return "请在系统设置中启用 Apple 智能。"
+        case .unavailable(.modelNotReady): return "Apple 本机模型尚未准备好，准备后可重试。"
+        case .unavailable: return "Apple 本机模型当前不可用。"
+        }
+      }
+    #endif
+    return "Apple 本机模型需要 macOS 26 或更高版本及支持该功能的 Mac。"
+  }
+
+  private static func respondWithAppleModel(_ text: String) async throws -> String {
+    #if canImport(FoundationModels)
+      if #available(macOS 26, *) {
+        try Task.checkCancellation()
+        let session = LanguageModelSession(model: SystemLanguageModel.default)
+        return try await session.respond(to: Prompt(text)).content
+      }
+    #endif
+    throw CocoaError(.featureUnsupported)
   }
 
   private func stopIndexing() {
@@ -1423,6 +1654,57 @@ final class AlfredCommandCoordinator: ObservableObject {
     var entry: WorkflowDocument.Entry? = nil
 
     var isRunnable: Bool { entry?.isRunnable ?? true }
+
+    var clipboardChoice: ClipboardWorkflowChoice? {
+      let revision: String
+      if let preset, !preset.requiresGateway {
+        revision = preset.manifest.stableDigest
+      } else if let entry, entry.manifest != nil, entry.trigger.argument != .none {
+        revision = entry.behaviorSignature
+      } else {
+        return nil
+      }
+      return ClipboardWorkflowChoice(
+        id: candidateID + ":" + revision, title: "\(keyword) — \(name)", isApproved: isApproved)
+    }
+  }
+
+  var clipboardWorkflowChoices: [ClipboardWorkflowChoice] {
+    guard commandFlags.workflowEnabled else { return [] }
+    return workflowRoutes().compactMap(\.clipboardChoice)
+  }
+
+  func runClipboardWorkflow(id: UUID, choiceID: String) {
+    guard let draft = clipboardDraft, draft.id == id, case .workflow = draft.destination else {
+      return
+    }
+    guard commandFlags.workflowEnabled else {
+      statusBanner = "请先在「设置 → 工作流」启用工作流。"
+      return
+    }
+    guard let route = workflowRoutes().first(where: { $0.clipboardChoice?.id == choiceID }) else {
+      statusBanner = "工作流已更改，请重新选择。"
+      return
+    }
+    guard route.isApproved else {
+      statusBanner = WorkflowLibraryError.requiresApproval.localizedDescription
+      return
+    }
+    guard !draft.text.isEmpty, draft.text.utf8.count <= WorkflowLimits.maxNodeOutputBytes,
+      !draft.text.contains("\0")
+    else {
+      statusBanner = "剪贴板文本为空、超出工作流大小上限或含有无效字符。"
+      return
+    }
+    guard ClipboardSecretScanner.shared.firstMatch(in: draft.text) == nil else {
+      statusBanner = "检测到疑似密钥或口令，工作流已拦截。"
+      return
+    }
+    if let preset = route.preset {
+      runWorkflowPreset(preset, input: draft.text, inHUD: true, origin: .clipboardFiltered)
+    } else if let entry = route.entry {
+      runWorkflowDocumentEntry(entry, input: draft.text, inHUD: true, origin: .clipboardFiltered)
+    }
   }
 
   private func workflowRoutes() -> [WorkflowRoute] {
@@ -1528,7 +1810,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 
   private func runWorkflowDocumentEntry(
-    _ entry: WorkflowDocument.Entry, input: String, inHUD: Bool
+    _ entry: WorkflowDocument.Entry, input: String, inHUD: Bool, origin: ActionOrigin = .userLiteral
   ) {
     func feedback(_ message: String?) {
       if inHUD { statusBanner = message } else { workflowDocumentTestStatus = message }
@@ -1554,7 +1836,8 @@ final class AlfredCommandCoordinator: ObservableObject {
     if let manifest = entry.manifest {
       if !inHUD { testedWorkflowEntryID = entry.id }
       runWorkflowManifest(
-        manifest, name: entry.trigger.keyword, input: input, inHUD: inHUD, documentEntry: true)
+        manifest, name: entry.trigger.keyword, input: input, inHUD: inHUD, documentEntry: true,
+        origin: origin)
     } else if let generator = entry.nativeCandidate {
       guard let result = makeWorkflowTestCandidate(generator, input: input) else {
         feedback(WorkflowLibraryError.generationFailed.localizedDescription)
@@ -1642,7 +1925,9 @@ final class AlfredCommandCoordinator: ObservableObject {
     onCommandActivity?(false, nil)
   }
 
-  func runWorkflowPreset(_ preset: BuiltInWorkflowPreset, input: String, inHUD: Bool) {
+  func runWorkflowPreset(
+    _ preset: BuiltInWorkflowPreset, input: String, inHUD: Bool, origin: ActionOrigin = .userLiteral
+  ) {
     func feedback(_ message: String) {
       if inHUD { statusBanner = message } else { workflowTestStatus = message }
     }
@@ -1657,12 +1942,13 @@ final class AlfredCommandCoordinator: ObservableObject {
       feedback("请先在「设置 → 工作流」启用「\(preset.name)」。")
       return
     }
-    runWorkflowManifest(preset.manifest, name: preset.name, input: input, inHUD: inHUD)
+    runWorkflowManifest(
+      preset.manifest, name: preset.name, input: input, inHUD: inHUD, origin: origin)
   }
 
   private func runWorkflowManifest(
     _ manifest: WorkflowManifest, name: String, input: String, inHUD: Bool,
-    documentEntry: Bool = false
+    documentEntry: Bool = false, origin: ActionOrigin = .userLiteral
   ) {
     func feedback(_ message: String) {
       if inHUD {
@@ -1677,6 +1963,7 @@ final class AlfredCommandCoordinator: ObservableObject {
       feedback("请等待当前任务完成，或先取消。")
       return
     }
+    if origin == .clipboardFiltered { clipboardDraft = nil }
     runningWorkflowID = manifest.id
     workflowInPanel = inHUD
     if !documentEntry { workflowTestOutput = "" }
@@ -1687,7 +1974,7 @@ final class AlfredCommandCoordinator: ObservableObject {
       let outcome: Result<WorkflowRunResult, Error>
       do {
         outcome = .success(
-          try await workflowRuntime.run(manifest, input: input, origin: .userLiteral))
+          try await workflowRuntime.run(manifest, input: input, origin: origin))
       } catch {
         outcome = .failure(error)
       }
@@ -1706,7 +1993,8 @@ final class AlfredCommandCoordinator: ObservableObject {
           self.publishedWorkflowEntryID = manifest.id
           self.workflowCopyOutput = result.output
           self.streamOutput = output
-          self.statusBanner = "工作流完成，按 ⌘C 复制结果"
+          self.statusBanner =
+            origin == .clipboardFiltered ? "工作流完成，可点按「复制」保存结果。" : "工作流完成，按 ⌘C 复制结果"
         } else if documentEntry {
           self.workflowTestCandidate = WorkflowTestCandidate(
             title: output, subtitle: "试运行结果", value: result.output, isSecret: false)
@@ -1920,7 +2208,7 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   private func runGatewayChat(
     title: String, messages: [OpenAIChatMessage],
-    pendingHistory: GatewayConversation? = nil
+    pendingHistory: GatewayConversation? = nil, origin: ActionOrigin = .userLiteral
   ) {
     guard workflowTask == nil, !isStreaming else {
       statusBanner = "请等待当前任务完成。"
@@ -1940,10 +2228,12 @@ final class AlfredCommandCoordinator: ObservableObject {
       do {
         let profile = try settings.makeProfile()
         let (client, evidence) = try await self.makeGateway(for: profile)
+        guard !Task.isCancelled, self.activeStreamID == requestID, self.gatewaySettings == settings
+        else { return }
         let finalText: String
         if profile.streamMode == .enabled {
           let chunks = try await client.stream(
-            profile: profile, messages: messages, endpointEvidence: evidence
+            profile: profile, messages: messages, origin: origin, endpointEvidence: evidence
           ) {
             [weak self] delta in
             await self?.appendDelta(delta, requestID: requestID)
@@ -1951,7 +2241,7 @@ final class AlfredCommandCoordinator: ObservableObject {
           finalText = chunks.joined()
         } else {
           finalText = try await client.complete(
-            profile: profile, messages: messages, endpointEvidence: evidence
+            profile: profile, messages: messages, origin: origin, endpointEvidence: evidence
           ).content
         }
         guard !Task.isCancelled, self.activeStreamID == requestID, self.gatewaySettings == settings
@@ -1966,7 +2256,11 @@ final class AlfredCommandCoordinator: ObservableObject {
       } catch {
         guard !Task.isCancelled, self.activeStreamID == requestID, self.gatewaySettings == settings
         else { return }
-        self.streamError = Self.gatewayMessage(error)
+        if origin == .clipboardFiltered, (error as? GatewayChatError) == .blockedSensitiveOrigin {
+          self.streamError = "出站检查未通过。请使用 Apple 本机模型处理剪贴板文本。"
+        } else {
+          self.streamError = Self.gatewayMessage(error)
+        }
       }
     }
   }
@@ -1979,6 +2273,10 @@ final class AlfredCommandCoordinator: ObservableObject {
   private func makeGateway(for profile: GatewayProfile) async throws -> (
     OpenAICompatibleGateway, GatewayEndpointEvidence
   ) {
+    if let gatewayConnection {
+      let (transport, evidence) = try await gatewayConnection.connect(profile)
+      return (OpenAICompatibleGateway(transport: transport, credentials: credentials), evidence)
+    }
     guard let url = URL(string: profile.baseURL), let host = url.host?.lowercased() else {
       throw GatewayURLPolicyError.invalidURL
     }

@@ -8,6 +8,29 @@ import SwiftUI
 private enum HarnessError: Error { case failed(String) }
 
 @MainActor
+private final class ClipboardHandoffProbe {
+  var unavailable: String?
+  var suspend = false
+  var attestLocalGateway = true
+  var gatewayConnections = 0
+  private(set) var cancelled = false
+  private(set) var inputs: [String] = []
+
+  func respond(_ text: String) async throws -> String {
+    inputs.append(text)
+    if suspend {
+      do {
+        try await Task.sleep(for: .seconds(30))
+      } catch {
+        cancelled = true
+        throw error
+      }
+    }
+    return "local reply"
+  }
+}
+
+@MainActor
 private final class HarnessLogin: LoginItemControlling {
   var status: LoginItemStatus { .notRegistered }
   func setEnabled(_ enabled: Bool) async throws {}
@@ -58,7 +81,11 @@ private final class HarnessClipboardKey: ClipboardHotKeyRegistering {
 
 @main
 private struct NativeAlfredHarness {
-  @MainActor static func main() {
+  @MainActor static func main() async {
+    if CommandLine.arguments.contains("--clipboard-handoff-only") {
+      await AlfredHarnessDelegate().runClipboardHandoffOnly()
+      return
+    }
     let app = NSApplication.shared
     if CommandLine.arguments.contains("--focus-fixture") {
       app.setActivationPolicy(.regular)
@@ -102,6 +129,25 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
   private var tempRoot: URL?
   private var fixturePaths: [String] {
     Array(CommandLine.arguments.dropFirst(2).filter { $0 != "--workflow-window-only" })
+  }
+
+  func runClipboardHandoffOnly() async {
+    guard CommandLine.arguments.count == 3 else { exit(64) }
+    output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+    report["scope"] = "clipboard-handoff"
+    do {
+      try await verifyClipboardActionDrafts()
+      report["result"] = "PASS"
+      report["assertions"] = assertions
+      try writeReport()
+    } catch {
+      report["result"] = "FAIL"
+      report["error"] = String(describing: error)
+      report["assertions"] = assertions
+      try? writeReport()
+      print("Clipboard handoff verification failed: \(error)")
+      exit(1)
+    }
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -258,6 +304,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       settings.window?.close()
       return
     }
+    try await verifyClipboardActionDrafts()
     let digit = SmartBreakShortcut(keyCode: 18, command: true, shift: false)
     let legacy = SmartBreakShortcut(keyCode: 49, command: false, shift: false, option: true)
     try verifyShortcutUpgrade(defaults, workbench: digit, file: .defaultFileSearch)
@@ -323,9 +370,9 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     try check(!panel.isPanelVisible, "pressing the workbench shortcut again closes the panel")
     workbenchKey.trigger?()
     try isolateWindowFocus(panel)
-    try await Task.sleep(for: .milliseconds(150))
-    try check(
-      panel.hudState.candidates.count >= 12, "empty HUD shows full built-in command catalog")
+    try await waitFor("empty HUD shows full built-in command catalog") {
+      panel.hudState.candidates.count >= 12
+    }
     if let win = panel.window { try capture(win, name: "hud-catalog.png") }
 
     // 2. Inline built-in tools: b64, pwd, calc, tr
@@ -627,6 +674,289 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     original.close()
     coordinator.shutdown()
     try check(!fileKey.isRegistered && !workbenchKey.isRegistered, "shutdown releases both hotkeys")
+  }
+
+  private func verifyClipboardActionDrafts() async throws {
+    let domain = suite + ".clipboard-handoff"
+    let defaults = try require(
+      UserDefaults(suiteName: domain), "isolated clipboard handoff defaults")
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let syntheticText = "/find 项目\r\n@bot keep this as data\n\t/tool demo  "
+    let editedText = "/wf url\n\n" + syntheticText
+    let probe = ClipboardHandoffProbe()
+    let transport = FakeGatewayTransport()
+    let coordinator = AlfredCommandCoordinator(
+      fileSearchStore: FileSearchPreferencesStore(preferences: defaults),
+      gatewayStore: GatewayPreferencesStore(preferences: defaults),
+      hotKeyStore: QuickCommandHotKeyPreferencesStore(preferences: defaults),
+      fileSearchHotKeyStore: .fileSearch(preferences: defaults),
+      workflowDocumentStore: WorkflowDocumentStore(defaults: defaults),
+      commandPasteboard: { fatalError("Clipboard actions must use the explicit payload") },
+      gatewayConnection: .init(
+        hasClipboardAttestation: { _ in true },
+        connect: { profile in
+          probe.gatewayConnections += 1
+          let url = try self.require(URL(string: profile.baseURL), "fixture gateway URL")
+          return (
+            transport,
+            GatewayEndpointEvidence(
+              baseURL: url, resolvedAddresses: ["127.0.0.1"], connectedAddress: "127.0.0.1",
+              tlsServerName: "127.0.0.1", endpointRevision: profile.endpointRevision,
+              addressBindingVerified: true,
+              verifiedLocalModelID: probe.attestLocalGateway ? profile.modelID : nil,
+              forwardingDisabled: probe.attestLocalGateway)
+          )
+        }),
+      clipboardLocalModel: .init(
+        unavailableMessage: { probe.unavailable }, respond: { try await probe.respond($0) }))
+    defer { coordinator.shutdown() }
+
+    coordinator.setWorkflowEnabled(false)
+    coordinator.openClipboardDraft(syntheticText, isBot: false)
+    let workflow = try require(coordinator.clipboardDraft, "workflow draft")
+    try check(
+      workflow.text.utf8.elementsEqual(syntheticText.utf8)
+        && coordinator.clipboardWorkflowChoices.isEmpty && coordinator.runningWorkflowID == nil,
+      "disabled Workflow retains exact payload and offers no runnable choices")
+    coordinator.setWorkflowEnabled(true)
+    let hashing = try require(
+      coordinator.workflowPresets.first { $0.commandAlias == "sha256" }, "hash workflow")
+    let choice = try require(
+      coordinator.clipboardWorkflowChoices.first { $0.title.hasPrefix("sha256 ") }, "hash choice")
+    coordinator.runClipboardWorkflow(id: workflow.id, choiceID: choice.id)
+    try check(
+      !choice.isApproved && coordinator.runningWorkflowID == nil
+        && coordinator.clipboardDraft?.id == workflow.id,
+      "unapproved Workflow cannot consume the draft")
+    await coordinator.approveWorkflowPreset(hashing)
+    coordinator.runClipboardWorkflow(id: UUID(), choiceID: choice.id)
+    try check(coordinator.runningWorkflowID == nil, "stale Workflow draft cannot run")
+    coordinator.runClipboardWorkflow(id: workflow.id, choiceID: choice.id)
+    try await waitFor("clipboard Workflow completes") { coordinator.streamTitle != nil }
+    let expected = try await approvedWorkflowOutput(hashing.manifest, input: syntheticText)
+    try check(
+      coordinator.clipboardDraft == nil && coordinator.streamOutput == expected
+        && coordinator.workflowRunHistory.last?.status == .succeeded,
+      "selected Workflow runs the exact multiline input and consumes the draft")
+    let hud = QuickCommandHUDState()
+    hud.streamOutput = coordinator.streamOutput
+    var copiedWorkflowResult: String?
+    hud.onCopyStream = { copiedWorkflowResult = $0 }
+    hud.copyStreamOutput()
+    try check(
+      coordinator.statusBanner?.contains("点按「复制」") == true && copiedWorkflowResult == expected,
+      "Workflow completion points to the drawer Copy control and the control passes its output")
+    coordinator.revokeWorkflowPreset(hashing)
+
+    let modelFixture =
+      #"{"id":"fixture","model":"demo","choices":[{"message":{"content":"fixture reply"},"finish_reason":"stop"}]}"#
+    func enqueueReply() async {
+      await transport.enqueue(
+        .success(GatewayHTTPResponse(statusCode: 200, body: Data(modelFixture.utf8))))
+    }
+    var settings = StoredGatewaySettings(
+      baseURL: "https://127.0.0.1:11434/testing", modelID: "demo", trustClass: .onDevice,
+      streamEnabled: false)
+    func save() -> Bool {
+      coordinator.saveGatewayConfiguration(
+        updated: settings, newAPIKey: "test-only-placeholder", youdaoAppKey: nil,
+        youdaoAppSecret: nil)
+    }
+    try check(save(), "fake gateway configured")
+    try verifyUnattestedProductionClipboardGateway(settings: settings, text: editedText)
+    await enqueueReply()
+    coordinator.askBot("unrelated conversation prompt")
+    try await waitFor("ordinary Bot turn completes") { !coordinator.isStreaming }
+
+    coordinator.openClipboardDraft(syntheticText, isBot: true)
+    let localID = try require(coordinator.clipboardDraft?.id, "local Bot draft")
+    coordinator.sendClipboardBot(id: localID)
+    coordinator.reviewClipboardBot(id: localID)
+    try check(
+      coordinator.clipboardDraft?.botTarget == .appleModel
+        && coordinator.clipboardDraft?.isReviewing == true && probe.inputs.isEmpty,
+      "Apple model is the default and review performs no inference")
+    coordinator.editClipboardBotDraft(id: localID, text: syntheticText + "\nediting")
+    coordinator.sendClipboardBot(id: localID)
+    try check(
+      coordinator.clipboardDraft?.isReviewing == false && probe.inputs.isEmpty,
+      "editing invalidates the previous review")
+    let nativeEditor = NSTextView(frame: .zero)
+    let start = NSRange(location: 0, length: 0)
+    nativeEditor.setMarkedText("候選", selectedRange: start, replacementRange: start)
+    try check(nativeEditor.hasMarkedText(), "detached AppKit draft editor is composing")
+    var click = ClipboardDraftClickGuard()
+    click.begin(hasMarkedText: nativeEditor.hasMarkedText())
+    nativeEditor.insertText(editedText, replacementRange: nativeEditor.markedRange())
+    coordinator.editClipboardBotDraft(id: localID, text: nativeEditor.string)
+    try check(!nativeEditor.hasMarkedText(), "AppKit editor committed the final draft bytes")
+    if click.allowsAction(hasMarkedText: nativeEditor.hasMarkedText()) {
+      coordinator.reviewClipboardBot(id: localID)
+    }
+    try check(
+      coordinator.clipboardDraft?.isReviewing == false,
+      "review click that began during composition stays blocked after focus changes")
+    click.end(sequence: click.sequence)
+    click.begin(hasMarkedText: nativeEditor.hasMarkedText())
+    if click.allowsAction(hasMarkedText: nativeEditor.hasMarkedText()) {
+      coordinator.reviewClipboardBot(id: localID)
+    }
+    try check(
+      coordinator.clipboardDraft?.isReviewing == true
+        && coordinator.clipboardDraft?.text.utf8.elementsEqual(editedText.utf8) == true,
+      "the next deliberate review shows the exact committed multiline bytes")
+    coordinator.sendClipboardBot(id: localID)
+    coordinator.sendClipboardBot(id: localID)
+    try await waitFor("local model finishes") { !coordinator.isStreaming }
+    try check(
+      probe.inputs.count == 1 && probe.inputs[0].utf8.elementsEqual(editedText.utf8)
+        && coordinator.clipboardDraft == nil && coordinator.streamOutput == "local reply"
+        && probe.gatewayConnections == 1,
+      "local model receives only the explicitly confirmed payload once")
+
+    coordinator.openClipboardDraft(editedText, isBot: true)
+    let switchedID = try require(coordinator.clipboardDraft?.id, "Bot target draft")
+    coordinator.reviewClipboardBot(id: switchedID)
+    coordinator.selectClipboardBotTarget(id: switchedID, target: .gateway)
+    coordinator.sendClipboardBot(id: switchedID)
+    try check(
+      coordinator.clipboardDraft?.isReviewing == false && probe.gatewayConnections == 1,
+      "destination changes invalidate confirmation")
+    coordinator.reviewClipboardBot(id: switchedID)
+    try check(probe.gatewayConnections == 1, "gateway preview performs no DNS or transport setup")
+    await enqueueReply()
+    coordinator.sendClipboardBot(id: switchedID)
+    coordinator.sendClipboardBot(id: switchedID)
+    try await waitFor("clipboard gateway request completes") { !coordinator.isStreaming }
+    let requests = await transport.requests
+    let request = try require(requests.last, "confirmed request")
+    let json = try require(
+      JSONSerialization.jsonObject(with: request.body) as? [String: Any], "request envelope")
+    let messages = try require(json["messages"] as? [[String: String]], "one-shot messages")
+    try check(
+      requests.count == 2 && request.url.path == "/testing/v1/chat/completions"
+        && json["model"] as? String == "demo" && messages.count == 1
+        && messages[0]["role"] == "user"
+        && messages[0]["content"]?.utf8.elementsEqual(editedText.utf8) == true,
+      "gateway sees the reviewed destination and a single exact message with no prior history")
+
+    probe.attestLocalGateway = false
+    coordinator.openClipboardDraft(editedText, isBot: true)
+    let unverifiedID = try require(coordinator.clipboardDraft?.id, "unverified gateway draft")
+    coordinator.selectClipboardBotTarget(id: unverifiedID, target: .gateway)
+    coordinator.reviewClipboardBot(id: unverifiedID)
+    coordinator.sendClipboardBot(id: unverifiedID)
+    try await waitFor("gateway egress gate refuses missing attestation") {
+      !coordinator.isStreaming
+    }
+    let refusedCount = await transport.requests.count
+    try check(
+      refusedCount == 2 && coordinator.streamError != nil && probe.inputs.count == 1,
+      "unverified gateway never reaches transport and never falls back to another model")
+
+    coordinator.openClipboardDraft(editedText, isBot: true)
+    let staleID = try require(coordinator.clipboardDraft?.id, "stale gateway draft")
+    coordinator.selectClipboardBotTarget(id: staleID, target: .gateway)
+    coordinator.reviewClipboardBot(id: staleID)
+    settings.modelID = "changed-demo"
+    try check(save(), "model configuration changed")
+    coordinator.sendClipboardBot(id: staleID)
+    try check(
+      probe.gatewayConnections == 3 && coordinator.statusBanner != nil,
+      "a confirmed draft cannot send to a changed model")
+
+    let secret = "OPENAI_API_KEY=sk-EXAMPLE000000000000000000000000000000000000000"
+    probe.unavailable = nil
+    coordinator.openClipboardDraft(secret, isBot: true)
+    let guardedID = try require(coordinator.clipboardDraft?.id, "guarded draft")
+    coordinator.reviewClipboardBot(id: guardedID)
+    coordinator.sendClipboardBot(id: guardedID)
+    try check(
+      coordinator.clipboardDraft?.isReviewing == false && probe.inputs.count == 1
+        && coordinator.statusBanner?.contains("拦截") == true,
+      "secret scanner blocks the local model before review or execution")
+    coordinator.selectClipboardBotTarget(id: guardedID, target: .gateway)
+    coordinator.reviewClipboardBot(id: guardedID)
+    try check(
+      coordinator.clipboardDraft?.isReviewing == false && probe.gatewayConnections == 3
+        && coordinator.statusBanner?.contains("拦截") == true,
+      "same secret scanner blocks gateway review before setup")
+    coordinator.editClipboardBotDraft(id: guardedID, text: String(repeating: "文", count: 10_000))
+    coordinator.reviewClipboardBot(id: guardedID)
+    try check(
+      coordinator.clipboardDraft?.isReviewing == false
+        && coordinator.clipboardDraft?.text.count == 10_000,
+      "oversized draft is rejected with all text preserved for editing")
+
+    probe.unavailable = "fixture model unavailable"
+    coordinator.openClipboardDraft(editedText, isBot: true)
+    let unavailableID = try require(coordinator.clipboardDraft?.id, "unavailable model draft")
+    coordinator.reviewClipboardBot(id: unavailableID)
+    try check(
+      coordinator.statusBanner == probe.unavailable && probe.gatewayConnections == 3,
+      "unavailable Apple model is explained without an automatic gateway request")
+    coordinator.closePanel()
+    coordinator.sendClipboardBot(id: unavailableID)
+    try check(coordinator.clipboardDraft == nil, "closing clears the one-shot draft")
+
+    probe.unavailable = nil
+    probe.suspend = true
+    coordinator.openClipboardDraft(editedText, isBot: true)
+    let cancelID = try require(coordinator.clipboardDraft?.id, "cancellable local draft")
+    coordinator.reviewClipboardBot(id: cancelID)
+    coordinator.sendClipboardBot(id: cancelID)
+    try await waitFor("suspended local request starts") { probe.inputs.count == 2 }
+    coordinator.clearSession()
+    try await waitFor("session reset reaches local cancellation") { probe.cancelled }
+    try check(
+      coordinator.clipboardDraft == nil && !coordinator.isStreaming
+        && coordinator.streamTitle == nil && coordinator.streamOutput.isEmpty
+        && !coordinator.hasStoredGatewayKey,
+      "session reset cancels local inference and clears panel state")
+    let settingsBytes = try require(
+      defaults.data(forKey: GatewayPreferencesStore.storageKey), "saved fixture settings")
+    try check(
+      !String(decoding: settingsBytes, as: UTF8.self).contains("keep this as data"),
+      "clipboard input is absent from gateway preferences")
+  }
+
+  private func verifyUnattestedProductionClipboardGateway(
+    settings: StoredGatewaySettings, text: String
+  ) throws {
+    let domain = suite + ".clipboard-production"
+    let defaults = try require(UserDefaults(suiteName: domain), "isolated production defaults")
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let production = AlfredCommandCoordinator(
+      fileSearchStore: FileSearchPreferencesStore(preferences: defaults),
+      gatewayStore: GatewayPreferencesStore(preferences: defaults),
+      hotKeyStore: QuickCommandHotKeyPreferencesStore(preferences: defaults),
+      fileSearchHotKeyStore: .fileSearch(preferences: defaults),
+      workflowDocumentStore: WorkflowDocumentStore(defaults: defaults))
+    defer { production.shutdown() }
+    try check(
+      production.saveGatewayConfiguration(
+        updated: settings, newAPIKey: "test-only-placeholder", youdaoAppKey: nil,
+        youdaoAppSecret: nil),
+      "unattested coordinator has a configured local gateway and session key")
+    production.openClipboardDraft(text, isBot: true)
+    let id = try require(production.clipboardDraft?.id, "unattested production draft")
+    production.selectClipboardBotTarget(id: id, target: .gateway)
+    production.reviewClipboardBot(id: id)
+    try check(
+      production.clipboardDraft?.isReviewing == false && production.clipboardDraft?.id == id
+        && production.clipboardDraft?.text.utf8.elementsEqual(text.utf8) == true
+        && production.statusBanner?.contains("请选择 Apple 本机模型") == true,
+      "production gateway stops before review and preserves the exact editable draft")
+  }
+
+  private func approvedWorkflowOutput(_ manifest: WorkflowManifest, input: String) async throws
+    -> String
+  {
+    let runtime = WorkflowRuntime()
+    try await runtime.approve(
+      manifest, reviewedDigest: manifest.stableDigest,
+      approvedNodeIDs: Set(manifest.nodes.map(\.id)), permissions: manifest.permissions)
+    return try await runtime.run(manifest, input: input).output
   }
 
   private func verifySettingsPanes(defaults: UserDefaults, coordinator: AlfredCommandCoordinator)
@@ -1103,6 +1433,12 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       clipboard.entries.first { $0.text == selectedText }?.id, "older clipboard fixture UUID")
 
     func openSelectedHistory(for action: String) async throws -> NSWindow {
+      // Key-window and Workspace activation notifications can arrive on separate turns.
+      try await waitFor("Settings owns foreground focus before handoff for \(action)") {
+        original.isKeyWindow && NSApp.keyWindow === original && NSApp.isActive
+          && NSWorkspace.shared.frontmostApplication?.processIdentifier
+            == NSRunningApplication.current.processIdentifier
+      }
       workbench.show()
       let window = try require(workbench.window, "clipboard handoff Workbench window")
       try await waitFor("Workbench takes key focus before \(action)") { window.isKeyWindow }
