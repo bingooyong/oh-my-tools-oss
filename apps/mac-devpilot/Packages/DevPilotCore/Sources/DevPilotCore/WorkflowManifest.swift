@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 
 public enum WorkflowLimits {
+  public static let maxScriptBytes = 64 * 1_024
   public static let maxManifestBytes = 256 * 1_024
   public static let maxNodes = 32
   public static let maxEdges = 64
@@ -89,11 +90,13 @@ public struct WorkflowInputField: Codable, Equatable, Hashable, Sendable {
 
 public enum WorkflowPermission: Codable, Equatable, Hashable, Sendable {
   case localReadOnly
+  case executeScript
   case gateway(UUID)
 
   fileprivate var sortKey: String {
     switch self {
     case .localReadOnly: "localReadOnly"
+    case .executeScript: "executeScript"
     case .gateway(let id): "gateway." + id.uuidString
     }
   }
@@ -111,6 +114,7 @@ public enum WorkflowPermission: Codable, Equatable, Hashable, Sendable {
     }
     switch type {
     case "localReadOnly": self = .localReadOnly
+    case "executeScript": self = .executeScript
     case "gateway": self = .gateway(try container.decode(UUID.self, forKey: .profileID))
     default: throw WorkflowManifestError.unsupportedAction
     }
@@ -119,6 +123,8 @@ public enum WorkflowPermission: Codable, Equatable, Hashable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     switch self {
+    case .executeScript:
+      try container.encode("executeScript", forKey: .type)
     case .localReadOnly:
       try container.encode("localReadOnly", forKey: .type)
     case .gateway(let profileID):
@@ -141,20 +147,30 @@ public enum WorkflowAction: Codable, Equatable, Hashable, Sendable {
   case urlEncode
   case urlDecode
   case hashSHA256
+  case runScript(WorkflowScript)
+  private enum ScriptKey: String, CodingKey, CaseIterable { case language, input, source }
   case gateway(profileID: UUID, modelID: String, stream: Bool)
   case output
 
   private enum CodingKeys: String, CodingKey, CaseIterable {
-    case type, profileID, modelID, stream
+    case type, profileID, modelID, stream, script
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     try WorkflowManifestValidation.rejectUnknownFields(decoder, allowed: CodingKeys.allCases)
     let type = try container.decode(String.self, forKey: .type)
-    if type != "gateway" {
-      try WorkflowManifestValidation.rejectUnknownFields(decoder, allowed: [CodingKeys.type])
+    if type == "runScript" {
+      try WorkflowManifestValidation.rejectUnknownFields(
+        decoder, allowed: [CodingKeys.type, .script])
+      let nested = try container.superDecoder(forKey: .script)
+      try WorkflowManifestValidation.rejectUnknownFields(nested, allowed: ScriptKey.allCases)
+      self = .runScript(try WorkflowScript(from: nested))
+      return
     }
+    let allowed: [CodingKeys] =
+      type == "gateway" ? [.type, .profileID, .modelID, .stream] : [.type]
+    try WorkflowManifestValidation.rejectUnknownFields(decoder, allowed: allowed)
     switch type {
     case "input": self = .input
     case "identity": self = .identity
@@ -192,6 +208,9 @@ public enum WorkflowAction: Codable, Equatable, Hashable, Sendable {
     case .base64Decode: try container.encode("base64Decode", forKey: .type)
     case .urlEncode: try container.encode("urlEncode", forKey: .type)
     case .urlDecode: try container.encode("urlDecode", forKey: .type)
+    case .runScript(let script):
+      try container.encode("runScript", forKey: .type)
+      try container.encode(script, forKey: .script)
     case .hashSHA256: try container.encode("hashSHA256", forKey: .type)
     case .gateway(let profileID, let modelID, let stream):
       try container.encode("gateway", forKey: .type)
@@ -319,7 +338,14 @@ public struct WorkflowManifest: Codable, Equatable, Sendable {
     }
     executionOrder = try WorkflowManifestValidation.order(nodes: nodes, edges: edges)
     var gatewayID: UUID?
+    var hasScript = false
     for node in nodes {
+      if case .runScript(let script) = node.action {
+        guard !script.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          !script.source.contains("\0"), script.source.utf8.count <= WorkflowLimits.maxScriptBytes
+        else { throw WorkflowManifestError.invalidManifest }
+        hasScript = true
+      }
       guard case .gateway(let profileID, let modelID, _) = node.action else { continue }
       guard gatewayID == nil else { throw WorkflowManifestError.multipleGatewayNodes }
       guard profileID != .zero, WorkflowManifestValidation.isSafeName(modelID) else {
@@ -329,6 +355,9 @@ public struct WorkflowManifest: Codable, Equatable, Sendable {
         throw WorkflowManifestError.gatewayPermissionRequired(profileID)
       }
       gatewayID = profileID
+    }
+    guard hasScript == permissions.contains(.executeScript) else {
+      throw WorkflowManifestError.unsupportedAction
     }
     for case .gateway(let id) in permissions where id != gatewayID {
       throw WorkflowManifestError.unsupportedAction
@@ -343,6 +372,9 @@ public struct WorkflowManifest: Codable, Equatable, Sendable {
     self.variables = variables
     self.permissions = permissions
     self.timeoutSeconds = timeoutSeconds
+    if hasScript, try JSONEncoder().encode(self).count > WorkflowLimits.maxManifestBytes {
+      throw WorkflowManifestError.manifestTooLarge
+    }
   }
 
   public static func decode(

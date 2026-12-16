@@ -59,6 +59,132 @@ struct AlfredWorkflowArchiveTests {
     #expect(first.bundleID.hasPrefix("alfred.legacy."))
   }
 
+  @Test(arguments: [false, true])
+  func readsConfirmedInlineScriptLanguagesWithoutChangingSource(binary: Bool) throws {
+    let languages: [(Int, WorkflowScript.Language)] = [
+      (0, .bash), (5, .zsh), (9, .python3), (11, .zsh),
+    ]
+    let source = "  # synthetic source: é\n\n"
+    let objects = languages.map { id, _ in
+      [
+        "uid": "script-\(id)", "type": "alfred.workflow.action.script",
+        "config": [
+          "type": id, "scriptargtype": 1, "concurrently": id == 5, "scriptfile": "",
+          "script": source,
+        ],
+      ] as [String: Any]
+    }
+    let archive = try scriptArchive(objects: objects, binary: binary)
+    for (node, language) in Swift.zip(archive.nodes, languages) {
+      #expect(node.scriptLanguageID == language.0)
+      #expect(node.scriptArgumentID == 1)
+      #expect(node.scriptIsConcurrent == (language.0 == 5))
+      #expect(node.scriptFile == "")
+      #expect(node.rawScript == source)
+      #expect(
+        node.inlineScript == WorkflowScript(language: language.1, input: .argv, source: source))
+    }
+    let encoded = try JSONEncoder().encode(archive)
+    #expect(try JSONDecoder().decode(AlfredWorkflowArchive.self, from: encoded) == archive)
+  }
+
+  @Test func keepsUnsupportedRunScriptSourceForReview() throws {
+    let marker = "# synthetic source\n"
+    let configs: [[String: Any]] = [
+      ["type": 99, "scriptargtype": 1, "script": marker],
+      ["type": 3, "scriptargtype": 1, "script": marker],  // Legacy Python.
+      ["type": 8, "scriptargtype": 1, "script": marker],  // External Script.
+      ["type": 0, "scriptargtype": 1, "scriptfile": "missing.sh", "script": marker],
+      ["type": 0, "scriptargtype": 0, "script": marker],
+      ["type": 0, "scriptargtype": 17, "script": marker],
+      ["type": 0, "scriptargtype": 1, "script": "# {query}\u{0301}\n"],
+      ["type": 0, "scriptargtype": 1, "script": " \n"],
+      ["type": 0, "scriptargtype": 1, "script": "# \0\n"],
+      [
+        "type": 0, "scriptargtype": 1,
+        "script": String(repeating: "#", count: WorkflowLimits.maxScriptBytes + 1),
+      ],
+      ["type": 0, "script": marker],
+      ["scriptargtype": 1, "script": marker],
+      ["type": 0, "scriptargtype": 1],
+    ]
+    let objects = configs.enumerated().map { index, config in
+      ["uid": "script-\(index)", "type": "alfred.workflow.action.script", "config": config]
+    }
+    let archive = try scriptArchive(objects: objects, binary: true)
+    for (node, config) in Swift.zip(archive.nodes, configs) {
+      #expect(node.inlineScript == nil)
+      #expect(node.rawScript == (config["script"] as? String))
+      #expect(node.scriptLanguageID == (config["type"] as? Int))
+      #expect(node.scriptArgumentID == (config["scriptargtype"] as? Int))
+      #expect(node.scriptFile == (config["scriptfile"] as? String))
+      #expect(node.scriptIsConcurrent == nil)
+    }
+  }
+
+  @Test func invalidSourceOnlyBlocksItsOwnEntryAfterSaving() async throws {
+    let sources = [
+      "printf '%s' \"$1\"", "# invalid\0source",
+      String(repeating: "#", count: WorkflowLimits.maxScriptBytes + 1),
+    ]
+    var objects: [[String: Any]] = []
+    var connections: [String: [[String: String]]] = [:]
+    for (index, source) in sources.enumerated() {
+      let keyword = "entry\(index)"
+      let action = "script\(index)"
+      objects.append([
+        "uid": keyword, "type": "alfred.workflow.input.keyword",
+        "config": ["keyword": keyword, "argumenttype": 0],
+      ])
+      objects.append([
+        "uid": action, "type": "alfred.workflow.action.script",
+        "config": ["type": 0, "scriptargtype": 1, "script": source],
+      ])
+      connections[keyword] = [["destinationuid": action]]
+    }
+    let archive = try scriptArchive(objects: objects, binary: true, connections: connections)
+    let document = try WorkflowDocument.importAlfred(archive)
+    let saved = try WorkflowDocumentStore.exportNative(document)
+    let reopened = try WorkflowDocumentStore.importNative(saved)
+    let blocked = reopened.nodes.filter { $0.kind == .unsupported }
+    #expect(Set(blocked.map(\.id)) == ["script1", "script2"])
+    #expect(blocked.allSatisfy { $0.editableScript == nil })
+    let entries = reopened.compiledEntries()
+    #expect(entries.count == 3)
+    #expect(entries.filter(\.isRunnable).map(\.trigger.keyword) == ["entry0"])
+    let manifest = try #require(entries.first(where: \.isRunnable)?.manifest)
+    let runtime = WorkflowRuntime()
+    try await runtime.approve(
+      manifest, reviewedDigest: manifest.stableDigest,
+      approvedNodeIDs: Set(manifest.nodes.map(\.id)), permissions: manifest.permissions)
+    let input = "  测试 '$HOME'\n"
+    #expect(try await runtime.run(manifest, input: input).output == input)
+  }
+
+  @Test func ignoresScriptMetadataOnEveryOtherObjectType() throws {
+    let objects: [[String: Any]] = [
+      "alfred.workflow.input.scriptfilter", "alfred.workflow.action.terminalcommand",
+      "alfred.workflow.action.future",
+    ].map { type in
+      [
+        "uid": type, "type": type,
+        "config": [
+          "type": 0, "scriptargtype": 1, "concurrently": true, "scriptfile": "",
+          "script": "# ignored",
+        ],
+      ]
+    }
+    let archive = try scriptArchive(objects: objects, binary: false)
+    for node in archive.nodes {
+      #expect(node.inlineScript == nil)
+      #expect(node.rawScript == nil)
+      #expect(node.scriptLanguageID == nil)
+      #expect(node.scriptArgumentID == nil)
+      #expect(node.scriptFile == nil)
+      #expect(node.scriptIsConcurrent == nil)
+    }
+  }
+
   @Test(arguments: [Descriptor.unsigned, .signed])
   func supportsBothDataDescriptorForms(descriptor: Descriptor) throws {
     let bytes = zip([Member("info.plist", try plist(), method: 8, descriptor: descriptor)])
@@ -307,7 +433,16 @@ struct AlfredWorkflowArchiveTests {
         #expect(archive.bundleID.hasPrefix("alfred.legacy."))
         #expect(
           archive.nodes.filter { $0.type == "alfred.workflow.action.terminalcommand" }.count == 2)
-        #expect(archive.nodes.filter { $0.type == "alfred.workflow.action.script" }.count == 2)
+        let scripts = archive.nodes.filter { $0.type == "alfred.workflow.action.script" }
+        #expect(scripts.count == 2)
+        for script in scripts {
+          #expect(script.scriptLanguageID == 0)
+          #expect(script.scriptArgumentID == 0)
+          #expect(script.scriptIsConcurrent == false)
+          #expect(script.scriptFile == "")
+          #expect(script.rawScript?.contains("{query}") == true)
+          #expect(script.inlineScript == nil)
+        }
         for input in inputs {
           let edge = try #require(archive.edges.first { $0.source == input.id })
           let action = try #require(archive.nodes.first { $0.id == edge.destination })
@@ -384,6 +519,17 @@ struct AlfredWorkflowArchiveTests {
     metadata["bundleid"] = bundleID
     return try PropertyListSerialization.data(
       fromPropertyList: metadata, format: binary ? .binary : .xml, options: 0)
+  }
+
+  private func scriptArchive(
+    objects: [[String: Any]], binary: Bool, connections: [String: [[String: String]]] = [:]
+  ) throws -> AlfredWorkflowArchive {
+    let data = try PropertyListSerialization.data(
+      fromPropertyList: [
+        "name": "Synthetic Scripts", "objects": objects, "connections": connections,
+      ],
+      format: binary ? .binary : .xml, options: 0)
+    return try AlfredWorkflowArchive.read(zip([Member("info.plist", data)]))
   }
 
   enum Descriptor {

@@ -732,6 +732,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     let defaults = try require(UserDefaults(suiteName: domain), "isolated workflow defaults")
     defer { defaults.removePersistentDomain(forName: domain) }
 
+    let scriptKey = HarnessHotKey()
     func makeCoordinator() -> AlfredCommandCoordinator {
       let coordinator = AlfredCommandCoordinator(
         fileSearchStore: FileSearchPreferencesStore(preferences: defaults),
@@ -739,6 +740,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
         hotKeyStore: QuickCommandHotKeyPreferencesStore(preferences: defaults),
         fileSearchHotKeyStore: .fileSearch(preferences: defaults),
         workflowDocumentStore: WorkflowDocumentStore(defaults: defaults),
+        workflowHotKeyFactory: { _ in scriptKey },
         commandPasteboard: { fatalError("Workflow approval tests do not copy to a pasteboard") })
       coordinator.start()
       return coordinator
@@ -976,6 +978,90 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       coordinator.workflowTestCandidate == nil
         && !coordinator.isWorkflowDocumentEntryApproved(password, triggerID: "pw"),
       "changing password options clears both the transient candidate and the grant")
+
+    let keyword = "fixture-python"
+    var scripted = syntheticWorkflow("Script", entries: [(keyword, .runScript)])
+    scripted.nodes[0].hotKey = .init(keyCode: 122, modifiers: 0x900)
+    scripted.nodes[1].script = .init(source: "import sys; sys.stdout.write(sys.argv[1])")
+    scripted.nodes.append(.init(id: "notify", kind: .notification))
+    scripted.edges.append(.init(source: scripted.nodes[1].id, destination: "notify"))
+    try coordinator.saveWorkflowDocument(scripted)
+    let entry = try require(scripted.compiledEntries().first, "script entry")
+    let bulk: Void? = try? await coordinator.rememberWorkflowEntries(
+      [scripted], reviewedIDs: [entry.id])
+    try check(
+      bulk == nil && !scriptKey.isRegistered,
+      "scripts require individual review before shortcut registration")
+    try await coordinator.rememberWorkflowDocumentEntry(scripted, triggerID: keyword)
+    reopen()
+    try check(
+      scriptKey.isRegistered
+        && coordinator.isWorkflowDocumentEntryRemembered(scripted, triggerID: keyword),
+      "restart restores reviewed script and hotkey")
+    var presented: String?
+    var notices = 0
+    coordinator.onShowWorkflow = {
+      presented = $0
+      return true
+    }
+    coordinator.postWorkflowNotification = {
+      notices += 1
+      return true
+    }
+    let suspendedTrigger = scriptKey.trigger
+    coordinator.setHotKeyRecording(true)
+    suspendedTrigger?()
+    try check(
+      !scriptKey.isRegistered && presented == nil,
+      "shortcut recording suspends registered workflows and ignores late callbacks")
+    coordinator.setHotKeyRecording(false)
+    try check(scriptKey.isRegistered, "recording end restores approved workflow shortcuts")
+    scriptKey.trigger?()
+    try check(
+      presented == keyword && coordinator.runningWorkflowID == nil,
+      "required argument waits for input")
+    coordinator.testWorkflowDocument(scripted, triggerID: keyword, input: literal)
+    try await waitFor("Python trial preserves input bytes") {
+      coordinator.workflowTestCandidate?.value == literal
+    }
+    try check(notices == 0, "trial does not post a notification")
+    try submit(keyword + " " + literal)
+    try await waitFor("published script posts a single notification") { notices == 1 }
+    let previousTrigger = scriptKey.trigger
+    scripted.nodes[1].script = .init(language: .bash, source: #"printf '%s' "$1""#)
+    scripted.nodes[0].argument = .optional
+    try coordinator.saveWorkflowDocument(scripted)
+    presented = nil
+    previousTrigger?()
+    try check(
+      presented == nil && !scriptKey.isRegistered
+        && !coordinator.isWorkflowDocumentEntryApproved(scripted, triggerID: keyword),
+      "edited scripts drop grants and stale hotkey callbacks")
+    let other = HarnessHotKey()
+    _ = other.register(shortcut: try require(scripted.nodes[0].hotKey?.shortcut, "shortcut")) {}
+    scriptKey.conflictsWith = other
+    try await coordinator.approveWorkflowDocumentEntry(scripted, triggerID: keyword)
+    try check(
+      !scriptKey.isRegistered && !coordinator.workflowHotKeyErrors.isEmpty,
+      "shortcut conflict is visible")
+    other.unregister()
+    coordinator.setWorkflowEnabled(false)
+    coordinator.setWorkflowEnabled(true)
+    coordinator.onShowWorkflow = { _ in false }
+    scriptKey.trigger?()
+    try check(
+      coordinator.runningWorkflowID == nil && notices == 1,
+      "a blocked workbench also blocks script execution")
+    coordinator.onShowWorkflow = { _ in true }
+    scriptKey.trigger?()
+    try await waitFor("optional hotkey runs shell with empty argument") { notices == 2 }
+    coordinator.postWorkflowNotification = { false }
+    scriptKey.trigger?()
+    try await waitFor("notification refusal reports permission feedback") {
+      coordinator.statusBanner?.contains("请检查通知权限") == true
+    }
+    try coordinator.deleteWorkflowDocument(scripted.id)
+    try check(!scriptKey.isRegistered, "deleting workflow releases its shortcut")
   }
 
   private func verifyClipboardActionDrafts() async throws {
@@ -1265,6 +1351,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     async throws -> SettingsWindowController
   {
     let paths = fixturePaths
+    let editorStore = WorkflowEditorStore()
     var filePickerCalls = 0
     let settings = SettingsWindowController(
       preferences: MaintenancePreferencesStore(preferences: defaults),
@@ -1279,7 +1366,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
               guard paths.indices.contains(filePickerCalls) else { return nil }
               defer { filePickerCalls += 1 }
               return URL(fileURLWithPath: paths[filePickerCalls])
-            }))
+            }, initialEditorStore: editorStore))
       },
       gatewaySettingsBuilder: { AnyView(GatewaySettingsView(coordinator: coordinator)) })
 
@@ -1301,6 +1388,9 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       }
       try await Task.sleep(for: .milliseconds(120))
       try capture(original, name: "workflow-editor-\(label).png")
+      if label == "base64" {
+        try await verifyScriptSheet(in: original, store: editorStore)
+      }
     }
     if !paths.isEmpty {
       try await verifyWorkflowPopout(in: original)
@@ -1311,6 +1401,46 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     if let w = settings.window { try capture(w, name: "settings-gateway.png") }
 
     return settings
+  }
+
+  private func verifyScriptSheet(in window: NSWindow, store: WorkflowEditorStore) async throws {
+    let node = try require(
+      store.selectedDraft?.nodes.first { $0.kind == .runScript }, "editable imported Run Script")
+    store.selectNode(node.id)
+    try await waitFor("selected script exposes its editor") {
+      self.workflowAnchor("editScriptAnchor", in: window) != nil
+    }
+    let source = try require(node.script?.source, "migrated script source")
+    func sourceEditor(_ view: NSView) -> NSTextView? {
+      if let text = view as? NSTextView, text.string == source { return text }
+      return view.subviews.lazy.compactMap(sourceEditor).first
+    }
+    for save in [false, true] {
+      try clickWorkflowControl("editScriptAnchor", in: window)
+      try await waitFor("script editor opens with migrated code") {
+        guard let content = window.attachedSheet?.contentView else { return false }
+        return sourceEditor(content) != nil
+      }
+      let sheet = try require(window.attachedSheet, "script sheet")
+      let content = try require(sheet.contentView, "script sheet content")
+      let text = try require(sourceEditor(content), "script source field")
+      try check(
+        text.isEditable && text.bounds.width >= 450, "script source is editable at usable width")
+      try check(
+        !text.isAutomaticQuoteSubstitutionEnabled && !text.isAutomaticDashSubstitutionEnabled
+          && !text.isRichText, "plain code preserves straight quotes and double dashes")
+      let changed = source + "\n# fixture edit"
+      text.insertText(
+        changed, replacementRange: NSRange(location: 0, length: text.string.utf16.count))
+      try await Task.sleep(for: .milliseconds(150))
+      if save { try capture(sheet, name: "workflow-run-script.png") }
+      try clickWorkflowControl(save ? "saveScriptAnchor" : "cancelScriptAnchor", in: sheet)
+      try await waitFor("script editor closes") { window.attachedSheet == nil }
+      try check(
+        store.selectedNode?.script?.source == (save ? changed : source),
+        save ? "save updates only the draft script" : "cancel preserves original script")
+    }
+    store.mutateSelectedNode { $0 = node }
   }
 
   private func verifyWorkflowWindowSizing(
@@ -1503,7 +1633,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
         && [uuid, password].allSatisfy { document in
           !document.isEnabled && document.compiledEntries().allSatisfy { !$0.isRunnable }
         },
-      "all imports start disabled and only the four reviewed Base64 actions resolve natively")
+      "imports start disabled and only reviewed Base64 branches resolve")
 
     let editor = WorkflowEditorStore()
     let initialPreview = editor.handleImported(base64, existingSaved: [])

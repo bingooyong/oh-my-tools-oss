@@ -253,6 +253,15 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     presentPanel(returningTo: target ?? previous)
   }
 
+  func showWorkflow(_ keyword: String, returningTo target: PanelFocusTarget?) -> Bool {
+    guard featureFlags.workflowEnabled, !isChoosingDirectory(),
+      editor?.hasMarkedText() != true, hudState.clipboardAction == nil
+    else { return false }
+    presentPanel(returningTo: target)
+    applyInputText("/wf " + keyword + " ")
+    return mode == .workflow
+  }
+
   func toggleFileSearch(returningTo target: PanelFocusTarget? = nil) {
     guard featureFlags.fileSearchEnabled, !isChoosingDirectory(),
       editor?.hasMarkedText() != true

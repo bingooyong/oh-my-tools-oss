@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import DevPilotCore
 import SwiftUI
@@ -24,6 +25,8 @@ struct WorkflowTestCandidate: Equatable, Sendable {
 struct AlfredWorkflowEditorView: View {
   private let documents: [WorkflowDocument]
   private let loadError: String?
+  private let hotKeyErrors: [String]
+  private let onHotKeyRecording: (Bool) -> Void
   private let isEntryApproved: (WorkflowDocument, String) -> Bool
   private let isEntryRemembered: (WorkflowDocument, String) -> Bool
   private let authorizationChanges: AnyPublisher<Void, Never>
@@ -52,6 +55,8 @@ struct AlfredWorkflowEditorView: View {
   init(
     documents: [WorkflowDocument],
     loadError: String? = nil,
+    hotKeyErrors: [String] = [],
+    onHotKeyRecording: @escaping (Bool) -> Void = { _ in },
     isEntryApproved: @escaping (WorkflowDocument, String) -> Bool = { _, _ in false },
     isEntryRemembered: @escaping (WorkflowDocument, String) -> Bool = { _, _ in false },
     authorizationChanges: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher(),
@@ -77,6 +82,8 @@ struct AlfredWorkflowEditorView: View {
   ) {
     self.documents = documents
     self.loadError = loadError
+    self.hotKeyErrors = hotKeyErrors
+    self.onHotKeyRecording = onHotKeyRecording
     self.isEntryApproved = isEntryApproved
     self.isEntryRemembered = isEntryRemembered
     self.authorizationChanges = authorizationChanges
@@ -105,6 +112,8 @@ struct AlfredWorkflowEditorView: View {
     WorkflowEditorHostContext(
       documents: documents,
       loadError: loadError,
+      hotKeyErrors: hotKeyErrors,
+      onHotKeyRecording: onHotKeyRecording,
       isEntryApproved: isEntryApproved,
       isEntryRemembered: isEntryRemembered,
       onImport: onImport,
@@ -182,6 +191,7 @@ struct AlfredWorkflowEditorView: View {
     .onChange(of: transientCandidate) { _, _ in popout.update(context: hostContext) }
     .onChange(of: isRunningTest) { _, _ in popout.update(context: hostContext) }
     .onChange(of: loadError) { _, _ in popout.update(context: hostContext) }
+    .onChange(of: hotKeyErrors) { _, _ in popout.update(context: hostContext) }
     .onReceive(authorizationChanges) { _ in
       // The independent window observes the same editor store but has its own view hierarchy.
       if popout.isPresented { store.objectWillChange.send() }
@@ -200,6 +210,8 @@ struct AlfredWorkflowEditorView: View {
 private struct WorkflowEditorHostContext {
   let documents: [WorkflowDocument]
   let loadError: String?
+  let hotKeyErrors: [String]
+  let onHotKeyRecording: (Bool) -> Void
   let isEntryApproved: (WorkflowDocument, String) -> Bool
   let isEntryRemembered: (WorkflowDocument, String) -> Bool
   let onImport: (URL) throws -> WorkflowDocument
@@ -375,11 +387,12 @@ struct PendingImportConflict: Identifiable, Equatable {
 struct PendingApprovalTarget: Identifiable, Equatable {
   let document: WorkflowDocument
   let entry: WorkflowDocument.Entry
-  let testInput: String
+  let testInput: String?
+  var requestedDuration: WorkflowApprovalDuration? = nil
   var id: UUID { entry.id }
 }
 
-private enum WorkflowApprovalDuration {
+enum WorkflowApprovalDuration {
   case session
   case remembered
 }
@@ -810,21 +823,22 @@ final class WorkflowEditorStore: ObservableObject {
     let anchor = selectedNode ?? draft.nodes.last
     let newX = min(max((anchor?.x ?? 40) + 188, -900_000), 900_000)
     let newY = min(max(anchor?.y ?? 60, -900_000), 900_000)
-    let newNode = WorkflowDocument.Node(
+    var newNode = WorkflowDocument.Node(
       id: "node-" + UUID().uuidString.prefix(8).lowercased(),
       kind: kind,
       x: newX,
       y: newY,
       keyword: kind == .keyword ? uniqueKeyword(base: "wf") : "",
-      title: kind == .keyword ? "新建入口" : "",
+      title: kind == .keyword ? "新建入口" : (kind == .runScript ? kind.shortLabel : ""),
       subtitle: "",
       argument: .optional,
       withSpace: true,
       password: .defaults)
+    if kind == .runScript { newNode.script = WorkflowScript() }
     mutateSelectedDraft { doc in
       doc.nodes.append(newNode)
-      if let anchor, kind != .keyword,
-        anchor.kind != .clipboard, anchor.kind != .notification
+      if let anchor, kind != .keyword, anchor.kind != .notification,
+        kind == .notification || (anchor.kind != .clipboard && anchor.kind != .result)
       {
         let edge = WorkflowDocument.Edge(source: anchor.id, destination: newNode.id)
         if !doc.edges.contains(edge) {
@@ -1091,6 +1105,16 @@ private struct WorkflowEditorWorkspaceView: View {
         }
       }
     }
+    .safeAreaInset(edge: .bottom) {
+      if !context.hotKeyErrors.isEmpty {
+        ScrollView {
+          Text(context.hotKeyErrors.joined(separator: "\n"))
+            .font(.callout).foregroundStyle(.red).padding(8)
+            .accessibilityIdentifier("devpilot.workflow.shortcut-errors")
+        }
+        .frame(maxHeight: 76)
+      }
+    }
     .background(palette.window)
     .foregroundStyle(palette.text)
     .alert("删除此工作流？", isPresented: $store.showingDeleteConfirm) {
@@ -1114,8 +1138,8 @@ private struct WorkflowEditorWorkspaceView: View {
       WorkflowApprovalSheetView(
         store: store,
         target: target,
-        allowsRemembered: context.onRemember != nil,
-        allowsSession: context.onApprove != nil,
+        allowsRemembered: context.onRemember != nil && target.requestedDuration != .session,
+        allowsSession: context.onApprove != nil && target.requestedDuration != .remembered,
         onCancel: { store.pendingApproval = nil },
         onConfirm: { duration in
           authorizeEntry(
@@ -1461,12 +1485,15 @@ private struct WorkflowEditorWorkspaceView: View {
   }
 
   private func inspector(_ draft: WorkflowDocument) -> some View {
-    WorkflowNodeInspectorView(store: store, draft: draft, onClose: { showsInspector = false })
-      .frame(width: Self.inspectorWidth)
-      .background(palette.list)
-      .overlay(alignment: .leading) {
-        Rectangle().fill(palette.separator).frame(width: 1).allowsHitTesting(false)
-      }
+    WorkflowNodeInspectorView(
+      store: store, draft: draft, onHotKeyRecording: context.onHotKeyRecording,
+      onClose: { showsInspector = false }
+    )
+    .frame(width: Self.inspectorWidth)
+    .background(palette.list)
+    .overlay(alignment: .leading) {
+      Rectangle().fill(palette.separator).frame(width: 1).allowsHitTesting(false)
+    }
   }
 
   private func diagnosticsAndTestSection(
@@ -1483,7 +1510,12 @@ private struct WorkflowEditorWorkspaceView: View {
       compiledEntries: compiledEntries,
       availableHeight: availableHeight,
       onApproveEntry: { doc, entry, duration in
-        authorizeEntry(doc: doc, entry: entry, duration: duration)
+        if entry.hasScript {
+          store.pendingApproval = PendingApprovalTarget(
+            document: doc, entry: entry, testInput: nil, requestedDuration: duration)
+        } else {
+          authorizeEntry(doc: doc, entry: entry, duration: duration)
+        }
       },
       onPreviewBatch: previewBatchApproval,
       onRevokeEntry: { doc, entry in revokeEntry(doc: doc, entry: entry) },
@@ -1777,8 +1809,8 @@ private struct WorkflowEditorWorkspaceView: View {
       defer { store.isApproving = false }
       do {
         try await authorize(doc, entry.trigger.id)
+        store.pendingApproval = nil
         if let testInput {
-          store.pendingApproval = nil
           store.setStatus(nil, isError: false)
           context.onTest(doc, entry.trigger.id, testInput)
         } else {
@@ -1819,13 +1851,15 @@ private struct WorkflowEditorWorkspaceView: View {
     }
     if context.isEntryRemembered(doc, entry.trigger.id)
       || context.isEntryApproved(doc, entry.trigger.id)
-      || (context.onApprove == nil && context.onRemember == nil)
+      || (!entry.hasScript && context.onApprove == nil && context.onRemember == nil)
     {
       store.setStatus(nil, isError: false)
       context.onTest(doc, entry.trigger.id, input)
-    } else {
+    } else if context.onApprove != nil || context.onRemember != nil {
       store.pendingApproval = PendingApprovalTarget(
         document: doc, entry: entry, testInput: input)
+    } else {
+      store.setStatus("此脚本入口需要逐个审查并授权。", isError: true)
     }
   }
 
@@ -1837,7 +1871,7 @@ private struct WorkflowEditorWorkspaceView: View {
       document -> WorkflowBatchApprovalPreview.Group? in
       let entries = document.compiledEntries().filter { entry in
         // Document compilation only produces local manifests and native candidates.
-        guard entry.isRunnable else { return false }
+        guard entry.isRunnable, !entry.hasScript else { return false }
         if context.isEntryRemembered(document, entry.trigger.id) {
           skippedRemembered += 1
           return false
@@ -2029,7 +2063,11 @@ private struct WorkflowGraphCanvasView: View {
           addNodeButton(.uuid)
           addNodeButton(.password)
         }
+        Section("脚本") {
+          addNodeButton(.runScript)
+        }
         Section("输出") {
+          addNodeButton(.result)
           addNodeButton(.clipboard)
           addNodeButton(.notification)
         }
@@ -2407,6 +2445,8 @@ private struct WorkflowGraphCanvasView: View {
       return "需替换为原生节点"
     case .password:
       return "\(node.password.length) 位随机密码"
+    case .runScript:
+      return node.script?.language.displayName ?? "待配置脚本"
     default:
       return node.title.isEmpty ? node.id.prefix(12).description : node.title
     }
@@ -2428,7 +2468,9 @@ private struct WorkflowNodeInspectorView: View {
   let draft: WorkflowDocument
 
   @Environment(\.devPilotPalette) private var palette
+  let onHotKeyRecording: (Bool) -> Void
   let onClose: () -> Void
+  @State private var scriptTarget: WorkflowScriptEditTarget?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -2463,6 +2505,7 @@ private struct WorkflowNodeInspectorView: View {
                 }
                 if node.kind == .keyword { keywordFields(node) }
                 if node.kind == .password { passwordFields(node) }
+                if node.kind == .runScript { scriptFields(node) }
                 if node.kind == .uuid {
                   GridRow {
                     Text("说明").font(.caption).foregroundStyle(palette.sub)
@@ -2471,11 +2514,11 @@ private struct WorkflowNodeInspectorView: View {
                       .font(.caption).foregroundStyle(palette.sub)
                   }
                 }
-                if node.kind == .notification {
+                if let description = node.kind.outputDescription {
                   GridRow {
                     Text("说明").font(.caption).foregroundStyle(palette.sub)
                       .frame(width: 72, alignment: .trailing)
-                    Text("通知节点保留在流程图中供参考，运行时不会发送系统通知。")
+                    Text(description)
                       .font(.caption).foregroundStyle(palette.sub)
                   }
                 }
@@ -2511,6 +2554,26 @@ private struct WorkflowNodeInspectorView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .sheet(item: $scriptTarget) { target in
+      WorkflowScriptEditorSheet(
+        initialScript: target.node.editableScript ?? WorkflowScript(),
+        onCancel: { scriptTarget = nil },
+        onSave: { script in
+          scriptTarget = nil
+          guard store.selectedDocumentID == target.documentID, store.selectedNode == target.node
+          else {
+            store.setStatus("节点已变化，请重新打开脚本编辑器。", isError: true)
+            return
+          }
+          store.mutateSelectedNode { node in
+            node.kind = .runScript
+            node.title = WorkflowDocument.NodeKind.runScript.shortLabel
+            node.hotKey = nil
+            node.script = script
+          }
+          store.setStatus("脚本已更新到草稿。保存并启用工作流后可试运行。", isError: false)
+        })
+    }
   }
 
   private func nodeSummary(_ node: WorkflowDocument.Node) -> some View {
@@ -2565,19 +2628,57 @@ private struct WorkflowNodeInspectorView: View {
       "节点类型",
       selection: Binding(
         get: { node.kind },
-        set: { newKind in
-          store.mutateSelectedNode { $0.kind = newKind }
-          if newKind == .keyword {
-            store.selectedTestTriggerID = node.id
-          }
-        })
+        set: { updateKind($0, for: node) })
     ) {
       ForEach(WorkflowDocument.NodeKind.allCases, id: \.self) { kind in
-        Text(kind.displayName).tag(kind)
+        Text(
+          kind == .runScript && hasNativeBase64Mapping(node)
+            ? "切换为运行脚本…" : kind.displayName
+        )
+        .tag(kind)
       }
     }
     .labelsHidden()
     .accessibilityIdentifier("devpilot.workflow.editor.nodeKind")
+  }
+
+  private func hasNativeBase64Mapping(_ node: WorkflowDocument.Node) -> Bool {
+    (node.kind == .base64Encode || node.kind == .base64Decode) && node.editableScript != nil
+  }
+
+  private func updateKind(_ kind: WorkflowDocument.NodeKind, for node: WorkflowDocument.Node) {
+    guard kind != node.kind else { return }
+    if kind == .runScript {
+      scriptTarget = WorkflowScriptEditTarget(documentID: draft.id, node: node)
+      return
+    }
+    store.mutateSelectedNode { current in
+      if current.kind == .runScript { current.title = kind.shortLabel }
+      current.kind = kind
+      current.script = nil
+      if kind != .keyword { current.hotKey = nil }
+    }
+    if kind == .keyword { store.selectedTestTriggerID = node.id }
+  }
+
+  @ViewBuilder
+  private func scriptFields(_ node: WorkflowDocument.Node) -> some View {
+    GridRow {
+      Text("脚本").font(.caption).foregroundStyle(palette.sub)
+        .frame(width: 72, alignment: .trailing)
+      VStack(alignment: .leading, spacing: 6) {
+        if let script = node.script, !script.source.isEmpty {
+          Text("\(script.language.displayName) · \(script.input.displayName)")
+            .font(.caption)
+            .foregroundStyle(palette.sub)
+        }
+        Button("编辑脚本…") {
+          scriptTarget = WorkflowScriptEditTarget(documentID: draft.id, node: node)
+        }
+        .background(WorkflowFixtureAnchor(identifier: "devpilot.workflow.editor.editScriptAnchor"))
+        .accessibilityIdentifier("devpilot.workflow.editor.editScript")
+      }
+    }
   }
 
   private func unsupportedReplacementBanner(_ node: WorkflowDocument.Node) -> some View {
@@ -2592,8 +2693,12 @@ private struct WorkflowNodeInspectorView: View {
         VStack(alignment: .leading, spacing: 6) {
           Text("无法执行导入节点")
             .font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.warning)
-          Text("已保留原节点和连线。请选择支持的节点类型，再检查输入和输出。")
-            .font(.system(size: 12.5)).foregroundStyle(palette.sub)
+          Text(
+            node.importedScriptSource == nil
+              ? "已保留原节点和连线。请选择支持的节点类型，再检查输入和输出。"
+              : "切换到运行脚本可编辑原文。请核对解释器，并将 {query} 改为参数或标准输入。"
+          )
+          .font(.system(size: 12.5)).foregroundStyle(palette.sub)
         }
       }
       .padding(16)
@@ -2606,16 +2711,15 @@ private struct WorkflowNodeInspectorView: View {
       }
       Menu {
         Section("常用替换") {
-          quickReplaceButton("Base64 编码", .base64Encode)
-          quickReplaceButton("Base64 解码", .base64Decode)
-          quickReplaceButton("UUID 候选", .uuid)
-          quickReplaceButton("安全密码", .password)
+          quickReplaceButton("Base64 编码", .base64Encode, node: node)
+          quickReplaceButton("Base64 解码", .base64Decode, node: node)
+          quickReplaceButton("UUID 候选", .uuid, node: node)
+          quickReplaceButton("安全密码", .password, node: node)
         }
         Section("节点类型") {
           ForEach(WorkflowDocument.NodeKind.allCases, id: \.self) { kind in
             Button(kind.displayName) {
-              store.mutateSelectedNode { $0.kind = kind }
-              if kind == .keyword { store.selectedTestTriggerID = node.id }
+              updateKind(kind, for: node)
             }
           }
         }
@@ -2634,9 +2738,11 @@ private struct WorkflowNodeInspectorView: View {
     }
   }
 
-  private func quickReplaceButton(_ title: String, _ kind: WorkflowDocument.NodeKind) -> some View {
+  private func quickReplaceButton(
+    _ title: String, _ kind: WorkflowDocument.NodeKind, node: WorkflowDocument.Node
+  ) -> some View {
     Button(title) {
-      store.mutateSelectedNode { $0.kind = kind }
+      updateKind(kind, for: node)
     }
   }
 
@@ -2707,6 +2813,18 @@ private struct WorkflowNodeInspectorView: View {
       )
       .textFieldStyle(.roundedBorder)
       .accessibilityIdentifier("devpilot.workflow.editor.nodeTitle")
+    }
+
+    GridRow(alignment: .top) {
+      Text("快捷键")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .frame(width: 72, alignment: .trailing)
+      WorkflowHotKeyRecorder(hotKey: node.hotKey, onRecording: onHotKeyRecording) { value in
+        guard store.selectedDocumentID == draft.id, store.selectedNodeID == node.id else { return }
+        store.mutateSelectedNode { $0.hotKey = value }
+      }
+      .id(node.id)
     }
 
     GridRow {
@@ -2926,6 +3044,303 @@ private struct WorkflowNodeInspectorView: View {
 
 // MARK: - Diagnostics, Authorization, and Test Runner
 
+private struct WorkflowScriptEditTarget: Identifiable {
+  let documentID: UUID
+  let node: WorkflowDocument.Node
+  var id: String { node.id }
+}
+
+/// Use a plain text editor so system typography never changes quotes or flags in code.
+private struct WorkflowSourceEditor: NSViewRepresentable {
+  @Binding var source: String
+
+  final class Coordinator: NSObject, NSTextViewDelegate {
+    var source: Binding<String>
+    init(source: Binding<String>) { self.source = source }
+
+    func textDidChange(_ notification: Notification) {
+      guard let text = notification.object as? NSTextView else { return }
+      source.wrappedValue = text.string
+    }
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(source: $source) }
+
+  func makeNSView(context: Context) -> NSScrollView {
+    let scroll = NSTextView.scrollableTextView()
+    guard let editor = scroll.documentView as? NSTextView else { return scroll }
+    editor.isRichText = false
+    editor.allowsUndo = true
+    editor.isAutomaticQuoteSubstitutionEnabled = false
+    editor.isAutomaticDashSubstitutionEnabled = false
+    editor.isAutomaticTextReplacementEnabled = false
+    editor.isAutomaticSpellingCorrectionEnabled = false
+    editor.isContinuousSpellCheckingEnabled = false
+    editor.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+    editor.textContainerInset = NSSize(width: 8, height: 8)
+    editor.setAccessibilityLabel("脚本源代码")
+    editor.setAccessibilityIdentifier("devpilot.workflow.editor.script.source")
+    editor.delegate = context.coordinator
+    editor.string = source
+    return scroll
+  }
+
+  func updateNSView(_ scroll: NSScrollView, context: Context) {
+    context.coordinator.source = $source
+    guard let editor = scroll.documentView as? NSTextView, !editor.hasMarkedText(),
+      !editor.string.utf8.elementsEqual(source.utf8)
+    else { return }
+    editor.string = source
+  }
+}
+
+private struct WorkflowScriptEditorSheet: View {
+  @State var initialScript: WorkflowScript
+  let onCancel: () -> Void
+  let onSave: (WorkflowScript) -> Void
+
+  private var validationError: String? {
+    if initialScript.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      return "请输入脚本源代码。"
+    }
+    if initialScript.source.contains("\0") {
+      return "脚本中不能包含空字符。"
+    }
+    if initialScript.source.utf8.count > WorkflowLimits.maxScriptBytes {
+      return "脚本超过 \(WorkflowLimits.maxScriptBytes / 1024) KiB。"
+    }
+    return nil
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Label("运行脚本", systemImage: "terminal")
+        .font(.headline)
+
+      HStack(spacing: 16) {
+        Picker("语言", selection: $initialScript.language) {
+          ForEach(WorkflowScript.Language.allCases, id: \.self) { language in
+            Text(language.displayName).tag(language)
+          }
+        }
+        .accessibilityIdentifier("devpilot.workflow.editor.script.language")
+
+        Picker("输入", selection: $initialScript.input) {
+          ForEach(WorkflowScript.Input.allCases, id: \.self) { input in
+            Text(input.displayName).tag(input)
+          }
+        }
+        .accessibilityIdentifier("devpilot.workflow.editor.script.input")
+
+        Spacer()
+        Menu("示例") {
+          Button("填入透传示例") {
+            initialScript.source = example
+          }
+        }
+        .fixedSize()
+        .accessibilityIdentifier("devpilot.workflow.editor.script.example")
+      }
+
+      WorkflowSourceEditor(source: $initialScript.source)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay {
+          RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary)
+            .allowsHitTesting(false)
+        }
+        .frame(minHeight: 220, maxHeight: .infinity)
+
+      VStack(alignment: .leading, spacing: 5) {
+        Text(
+          initialScript.input == .argv
+            ? "上游文本作为一个参数传入。Python 使用 sys.argv[1]，Shell 使用 \"$1\"。"
+            : "上游文本原样写入标准输入（stdin）。")
+        Text("节点按连线串行运行，标准输出（stdout）传给下一个节点。")
+        Label("脚本以本机用户权限运行。请在授权前审查源代码。", systemImage: "checkmark.shield")
+      }
+      .font(.system(size: 12))
+      .foregroundStyle(Color.primary.opacity(0.82))
+
+      HStack {
+        if let validationError {
+          Text(validationError).font(.callout).foregroundStyle(.primary)
+        }
+        Spacer()
+        Button("取消", action: onCancel)
+          .keyboardShortcut(.cancelAction)
+          .background(
+            WorkflowFixtureAnchor(identifier: "devpilot.workflow.editor.cancelScriptAnchor")
+          )
+          .accessibilityIdentifier("devpilot.workflow.editor.script.cancel")
+        Button("保存脚本") { onSave(initialScript) }
+          .buttonStyle(.borderedProminent)
+          .disabled(validationError != nil)
+          .background(
+            WorkflowFixtureAnchor(identifier: "devpilot.workflow.editor.saveScriptAnchor")
+          )
+          .accessibilityIdentifier("devpilot.workflow.editor.script.save")
+      }
+    }
+    .padding(20)
+    .frame(minWidth: 740, idealWidth: 820, minHeight: 480, idealHeight: 540)
+    .background(Color(nsColor: .windowBackgroundColor))
+    .accessibilityIdentifier("devpilot.workflow.editor.scriptSheet")
+  }
+
+  private var example: String {
+    switch (initialScript.language, initialScript.input) {
+    case (.python3, .argv), (.homebrewPython3, .argv):
+      "import sys\nsys.stdout.write(sys.argv[1])\n"
+    case (.python3, .stdin), (.homebrewPython3, .stdin):
+      "import sys\nsys.stdout.buffer.write(sys.stdin.buffer.read())\n"
+    case (.bash, .argv), (.zsh, .argv):
+      "printf '%s' \"$1\"\n"
+    case (.bash, .stdin), (.zsh, .stdin):
+      "/bin/cat\n"
+    }
+  }
+}
+
+private struct WorkflowHotKeyRecorder: View {
+  let hotKey: WorkflowHotKey?
+  let onRecording: (Bool) -> Void
+  let onChange: (WorkflowHotKey?) -> Void
+  @StateObject private var recorder = WorkflowHotKeyMonitor()
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      if let hotKey {
+        Text(verbatim: hotKeyLabel(hotKey))
+          .font(.caption.monospaced())
+          .accessibilityIdentifier("devpilot.workflow.editor.hotKey.value")
+      }
+      HStack(spacing: 5) {
+        Button(recorder.isRecording ? "取消录制" : "录制…") {
+          if recorder.isRecording {
+            recorder.stop()
+          } else {
+            recorder.start(onRecording: onRecording, onRecord: onChange)
+          }
+        }
+        .accessibilityIdentifier("devpilot.workflow.editor.hotKey.record")
+        if hotKey != nil {
+          Button("清除") {
+            recorder.stop()
+            onChange(nil)
+          }
+          .accessibilityIdentifier("devpilot.workflow.editor.hotKey.clear")
+        }
+      }
+      .controlSize(.small)
+      if recorder.isRecording {
+        Text(recorder.validationError ?? "按下组合键，Esc 取消。")
+          .font(.caption2)
+          .foregroundStyle(recorder.validationError == nil ? Color.secondary : Color.orange)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .background(WorkflowHotKeyWindowAnchor(recorder: recorder))
+    .onDisappear { recorder.stop() }
+  }
+
+  private func hotKeyLabel(_ key: WorkflowHotKey) -> String {
+    key.shortcut?.displayTitle ?? "Key \(key.keyCode)"
+  }
+}
+
+private struct WorkflowHotKeyWindowAnchor: NSViewRepresentable {
+  let recorder: WorkflowHotKeyMonitor
+
+  func makeNSView(context: Context) -> NSView {
+    let view = NSView()
+    recorder.hostView = view
+    return view
+  }
+
+  func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+@MainActor
+private final class WorkflowHotKeyMonitor: ObservableObject {
+  @Published private(set) var isRecording = false
+  @Published private(set) var validationError: String?
+  weak var hostView: NSView?
+  private var recordingChanged: ((Bool) -> Void)?
+  private var resignObserver: AnyCancellable?
+  private nonisolated(unsafe) var monitor: Any?
+
+  deinit {
+    if Thread.isMainThread, let monitor { NSEvent.removeMonitor(monitor) }
+  }
+
+  func start(
+    onRecording: @escaping (Bool) -> Void, onRecord: @escaping (WorkflowHotKey) -> Void
+  ) {
+    stop()
+    guard let window = hostView?.window, window.isKeyWindow else { return }
+    let windowNumber = window.windowNumber
+    // Suspend exclusive Carbon shortcuts so the local recorder receives the keystroke.
+    recordingChanged = onRecording
+    onRecording(true)
+    isRecording = true
+    resignObserver = NotificationCenter.default.publisher(
+      for: NSWindow.didResignKeyNotification, object: window
+    ).sink { [weak self] _ in self?.stop() }
+    monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      guard Thread.isMainThread, event.windowNumber == windowNumber else { return event }
+      let keyCode = event.keyCode
+      let rawFlags = event.modifierFlags.rawValue
+      let consumed = MainActor.assumeIsolated {
+        guard let self else { return false }
+        if let shortcut = self.record(keyCode: keyCode, rawFlags: rawFlags) {
+          self.stop()
+          onRecord(shortcut)
+        }
+        return true
+      }
+      return consumed ? nil : event
+    }
+    if monitor == nil { stop() }
+  }
+
+  func stop() {
+    resignObserver = nil
+    if let monitor {
+      NSEvent.removeMonitor(monitor)
+      self.monitor = nil
+    }
+    isRecording = false
+    validationError = nil
+    let changed = recordingChanged
+    recordingChanged = nil
+    changed?(false)
+  }
+
+  private func record(keyCode: UInt16, rawFlags: UInt) -> WorkflowHotKey? {
+    if keyCode == UInt16(kVK_Escape) {
+      stop()
+      return nil
+    }
+    let flags = NSEvent.ModifierFlags(rawValue: rawFlags)
+    let shortcut = SmartBreakShortcut(
+      keyCode: keyCode,
+      command: flags.contains(.command),
+      shift: flags.contains(.shift),
+      option: flags.contains(.option),
+      control: flags.contains(.control))
+    guard (try? shortcut.validate()) != nil else {
+      validationError = "请使用 ⌘、⌃ 或 ⌥ 加字母、数字、常用符号、空格或 F1–F12，并避开系统保留组合键。"
+      return nil
+    }
+    var modifiers: UInt32 = 0
+    if shortcut.command { modifiers |= UInt32(cmdKey) }
+    if shortcut.shift { modifiers |= UInt32(shiftKey) }
+    if shortcut.option { modifiers |= UInt32(optionKey) }
+    if shortcut.control { modifiers |= UInt32(controlKey) }
+    return WorkflowHotKey(keyCode: UInt32(shortcut.keyCode), modifiers: modifiers)
+  }
+}
+
 private struct WorkflowDiagnosticsAndTestView: View {
   @ObservedObject var store: WorkflowEditorStore
   let context: WorkflowEditorHostContext
@@ -3142,7 +3557,7 @@ private struct WorkflowDiagnosticsAndTestView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(context.loadError != nil || store.isApproving)
-            .help("预览已保存、已启用且可在本机运行的入口")
+            .help("预览已保存、已启用且无需审查脚本的本地入口")
             .accessibilityIdentifier("devpilot.workflow.editor.approveBatch")
           }
         }
@@ -3168,6 +3583,11 @@ private struct WorkflowDiagnosticsAndTestView: View {
                 .fixedSize()
                 .disabled(store.isApproving)
             }
+          }
+          if current.hasScript {
+            Text("授权前可审查已保存的脚本。脚本以本机用户权限运行。")
+              .font(.caption2)
+              .foregroundStyle(palette.sub)
           }
           if context.onRemember != nil {
             Text("选择“始终允许”后，重启仍可运行。更改执行步骤、参数或来源版本后需重新授权。")
@@ -3281,6 +3701,9 @@ private struct WorkflowDiagnosticsAndTestView: View {
 
       if let reason = testBlockedReason(savedDoc: savedDoc, entry: current) {
         Text(reason).font(.system(size: 11)).foregroundStyle(palette.muted)
+      } else if current?.sendsNotification == true {
+        Text("正式运行完成后发送通知。试运行在此显示结果。")
+          .font(.system(size: 11)).foregroundStyle(palette.muted)
       }
 
     }
@@ -3330,20 +3753,22 @@ private struct WorkflowDiagnosticsAndTestView: View {
 
       Spacer(minLength: 4)
 
-      Button(candidate.isSecret ? "复制密码（瞬时）" : "复制结果") {
-        if let onCopy = context.onCopyCandidate {
-          onCopy(candidate.value, candidate.isSecret)
-        } else {
-          _ = SystemClipboardPasteboard.writeTransient(
-            candidate.value, concealed: candidate.isSecret)
+      if activeEntry?.outputKind != .text {
+        Button(candidate.isSecret ? "复制密码（瞬时）" : "复制结果") {
+          if let onCopy = context.onCopyCandidate {
+            onCopy(candidate.value, candidate.isSecret)
+          } else {
+            _ = SystemClipboardPasteboard.writeTransient(
+              candidate.value, concealed: candidate.isSecret)
+          }
+          store.setStatus(
+            candidate.isSecret ? "已瞬时复制安全密码（不进入剪贴板历史）。" : "已复制候选结果到剪贴板。",
+            isError: false)
         }
-        store.setStatus(
-          candidate.isSecret ? "已瞬时复制安全密码（不进入剪贴板历史）。" : "已复制候选结果到剪贴板。",
-          isError: false)
+        .buttonStyle(.borderedProminent)
+        .controlSize(.small)
+        .accessibilityIdentifier("devpilot.workflow.editor.copyCandidate")
       }
-      .buttonStyle(.borderedProminent)
-      .controlSize(.small)
-      .accessibilityIdentifier("devpilot.workflow.editor.copyCandidate")
 
       Button("清除") {
         context.onClearTransientCandidate?()
@@ -3393,9 +3818,10 @@ private struct WorkflowDiagnosticsAndTestView: View {
       case .password(let opts): return "安全密码（\(opts.length) 位）"
       }
     }
+    if entry.sendsNotification { return "完成通知" }
     switch entry.outputKind {
-    case .text: return "文本输出"
-    case .clipboard: return "剪贴板输出"
+    case .text: return "显示结果"
+    case .clipboard: return "手动复制到剪贴板"
     case .candidate: return "本机候选"
     }
   }
@@ -3411,9 +3837,11 @@ private struct WorkflowApprovalSheetView: View {
   let onCancel: () -> Void
   let onConfirm: (WorkflowApprovalDuration) -> Void
 
+  private var isTesting: Bool { target.testInput != nil }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Label("授权并试运行工作流入口", systemImage: "checkmark.shield")
+      Label(isTesting ? "授权并试运行工作流入口" : "审查并授权脚本入口", systemImage: "checkmark.shield")
         .font(.headline)
 
       VStack(alignment: .leading, spacing: 6) {
@@ -3445,6 +3873,31 @@ private struct WorkflowApprovalSheetView: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
 
+      if target.entry.hasScript, let manifest = target.entry.manifest {
+        Label("脚本以本机用户权限运行。请审查以下已保存的源代码。", systemImage: "exclamationmark.shield")
+          .font(.callout.weight(.medium))
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 12) {
+            ForEach(manifest.nodes, id: \.id) { node in
+              if case .runScript(let script) = node.action {
+                VStack(alignment: .leading, spacing: 5) {
+                  Text("运行脚本 · \(script.language.displayName) · \(script.input.displayName)")
+                    .font(.caption.weight(.semibold))
+                  Text(verbatim: script.source)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+              }
+            }
+          }
+          .padding(10)
+        }
+        .frame(height: 220)
+        .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityIdentifier("devpilot.workflow.editor.approveSheet.scripts")
+      }
+
       VStack(alignment: .leading, spacing: 5) {
         if allowsRemembered {
           Text("选择“始终允许”后，重启仍可运行。修改执行步骤或参数后需重新授权。")
@@ -3463,11 +3916,11 @@ private struct WorkflowApprovalSheetView: View {
           .keyboardShortcut(.cancelAction)
           .accessibilityIdentifier("devpilot.workflow.editor.approveSheet.cancel")
         if allowsSession {
-          Button("仅本次会话并试运行") { onConfirm(.session) }
+          Button(isTesting ? "仅本次会话并试运行" : "仅本次会话") { onConfirm(.session) }
             .accessibilityIdentifier("devpilot.workflow.editor.approveSheet.confirm")
         }
         if allowsRemembered {
-          Button("始终允许并试运行") { onConfirm(.remembered) }
+          Button(isTesting ? "始终允许并试运行" : "始终允许") { onConfirm(.remembered) }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("devpilot.workflow.editor.approveSheet.remember")
         }
@@ -3475,7 +3928,7 @@ private struct WorkflowApprovalSheetView: View {
       .disabled(store.isApproving)
     }
     .padding(18)
-    .frame(width: 465)
+    .frame(width: target.entry.hasScript ? 620 : 465)
     .interactiveDismissDisabled(store.isApproving)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.workflow.editor.approveSheet")
@@ -3493,7 +3946,7 @@ private struct WorkflowBatchApprovalSheetView: View {
       Label("批量授权本地工作流", systemImage: "checkmark.shield")
         .font(.headline)
 
-      Text("清单使用已保存版本，仅包含已启用且可在本机运行的入口。")
+      Text("清单使用已保存版本。包含脚本的入口需逐个审查和授权。")
         .font(.caption)
         .foregroundStyle(.secondary)
 
@@ -3609,6 +4062,15 @@ private struct WorkflowImportConflictSheetView: View {
 // MARK: - Core Model Display Metadata
 
 extension WorkflowDocument.NodeKind {
+  fileprivate var outputDescription: String? {
+    switch self {
+    case .result: "在工作台或试运行区域显示上游结果。"
+    case .clipboard: "显示上游结果，由你点击复制写入剪贴板。"
+    case .notification: "正式运行成功后发送系统完成通知。"
+    default: nil
+    }
+  }
+
   fileprivate var displayName: String {
     switch self {
     case .keyword: "关键词触发 (Keyword)"
@@ -3625,7 +4087,9 @@ extension WorkflowDocument.NodeKind {
     case .uuid: "UUID 候选生成"
     case .password: "安全随机密码"
     case .clipboard: "剪贴板输出"
-    case .notification: "通知（仅保留）"
+    case .notification: "完成通知"
+    case .result: "显示结果"
+    case .runScript: "运行脚本"
     }
   }
 
@@ -3646,6 +4110,8 @@ extension WorkflowDocument.NodeKind {
     case .password: "安全密码"
     case .clipboard: "剪贴板"
     case .notification: "通知"
+    case .result: "显示结果"
+    case .runScript: "运行脚本"
     }
   }
 
@@ -3665,7 +4131,9 @@ extension WorkflowDocument.NodeKind {
     case .uuid: "dice"
     case .password: "key.fill"
     case .clipboard: "doc.on.clipboard"
-    case .notification: "bell.slash"
+    case .notification: "bell"
+    case .result: "text.page"
+    case .runScript: "terminal"
     }
   }
 
@@ -3678,7 +4146,28 @@ extension WorkflowDocument.NodeKind {
     case .uuid: .purple
     case .password: .pink
     case .clipboard: .teal
-    case .notification: .secondary
+    case .notification, .result: .secondary
+    case .runScript: .indigo
+    }
+  }
+}
+
+extension WorkflowScript.Language {
+  fileprivate var displayName: String {
+    switch self {
+    case .python3: "Python 3 · /usr/bin/python3"
+    case .homebrewPython3: "Homebrew Python 3"
+    case .bash: "Bash · /bin/bash"
+    case .zsh: "Zsh · /bin/zsh"
+    }
+  }
+}
+
+extension WorkflowScript.Input {
+  fileprivate var displayName: String {
+    switch self {
+    case .argv: "命令行参数 (argv)"
+    case .stdin: "标准输入 (stdin)"
     }
   }
 }

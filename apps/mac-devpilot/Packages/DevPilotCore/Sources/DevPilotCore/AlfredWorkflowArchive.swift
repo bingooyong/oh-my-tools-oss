@@ -49,6 +49,12 @@ public struct AlfredWorkflowObject: Codable, Equatable, Sendable {
   public let subtitle: String
   public let argumentType: Int
   public let withSpace: Bool
+  public var inlineScript: WorkflowScript? = nil
+  public var scriptLanguageID: Int? = nil
+  public var scriptArgumentID: Int? = nil
+  public var scriptIsConcurrent: Bool? = nil
+  public var scriptFile: String? = nil
+  public var rawScript: String? = nil
 }
 
 public struct AlfredWorkflowConnection: Codable, Equatable, Sendable {
@@ -437,11 +443,19 @@ private struct AlfredWorkflowMetadata: Decodable {
       let subtitle = try config?.text(.subtitle) ?? config?.text(.subtext) ?? ""
       let argumentType = try config?.decodeIfPresent(Int.self, forKey: .argumenttype) ?? 2
       let withSpace = try config?.decodeIfPresent(Bool.self, forKey: .withspace) ?? false
-      nodes.append(
-        AlfredWorkflowObject(
-          id: id, type: type, version: version, x: position.x, y: position.y, keyword: keyword,
-          title: title ?? keywordTitle ?? "", subtitle: subtitle, argumentType: argumentType,
-          withSpace: withSpace))
+      var node = AlfredWorkflowObject(
+        id: id, type: type, version: version, x: position.x, y: position.y, keyword: keyword,
+        title: title ?? keywordTitle ?? "", subtitle: subtitle, argumentType: argumentType,
+        withSpace: withSpace)
+      if type == "alfred.workflow.action.script", let config {
+        node.scriptLanguageID = try config.decodeIfPresent(Int.self, forKey: .type)
+        node.scriptArgumentID = try config.decodeIfPresent(Int.self, forKey: .scriptargtype)
+        node.scriptIsConcurrent = try config.decodeIfPresent(Bool.self, forKey: .concurrently)
+        node.scriptFile = try config.text(.scriptfile)
+        node.rawScript = try config.decodeIfPresent(String.self, forKey: .script)
+        node.inlineScript = Self.convertInlineScript(node)
+      }
+      nodes.append(node)
     }
     self.nodes = nodes
 
@@ -455,6 +469,25 @@ private struct AlfredWorkflowMetadata: Decodable {
 
   private enum ConfigKey: String, CodingKey {
     case keyword, title, text, subtitle, subtext, argumenttype, withspace
+    case type, scriptargtype, concurrently, scriptfile, script
+  }
+
+  private static func convertInlineScript(_ node: AlfredWorkflowObject) -> WorkflowScript? {
+    // Alfred uses 1 for argv and 0 for source substitution via {query}.
+    guard node.scriptArgumentID == 1, (node.scriptFile ?? "").isEmpty,
+      let source = node.rawScript, source.utf8.count <= WorkflowLimits.maxScriptBytes,
+      !source.utf8.contains(0), !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      source.range(of: "{query}", options: .literal) == nil
+    else { return nil }
+    let language: WorkflowScript.Language
+    // IDs from Alfred 5.5's script type table. DevPilot uses fixed interpreter paths.
+    switch node.scriptLanguageID {
+    case 0: language = .bash
+    case 5, 11: language = .zsh
+    case 9: language = .python3
+    default: return nil
+    }
+    return WorkflowScript(language: language, input: .argv, source: source)
   }
 
   private enum PositionKey: String, CodingKey {
