@@ -86,14 +86,17 @@ struct ClipboardSettingsView: View {
         Button("重置剪贴板设置…") { confirmation = .resetPreferences }
           .buttonStyle(DevPilotButtonStyle())
           .accessibilityIdentifier("devpilot.clipboard.resetPreferences")
-      } else if wide {
-        HStack(alignment: .top, spacing: 24) {
-          primarySettings.frame(minWidth: 490, maxWidth: .infinity)
-          privacySection.frame(width: 292)
-        }
       } else {
-        primarySettings
-        privacySection
+        usageSection
+        if wide {
+          HStack(alignment: .top, spacing: 24) {
+            primarySettings.frame(minWidth: 490, maxWidth: .infinity)
+            privacySection.frame(width: 292)
+          }
+        } else {
+          primarySettings
+          privacySection
+        }
       }
       if let status = model.operationStatus {
         Label(
@@ -109,11 +112,10 @@ struct ClipboardSettingsView: View {
 
   private var primarySettings: some View {
     VStack(alignment: .leading, spacing: 26) {
-      captureSection
       storageSection
+      captureSection
       backupSection
       ocrSection
-      usageSection
       shortcutSection
     }
   }
@@ -228,9 +230,7 @@ struct ClipboardSettingsView: View {
           .accessibilityIdentifier("devpilot.clipboard.diskEnabled")
         }
         separator
-        diskLimitRow
-        separator
-        settingsRow("普通历史保留时间", detail: retentionDetail, icon: "calendar") {
+        settingsRow("保留时长", detail: retentionDetail, icon: "calendar") {
           Picker(
             "普通历史保留时间",
             selection: Binding(
@@ -250,17 +250,22 @@ struct ClipboardSettingsView: View {
                 }
               })
           ) {
-            ForEach(ClipboardRetention.allCases, id: \.self) { value in
-              if value != .forever || model.settings.storageMode == .disk {
-                Text(retentionTitle(value)).tag(value)
-              }
+            if model.settings.storageMode == .disk {
+              Text(retentionTitle(.forever)).tag(ClipboardRetention.forever)
+              Divider()
+            }
+            ForEach(ClipboardRetention.allCases.filter { $0 != .forever }, id: \.self) { value in
+              Text(retentionTitle(value)).tag(value)
             }
           }
           .disabled(model.storageFault)
           .labelsHidden()
-          .frame(width: 106)
+          .pickerStyle(.menu)
+          .frame(width: 110)
           .accessibilityIdentifier("devpilot.clipboard.retention")
         }
+        separator
+        diskLimitRow
         separator
         settingsRow("清理历史", detail: "清理前可以检查影响范围。", icon: "trash") {
           Menu("清理选项…") {
@@ -554,7 +559,6 @@ struct ClipboardSettingsView: View {
   }
 
   private func retentionTitle(_ retention: ClipboardRetention) -> String {
-    if retention == .day { return "24 小时" }
     return retention.days.map { "\($0) 天" } ?? "永久保留"
   }
 
@@ -567,37 +571,53 @@ struct ClipboardSettingsView: View {
   private var usageSection: some View {
     let usage = model.usage
     let bytes = ClipboardEntry.formattedByteSize
-    return VStack(alignment: .leading, spacing: 12) {
+    return VStack(alignment: .leading, spacing: 9) {
       HStack {
-        Text("容量与分布").font(.system(size: 15, weight: .semibold))
+        Text("存储空间").font(.system(size: 15, weight: .semibold))
         Spacer()
+        if model.diskUsage != nil && !model.storageFault {
+          Button("在访达中显示", systemImage: "folder") { model.revealHistory() }
+            .accessibilityIdentifier("devpilot.clipboard.reveal")
+        }
         Button("刷新", systemImage: "arrow.clockwise") { Task { await model.reloadHistory() } }
           .disabled(model.isHistoryBusy || model.storageFault)
       }
+      .buttonStyle(DevPilotButtonStyle())
       settingsGroup {
         VStack(alignment: .leading, spacing: 10) {
           if model.storageFault {
             Label("磁盘统计不可用，以下为上次读取的历史。", systemImage: "exclamationmark.triangle")
               .foregroundStyle(palette.warning)
-          } else if let disk = model.diskUsage {
-            HStack {
-              Text("磁盘占用  \(bytes(disk.allocatedBytes))").font(.headline)
-              Spacer()
-              Button("在访达中显示") { model.revealHistory() }
-                .accessibilityIdentifier("devpilot.clipboard.reveal")
+          }
+          HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(bytes(usage.all.bytes)).font(.system(size: 25, weight: .semibold))
+            Text("历史内容 · \(usage.all.count) 条").foregroundStyle(palette.sub)
+            Spacer(minLength: 0)
+            if usage.pinned.count > 0 {
+              Text("固定 \(usage.pinned.count) 条").foregroundStyle(palette.sub)
             }
+          }
+          .monospacedDigit()
+          .accessibilityElement(children: .combine)
+          contentDistribution(usage)
+          if !model.storageFault, let disk = model.diskUsage {
+            Divider()
             let used = bytes(disk.fileBytes - disk.reusableBytes)
-            Text("库内已用 \(used) / \(model.settings.diskLimitMiB) MiB")
-            Text("数据库 \(bytes(disk.fileBytes)) · 库内可复用 \(bytes(disk.reusableBytes))")
-              .foregroundStyle(palette.sub)
-            Text("已保存 \(usage.saved.count) 条 · 内容 \(bytes(usage.saved.bytes))")
+            Text(
+              "磁盘占用 \(bytes(disk.allocatedBytes)) · 库内已用 \(used) / \(model.settings.diskLimitMiB) MiB"
+            )
+            .fontWeight(.medium)
+            Text(
+              "数据库 \(bytes(disk.fileBytes)) · 可复用 \(bytes(disk.reusableBytes)) · 已保存 \(usage.saved.count) 条（\(bytes(usage.saved.bytes))） · 仅会话 \(usage.all.count - usage.saved.count) 条"
+            )
+            .foregroundStyle(palette.sub)
+            .fixedSize(horizontal: false, vertical: true)
             if model.settings.retention == .forever {
               Text(libraryLimits).foregroundStyle(palette.sub)
             }
-          } else if model.settings.storageMode == .disk {
-            Text("正在读取磁盘统计…")
-          } else {
-            Text("仅本次运行 · 当前未使用磁盘库")
+          } else if !model.storageFault {
+            Text(model.settings.storageMode == .disk ? "正在读取磁盘统计…" : "仅本次运行 · 当前未使用磁盘库")
+              .foregroundStyle(palette.sub)
           }
           if let warning = model.capacityWarning {
             Label(warning, systemImage: "exclamationmark.triangle")
@@ -605,21 +625,12 @@ struct ClipboardSettingsView: View {
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityIdentifier("devpilot.clipboard.capacityWarning")
           }
-          Text(
-            "全部 \(usage.all.count) 条 · \(bytes(usage.all.bytes)) · 固定 \(usage.pinned.count) 条 · 仅会话 \(usage.all.count - usage.saved.count) 条"
-          )
           if usage.all.count > 0 {
-            Divider()
-            ForEach(ClipboardContentCategory.allCases, id: \.self) { category in
-              if let total = usage.categories[category] {
-                usageRow(category.title, total, of: usage.all.bytes)
-              }
-            }
             DisclosureGroup("按来源应用查看（\(usage.sources.count)）") {
               LazyVStack(spacing: 10) {
                 ForEach(usage.sources.keys.sorted(), id: \.self) { key in
                   if let total = usage.sources[key] {
-                    usageRow(Self.sourceTitle(key), total, of: usage.all.bytes)
+                    sourceUsageRow(Self.sourceTitle(key), total)
                   }
                 }
               }.padding(.top, 8)
@@ -636,12 +647,59 @@ struct ClipboardSettingsView: View {
       "保存上限 \(ClipboardHistoryRepository.libraryEntries) 条 · 文本 \(bytes(ClipboardHistoryRepository.libraryTextBytes)) · 图片 \(bytes(ClipboardHistoryRepository.libraryImageBytes))"
   }
 
-  private func usageRow(_ name: String, _ total: ClipboardUsage.Total, of bytes: Int) -> some View {
+  private func categoryColor(_ category: ClipboardContentCategory) -> Color {
+    switch category {
+    case .text: .blue
+    case .link: .teal
+    case .code: .purple
+    case .color: .orange
+    case .image: .pink
+    }
+  }
+
+  private func contentDistribution(_ usage: ClipboardUsage) -> some View {
+    let categories = ClipboardContentCategory.allCases.filter { usage.categories[$0] != nil }
+    return VStack(alignment: .leading, spacing: 10) {
+      GeometryReader { proxy in
+        HStack(spacing: 0) {
+          ForEach(categories, id: \.self) { category in
+            if let total = usage.categories[category], usage.all.bytes > 0 {
+              Rectangle().fill(categoryColor(category))
+                .frame(width: proxy.size.width * CGFloat(total.bytes) / CGFloat(usage.all.bytes))
+            }
+          }
+        }
+      }
+      .frame(height: 12)
+      .background(palette.separator)
+      .clipShape(Capsule())
+      .accessibilityHidden(true)
+      if !categories.isEmpty {
+        let legend = ForEach(categories, id: \.self) { category in
+          if let total = usage.categories[category] {
+            HStack(spacing: 5) {
+              RoundedRectangle(cornerRadius: 2).fill(categoryColor(category))
+                .frame(width: 10, height: 10).accessibilityHidden(true)
+              Text("\(category.title) \(total.count) 条").foregroundStyle(palette.sub)
+              Text(ClipboardEntry.formattedByteSize(total.bytes)).monospacedDigit()
+            }
+            .accessibilityElement(children: .combine)
+          }
+        }
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 20) { legend }
+          LazyVGrid(columns: [GridItem(.adaptive(minimum: 174), alignment: .leading)], spacing: 8) {
+            legend
+          }
+        }
+      }
+    }
+  }
+
+  private func sourceUsageRow(_ name: String, _ total: ClipboardUsage.Total) -> some View {
     HStack(spacing: 10) {
       Text(name).lineLimit(1).truncationMode(.middle).help(name)
       Spacer(minLength: 4)
-      ProgressView(value: Double(total.bytes), total: Double(max(1, bytes)))
-        .frame(width: 84).accessibilityHidden(true)
       Text("\(total.count) 条 · \(ClipboardEntry.formattedByteSize(total.bytes))")
         .monospacedDigit().frame(minWidth: 120, alignment: .trailing)
     }.accessibilityElement(children: .combine)
