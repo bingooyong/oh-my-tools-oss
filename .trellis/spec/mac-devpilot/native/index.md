@@ -20,6 +20,15 @@ Root: `apps/mac-devpilot/`. Swift 6, macOS 14+, SwiftUI/AppKit, a local SPM Core
 - Record actual command, UTC, platform/tool versions, exit code and evidence path. Build success does not imply native UI/Intel runtime verification.
 - Product gaps remain explicit. Do not report unfinished service controls or UI as complete.
 
+When a change affects a shared control or its palette, check both states on the actual surface in
+light and dark appearances. Use the rendered sRGB contrast ratio `(Lmax + 0.05) / (Lmin + 0.05)`
+with linearized relative luminance. Target at least 4.5:1 for normal enabled text and 3:1 for
+essential icons, outlines and switch thumbs against their adjacent colors. Pair color with a
+visible shape, glyph or position change. Verify the smallest supported width and both sides of any
+layout breakpoint. A screenshot count, AX value or successful action alone cannot establish
+legibility. Keep regression fixtures under version control and verify that reproducing the old
+colors fails the check. See the [clipboard filter checks](clipboard.md#filter-contrast-and-layout).
+
 For native visual changes with supplied reference states, keep the content bounds in points and
 capture them at the reference pixel scale with deterministic data. Use a fresh output directory and
 require the declared fixtures and their dimensions. Exercise the view's actual actions separately

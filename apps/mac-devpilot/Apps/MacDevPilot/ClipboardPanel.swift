@@ -321,6 +321,13 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   #if DEV_PILOT_UI_FIXTURES
+    var fixtureFilterSelection: ClipboardPanelSelection { selection }
+
+    func fixtureFilterPanel(defaults: UserDefaults) -> NSPanel {
+      startBrowsing(query: "", selecting: nil)
+      return makePanel(appearanceDefaults: defaults)
+    }
+
     func fixtureWindow(
       defaults: UserDefaults, entryID: UUID?, query: String = "", pinnedOnly: Bool = false,
       kind: ClipboardEntryKind? = nil, raw: Bool = false, focusSearch: Bool = false
