@@ -4,6 +4,56 @@ import Testing
 @testable import DevPilotCore
 
 struct WorkflowDocumentTests {
+  @MainActor
+  @Test func legacyBase64RepairRespectsEditsAndSourceIdentity() throws {
+    let suite = "WorkflowDocumentTests." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = WorkflowDocumentStore(defaults: defaults)
+    let trigger = WorkflowDocument.Node(
+      id: "19FFAE67-F890-4D4F-8EEE-313D984731E9", kind: .keyword, x: 138,
+      keyword: "decode custom", title: "自定义标题", sourceType: "alfred.workflow.input.keyword")
+    let step = WorkflowDocument.Node(
+      id: "CE3B7F7A-D7C7-44A8-9579-7573120FAEF0", kind: .unsupported, y: 97,
+      sourceType: "alfred.workflow.action.terminalcommand")
+    let original = WorkflowDocument(
+      name: "Base64", isEnabled: true, nodes: [trigger, step],
+      edges: [.init(source: trigger.id, destination: step.id)],
+      sourceDigest: "7e320bffdba58acd8bb2166fbb0330827b4ce15d4e78ab76f27a69ab65f72fa3")
+    try store.save([original])
+    let bytes = defaults.data(forKey: WorkflowDocumentStore.storageKey)
+    let expected = try #require(store.load().first)
+    var decoded = step
+    decoded.kind = .base64Decode
+    #expect(expected.nodes == [trigger, decoded])
+    #expect(expected.id == original.id && expected.isEnabled)
+    #expect(defaults.data(forKey: WorkflowDocumentStore.storageKey) == bytes)
+    try store.save([expected])
+    #expect(try store.load() == [expected])
+    let imported = try WorkflowDocumentStore.importNative(
+      WorkflowDocumentStore.exportNative(original))
+    #expect(imported.nodes == expected.nodes)
+    #expect(!imported.isEnabled && imported.id != original.id)
+
+    var manual = expected.duplicated()
+    manual.nodes[1].kind = .unsupported
+    try store.save([manual])
+    #expect(try store.load() == [manual])
+
+    var changed = original
+    changed.nodes[1].kind = .trim
+    #expect(changed.resolvingLegacyBase64Actions() == changed)
+    changed = original
+    changed.sourceDigest = String(repeating: "0", count: 64)
+    #expect(changed.resolvingLegacyBase64Actions() == changed)
+    changed = original
+    changed.nodes[1].sourceType = "alfred.workflow.action.script"
+    #expect(changed.resolvingLegacyBase64Actions() == changed)
+    changed = original
+    changed.edges.removeAll()
+    #expect(changed.resolvingLegacyBase64Actions() == changed)
+  }
+
   @Test func importKeepsUnsupportedStepsButCompilesIndependentEntry() async throws {
     let archive = AlfredWorkflowArchive(
       digest: String(repeating: "a", count: 64), name: "Synthetic Base64",

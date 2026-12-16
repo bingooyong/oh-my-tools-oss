@@ -1497,11 +1497,13 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     var password = try coordinator.importWorkflowDocument(
       from: URL(fileURLWithPath: packagePaths[2]))
     try check(
-      coordinator.workflowDocuments.isEmpty
-        && [base64, uuid, password].allSatisfy { document in
+      coordinator.workflowDocuments.isEmpty && !base64.isEnabled
+        && base64.compiledEntries().count == 4
+        && base64.compiledEntries().allSatisfy(\.isRunnable)
+        && [uuid, password].allSatisfy { document in
           !document.isEnabled && document.compiledEntries().allSatisfy { !$0.isRunnable }
         },
-      "all three packages import as inert review drafts before replacement")
+      "all imports start disabled and only the four reviewed Base64 actions resolve natively")
 
     let editor = WorkflowEditorStore()
     let initialPreview = editor.handleImported(base64, existingSaved: [])
@@ -1554,9 +1556,8 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       return (trigger, action)
     }
 
-    _ = try replace(&base64, entry: "encode", kind: .base64Encode)
-    let decode = try replace(&base64, entry: "decode", kind: .base64Decode)
-    base64.nodes[decode.trigger].keyword = "decode text"
+    let decode = try require(base64.nodes.firstIndex { $0.keyword == "decode" }, "decode trigger")
+    base64.nodes[decode].keyword = "decode text"
     _ = try replace(&uuid, entry: "uuid", kind: .uuid)
     let pw = try replace(&password, entry: "pw", kind: .password)
     try check(password.nodes[pw.action].password.length == 16, "Alfred password default imported")
@@ -1565,6 +1566,19 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     base64.isEnabled = true
     uuid.isEnabled = true
     password.isEnabled = true
+    var legacy = base64
+    for index in legacy.nodes.indices
+    where legacy.nodes[index].sourceType == "alfred.workflow.action.terminalcommand" {
+      legacy.nodes[index].kind = .unsupported
+    }
+    let legacyData = try JSONEncoder().encode(legacy)
+    var oldDocument = try require(
+      JSONSerialization.jsonObject(with: legacyData) as? [String: Any], "legacy graph")
+    oldDocument.removeValue(forKey: "base64ActionsReviewed")
+    defaults.set(
+      try JSONSerialization.data(withJSONObject: ["version": 1, "documents": [oldDocument]]),
+      forKey: WorkflowDocumentStore.storageKey)
+    try check(try store.load() == [base64], "old Base64 graph recovers both terminal actions")
     for document in [base64, uuid, password] { try coordinator.saveWorkflowDocument(document) }
     try check(
       try store.load() == [base64, uuid, password],
@@ -1614,11 +1628,18 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     try check(coordinator.runningWorkflowID == nil, "partial workflow keyword cannot execute")
     submit("unknown workflow")
     try check(coordinator.candidates.isEmpty, "unknown keywords do not fall back to a runnable row")
-    submit("encode term demo")
-    try check(
-      coordinator.runningWorkflowID == nil && coordinator.candidates.first?.badge == "待替换"
-        && coordinator.candidates.first?.title.hasPrefix("encode term") == true,
-      "longest exact match selects blocked terminal entry without running encode")
+    let termInput = "  中文 $HOME 'demo'  \n"
+    let termEncoded = Data(termInput.utf8).base64EncodedString()
+    let boardRevision = board.changeCount
+    submit("encode term " + termInput)
+    try await waitFor("encode term takes precedence over encode and returns literal UTF-8") {
+      coordinator.streamOutput == termEncoded
+    }
+    submit("decode term " + termEncoded)
+    try await waitFor("decode term returns the original text in the workbench") {
+      coordinator.streamOutput == termInput
+    }
+    try check(board.changeCount == boardRevision, "term results do not write the pasteboard")
 
     submit("encode " + literal)
     let encoded = Data(literal.utf8).base64EncodedString()

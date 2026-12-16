@@ -75,7 +75,7 @@ public final class WorkflowDocumentStore {
       CatalogEnvelope.self, from: data, maxBytes: Self.maxStoredBytes, invalid: .invalidCatalog
     ).documents
     try Self.validateCatalog(documents)
-    return documents
+    return documents.map { $0.resolvingLegacyBase64Actions() }
   }
 
   public func save(_ documents: [WorkflowDocument]) throws {
@@ -93,7 +93,7 @@ public final class WorkflowDocumentStore {
       NativeEnvelope.self, from: data, maxBytes: maxNativeBytes, invalid: .invalidNativeDocument)
     guard envelope.format == nativeFormat else { throw StoreError.invalidNativeDocument }
     try envelope.document.validateStructure()
-    return envelope.document.duplicated()
+    return envelope.document.resolvingLegacyBase64Actions().duplicated()
   }
 
   public nonisolated static func exportNative(_ document: WorkflowDocument) throws -> Data {

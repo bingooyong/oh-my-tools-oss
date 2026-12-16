@@ -188,6 +188,7 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
   public var sourceVersion: String?
   public var sourceCreator: String?
   public var sourceWebsite: String?
+  private var base64ActionsReviewed: Bool?
 
   public init(
     id: UUID = UUID(), name: String, isEnabled: Bool = false, nodes: [Node] = [],
@@ -212,10 +213,12 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
   }
 
   public func duplicated() -> Self {
-    Self(
+    var copy = Self(
       name: name, nodes: nodes, edges: edges, sourceDigest: sourceDigest,
       sourceVersion: sourceVersion,
       sourceCreator: sourceCreator, sourceWebsite: sourceWebsite)
+    copy.base64ActionsReviewed = base64ActionsReviewed
+    return copy
   }
 
   public static func cloneBuiltIn(_ preset: BuiltInWorkflowPreset, keyword: String? = nil) -> Self {
@@ -310,6 +313,50 @@ public struct WorkflowDocument: Identifiable, Codable, Equatable, Sendable {
       sourceBundleID: bundleID, sourceVersion: archive.version.isEmpty ? nil : archive.version,
       sourceCreator: archive.createdBy, sourceWebsite: archive.website)
     try document.validateStructure()
+    return document.resolvingLegacyBase64Actions()
+  }
+
+  // skynebula/Base64. Match the reviewed archive and original wiring, since users can
+  // rename keywords and saved documents deliberately omit the Alfred script body.
+  func resolvingLegacyBase64Actions() -> Self {
+    guard base64ActionsReviewed == nil,
+      sourceDigest == "7e320bffdba58acd8bb2166fbb0330827b4ce15d4e78ab76f27a69ab65f72fa3"
+    else { return self }
+    let actions: [(trigger: String, step: String, type: String, kind: NodeKind)] = [
+      (
+        "FC784E45-C6F4-42CF-A149-2F9EA7E4FA48", "22486A2E-E6B1-40A7-BD5C-57631EC9C919",
+        "alfred.workflow.action.script", .base64Encode
+      ),
+      (
+        "0429BD76-9A12-44F1-B2C2-2C2CE38BB98A", "2DC3B6A1-DD71-4317-A75F-ECA7ADD2C7C2",
+        "alfred.workflow.action.script", .base64Decode
+      ),
+      (
+        "922BAC94-6FB3-4298-8B7A-ED5ACF793550", "FF693CF4-5473-4A4E-A0D2-4576C2C41D95",
+        "alfred.workflow.action.terminalcommand", .base64Encode
+      ),
+      (
+        "19FFAE67-F890-4D4F-8EEE-313D984731E9", "CE3B7F7A-D7C7-44A8-9579-7573120FAEF0",
+        "alfred.workflow.action.terminalcommand", .base64Decode
+      ),
+    ]
+    var document = self
+    for action in actions {
+      guard let step = nodes.firstIndex(where: { $0.id == action.step }),
+        nodes[step].kind == .unsupported, nodes[step].sourceType == action.type,
+        let trigger = nodes.firstIndex(where: { $0.id == action.trigger && $0.kind == .keyword }),
+        edges.filter({ $0.destination == action.step }).map(\.source) == [action.trigger]
+      else { continue }
+      // Respect any subsequent manual change back to an unsupported step.
+      document.base64ActionsReviewed = true
+      document.nodes[step].kind = action.kind
+      if action.type == "alfred.workflow.action.terminalcommand" {
+        let encode = action.kind == .base64Encode
+        if nodes[trigger].title == (encode ? "Encode in Terminal" : "Decode in Terminal") {
+          document.nodes[trigger].title = encode ? "Base64 编码（工作台）" : "Base64 解码（工作台）"
+        }
+      }
+    }
     return document
   }
 
