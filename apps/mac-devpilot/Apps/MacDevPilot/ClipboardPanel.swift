@@ -1488,8 +1488,7 @@ private struct ClipboardHistoryView: View {
         header(compact: compact, listWidth: listWidth, count: selection.total)
         // The native NSSearchField is overlaid on this space by the panel controller.
         Color.clear.frame(height: 65).accessibilityHidden(true)
-        filterBar
-        organizationFilters
+        filterBar(wide: width >= 960)
         divider
         if model.captureStatus != .monitoring {
           statusRow
@@ -1580,126 +1579,138 @@ private struct ClipboardHistoryView: View {
     .overlay(alignment: .bottom) { divider }
   }
 
-  private var filterBar: some View {
-    HStack(spacing: 12) {
-      let selectedSource = selection.filters.sourceKey.map(sourceName)
-      filterMenu(
-        "来源", value: selectedSource ?? "全部来源",
-        active: selectedSource != nil, id: "sourceFilter"
-      ) {
-        Picker("来源", selection: $selection.filters.sourceKey) {
-          Text("全部来源（\(model.entries.count)）").tag(nil as String?)
-          ForEach(sourceChoices, id: \.key) { choice in
-            Text("\(choice.name)（\(choice.count)）").tag(Optional(choice.key))
-          }
-        }
-        .pickerStyle(.inline)
+  private func filterBar(wide: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 5) {
+      HStack(spacing: 8) {
+        scopeFilters
+        if wide { organizationFilters }
+        Spacer(minLength: 4)
+        if wide { flagFilters }
+        Button("清除筛选", action: onClear)
+          .buttonStyle(DevPilotButtonStyle())
+          .fixedSize()
+          .disabled(!selection.isFiltered)
+          .accessibilityIdentifier("devpilot.clipboard.clearFilters")
       }
-      .frame(maxWidth: 250)
-
-      filterMenu(
-        "类型", value: selection.filters.category?.title ?? "全部类型",
-        active: selection.filters.category != nil, id: "kindFilter"
-      ) {
-        Picker("类型", selection: $selection.filters.category) {
-          Text("全部类型（\(model.entries.count)）").tag(nil as ClipboardContentCategory?)
-          ForEach(ClipboardContentCategory.allCases, id: \.self) { category in
-            Text("\(category.title)（\(model.usage.categories[category]?.count ?? 0)）").tag(
-              Optional(category))
-          }
+      if !wide {
+        HStack(spacing: 8) {
+          organizationFilters
+          Spacer(minLength: 4)
+          flagFilters
         }
-        .pickerStyle(.inline)
       }
-      .fixedSize()
-
-      filterMenu(
-        "时间", value: selection.filters.recency.title,
-        active: selection.filters.recency != .all, id: "timeFilter"
-      ) {
-        Picker("时间", selection: $selection.filters.recency) {
-          ForEach(ClipboardRecency.allCases, id: \.self) { recency in
-            Text(recency.title).tag(recency)
-          }
-        }
-        .pickerStyle(.inline)
-      }
-      .fixedSize()
-
-      Toggle("只看固定", isOn: $selection.filters.pinnedOnly)
-        .fixedSize()
-        .toggleStyle(ClipboardSettingsSwitch())
-        .accessibilityIdentifier("devpilot.clipboard.pinnedOnly")
-
-      Spacer(minLength: 0)
-      Button("清除筛选", action: onClear)
-        .buttonStyle(DevPilotButtonStyle())
-        .fixedSize()
-        .disabled(!selection.isFiltered)
-        .accessibilityIdentifier("devpilot.clipboard.clearFilters")
     }
     .padding(.horizontal, 20)
-    .frame(height: 41)
+    .padding(.vertical, 5)
   }
 
-  private var organizationFilters: some View {
+  @ViewBuilder private var scopeFilters: some View {
+    let selectedSource = selection.filters.sourceKey.map(sourceName)
+    filterMenu(
+      "来源", value: selectedSource ?? "全部来源",
+      active: selectedSource != nil, id: "sourceFilter"
+    ) {
+      Picker("来源", selection: $selection.filters.sourceKey) {
+        Text("全部来源（\(model.entries.count)）").tag(nil as String?)
+        ForEach(sourceChoices, id: \.key) { choice in
+          Text("\(choice.name)（\(choice.count)）").tag(Optional(choice.key))
+        }
+      }
+      .pickerStyle(.inline)
+    }
+    .frame(maxWidth: 156, alignment: .leading)
+    .fixedSize()
+
+    filterMenu(
+      "类型", value: selection.filters.category?.title ?? "全部类型",
+      active: selection.filters.category != nil, id: "kindFilter"
+    ) {
+      Picker("类型", selection: $selection.filters.category) {
+        Text("全部类型（\(model.entries.count)）").tag(nil as ClipboardContentCategory?)
+        ForEach(ClipboardContentCategory.allCases, id: \.self) { category in
+          Text("\(category.title)（\(model.usage.categories[category]?.count ?? 0)）").tag(
+            Optional(category))
+        }
+      }
+      .pickerStyle(.inline)
+    }
+    .fixedSize()
+
+    filterMenu(
+      "时间", value: selection.filters.recency.title,
+      active: selection.filters.recency != .all, id: "timeFilter"
+    ) {
+      Picker("时间", selection: $selection.filters.recency) {
+        ForEach(ClipboardRecency.allCases, id: \.self) { recency in
+          Text(recency.title).tag(recency)
+        }
+      }
+      .pickerStyle(.inline)
+    }
+    .fixedSize()
+  }
+
+  private var flagFilters: some View {
+    HStack(spacing: 8) {
+      Toggle("只看收藏", isOn: $selection.filters.favoritesOnly)
+        .toggleStyle(ClipboardFilterToggleStyle(symbol: "star"))
+        .accessibilityIdentifier("devpilot.clipboard.favoritesOnly")
+      Toggle("只看固定", isOn: $selection.filters.pinnedOnly)
+        .toggleStyle(ClipboardFilterToggleStyle(symbol: "pin"))
+        .accessibilityIdentifier("devpilot.clipboard.pinnedOnly")
+    }
+    .fixedSize()
+  }
+
+  @ViewBuilder private var organizationFilters: some View {
     let groups = model.clipboardGroups
     let tags = Set(model.entries.lazy.flatMap(\.annotation.tags))
-    return HStack(spacing: 12) {
-      Toggle(isOn: $selection.filters.favoritesOnly) {
-        Label("只看收藏", systemImage: selection.filters.favoritesOnly ? "star.fill" : "star")
-      }
-      .toggleStyle(ClipboardSettingsSwitch())
-      .fixedSize()
-      .accessibilityIdentifier("devpilot.clipboard.favoritesOnly")
-
-      filterMenu(
-        "分组", value: selection.filters.group ?? "全部分组",
-        active: selection.filters.group != nil, id: "groupFilter"
-      ) {
-        Picker("分组", selection: $selection.filters.group) {
-          Text("全部分组").tag(nil as String?)
-          ForEach(filterValues(groups, selected: selection.filters.group), id: \.self) { name in
-            Text(verbatim: name).tag(Optional(name))
-          }
+    filterMenu(
+      "分组", value: selection.filters.group ?? "全部分组",
+      active: selection.filters.group != nil, id: "groupFilter"
+    ) {
+      Picker("分组", selection: $selection.filters.group) {
+        Text("全部分组").tag(nil as String?)
+        ForEach(filterValues(groups, selected: selection.filters.group), id: \.self) { name in
+          Text(verbatim: name).tag(Optional(name))
         }
-        .pickerStyle(.inline)
-        if !groups.isEmpty {
-          Divider()
-          Menu("管理分组") {
-            ForEach(groups, id: \.self) { name in
-              Button {
-                let members = model.entries.filter { $0.annotation.group == name }
-                guard !members.isEmpty else { return }
-                onOpenEditor(.group(name, members: members))
-              } label: {
-                Text(verbatim: name)
-              }
-              .accessibilityIdentifier("devpilot.clipboard.editGroup.\(name)")
+      }
+      .pickerStyle(.inline)
+      if !groups.isEmpty {
+        Divider()
+        Menu("管理分组") {
+          ForEach(groups, id: \.self) { name in
+            Button {
+              let members = model.entries.filter { $0.annotation.group == name }
+              guard !members.isEmpty else { return }
+              onOpenEditor(.group(name, members: members))
+            } label: {
+              Text(verbatim: name)
             }
-          }
-          .disabled(model.isHistoryBusy || model.storageFault)
-          .accessibilityIdentifier("devpilot.clipboard.manageGroups")
-        }
-      }
-      .frame(maxWidth: 180, alignment: .leading)
-
-      filterMenu(
-        "标签", value: selection.filters.tag ?? "全部标签",
-        active: selection.filters.tag != nil, id: "tagFilter"
-      ) {
-        Picker("标签", selection: $selection.filters.tag) {
-          Text("全部标签").tag(nil as String?)
-          ForEach(filterValues(tags, selected: selection.filters.tag), id: \.self) { tag in
-            Text(verbatim: tag).tag(Optional(tag))
+            .accessibilityIdentifier("devpilot.clipboard.editGroup.\(name)")
           }
         }
-        .pickerStyle(.inline)
+        .disabled(model.isHistoryBusy || model.storageFault)
+        .accessibilityIdentifier("devpilot.clipboard.manageGroups")
       }
-      .frame(maxWidth: 180, alignment: .leading)
-      Spacer(minLength: 0)
     }
-    .padding(.horizontal, 20)
-    .frame(height: 35)
+    .frame(maxWidth: 125, alignment: .leading)
+    .fixedSize()
+
+    filterMenu(
+      "标签", value: selection.filters.tag ?? "全部标签",
+      active: selection.filters.tag != nil, id: "tagFilter"
+    ) {
+      Picker("标签", selection: $selection.filters.tag) {
+        Text("全部标签").tag(nil as String?)
+        ForEach(filterValues(tags, selected: selection.filters.tag), id: \.self) { tag in
+          Text(verbatim: tag).tag(Optional(tag))
+        }
+      }
+      .pickerStyle(.inline)
+    }
+    .frame(maxWidth: 125, alignment: .leading)
+    .fixedSize()
   }
 
   private func filterValues(_ values: some Sequence<String>, selected: String?) -> [String] {
@@ -3223,13 +3234,45 @@ enum ClipboardPanelDisplayTitle {
   }
 }
 
+private struct ClipboardFilterToggleStyle: ToggleStyle {
+  let symbol: String
+  @Environment(\.devPilotPalette) private var palette
+
+  func makeBody(configuration: Configuration) -> some View {
+    let isOn = configuration.isOn
+    let shape = RoundedRectangle(cornerRadius: isOn ? 14 : 6)
+    return Button {
+      configuration.isOn.toggle()
+    } label: {
+      HStack(spacing: 5) {
+        Image(systemName: isOn ? "\(symbol).fill" : symbol)
+          .frame(width: 14)
+          .accessibilityHidden(true)
+        configuration.label
+      }
+      .font(.system(size: 12, weight: .semibold))
+      .foregroundStyle(isOn ? palette.window : palette.text)
+      .padding(.horizontal, 9)
+      .frame(height: 28)
+      .background(isOn ? palette.accent : palette.well, in: shape)
+      .overlay { shape.strokeBorder(isOn ? palette.accent : palette.muted) }
+      .contentShape(shape)
+    }
+    .buttonStyle(.plain)
+    .accessibilityRemoveTraits(.isButton)
+    .accessibilityAddTraits(.isToggle)
+    .accessibilityValue(isOn ? "开启" : "关闭")
+  }
+}
+
 struct ClipboardSettingsSwitch: ToggleStyle {
   var showsLabel = true
   @Environment(\.devPilotPalette) private var palette
   @Environment(\.devPilotDesign) private var design
 
   func makeBody(configuration: Configuration) -> some View {
-    Button {
+    let inactiveTrack = palette.isLight ? palette.muted : palette.raised
+    return Button {
       withAnimation(design.reduceMotion ? nil : .easeInOut(duration: 0.14)) {
         configuration.isOn.toggle()
       }
@@ -3237,7 +3280,7 @@ struct ClipboardSettingsSwitch: ToggleStyle {
       HStack(spacing: 10) {
         if showsLabel { configuration.label }
         Capsule()
-          .fill(configuration.isOn ? palette.primary : palette.raised)
+          .fill(configuration.isOn ? palette.primary : inactiveTrack)
           .frame(width: 34, height: 21)
           .overlay(alignment: configuration.isOn ? .trailing : .leading) {
             Circle().fill(.white).frame(width: 15, height: 15).padding(.horizontal, 3)
