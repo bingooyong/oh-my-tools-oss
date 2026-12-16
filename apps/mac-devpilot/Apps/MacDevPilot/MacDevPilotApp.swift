@@ -344,7 +344,7 @@ final class MaintenanceApplicationCoordinator {
     bindCommandHUDState()
     clipboard.onOpenPanel = { [weak self] in
       guard let self, self.canShowPanel else { return }
-      if !self.clipboardPanel.handleQuickCopyShortcut(self.clipboard.activeShortcut) {
+      if !self.clipboardPanel.handleGlobalShortcut(self.clipboard.activeShortcut) {
         self.showClipboard()
       }
     }

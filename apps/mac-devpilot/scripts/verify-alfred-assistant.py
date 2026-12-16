@@ -84,6 +84,7 @@ def main():
             "PortsView.swift",
         )
     ]
+    sources.append(root / "Tests/ClipboardFocusTrace.swift")
     sources.append(root / "Tests/NativeAlfredHarness/NativeAlfredHarness.swift")
 
     subprocess.run(

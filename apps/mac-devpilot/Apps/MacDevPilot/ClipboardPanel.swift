@@ -21,11 +21,21 @@ struct PanelFocusTarget {
     }
   }
 
-  func restore() {
-    if let window, window.isVisible {
+  var ownsForeground: Bool {
+    guard let front = NSWorkspace.shared.frontmostApplication else { return false }
+    return front == .current || front == application
+  }
+
+  func dismiss(_ panel: NSWindow) {
+    // Hand the key role directly to the owned document before releasing the panel.
+    if let window, window.isVisible, NSApp.isActive, ownsForeground {
       window.makeKey()
-    } else if NSApp.isActive, let application, !application.isTerminated {
-      // An explicit action such as a directory picker may have activated DevPilot.
+    }
+    panel.orderOut(nil)
+    // A modal picker may have activated DevPilot. Respect a subsequent app switch.
+    if NSApp.isActive, let application, !application.isTerminated,
+      NSWorkspace.shared.frontmostApplication == .current
+    {
       NSApp.yieldActivation(to: application)
       _ = application.activate(from: .current, options: [])
     }
@@ -59,13 +69,18 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   ) {
     self.model = model
     super.init(window: nil)
-    for (center, name) in [
-      (workspaceCenter, NSWorkspace.willSleepNotification),
-      (workspaceCenter, NSWorkspace.screensDidSleepNotification),
-      (workspaceCenter, NSWorkspace.sessionDidResignActiveNotification),
-      (appCenter, NSApplication.didResignActiveNotification),
+    // AppKit posts on the main thread. A queued close could dismiss a later presentation.
+    appCenter.publisher(for: NSApplication.didResignActiveNotification)
+      .sink { [weak self] _ in
+        guard let self, self.window != nil else { return }
+        self.close()
+      }
+      .store(in: &presentationObservers)
+    for name in [
+      NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+      NSWorkspace.sessionDidResignActiveNotification,
     ] {
-      center.publisher(for: name)
+      workspaceCenter.publisher(for: name)
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in
           guard let self, self.window != nil else { return }
@@ -78,10 +93,26 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   required init?(coder: NSCoder) { nil }
 
   // An exclusive Carbon registration consumes the matching local ⌘1…9 event.
-  func handleQuickCopyShortcut(_ shortcut: ClipboardHotKey?) -> Bool {
-    guard window?.isKeyWindow == true, let index = shortcut?.quickCopyIndex else { return false }
-    if selection.editor == nil, selection.actionPage == nil, !hasMarkedText { quickCopy(at: index) }
+  // An exclusive Carbon binding bypasses the key equivalent of the focused panel.
+  func handleGlobalShortcut(_ shortcut: ClipboardHotKey?) -> Bool {
+    guard window?.isKeyWindow == true, let shortcut else { return false }
+    if let index = shortcut.quickCopyIndex {
+      if canUseActionControls, selection.actionPage == nil { quickCopy(at: index) }
+      return true
+    }
+    guard
+      let action = ClipboardHistoryAction.keyboardAction(
+        key: shortcut.keyName, modifiers: shortcut.modifiers)
+    else { return false }
+    if canUseActionControls, acceptsShortcut(action) {
+      if let editor = searchField?.currentEditor() { updateQuery(editor.string) }
+      handleAction(action)
+    }
     return true
+  }
+
+  private func acceptsShortcut(_ action: ClipboardHistoryAction) -> Bool {
+    selection.actionPage == nil || (selection.actionPage?.isQueue == true && action.isQueueAction)
   }
 
   func show(
@@ -148,6 +179,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
 
   func windowDidResignKey(_ notification: Notification) {
     guard let panel = notification.object as? NSWindow, window === panel else { return }
+    copyTask?.cancel()
+    copyTask = nil
     cancelQueuedImage()
     // AppKit can briefly resign the existing key window while ordering it forward.
     Task { [weak self, weak panel] in
@@ -345,8 +378,11 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
 
     // Hide the panel and hand activation back immediately before tearing down views or caches.
     panel.delegate = nil
-    panel.orderOut(nil)
-    target?.restore()
+    if let target {
+      target.dismiss(panel)
+    } else {
+      panel.orderOut(nil)
+    }
 
     window = nil
     searchField = nil
@@ -407,7 +443,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     if let action = ClipboardHistoryAction.keyboardAction(
       key: event.charactersIgnoringModifiers, modifiers: modifiers
     ),
-      selection.actionPage == nil || (selection.actionPage?.isQueue == true && action.isQueueAction)
+      acceptsShortcut(action)
     {
       if !event.isARepeat { handleAction(action) }
       return true
@@ -1437,6 +1473,7 @@ private struct ClipboardHistoryView: View {
     }
     .background(palette.window)
     .font(.system(size: 13))
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.clipboard.history")
   }
 
@@ -2096,7 +2133,9 @@ private struct ClipboardHistoryView: View {
     .help("纯文本、连续粘贴和内容转换")
     .accessibilityLabel("剪贴板操作")
     .accessibilityValue(
-      hasPendingPaste ? "粘贴待确认，队列有 \(count) 条" : count == 0 ? "队列为空" : "队列有 \(count) 条"
+      hasPendingPaste
+        ? "剪贴板操作，粘贴待确认，队列有 \(count) 条"
+        : count == 0 ? "剪贴板操作，队列为空" : "剪贴板操作，队列有 \(count) 条"
     )
     .accessibilityIdentifier("devpilot.clipboard.actions")
   }
@@ -2220,6 +2259,7 @@ private struct ClipboardPanelActionView: View {
         }
       }
     }
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.clipboard.pasteQueue")
   }
 
@@ -2326,6 +2366,7 @@ private struct ClipboardPanelActionView: View {
         .accessibilityIdentifier("devpilot.clipboard.pasteTransform")
       }
     }
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.clipboard.transform")
   }
 

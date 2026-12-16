@@ -137,60 +137,6 @@ private struct HarnessPortListeners: ListenerScanning, KnownServiceResolving,
 
 private enum HarnessFailure: Error { case assertion(String) }
 
-@MainActor private final class ClipboardFocusTrace: NSObject {
-  private let presenter: ClipboardPanelController
-  private let startedAt = ProcessInfo.processInfo.systemUptime
-  private(set) var events: [String] = []
-
-  init(presenter: ClipboardPanelController) {
-    self.presenter = presenter
-    super.init()
-    for name in [
-      NSApplication.didBecomeActiveNotification, NSApplication.willResignActiveNotification,
-      NSApplication.didResignActiveNotification, NSWindow.didBecomeKeyNotification,
-      NSWindow.didResignKeyNotification, NSWindow.willCloseNotification,
-    ] {
-      NotificationCenter.default.addObserver(
-        self, selector: #selector(observed(_:)), name: name, object: nil)
-    }
-    for name in [
-      NSWorkspace.didActivateApplicationNotification,
-      NSWorkspace.didDeactivateApplicationNotification,
-    ] {
-      NSWorkspace.shared.notificationCenter.addObserver(
-        self, selector: #selector(observed(_:)), name: name, object: nil)
-    }
-    record("begin")
-  }
-
-  func stop() {
-    NotificationCenter.default.removeObserver(self)
-    NSWorkspace.shared.notificationCenter.removeObserver(self)
-  }
-
-  func record(_ stage: String) {
-    let panel = presenter.window
-    let frontmost = NSWorkspace.shared.frontmostApplication
-    let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
-    events.append(
-      "\(elapsed) \(stage) panel=\(panel?.windowNumber ?? -1) "
-        + "visible=\(panel?.isVisible == true) key=\(panel?.isKeyWindow == true) "
-        + "appKey=\(NSApp.keyWindow?.windowNumber ?? -1) active=\(NSApp.isActive) "
-        + "frontmost=\(frontmost?.bundleIdentifier ?? "none")/\(frontmost?.processIdentifier ?? -1)"
-    )
-  }
-
-  @objc private func observed(_ notification: Notification) {
-    let window = notification.object as? NSWindow
-    let application =
-      notification.userInfo?[NSWorkspace.applicationUserInfoKey]
-      as? NSRunningApplication
-    record(
-      "\(notification.name.rawValue) window=\(window?.windowNumber ?? -1) "
-        + "application=\(application?.bundleIdentifier ?? "none")")
-  }
-}
-
 @MainActor private final class HarnessChromeOpener: ChromeOpening {
   enum Mode { case success, missing, failure }
   var mode = Mode.success
@@ -626,10 +572,7 @@ private enum HarnessFailure: Error { case assertion(String) }
     presenter.onOpenClipboardAction = { handoffs.append(($0, $1)) }
     let focusTrace = ClipboardFocusTrace(presenter: presenter)
     defer {
-      focusTrace.record("end")
-      focusTrace.stop()
-      try? Data(focusTrace.events.joined(separator: "\n").utf8).write(
-        to: output.appendingPathComponent("clipboard-focus.txt"))
+      focusTrace.finish(in: output)
       presenter.close()
       clipboard.shutdown()
     }
@@ -723,8 +666,9 @@ private enum HarnessFailure: Error { case assertion(String) }
       guard editor.hasMarkedText() else {
         throw HarnessFailure.assertion("Clipboard field editor did not hold marked text")
       }
-      if code == kVK_ANSI_1 {
-        guard presenter.handleQuickCopyShortcut(ClipboardHotKey.defaultClipboard) else {
+      if modifiers.contains(.command) {
+        let shortcut = ClipboardHotKey(keyCode: code, modifiers: modifiers)
+        guard presenter.handleGlobalShortcut(shortcut) else {
           throw HarnessFailure.assertion(
             "Expected to consume the global shortcut during composition")
         }
@@ -786,6 +730,10 @@ private enum HarnessFailure: Error { case assertion(String) }
     guard clipboard.pasteQueue == [latest.id] else {
       throw HarnessFailure.assertion("Clipboard enqueue shortcut missed displayed entry")
     }
+    let enqueueShortcut = ClipboardHotKey(keyCode: UInt16(kVK_ANSI_A), modifiers: actionModifiers)
+    guard presenter.handleGlobalShortcut(enqueueShortcut), clipboard.pasteQueue.isEmpty,
+      presenter.handleGlobalShortcut(enqueueShortcut), clipboard.pasteQueue == [latest.id]
+    else { throw HarnessFailure.assertion("Global enqueue must toggle the selected entry once") }
     for (code, key) in [(UInt16(12), "q"), (UInt16(17), "t")] {
       try await sendLocalKey(code, key, modifiers: actionModifiers, to: actionWindow)
       try await sendLocalKey(53, "\u{1B}", to: actionWindow)
@@ -809,6 +757,20 @@ private enum HarnessFailure: Error { case assertion(String) }
     }
     presenter.show()
     try await waitUntil("clipboard reopens after queue copy") {
+      presenter.window?.isKeyWindow == true
+    }
+    let copyNext = ClipboardHotKey(keyCode: UInt16(kVK_ANSI_C), modifiers: actionModifiers)
+    let beforeGlobalCopy = board.changeCount
+    guard presenter.handleGlobalShortcut(enqueueShortcut), clipboard.pasteQueue == [latest.id],
+      presenter.handleGlobalShortcut(copyNext), clipboard.pasteQueue.isEmpty,
+      board.changeCount != beforeGlobalCopy, board.data(forType: .string) == Data(latest.text.utf8),
+      presenter.window == nil, !presenter.handleGlobalShortcut(copyNext)
+    else { throw HarnessFailure.assertion("Global copy-next must consume exactly one entry") }
+    try await waitUntil("global copy-next returns focus to settings") {
+      hasForegroundFocus(returnFocusWindow)
+    }
+    presenter.show()
+    try await waitUntil("clipboard reopens after global copy-next") {
       presenter.window?.isKeyWindow == true
     }
     let beforeEscape = board.changeCount
@@ -937,7 +899,7 @@ private enum HarnessFailure: Error { case assertion(String) }
     try await waitUntil("clip panel ready for global Cmd-1 quick copy") {
       presenter.window?.isKeyWindow == true
     }
-    guard presenter.handleQuickCopyShortcut(ClipboardHotKey.defaultClipboard),
+    guard presenter.handleGlobalShortcut(ClipboardHotKey.defaultClipboard),
       presenter.window == nil, board.data(forType: .string) == Data(syntheticText.utf8)
     else { throw HarnessFailure.assertion("Global Cmd-1 failed to copy the first filtered item") }
     try await waitUntil("global Cmd-1 hands focus back to the original window") {
