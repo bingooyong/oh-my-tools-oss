@@ -284,17 +284,23 @@ struct WorkflowSettingsView: View {
   var importURLProvider: (() -> URL?)? = nil
   var initialEditorStore: WorkflowEditorStore? = nil
 
-  @State private var showsUtilities = false
-
   var body: some View {
     AlfredWorkflowEditorView(
       documents: coordinator.workflowDocuments,
       loadError: coordinator.workflowDocumentLoadError,
       isEntryApproved: coordinator.isWorkflowDocumentEntryApproved,
+      isEntryRemembered: coordinator.isWorkflowDocumentEntryRemembered,
+      authorizationChanges: coordinator.$approvedDocumentEntries.dropFirst().map { _ in () }
+        .receive(on: RunLoop.main)
+        .eraseToAnyPublisher(),
       onImport: coordinator.importWorkflowDocument,
       onSave: coordinator.saveWorkflowDocument,
       onDelete: coordinator.deleteWorkflowDocument,
       onApprove: coordinator.approveWorkflowDocumentEntry,
+      onRemember: coordinator.rememberWorkflowDocumentEntry,
+      onRememberEntries: { documents, ids in
+        try await coordinator.rememberWorkflowEntries(documents, reviewedIDs: ids)
+      },
       onRevoke: coordinator.revokeWorkflowDocumentEntry,
       onTest: coordinator.testWorkflowDocument,
       testStatus: coordinator.workflowDocumentTestStatus,
@@ -304,13 +310,18 @@ struct WorkflowSettingsView: View {
       isRunningTest: coordinator.isWorkflowDocumentTestRunning,
       onCancelTest: coordinator.cancelWorkflow,
       importURLProvider: importURLProvider,
-      auxiliarySettings: AnyView(utilityButton),
+      auxiliarySettings: AnyView(WorkflowUtilitiesButton(coordinator: coordinator)),
       initialStore: initialEditorStore
     )
     .accessibilityIdentifier("devpilot.settings.workflow")
   }
+}
 
-  private var utilityButton: some View {
+private struct WorkflowUtilitiesButton: View {
+  @ObservedObject var coordinator: AlfredCommandCoordinator
+  @State private var showsUtilities = false
+
+  var body: some View {
     Button {
       showsUtilities.toggle()
     } label: {
@@ -373,11 +384,14 @@ struct WorkflowSettingsView: View {
             set: { coordinator.setWorkflowEnabled($0) })
         )
         .accessibilityIdentifier("devpilot.workflow.enabled")
-        Label("工作流模板", systemImage: "flowchart")
+        Label("内置工作流预设", systemImage: "flowchart")
           .font(.system(size: 13, weight: .semibold))
+        Text("启用后会跨重启记住，可随时停用。")
+          .font(.caption).foregroundStyle(.secondary)
         TextField("测试输入文本（例如 JSON 或 Base64）", text: $coordinator.workflowTestInput)
           .textFieldStyle(.roundedBorder)
         ForEach(coordinator.workflowPresets) { preset in
+          let isEnabled = coordinator.approvedWorkflowIDs.contains(preset.manifest.id)
           HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
               HStack(spacing: 6) {
@@ -390,11 +404,14 @@ struct WorkflowSettingsView: View {
               Text(preset.subtitle).font(.caption2).foregroundStyle(.secondary)
             }
             Spacer()
-            if coordinator.approvedWorkflowIDs.contains(preset.manifest.id) {
-              Button("停用") { coordinator.revokeWorkflowPreset(preset) }.font(.caption)
+            if isEnabled {
+              Text("已启用").font(.caption2).foregroundStyle(.green)
+              Button("停用") { coordinator.revokeWorkflowPreset(preset) }
+                .font(.caption)
+                .help("停用后需重新启用才能运行此预设")
             } else {
-              Button("启用") { Task { await coordinator.approveWorkflowPreset(preset) } }.font(
-                .caption)
+              Button("启用并记住") { Task { await coordinator.approveWorkflowPreset(preset) } }
+                .font(.caption)
             }
             if coordinator.runningWorkflowID == preset.manifest.id {
               Button("取消") { coordinator.cancelWorkflow() }
@@ -403,8 +420,7 @@ struct WorkflowSettingsView: View {
                 coordinator.runWorkflowPreset(
                   preset, input: coordinator.workflowTestInput, inHUD: false)
               }.disabled(
-                coordinator.runningWorkflowID != nil
-                  || !coordinator.approvedWorkflowIDs.contains(preset.manifest.id))
+                coordinator.runningWorkflowID != nil || !isEnabled)
             }
           }
           .padding(8)

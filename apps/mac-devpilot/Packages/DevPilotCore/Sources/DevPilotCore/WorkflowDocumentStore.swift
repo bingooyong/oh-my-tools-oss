@@ -43,7 +43,26 @@ public final class WorkflowDocumentStore {
   private nonisolated static let currentVersion = 1
   private nonisolated static let nativeFormat = "devpilot.workflow.document"
 
+  private static let approvalKey = "devpilot.workflow.localApprovals.v1"
   private let defaults: UserDefaults
+
+  // Local review decisions must never travel with exported or imported documents.
+  public var rememberedApprovalDigests: Set<String> {
+    get {
+      guard let values = defaults.object(forKey: Self.approvalKey) as? [String],
+        values.count <= Self.maxDocuments * WorkflowDocument.maxDocumentNodes + 64,
+        values.allSatisfy({ $0.utf8.count == 64 && $0.allSatisfy(\.isHexDigit) })
+      else { return [] }
+      return Set(values)
+    }
+    set {
+      if newValue.isEmpty {
+        defaults.removeObject(forKey: Self.approvalKey)
+      } else {
+        defaults.set(newValue.sorted(), forKey: Self.approvalKey)
+      }
+    }
+  }
 
   public init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
