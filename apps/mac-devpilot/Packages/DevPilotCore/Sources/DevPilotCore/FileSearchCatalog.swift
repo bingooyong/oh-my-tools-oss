@@ -175,7 +175,9 @@ struct FileSearchCatalog: Sendable {
       }
     }
     let newCount = entries.count - removed.count + additions.count
-    guard newCount < maximumEntries else { return .rescan }
+    guard newCount <= maximumEntries else { return .rescan }
+    // Match the bounded walk's status and force reconciliation on the next change.
+    updated.truncated = newCount == maximumEntries
     updated.entries.append(contentsOf: additions)
     if !removed.isEmpty {
       // Directory slots can shift after deleting leaves. Rebase all parent references
@@ -402,11 +404,6 @@ extension FileSearchCatalog {
       } else if !prefix.isEmpty && !entry.foldedPath.hasPrefix(prefix) {
         continue
       }
-      if !query.fileExtensions.isEmpty {
-        guard entry.kind == .regularFile,
-          query.fileExtensions.contains((entry.foldedName as NSString).pathExtension)
-        else { continue }
-      }
       let score: Int
       if needle.isEmpty {
         score = 0
@@ -434,6 +431,13 @@ extension FileSearchCatalog {
       }
 
       // Retain at most one screen of offsets. Broad queries must not allocate every DTO.
+      // Keep navigation paths traversable, and filter before truncating to the best matches.
+      let navigationFolder = query.mode == .navigate && entry.kind == .directory
+      if !query.fileExtensions.isEmpty && !navigationFolder {
+        guard entry.kind == .regularFile,
+          query.fileExtensions.contains((entry.foldedName as NSString).pathExtension)
+        else { continue }
+      }
       let candidate = FileSearchCandidate(index: index, score: score)
       if best.count == query.limit, let last = best.last, !precedes(candidate, last, query) {
         continue

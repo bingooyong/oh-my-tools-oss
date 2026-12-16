@@ -1,6 +1,6 @@
 import Foundation
 
-public enum FileSearchQueryMode: Sendable {
+public enum FileSearchQueryMode: String, Codable, Sendable {
   case name, navigate, open, reveal
 }
 
@@ -47,7 +47,7 @@ public struct FileSearchQuery: Equatable, Sendable {
     self.foldersFirst = foldersFirst
     self.limit = limit
     self.kind = kind
-    self.fileExtensions = Set(fileExtensions.map(FileSearchPath.fold))
+    self.fileExtensions = try FileSearchTypePreferences.normalized(fileExtensions)
   }
 
   public static func parse(
@@ -83,7 +83,8 @@ public struct FileSearchQuery: Equatable, Sendable {
   ) throws -> FileSearchQueryDTO {
     try FileSearchQueryDTO(
       rootID: rootID, generation: generation, relativePath: relativePath,
-      query: text, limit: limit, rootSnapshot: rootSnapshot)
+      query: text, limit: limit, rootSnapshot: rootSnapshot, mode: mode, kind: kind,
+      fileExtensions: fileExtensions)
   }
 }
 
@@ -91,6 +92,18 @@ public struct FileSearchResult: Equatable, Sendable {
   public let dto: FileSearchResultDTO
   public let score: Int
   public let createdAtNanoseconds: Int64
+
+  public func precedesByRelevance(_ other: Self, foldersFirst: Bool) -> Bool {
+    if foldersFirst && dto.kind != other.dto.kind { return dto.kind == .directory }
+    if score != other.score { return score > other.score }
+    let left = FileSearchPath.fold(dto.relativePath)
+    let right = FileSearchPath.fold(other.dto.relativePath)
+    if left != right { return left < right }
+    if !dto.relativePath.utf8.elementsEqual(other.dto.relativePath.utf8) {
+      return dto.relativePath.utf8.lexicographicallyPrecedes(other.dto.relativePath.utf8)
+    }
+    return dto.rootID.uuidString < other.dto.rootID.uuidString
+  }
 }
 
 public enum FileSearchIndexStatus: Sendable {
@@ -242,7 +255,8 @@ public actor FileSearchIndex: FileSearchProvider {
       throw FileSearchError.rootIdentityChanged
     }
     let local = try FileSearchQuery(
-      text: query.query, relativePath: query.relativePath, limit: query.limit)
+      text: query.query, relativePath: query.relativePath, mode: query.mode, limit: query.limit,
+      kind: query.kind, fileExtensions: query.fileExtensions)
     return try await search(local, generation: query.generation).map(\.dto)
   }
 

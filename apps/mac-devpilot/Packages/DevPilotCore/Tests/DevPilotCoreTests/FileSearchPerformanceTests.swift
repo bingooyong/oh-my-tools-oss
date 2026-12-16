@@ -62,9 +62,12 @@ struct FileSearchPerformanceTests {
     }
   }
 
-  private func query(_ text: String, on index: FileSearchIndex) async throws -> Double {
+  private func query(_ text: String, on index: FileSearchIndex, extensions: Set<String> = [])
+    async throws -> Double
+  {
     let start = Self.milliseconds()
-    let results = try await index.search(FileSearchQuery.parse(text, limit: 20))
+    let results = try await index.search(
+      FileSearchQuery.parse(text, limit: 20, fileExtensions: extensions))
     let duration = Self.milliseconds() - start
     try #require(results.count == 20)
     return duration
@@ -105,10 +108,13 @@ struct FileSearchPerformanceTests {
     let built = try Self.footprint()
     var first: [Double] = []
     var incremental: [Double] = []
+    var filtered: [Double] = []
+    let extensions = Set(FileSearchTypeGroup.text.extensions)
     for sample in 0..<30 {
       let prefix = "item-\(sample)-"
       first.append(try await query(prefix, on: index))
       incremental.append(try await query(prefix + "2", on: index))
+      filtered.append(try await query(prefix, on: index, extensions: extensions))
     }
     heartbeat.cancel()
     let intervals = await heartbeat.value
@@ -134,6 +140,7 @@ struct FileSearchPerformanceTests {
         "estimatedBytes": snapshot.estimatedBytes, "truncated": snapshot.truncated,
       ],
       "build": ["samples": 1, "rawMS": [build], "budgetMS": 15_000, "status": "SINGLE_SAMPLE"],
+      "filtered20": series(filtered, budget: 300),
       "first20": series(first, budget: 300), "incremental": series(incremental, budget: 100),
       "phys_footprint": ["beforeBytes": before, "builtBytes": built, "afterQueriesBytes": after],
       "mainActorHeartbeat": [

@@ -22,6 +22,92 @@ struct FileSearchTests {
     try #require(chmod(url.path, 0o600) == 0)
   }
 
+  @Test func fileCommandRespectsBoundariesAndComposition() {
+    let flags = PanelFeatureFlags(fileSearchEnabled: true)
+    for prefix in ["find ", "/find ", "find　", "/find\t"] {
+      let text = " 企划 👩🏽‍💻.MD "
+      let input = prefix + text
+      let route = PanelRouter.route(input: input, featureFlags: flags)
+      #expect(route.mode == .fileSearch && route.text == text && route.matchedPrefix == prefix)
+      #expect(
+        PanelRouter.route(input: input, featureFlags: flags, hasMarkedText: true)
+          .deferredForMarkedText)
+      #expect(
+        PanelRouter.route(input: input, featureFlags: flags, clipboardSearchLocked: true).mode
+          == .clipboard)
+      #expect(PanelRouter.route(input: input).mode == .clipboard)
+    }
+    for text in ["/finder", "finder ", "please find x", "find", "/find", " find x"] {
+      #expect(PanelRouter.route(input: text, featureFlags: flags).mode == .clipboard)
+    }
+  }
+
+  @MainActor @Test func fileTypesPersistIndependentlyAndPreserveUnknownData() throws {
+    let name = "FileSearchTypes-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let store = FileSearchPreferencesStore(preferences: defaults)
+    try store.save([])
+    let roots = defaults.data(forKey: FileSearchPreferencesStore.storageKey)
+    #expect(store.types.fileExtensions.isEmpty)
+    let types = try FileSearchTypePreferences(
+      groups: [.image, .extensionless], customText: ".MD, md，文稿")
+    #expect(types.custom == ["md", "文稿"])
+    #expect(types.fileExtensions.isSuperset(of: ["png", "md", ""]))
+    try store.saveTypes(types)
+    #expect(FileSearchPreferencesStore(preferences: defaults).types == types)
+    for invalid in [
+      ".", "../x", "*.zip", "a.b", String(repeating: "a", count: 33),
+      (0...32).map(String.init).joined(separator: ","),
+    ] {
+      #expect(throws: FileSearchQueryError.invalidText) {
+        _ = try FileSearchTypePreferences(groups: [], customText: invalid)
+      }
+    }
+    let bad = Data("future".utf8)
+    defaults.set(bad, forKey: FileSearchPreferencesStore.typesKey)
+    store.reload()
+    #expect(store.typesRequireRecovery && !store.requiresRecovery)
+    #expect(throws: SmartBreakSettingsError.recoveryRequired) { try store.saveTypes(types) }
+    #expect(defaults.data(forKey: FileSearchPreferencesStore.typesKey) == bad)
+    store.resetTypes()
+    #expect(!store.typesRequireRecovery && store.types.fileExtensions.isEmpty)
+    #expect(defaults.data(forKey: FileSearchPreferencesStore.storageKey) == roots)
+  }
+
+  @Test func typeFilterSurvivesTransportAndKeepsNavigation() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let folder = url.appendingPathComponent("Docs", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    for name in ["README", "plan.MD", "plan.png", "Docs/test.md"] {
+      try write("fixture", to: url.appendingPathComponent(name))
+    }
+    let root = try FileSearchRoot.authorize(directory: url)
+    let index = FileSearchIndex(root: root)
+    _ = try await index.rebuild()
+    let request = try FileSearchQuery.parse("/", fileExtensions: [".md", ""]).makeDTO(
+      rootID: root.id, generation: 42, rootSnapshot: root.snapshot)
+    let bytes = try JSONEncoder().encode(request)
+    let decoded = try JSONDecoder().decode(FileSearchQueryDTO.self, from: bytes)
+    #expect(request == decoded)
+    let names = try await index.search(decoded).map(\.displayName)
+    #expect(Set(names) == ["Docs", "README", "plan.MD"])
+    var old = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+    old.removeValue(forKey: "mode")
+    old.removeValue(forKey: "fileExtensions")
+    let legacy = try JSONDecoder().decode(
+      FileSearchQueryDTO.self, from: JSONSerialization.data(withJSONObject: old))
+    #expect(legacy.mode == .name && legacy.fileExtensions.isEmpty)
+    let plain = try await index.search(
+      FileSearchQuery(text: "", fileExtensions: [""]), generation: 43)
+    #expect(plain.map(\.dto.displayName) == ["README"])
+    let filtered = try await index.search(
+      FileSearchQuery(text: "plan", limit: 1, fileExtensions: ["png"]), generation: 44)
+    #expect(filtered.map(\.dto.displayName) == ["plan.png"])
+    await index.close()
+  }
+
   @Test func parserKeepsVirtualNavigationAndModeCommandsLocal() throws {
     #expect(try FileSearchQuery.parse("/").mode == .navigate)
     #expect(try FileSearchQuery.parse("~").mode == .navigate)
@@ -533,6 +619,25 @@ struct FileSearchTests {
       _ = try await index.refresh(changedPaths: [".env.local"])
     }
     #expect(await index.status == .permissionDenied)
+  }
+
+  @Test func incrementalCapacityMatchesRebuildAndRecoversAfterDeletion() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url) }
+    try write("first", to: url.appendingPathComponent("first.txt"))
+    let root = try FileSearchRoot.authorize(directory: url)
+    let index = FileSearchIndex(root: root, maximumEntries: 2)
+    let initial = try await index.rebuild()
+    #expect(initial.status == .ready)
+    let second = url.appendingPathComponent("second.txt")
+    try write("second", to: second)
+    let full = try await index.refresh(changedPaths: ["second.txt"])
+    #expect(full.entryCount == 2 && full.truncated && full.status == .incomplete)
+    let matches = try await index.search(FileSearchQuery(text: "second"))
+    #expect(matches.map(\.dto.displayName) == ["second.txt"])
+    try FileManager.default.removeItem(at: second)
+    let recovered = try await index.refresh(changedPaths: ["second.txt"])
+    #expect(recovered.status == .ready && recovered.entryCount == 1 && !recovered.truncated)
   }
 
   @Test func refreshIgnoresSensitiveEventsAndRescansWhenTheIndexIsTruncated() async throws {

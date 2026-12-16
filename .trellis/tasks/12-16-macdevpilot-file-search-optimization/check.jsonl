@@ -1,0 +1,6 @@
+{"file":".trellis/spec/mac-devpilot/native/alfred-assistant.md","reason":"Review file search command and settings contracts"}
+{"file":".trellis/spec/mac-devpilot/native/contracts.md","reason":"Review native UI and focus acceptance"}
+{"file":".trellis/spec/mac-devpilot/native/domain.md","reason":"Review query, migration, filtering, and performance contracts"}
+{"file":".trellis/tasks/12-16-macdevpilot-file-search-optimization/research/routing.md","reason":"Check route ambiguity, enter semantics, and IME coverage"}
+{"file":".trellis/tasks/12-16-macdevpilot-file-search-optimization/research/roots.md","reason":"Check authorization scope, migration, and recovery claims"}
+{"file":".trellis/tasks/12-16-macdevpilot-file-search-optimization/research/types.md","reason":"Check DTO compatibility and type-filter coverage"}

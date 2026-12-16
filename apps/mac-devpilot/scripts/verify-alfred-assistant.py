@@ -25,6 +25,11 @@ def main():
         help="Exercise import and execution using the three upstream workflow archives.",
     )
     parser.add_argument(
+        "--file-search-only",
+        action="store_true",
+        help="Exercise file routing, roots, type filters, Settings, picker and focus in isolation.",
+    )
+    parser.add_argument(
         "--workflow-window-only",
         action="store_true",
         help="Exercise Settings and workflow window layout, fullscreen, and draft handoff.",
@@ -41,6 +46,8 @@ def main():
     )
     args = parser.parse_args()
     focused = args.clipboard_handoff_only or args.workflow_approval_only
+    if args.file_search_only and (focused or args.workflow_window_only or args.alfred_packages):
+        parser.error("Run the file search check separately.")
     if focused and (
         args.alfred_packages
         or args.workflow_window_only
@@ -170,6 +177,7 @@ def main():
             str(app),
             "--args",
             str(evidence),
+            *(["--file-search-only"] if args.file_search_only else []),
             *(["--workflow-window-only"] if args.workflow_window_only else []),
             *[str(path.resolve(strict=True)) for path in (args.alfred_packages or [])],
         ],

@@ -57,15 +57,25 @@ private struct AlfredSettingsCard<Content: View>: View {
 
 struct FileSearchSettingsView: View {
   @Environment(\.devPilotPalette) private var palette
-  @Environment(\.devPilotDesign) private var design
   @ObservedObject var coordinator: AlfredCommandCoordinator
+  @ObservedObject private var store: FileSearchPreferencesStore
+  @State private var customText = ""
+  @State private var typeError: String?
+  @State private var showSuggestions = true
+  @State private var showTypes = true
+
+  init(coordinator: AlfredCommandCoordinator) {
+    self.coordinator = coordinator
+    self.store = coordinator.fileSearchStore
+    _customText = State(initialValue: coordinator.fileSearchStore.types.customText)
+  }
 
   private let folderColors = [
     Color(red: 0.294, green: 0.655, blue: 1), Color(red: 0.125, green: 0.306, blue: 0.871),
   ]
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 48) {
+    VStack(alignment: .leading, spacing: 24) {
       AlfredSettingsTitle(
         title: "文件", subtitle: "管理本地文件搜索范围与目录授权。",
         symbol: "folder", colors: folderColors)
@@ -89,7 +99,7 @@ struct FileSearchSettingsView: View {
     VStack(alignment: .leading, spacing: 34) {
       AlfredSettingsCard(title: "搜索范围", titleSpacing: 19, verticalInset: 0) {
         HStack {
-          settingsLabel("启用文件搜索", detail: "通过 /find 查找文件。", symbol: "magnifyingglass")
+          settingsLabel("启用文件搜索", detail: "输入 find 或 /find 后按空格或回车。", symbol: "magnifyingglass")
           Spacer()
           Toggle(
             "启用 /find 文件搜索",
@@ -120,10 +130,36 @@ struct FileSearchSettingsView: View {
         }
         .frame(minHeight: 90)
 
+        Divider()
+        DisclosureGroup("常用目录", isExpanded: $showSuggestions) {
+          LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 8)], spacing: 8) {
+            ForEach(AlfredCommandCoordinator.SuggestedRoot.allCases, id: \.rawValue) { suggestion in
+              let url = suggestion.url
+              let added = store.roots.contains { $0.normalizedPath == url?.path }
+              Button {
+                coordinator.chooseFileSearchRoot(startingAt: url)
+              } label: {
+                Label(
+                  added ? "\(suggestion.title) · 已添加" : suggestion.title,
+                  systemImage: added ? "checkmark.circle" : "folder.badge.plus"
+                )
+                .frame(maxWidth: .infinity, minHeight: 24)
+              }
+              .buttonStyle(DevPilotButtonStyle())
+              .disabled(
+                added || url == nil || !coordinator.commandFlags.fileSearchEnabled
+                  || store.requiresRecovery
+              )
+              .accessibilityIdentifier("devpilot.fileSearch.suggest.\(suggestion.rawValue)")
+            }
+          }.padding(.vertical, 8)
+        }.padding(.vertical, 14)
+          .accessibilityIdentifier("devpilot.fileSearch.suggestions")
+
         if coordinator.fileSearchStore.requiresRecovery {
           Label("搜索范围配置损坏，已进入安全只读状态。", systemImage: "exclamationmark.triangle")
             .font(.system(size: 12)).foregroundStyle(palette.warning)
-          Button("重置目录配置") { coordinator.fileSearchStore.resetCorruptStorage() }
+          Button("重置目录配置") { coordinator.resetFileSearchRoots() }
             .buttonStyle(DevPilotButtonStyle())
         }
 
@@ -150,9 +186,15 @@ struct FileSearchSettingsView: View {
               }
               .help(root.path)
               Spacer(minLength: 4)
-              Button("重建") { coordinator.rebuildFileSearchRoot(id: root.id) }
-                .buttonStyle(DevPilotButtonStyle())
-                .disabled(root.status == .permissionDenied || root.status == .indexing)
+              if root.status == .permissionDenied {
+                Button("重新选择") { coordinator.chooseFileSearchRoot(replacing: root.id) }
+                  .buttonStyle(DevPilotButtonStyle())
+                  .accessibilityIdentifier("devpilot.fileSearch.reauthorize.\(root.id)")
+              } else {
+                Button("重建") { coordinator.rebuildFileSearchRoot(id: root.id) }
+                  .buttonStyle(DevPilotButtonStyle())
+                  .disabled(root.status == .indexing)
+              }
               Button("撤销") { coordinator.revokeFileSearchRoot(id: root.id) }
                 .buttonStyle(DevPilotButtonStyle())
             }
@@ -194,56 +236,60 @@ struct FileSearchSettingsView: View {
 
   private var searchHelp: some View {
     VStack(alignment: .leading, spacing: 34) {
-      AlfredSettingsCard(title: "本机文件搜索", titleSpacing: 19, verticalInset: 0) {
-        VStack(spacing: 0) {
-          Image(systemName: "folder")
-            .font(.system(size: 42, weight: .medium))
-            .overlay(alignment: .bottomTrailing) {
-              Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .semibold))
-                .padding(3)
-                .background(Color.indigo, in: Circle())
-                .offset(x: 4, y: 3)
+      AlfredSettingsCard(title: "文档类型", rowSpacing: 12) {
+        if store.typesRequireRecovery {
+          Text("类型配置无法读取，文件查询已暂停。").foregroundStyle(palette.warning)
+          Button("重置类型配置") { resetTypes() }
+            .accessibilityIdentifier("devpilot.fileSearch.resetCorruptTypes")
+        } else {
+          DisclosureGroup(isExpanded: $showTypes) {
+            ForEach(FileSearchTypeGroup.allCases, id: \.rawValue) { group in
+              let suffixes =
+                group == .extensionless
+                ? "如 README、Makefile" : group.extensions.joined(separator: "、")
+              Toggle(isOn: groupBinding(group)) {
+                VStack(alignment: .leading, spacing: 3) {
+                  Text(group.title).fontWeight(.medium)
+                  Text(suffixes).font(.system(size: 12)).foregroundStyle(palette.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+              }
+              .toggleStyle(.checkbox)
+              .padding(.vertical, 5)
+              .accessibilityIdentifier("devpilot.fileSearch.types.\(group.rawValue)")
             }
-            .foregroundStyle(.white)
-            .frame(width: 94, height: 94)
-            .background {
-              RoundedRectangle(cornerRadius: 23.5)
-                .fill(
-                  LinearGradient(
-                    colors: folderColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+            Divider()
+            Text("自定义扩展名").frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+              TextField("例如 md, fig, log", text: $customText)
+                .accessibilityLabel("自定义扩展名")
+                .accessibilityIdentifier("devpilot.fileSearch.customTypes")
+                .onSubmit { applyCustomTypes() }
+              Button("应用") { applyCustomTypes() }
+                .disabled(customText == store.types.customText)
+                .accessibilityIdentifier("devpilot.fileSearch.applyTypes")
             }
-            .accessibilityHidden(true)
-          Text(verbatim: "/find")
-            .font(.system(size: 23, weight: .semibold, design: .monospaced))
-            .padding(.top, 40)
-          Text("仅查找本机文件").font(.system(size: 19, weight: .semibold))
-            .padding(.top, 28)
-          Text("无需上传文件内容").font(.system(size: 13)).foregroundStyle(palette.muted)
-            .padding(.top, 20)
-          if let open = coordinator.onToggleQuickCommand {
-            Button {
-              open()
-            } label: {
-              Label("打开快捷命令", systemImage: "arrow.up.right")
-                .frame(minWidth: 176, minHeight: 38)
-            }
-            .buttonStyle(DevPilotButtonStyle(prominent: true))
-            .padding(.top, 34)
-          }
-        }
-        .padding(.top, 86)
-        .padding(.bottom, 30)
-        .frame(maxWidth: .infinity, minHeight: 455, alignment: .top)
-        .background {
-          if design.usesDecoration {
-            RadialGradient(
-              colors: [palette.primary.opacity(0.15), .clear], center: .init(x: 0.5, y: 0.31),
-              startRadius: 0, endRadius: 158)
-          }
+            if let typeError { Text(typeError).foregroundStyle(palette.warning) }
+            Button("恢复全部类型") { resetTypes() }
+              .accessibilityIdentifier("devpilot.fileSearch.resetTypes")
+          } label: {
+            Text(store.types.summary).fontWeight(.semibold)
+              .fixedSize(horizontal: false, vertical: true)
+          }.accessibilityIdentifier("devpilot.fileSearch.types")
+          Text("可多选。未选择分组且自定义为空时，搜索全部类型。")
+            .font(.system(size: 12)).foregroundStyle(palette.sub)
         }
       }
-
+      DevPilotSection(title: "快速查找") {
+        Text("输入 /find 报告 搜索文件名，输入 / 浏览目录。选中结果后按 ↩ 打开，⌘↩ 在 Finder 中显示。")
+          .font(.system(size: 13)).foregroundStyle(palette.sub)
+        if let open = coordinator.onToggleFileSearch {
+          Button("打开文件搜索", action: open)
+            .buttonStyle(DevPilotButtonStyle(prominent: true))
+            .disabled(!coordinator.commandFlags.fileSearchEnabled)
+            .accessibilityIdentifier("devpilot.fileSearch.open")
+        }
+      }
       DevPilotSection(title: "系统权限") {
         Text("完全磁盘访问由 macOS 控制。搜索范围以你添加的目录为准，敏感文件始终排除。")
           .font(.system(size: 12)).foregroundStyle(palette.sub)
@@ -259,6 +305,33 @@ struct FileSearchSettingsView: View {
         .font(.system(size: 12)).foregroundStyle(palette.muted)
       }
     }
+  }
+
+  private func groupBinding(_ group: FileSearchTypeGroup) -> Binding<Bool> {
+    Binding(
+      get: { store.types.groups.contains(group) },
+      set: { enabled in
+        var types = store.types
+        if enabled { types.groups.insert(group) } else { types.groups.remove(group) }
+        do { try coordinator.saveFileTypes(types) } catch { typeError = "无法保存文档类型。" }
+      })
+  }
+
+  private func applyCustomTypes() {
+    do {
+      let types = try FileSearchTypePreferences(groups: store.types.groups, customText: customText)
+      try coordinator.saveFileTypes(types)
+      customText = types.customText
+      typeError = nil
+    } catch {
+      typeError = "用逗号或空格分隔，最多 32 项，每项最多 32 字节。请输入单个扩展名，如 pdf。"
+    }
+  }
+
+  private func resetTypes() {
+    coordinator.resetFileTypes()
+    customText = ""
+    typeError = nil
   }
 
   private func settingsLabel(_ title: String, detail: String, symbol: String) -> some View {
