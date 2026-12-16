@@ -369,10 +369,9 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
   private func verifyInlineTools(_ panel: QuickCommandPanelController) async throws {
     // 2. Inline built-in tools: b64, pwd, calc, tr
     panel.applyInputText("b64 MacDevPilot")
-    try await Task.sleep(for: .milliseconds(80))
-    try check(
-      panel.hudState.candidates.first?.copyValue == "TWFjRGV2UGlsb3Q=",
-      "inline b64 produces exact Base64 candidate")
+    try await waitFor("inline b64 produces exact Base64 candidate") {
+      panel.hudState.candidates.first?.copyValue == "TWFjRGV2UGlsb3Q="
+    }
 
     panel.applyInputText("= 1024 * 768")
     try await waitFor("inline calculator computes decimal and hex candidates") {
@@ -381,11 +380,10 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
 
     panel.applyInputText("pwd 20")
-    try await Task.sleep(for: .milliseconds(120))
-    try check(
+    try await waitFor("pwd generates 4 CSPRNG transient secret candidates") {
       panel.hudState.candidates.count == 4
-        && panel.hudState.candidates.allSatisfy { $0.isSecretTransient },
-      "pwd generates 4 CSPRNG transient secret candidates")
+        && panel.hudState.candidates.allSatisfy { $0.isSecretTransient }
+    }
     if let win = panel.window { try capture(win, name: "hud-tools-pwd.png") }
   }
 

@@ -277,12 +277,28 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
       window = settingsWindow
       needsWorkflowExpansion = false
     }
+    // Activate the agent app before ordering its window. In an LSUIElement app,
+    // makeKeyAndOrderFront while another app is active can leave the window
+    // visible without a key window. Ordering after activation gives WindowServer
+    // one ownership transition instead of racing the old frontmost app.
+    activateForSettings()
     showWindow(nil)
     expandWorkflowWindowIfNeeded()
     window?.makeKeyAndOrderFront(nil)
-    // Settings is an explicit user action. Cooperative activate() can leave an
-    // accessory App's visible window behind the currently active application.
+    // A frontmost application can win the activation race during the first
+    // run-loop turn. Repeat the same request after the window exists so the
+    // visible settings window becomes key as part of the settled transition.
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let window = self.window, window.isVisible else { return }
+      self.activateForSettings()
+      window.makeKeyAndOrderFront(nil)
+    }
+  }
+
+  private func activateForSettings() {
     NSApplication.shared.activate(ignoringOtherApps: true)
+    NSRunningApplication.current.activate(
+      options: [.activateAllWindows])
   }
 }
 
