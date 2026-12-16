@@ -1138,3 +1138,27 @@ Extended native settings buttons to the whole sidebar row. Built, installed and 
 ### Next Steps
 
 - 在连续前台环境复核回焦和目标应用粘贴，在支持 Apple 智能的设备验证推理。
+
+
+## Session 34: MacDevPilot 工作流脚本节点与快捷键 P0
+<!-- trellis-session: v=2 fp=ec88e3ad9776c7e8 -->
+
+**Date**: 2026-12-16
+**Task**: MacDevPilot 工作流脚本节点与快捷键 P0
+**Package**: mac-devpilot
+**Branch**: `main`
+
+### Summary
+
+新增 Python、Bash、Zsh 脚本编辑和执行，接入关键词快捷键、授权、输出与 Base64 迁移。Core 串行 761 项、授权 43 项、窗口 36 项、交接 35 项、独立 Carbon 79 项通过，arm64 Debug 构建成功。扩展 GUI 回焦遇第三方应用接管，实体键盘及真实通知投递待现场核验。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0b37a7e` | feat(mac): edit and run approved Python and Shell workflow nodes with keyword shortcuts |
+| `e76fe79` | chore(task): archive devpilot-workflow-script P0 acceptance |
+
+### Status
+
+[OK] **Completed**
