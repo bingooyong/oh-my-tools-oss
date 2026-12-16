@@ -138,12 +138,12 @@ final class AlfredCommandCoordinator: ObservableObject {
   private var publishedWorkflowEntryID: UUID?
   private var testedWorkflowEntryID: UUID?
   private var workflowEntries: [UUID: WorkflowDocument.Entry] = [:]
-  private var pendingDocumentApprovals: [UUID: UUID] = [:]
+  private var documentApprovalKeys: [UUID: String] = [:]
+  @Published private var rememberedApprovals: Set<String> = []
   private var workflowRevocationTask: Task<Void, Never>?
   var isWorkflowDocumentTestRunning: Bool {
     testedWorkflowEntryID != nil && testedWorkflowEntryID == runningWorkflowID && !workflowInPanel
   }
-  private var sessionID = UUID()
   private var modelListTask: Task<Void, Never>?
   private var authorizedRoots: [UUID: FileSearchRoot] = [:]
   private var fileIndexes: [UUID: FileSearchIndex] = [:]
@@ -206,6 +206,20 @@ final class AlfredCommandCoordinator: ObservableObject {
     do {
       workflowDocuments = try workflowDocumentStore.load()
       rebuildWorkflowEntries()
+      let stored = workflowDocumentStore.rememberedApprovalDigests
+      rememberedApprovals = stored.intersection(documentApprovalKeys.values)
+      for preset in workflowPresets {
+        if let key = presetApprovalKey(preset), stored.contains(key) {
+          rememberedApprovals.insert(key)
+          approvedWorkflowIDs.insert(preset.manifest.id)
+        }
+      }
+      for entry in workflowEntries.values where isRemembered(entry) {
+        approvedDocumentEntries.insert(entry.behaviorSignature)
+      }
+      if stored != rememberedApprovals {
+        workflowDocumentStore.rememberedApprovalDigests = rememberedApprovals
+      }
     } catch {
       workflowDocumentLoadError = "无法加载已保存的工作流。"
     }
@@ -1541,45 +1555,81 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   func saveWorkflowDocument(_ document: WorkflowDocument) throws {
     var next = workflowDocuments
-    var replacedEntries: Set<UUID> = []
     if let index = next.firstIndex(where: { $0.id == document.id }) {
-      if next[index].sourceDigest != document.sourceDigest {
-        replacedEntries = Set(next[index].compiledEntries().map(\.id))
-      }
       next[index] = document
     } else {
       next.append(document)
     }
-    try setWorkflowDocuments(next, replacingSourceEntries: replacedEntries)
+    try setWorkflowDocuments(next)
   }
 
   func deleteWorkflowDocument(_ id: UUID) throws {
     try setWorkflowDocuments(workflowDocuments.filter { $0.id != id })
   }
 
-  private func setWorkflowDocuments(
-    _ documents: [WorkflowDocument], replacingSourceEntries: Set<UUID> = []
-  ) throws {
+  private func setWorkflowDocuments(_ documents: [WorkflowDocument]) throws {
     guard workflowDocumentLoadError == nil else { throw WorkflowLibraryError.storageUnavailable }
     try workflowDocumentStore.save(documents)
     let previous = workflowEntries
+    let oldKeys = documentApprovalKeys
     workflowDocuments = documents
     rebuildWorkflowEntries()
+    let obsolete = Set(oldKeys.values).subtracting(documentApprovalKeys.values)
+    if !rememberedApprovals.isDisjoint(with: obsolete) {
+      saveApprovals(rememberedApprovals.subtracting(obsolete))
+    }
     for entry in previous.values
-    where replacingSourceEntries.contains(entry.id)
+    where oldKeys[entry.id] != documentApprovalKeys[entry.id]
       || workflowEntries[entry.id]?.behaviorSignature != entry.behaviorSignature
     {
       revokeDocumentEntry(entry)
     }
   }
 
+  // Bind local consent to the compiled behavior and source, never to the name or canvas layout.
+  private func approvalKey(_ fields: [String?]) -> String? {
+    guard let data = try? JSONEncoder().encode(fields) else { return nil }
+    return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+  }
+
+  private func presetApprovalKey(_ preset: BuiltInWorkflowPreset) -> String? {
+    guard !preset.requiresGateway, preset.manifest.permissions == [.localReadOnly],
+      preset.manifest.importID == nil
+    else { return nil }
+    let digest = preset.manifest.stableDigest
+    guard !digest.isEmpty else { return nil }
+    return approvalKey(["preset", preset.id, preset.commandAlias, digest])
+  }
+
   private func rebuildWorkflowEntries() {
     workflowEntries.removeAll(keepingCapacity: true)
+    documentApprovalKeys.removeAll(keepingCapacity: true)
     for document in workflowDocuments where document.isEnabled {
       for entry in document.compiledEntries() {
         workflowEntries[entry.id] = entry
+        guard entry.isRunnable else { continue }
+        let digest = entry.manifest?.stableDigest
+        if let manifest = entry.manifest {
+          guard manifest.permissions == [.localReadOnly], manifest.importID == nil,
+            digest?.isEmpty == false
+          else { continue }
+        }
+        documentApprovalKeys[entry.id] = approvalKey([
+          "entry", document.id.uuidString, document.sourceBundleID, document.sourceDigest,
+          document.sourceVersion, entry.behaviorSignature, digest,
+        ])
       }
     }
+  }
+
+  private func saveApprovals(_ keys: Set<String>) {
+    workflowDocumentStore.rememberedApprovalDigests = keys
+    rememberedApprovals = keys
+  }
+
+  private func isRemembered(_ entry: WorkflowDocument.Entry) -> Bool {
+    guard let key = documentApprovalKeys[entry.id] else { return false }
+    return rememberedApprovals.contains(key)
   }
 
   private func savedWorkflowEntry(
@@ -1588,6 +1638,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     guard draft.isEnabled,
       let saved = workflowDocuments.first(where: { $0.id == draft.id }),
       saved.sourceDigest == draft.sourceDigest, saved.sourceBundleID == draft.sourceBundleID,
+      saved.sourceVersion == draft.sourceVersion,
       let editedEntry = draft.compiledEntries().first(where: { $0.trigger.id == triggerID }),
       let savedEntry = workflowEntries[editedEntry.id], savedEntry.isRunnable,
       editedEntry.behaviorSignature == savedEntry.behaviorSignature
@@ -1600,47 +1651,78 @@ final class AlfredCommandCoordinator: ObservableObject {
     return approvedDocumentEntries.contains(entry.behaviorSignature)
   }
 
-  func approveWorkflowDocumentEntry(
-    _ document: WorkflowDocument, triggerID: String
-  ) async throws {
+  func isWorkflowDocumentEntryRemembered(_ document: WorkflowDocument, triggerID: String) -> Bool {
+    guard let entry = savedWorkflowEntry(document, triggerID: triggerID) else { return false }
+    return isRemembered(entry)
+  }
+
+  func approveWorkflowDocumentEntry(_ document: WorkflowDocument, triggerID: String) async throws {
+    guard !isTerminated, !Task.isCancelled,
+      let entry = savedWorkflowEntry(document, triggerID: triggerID)
+    else {
+      throw WorkflowLibraryError.needsSavedEntry
+    }
+    approvedDocumentEntries.insert(entry.behaviorSignature)
+  }
+
+  func rememberWorkflowDocumentEntry(_ document: WorkflowDocument, triggerID: String) async throws {
     guard let entry = savedWorkflowEntry(document, triggerID: triggerID) else {
       throw WorkflowLibraryError.needsSavedEntry
     }
-    let ticket = UUID()
-    let session = sessionID
-    pendingDocumentApprovals[entry.id] = ticket
-    defer {
-      if pendingDocumentApprovals[entry.id] == ticket { pendingDocumentApprovals[entry.id] = nil }
+    try rememberEntries([entry])
+  }
+
+  func rememberWorkflowEntries(_ documents: [WorkflowDocument], reviewedIDs: Set<UUID>) async throws
+  {
+    // Validate the entire reviewed snapshot before granting anything, without suspension.
+    var entries: [WorkflowDocument.Entry] = []
+    for document in documents {
+      guard document.isEnabled, workflowDocuments.contains(document) else {
+        throw WorkflowLibraryError.needsSavedEntry
+      }
+      entries.append(contentsOf: document.compiledEntries().filter(\.isRunnable))
     }
-    await workflowRevocationTask?.value
-    guard !Task.isCancelled, session == sessionID, pendingDocumentApprovals[entry.id] == ticket
-    else { throw WorkflowLibraryError.needsSavedEntry }
-    if let manifest = entry.manifest {
-      try await workflowRuntime.approve(
-        manifest, reviewedDigest: manifest.stableDigest,
-        approvedNodeIDs: Set(manifest.nodes.map(\.id)), permissions: manifest.permissions)
+    entries.removeAll(where: isRemembered)
+    guard Set(entries.map(\.id)) == reviewedIDs else { throw WorkflowLibraryError.needsSavedEntry }
+    try rememberEntries(entries)
+  }
+
+  private func rememberEntries(_ entries: [WorkflowDocument.Entry]) throws {
+    guard !isTerminated, !Task.isCancelled, !entries.isEmpty else {
+      throw WorkflowLibraryError.needsSavedEntry
     }
-    guard !Task.isCancelled, session == sessionID, pendingDocumentApprovals[entry.id] == ticket
-    else { throw WorkflowLibraryError.needsSavedEntry }
-    approvedDocumentEntries.insert(entry.behaviorSignature)
+    let keys = try entries.map { entry in
+      guard let key = documentApprovalKeys[entry.id] else {
+        throw WorkflowLibraryError.needsSavedEntry
+      }
+      return key
+    }
+    saveApprovals(rememberedApprovals.union(keys))
+    approvedDocumentEntries.formUnion(entries.map(\.behaviorSignature))
   }
 
   func revokeWorkflowDocumentEntry(_ document: WorkflowDocument, triggerID: String) {
     guard let entry = savedWorkflowEntry(document, triggerID: triggerID) else { return }
+    if let key = documentApprovalKeys[entry.id], rememberedApprovals.contains(key) {
+      saveApprovals(rememberedApprovals.subtracting([key]))
+    }
     revokeDocumentEntry(entry)
   }
 
   private func revokeDocumentEntry(_ entry: WorkflowDocument.Entry) {
-    pendingDocumentApprovals[entry.id] = nil
     approvedDocumentEntries.remove(entry.behaviorSignature)
     if runningWorkflowID == entry.id { cancelWorkflow() }
     if publishedWorkflowEntryID == entry.id { clearWorkflowPanelResult() }
     if testedWorkflowEntryID == entry.id { clearWorkflowTestResult() }
     guard let manifest = entry.manifest else { return }
+    revokeRuntimeGrant(manifest.id)
+  }
+
+  private func revokeRuntimeGrant(_ id: UUID) {
     let previous = workflowRevocationTask
     workflowRevocationTask = Task { [workflowRuntime] in
       await previous?.value
-      await workflowRuntime.revoke(workflowID: manifest.id)
+      await workflowRuntime.revoke(workflowID: id)
     }
   }
 
@@ -1888,26 +1970,21 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 
   func approveWorkflowPreset(_ preset: BuiltInWorkflowPreset) async {
-    let manifest = preset.manifest
-    guard workflowPresets.contains(where: { $0.manifest == manifest }) else { return }
-    let session = sessionID
-    do {
-      try await workflowRuntime.approve(
-        manifest, reviewedDigest: manifest.stableDigest,
-        approvedNodeIDs: Set(manifest.nodes.map(\.id)), permissions: manifest.permissions)
-      guard session == sessionID else { return }
-      approvedWorkflowIDs.insert(manifest.id)
-      workflowTestStatus = "已启用「\(preset.name)」。"
-    } catch {
-      workflowTestStatus = "工作流授权失败。"
-    }
+    guard !isTerminated, !Task.isCancelled, workflowPresets.contains(preset),
+      let key = presetApprovalKey(preset)
+    else { return }
+    saveApprovals(rememberedApprovals.union([key]))
+    approvedWorkflowIDs.insert(preset.manifest.id)
+    workflowTestStatus = "已启用「\(preset.name)」，重启后仍可使用。"
   }
 
   func revokeWorkflowPreset(_ preset: BuiltInWorkflowPreset) {
+    guard workflowPresets.contains(preset), let key = presetApprovalKey(preset) else { return }
+    saveApprovals(rememberedApprovals.subtracting([key]))
     approvedWorkflowIDs.remove(preset.manifest.id)
     if runningWorkflowID == preset.manifest.id { cancelWorkflow() }
     workflowTestStatus = "已停用「\(preset.name)」。"
-    Task { await workflowRuntime.revoke(workflowID: preset.manifest.id) }
+    revokeRuntimeGrant(preset.manifest.id)
   }
 
   func cancelWorkflow() {
@@ -1970,9 +2047,17 @@ final class AlfredCommandCoordinator: ObservableObject {
     if inHUD { clearStreamDrawer() }
     feedback("正在运行「\(name)」…")
     onCommandActivity?(true, nil)
-    workflowTask = Task { [weak self, workflowRuntime] in
+    // Both callers checked consent for this exact saved entry or catalog preset. Restore
+    // the actor grant lazily so cold launches and immediate runs use the same path.
+    workflowTask = Task { [weak self, workflowRuntime, workflowRevocationTask] in
       let outcome: Result<WorkflowRunResult, Error>
       do {
+        await workflowRevocationTask?.value
+        try Task.checkCancellation()
+        try await workflowRuntime.approve(
+          manifest, reviewedDigest: manifest.stableDigest,
+          approvedNodeIDs: Set(manifest.nodes.map(\.id)), permissions: manifest.permissions)
+        try Task.checkCancellation()
         outcome = .success(
           try await workflowRuntime.run(manifest, input: input, origin: origin))
       } catch {
@@ -2021,11 +2106,10 @@ final class AlfredCommandCoordinator: ObservableObject {
     closePanel()
     cancelWorkflow()
     clearGatewayCredentials()
-    sessionID = UUID()
-    for id in approvedWorkflowIDs { Task { await workflowRuntime.revoke(workflowID: id) } }
-    approvedWorkflowIDs.removeAll()
-    for entry in workflowEntries.values { revokeDocumentEntry(entry) }
-    pendingDocumentApprovals.removeAll()
+    for entry in workflowEntries.values
+    where !isRemembered(entry) && approvedDocumentEntries.contains(entry.behaviorSignature) {
+      revokeDocumentEntry(entry)
+    }
     workflowTestInput = ""
     workflowTestOutput = ""
     workflowTestStatus = nil

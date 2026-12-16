@@ -82,6 +82,10 @@ private final class HarnessClipboardKey: ClipboardHotKeyRegistering {
 @main
 private struct NativeAlfredHarness {
   @MainActor static func main() async {
+    if CommandLine.arguments.contains("--workflow-approval-only") {
+      await AlfredHarnessDelegate().runWorkflowApprovalOnly()
+      return
+    }
     if CommandLine.arguments.contains("--clipboard-handoff-only") {
       await AlfredHarnessDelegate().runClipboardHandoffOnly()
       return
@@ -152,11 +156,19 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
   }
 
   func runClipboardHandoffOnly() async {
+    await runFocusedSuite(scope: "clipboard-handoff", verifyClipboardActionDrafts)
+  }
+
+  func runWorkflowApprovalOnly() async {
+    await runFocusedSuite(scope: "workflow-approval", verifyWorkflowApprovals)
+  }
+
+  private func runFocusedSuite(scope: String, _ verify: () async throws -> Void) async {
     guard CommandLine.arguments.count == 3 else { exit(64) }
     output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-    report["scope"] = "clipboard-handoff"
+    report["scope"] = scope
     do {
-      try await verifyClipboardActionDrafts()
+      try await verify()
       report["result"] = "PASS"
       report["assertions"] = assertions
       try writeReport()
@@ -165,7 +177,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       report["error"] = String(describing: error)
       report["assertions"] = assertions
       try? writeReport()
-      print("Clipboard handoff verification failed: \(error)")
+      print("\(scope) verification failed: \(error)")
       exit(1)
     }
   }
@@ -186,7 +198,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
         try? writeReport()
       }
       if let tempRoot { try? FileManager.default.removeItem(at: tempRoot) }
-      UserDefaults.standard.removePersistentDomain(forName: suite)
+      UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
       NSApplication.shared.terminate(nil)
     }
   }
@@ -324,6 +336,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       settings.window?.close()
       return
     }
+    try await verifyWorkflowApprovals()
     try await verifyClipboardActionDrafts()
     let digit = SmartBreakShortcut(keyCode: 18, command: true, shift: false)
     let legacy = SmartBreakShortcut(keyCode: 49, command: false, shift: false, option: true)
@@ -561,7 +574,8 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     coordinator.revokeFileSearchRoot(id: secondID)
     let restored = AlfredCommandCoordinator(
       fileSearchStore: FileSearchPreferencesStore(preferences: defaults), gatewayStore: gwStore,
-      hotKeyStore: hkStore, fileSearchHotKeyStore: .fileSearch(preferences: defaults))
+      hotKeyStore: hkStore, fileSearchHotKeyStore: .fileSearch(preferences: defaults),
+      workflowDocumentStore: WorkflowDocumentStore(defaults: defaults))
     restored.start()
     try check(restored.rootStates.first?.id == rootID, "saved root restores the original ID")
     restored.revokeFileSearchRoot(id: rootID)
@@ -621,7 +635,8 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     try check(
       coordinator.runningWorkflowID == nil && coordinator.approvedWorkflowIDs.isEmpty,
       "revoked workflows stay disabled")
-    try await verifyImportedWorkflows(coordinator, panel: panel, store: workflowStore, board: board)
+    try await verifyImportedWorkflows(
+      coordinator, panel: panel, defaults: defaults, store: workflowStore, board: board)
 
     var draft = StoredGatewaySettings(
       baseURL: "https://first.example.invalid", modelID: "demo", trustClass: .publicCloud)
@@ -694,6 +709,273 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     original.close()
     coordinator.shutdown()
     try check(!fileKey.isRegistered && !workbenchKey.isRegistered, "shutdown releases both hotkeys")
+  }
+
+  private func syntheticWorkflow(
+    _ name: String, entries: [(keyword: String, action: WorkflowDocument.NodeKind)]
+  ) -> WorkflowDocument {
+    var document = WorkflowDocument(name: name, isEnabled: true)
+    for (keyword, action) in entries {
+      let actionID = keyword + "-action"
+      document.nodes.append(
+        .init(
+          id: keyword, kind: .keyword, keyword: keyword,
+          argument: action == .uuid ? .none : .required))
+      document.nodes.append(.init(id: actionID, kind: action))
+      document.edges.append(.init(source: keyword, destination: actionID))
+    }
+    return document
+  }
+
+  private func verifyWorkflowApprovals() async throws {
+    let domain = suite + ".workflow-approval"
+    let defaults = try require(UserDefaults(suiteName: domain), "isolated workflow defaults")
+    defer { defaults.removePersistentDomain(forName: domain) }
+
+    func makeCoordinator() -> AlfredCommandCoordinator {
+      let coordinator = AlfredCommandCoordinator(
+        fileSearchStore: FileSearchPreferencesStore(preferences: defaults),
+        gatewayStore: GatewayPreferencesStore(preferences: defaults),
+        hotKeyStore: QuickCommandHotKeyPreferencesStore(preferences: defaults),
+        fileSearchHotKeyStore: .fileSearch(preferences: defaults),
+        workflowDocumentStore: WorkflowDocumentStore(defaults: defaults),
+        commandPasteboard: { fatalError("Workflow approval tests do not copy to a pasteboard") })
+      coordinator.start()
+      return coordinator
+    }
+
+    var coordinator = makeCoordinator()
+    defer { coordinator.shutdown() }
+    coordinator.setWorkflowEnabled(true)
+
+    func reopen() {
+      coordinator.shutdown()
+      coordinator = makeCoordinator()
+    }
+
+    func submit(_ input: String) throws {
+      coordinator.updateLiveInput(mode: .workflow, text: input, clipboardLocked: false)
+      _ = try require(coordinator.candidates.first, "workflow route for \(input)")
+      _ = coordinator.executePrimary(at: 0, mode: .workflow, rawText: input)
+    }
+
+    let encode = "fixture-encode"
+    let uuid = "fixture-uuid"
+    let blocked = "fixture-blocked"
+    let batch = "fixture-batch"
+    let temporary = "fixture-session"
+    var library = syntheticWorkflow(
+      "Local candidates",
+      entries: [(encode, .base64Encode), (uuid, .uuid), (blocked, .unsupported)])
+    library.sourceBundleID = "test.devpilot.workflow.approval"
+    library.sourceDigest = String(repeating: "a", count: 64)
+    var batchDocument = syntheticWorkflow("Batch source", entries: [(batch, .base64Encode)])
+    let temporaryDocument = syntheticWorkflow(
+      "Session source", entries: [(temporary, .base64Encode)])
+    let preset = try require(
+      coordinator.workflowPresets.first { $0.commandAlias == "json" }, "built-in JSON preset")
+    let json = #"json {"b":2,"a":1}"#
+    try submit(json)
+    try check(
+      !coordinator.approvedWorkflowIDs.contains(preset.manifest.id)
+        && coordinator.runningWorkflowID == nil,
+      "the built-in preset starts disabled on fresh preferences")
+
+    let unsaved: Void? = try? await coordinator.rememberWorkflowDocumentEntry(
+      library, triggerID: encode)
+    try check(unsaved == nil, "remember rejects an unsaved entry")
+    for document in [library, batchDocument, temporaryDocument] {
+      try coordinator.saveWorkflowDocument(document)
+    }
+    let unsupported: Void? = try? await coordinator.rememberWorkflowDocumentEntry(
+      library, triggerID: blocked)
+    try check(unsupported == nil, "remember rejects an unsupported entry")
+    try await coordinator.approveWorkflowDocumentEntry(temporaryDocument, triggerID: temporary)
+    try await coordinator.rememberWorkflowDocumentEntry(library, triggerID: encode)
+    await coordinator.approveWorkflowPreset(preset)
+    try check(
+      coordinator.isWorkflowDocumentEntryApproved(temporaryDocument, triggerID: temporary)
+        && !coordinator.isWorkflowDocumentEntryRemembered(temporaryDocument, triggerID: temporary)
+        && coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: encode)
+        && !coordinator.isWorkflowDocumentEntryApproved(library, triggerID: uuid),
+      "remembering one entry leaves the other approvals scoped to their original entry and session")
+
+    reopen()
+    try check(
+      coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: encode)
+        && !coordinator.isWorkflowDocumentEntryApproved(temporaryDocument, triggerID: temporary),
+      "a new coordinator restores remembered entries and drops session-only approvals")
+    let literal = "  MacDevPilot  \nthird line\n "
+    let encoded = Data(literal.utf8).base64EncodedString()
+    try submit(encode + " " + literal)
+    try await waitFor("a restored manifest runs with exact UTF-8 input") {
+      coordinator.runningWorkflowID == nil && coordinator.streamOutput == encoded
+    }
+    try submit(json)
+    try await waitFor("the built-in preset runs after its enable is restored") {
+      coordinator.runningWorkflowID == nil && coordinator.streamOutput.contains("\"a\" : 1")
+    }
+
+    let staleBatchDocument = batchDocument
+    batchDocument.nodes[1].kind = .urlEncode
+    try coordinator.saveWorkflowDocument(batchDocument)
+    let stale: Void? = try? await coordinator.rememberWorkflowEntries(
+      [library, staleBatchDocument], reviewedIDs: [])
+    try check(
+      stale == nil && !coordinator.isWorkflowDocumentEntryApproved(library, triggerID: uuid)
+        && !coordinator.isWorkflowDocumentEntryApproved(batchDocument, triggerID: batch),
+      "a batch containing a stale document grants no new effective approval")
+    reopen()
+    try check(
+      coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: encode)
+        && !coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: uuid)
+        && !coordinator.isWorkflowDocumentEntryRemembered(batchDocument, triggerID: batch),
+      "a rejected batch leaves stored approvals unchanged")
+    let reviewed = Set(
+      [library, batchDocument].flatMap { document in
+        document.compiledEntries().filter {
+          $0.isRunnable
+            && !coordinator.isWorkflowDocumentEntryRemembered(document, triggerID: $0.trigger.id)
+        }.map(\.id)
+      })
+    let incomplete: Void? = try? await coordinator.rememberWorkflowEntries(
+      [library, batchDocument], reviewedIDs: Set(reviewed.prefix(1)))
+    try check(
+      incomplete == nil && !coordinator.isWorkflowDocumentEntryApproved(library, triggerID: uuid),
+      "a mismatched preview cannot authorize extra entries")
+    try await coordinator.rememberWorkflowEntries([library, batchDocument], reviewedIDs: reviewed)
+    reopen()
+    try check(
+      coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: encode)
+        && coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: uuid)
+        && coordinator.isWorkflowDocumentEntryRemembered(batchDocument, triggerID: batch)
+        && !coordinator.isWorkflowDocumentEntryApproved(library, triggerID: blocked)
+        && !coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: blocked)
+        && !coordinator.isWorkflowDocumentEntryApproved(temporaryDocument, triggerID: temporary),
+      "batch remember restores every runnable entry in the supplied documents only")
+    try submit(uuid)
+    let candidate = try require(coordinator.candidates.first?.copyValue, "restored UUID candidate")
+    try check(
+      UUID(uuidString: candidate) != nil && coordinator.candidates.first?.title == candidate,
+      "remembered native generator displays a valid UUID")
+
+    try await coordinator.approveWorkflowDocumentEntry(temporaryDocument, triggerID: temporary)
+    try submit(temporary + " test")
+    try await waitFor("session approval runs its manifest before clearSession") {
+      coordinator.runningWorkflowID == nil && coordinator.streamOutput == "dGVzdA=="
+    }
+    coordinator.clearSession()
+    try submit(temporary + " test")
+    try check(
+      !coordinator.isWorkflowDocumentEntryApproved(temporaryDocument, triggerID: temporary)
+        && coordinator.runningWorkflowID == nil && coordinator.streamOutput.isEmpty,
+      "clearSession removes the temporary approval and blocks its manifest")
+    try submit(batch + " a b")
+    try await waitFor("clearSession preserves remembered manifest execution") {
+      coordinator.runningWorkflowID == nil && coordinator.streamOutput == "a%20b"
+    }
+    try submit(json)
+    try await waitFor("clearSession preserves the enabled built-in preset") {
+      coordinator.runningWorkflowID == nil && coordinator.streamOutput.contains("\"a\" : 1")
+    }
+
+    library.nodes[0].x += 40
+    library.nodes[0].y += 15
+    try coordinator.saveWorkflowDocument(library)
+    reopen()
+    try check(
+      coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: encode),
+      "layout-only saves preserve the remembered entry across coordinator recreation")
+    try submit(encode + " " + literal)
+    try await waitFor("the manifest still runs after a layout-only save") {
+      coordinator.runningWorkflowID == nil && coordinator.streamOutput == encoded
+    }
+
+    coordinator.revokeWorkflowDocumentEntry(library, triggerID: encode)
+    coordinator.revokeWorkflowPreset(preset)
+    reopen()
+    try submit(encode + " " + literal)
+    try check(
+      !coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: encode)
+        && coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: uuid)
+        && coordinator.runningWorkflowID == nil && coordinator.streamOutput.isEmpty,
+      "entry revocation survives recreation, blocks execution, and leaves the other entry approved")
+    try submit(json)
+    try check(
+      !coordinator.approvedWorkflowIDs.contains(preset.manifest.id)
+        && coordinator.runningWorkflowID == nil && coordinator.streamOutput.isEmpty,
+      "built-in preset revocation survives recreation and blocks execution")
+
+    var disabled = library
+    disabled.isEnabled = false
+    try coordinator.saveWorkflowDocument(disabled)
+    let disabledApproval: Void? = try? await coordinator.rememberWorkflowDocumentEntry(
+      disabled, triggerID: uuid)
+    try check(
+      disabledApproval == nil
+        && !coordinator.isWorkflowDocumentEntryApproved(disabled, triggerID: uuid),
+      "a disabled document rejects new approval")
+    try coordinator.saveWorkflowDocument(library)
+    reopen()
+    try check(
+      !coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: uuid),
+      "re-enabling a disabled document requires a new approval")
+
+    try await coordinator.rememberWorkflowDocumentEntry(library, triggerID: uuid)
+    var replacement = library
+    replacement.sourceDigest = String(repeating: "b", count: 64)
+    try coordinator.saveWorkflowDocument(replacement)
+    let staleSourceApproval: Void? = try? await coordinator.rememberWorkflowDocumentEntry(
+      library, triggerID: uuid)
+    try check(
+      staleSourceApproval == nil
+        && !coordinator.isWorkflowDocumentEntryApproved(replacement, triggerID: uuid),
+      "a replacement archive invalidates approval and rejects a request for the previous source")
+    try coordinator.saveWorkflowDocument(library)
+    reopen()
+    try check(
+      !coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: uuid),
+      "restoring the previous source revision does not restore its former approval")
+
+    var changed = batchDocument
+    changed.nodes[1].kind = .base64Encode
+    try coordinator.saveWorkflowDocument(changed)
+    try check(
+      !coordinator.isWorkflowDocumentEntryApproved(changed, triggerID: batch),
+      "changing an action invalidates the remembered behavior")
+    try coordinator.saveWorkflowDocument(batchDocument)
+    reopen()
+    try check(
+      !coordinator.isWorkflowDocumentEntryRemembered(batchDocument, triggerID: batch),
+      "restoring the previous behavior does not restore its former approval")
+
+    try await coordinator.rememberWorkflowDocumentEntry(library, triggerID: uuid)
+    try coordinator.deleteWorkflowDocument(library.id)
+    try coordinator.saveWorkflowDocument(library)
+    reopen()
+    try check(
+      !coordinator.isWorkflowDocumentEntryApproved(library, triggerID: uuid)
+        && !coordinator.isWorkflowDocumentEntryRemembered(library, triggerID: uuid),
+      "recreating a deleted document with the same identity requires new approval")
+
+    var password = syntheticWorkflow("Password Generator", entries: [("pw", .password)])
+    password.nodes[0].argument = .optional
+    password.nodes[1].password.length = 23
+    try coordinator.saveWorkflowDocument(password)
+    try await coordinator.rememberWorkflowDocumentEntry(password, triggerID: "pw")
+    reopen()
+    coordinator.testWorkflowDocument(password, triggerID: "pw", input: "")
+    try check(
+      coordinator.workflowTestCandidate?.isSecret == true
+        && coordinator.workflowTestCandidate?.value.count == 23
+        && coordinator.workflowRunHistory.isEmpty,
+      "a remembered password generator produces only a transient 23-character candidate")
+    password.nodes[1].password.length = 24
+    try coordinator.saveWorkflowDocument(password)
+    try check(
+      coordinator.workflowTestCandidate == nil
+        && !coordinator.isWorkflowDocumentEntryApproved(password, triggerID: "pw"),
+      "changing password options clears both the transient candidate and the grant")
   }
 
   private func verifyClipboardActionDrafts() async throws {
@@ -1205,7 +1487,7 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
 
   private func verifyImportedWorkflows(
     _ coordinator: AlfredCommandCoordinator, panel: QuickCommandPanelController,
-    store: WorkflowDocumentStore, board: NSPasteboard
+    defaults: UserDefaults, store: WorkflowDocumentStore, board: NSPasteboard
   ) async throws {
     let packagePaths = fixturePaths
     guard !packagePaths.isEmpty else { return }
@@ -1296,7 +1578,12 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       savedEditor.selectedEntry?.hasChanges == true && !savedEditor.isImportedDraft(uuid.id),
       "editing a saved imported graph does not display an upstream update notice")
 
-    let reloaded = AlfredCommandCoordinator(workflowDocumentStore: store)
+    let reloaded = AlfredCommandCoordinator(
+      fileSearchStore: FileSearchPreferencesStore(preferences: defaults),
+      gatewayStore: GatewayPreferencesStore(preferences: defaults),
+      hotKeyStore: QuickCommandHotKeyPreferencesStore(preferences: defaults),
+      fileSearchHotKeyStore: .fileSearch(preferences: defaults),
+      workflowDocumentStore: store)
     try check(
       reloaded.workflowDocuments == [base64, uuid, password]
         && reloaded.approvedDocumentEntries.isEmpty,

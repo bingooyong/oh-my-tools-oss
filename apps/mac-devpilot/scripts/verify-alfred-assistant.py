@@ -34,9 +34,19 @@ def main():
         action="store_true",
         help="Run isolated clipboard Workflow and Bot checks without activating the app.",
     )
+    parser.add_argument(
+        "--workflow-approval-only",
+        action="store_true",
+        help="Verify local workflow approvals and revocation without activating the app.",
+    )
     args = parser.parse_args()
-    if args.clipboard_handoff_only and (args.alfred_packages or args.workflow_window_only):
-        parser.error("Choose clipboard handoff alone or the interactive Workflow checks.")
+    focused = args.clipboard_handoff_only or args.workflow_approval_only
+    if focused and (
+        args.alfred_packages
+        or args.workflow_window_only
+        or (args.clipboard_handoff_only and args.workflow_approval_only)
+    ):
+        parser.error("Run each headless check separately from interactive Workflow checks.")
 
     products = root / "Packages/DevPilotCore/.build/out/Products/Debug"
     if not (products / "libDevPilotCore.a").is_file():
@@ -117,9 +127,10 @@ def main():
     )
     evidence = stage / "evidence"
     evidence.mkdir()
-    if args.clipboard_handoff_only:
+    if focused:
+        mode = "--workflow-approval-only" if args.workflow_approval_only else "--clipboard-handoff-only"
         subprocess.run(
-            [str(executable), str(evidence), "--clipboard-handoff-only"],
+            [str(executable), str(evidence), mode],
             check=True,
             timeout=120,
         )

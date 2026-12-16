@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import DevPilotCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -24,10 +25,14 @@ struct AlfredWorkflowEditorView: View {
   private let documents: [WorkflowDocument]
   private let loadError: String?
   private let isEntryApproved: (WorkflowDocument, String) -> Bool
+  private let isEntryRemembered: (WorkflowDocument, String) -> Bool
+  private let authorizationChanges: AnyPublisher<Void, Never>
   private let onImport: (URL) throws -> WorkflowDocument
   private let onSave: (WorkflowDocument) throws -> Void
   private let onDelete: (UUID) throws -> Void
   private let onApprove: ((WorkflowDocument, String) async throws -> Void)?
+  private let onRemember: ((WorkflowDocument, String) async throws -> Void)?
+  private let onRememberEntries: (([WorkflowDocument], Set<UUID>) async throws -> Void)?
   private let onRevoke: ((WorkflowDocument, String) -> Void)?
   private let onExport: ((WorkflowDocument) throws -> Data)?
   private let onTest: (WorkflowDocument, String, String) -> Void
@@ -48,10 +53,14 @@ struct AlfredWorkflowEditorView: View {
     documents: [WorkflowDocument],
     loadError: String? = nil,
     isEntryApproved: @escaping (WorkflowDocument, String) -> Bool = { _, _ in false },
+    isEntryRemembered: @escaping (WorkflowDocument, String) -> Bool = { _, _ in false },
+    authorizationChanges: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher(),
     onImport: @escaping (URL) throws -> WorkflowDocument,
     onSave: @escaping (WorkflowDocument) throws -> Void,
     onDelete: @escaping (UUID) throws -> Void,
     onApprove: ((WorkflowDocument, String) async throws -> Void)? = nil,
+    onRemember: ((WorkflowDocument, String) async throws -> Void)? = nil,
+    onRememberEntries: (([WorkflowDocument], Set<UUID>) async throws -> Void)? = nil,
     onRevoke: ((WorkflowDocument, String) -> Void)? = nil,
     onExport: ((WorkflowDocument) throws -> Data)? = nil,
     onTest: @escaping (WorkflowDocument, String, String) -> Void,
@@ -69,10 +78,14 @@ struct AlfredWorkflowEditorView: View {
     self.documents = documents
     self.loadError = loadError
     self.isEntryApproved = isEntryApproved
+    self.isEntryRemembered = isEntryRemembered
+    self.authorizationChanges = authorizationChanges
     self.onImport = onImport
     self.onSave = onSave
     self.onDelete = onDelete
     self.onApprove = onApprove
+    self.onRemember = onRemember
+    self.onRememberEntries = onRememberEntries
     self.onRevoke = onRevoke
     self.onExport = onExport
     self.onTest = onTest
@@ -93,10 +106,13 @@ struct AlfredWorkflowEditorView: View {
       documents: documents,
       loadError: loadError,
       isEntryApproved: isEntryApproved,
+      isEntryRemembered: isEntryRemembered,
       onImport: onImport,
       onSave: onSave,
       onDelete: onDelete,
       onApprove: onApprove,
+      onRemember: onRemember,
+      onRememberEntries: onRememberEntries,
       onRevoke: onRevoke,
       onExport: onExport,
       onTest: onTest,
@@ -107,7 +123,8 @@ struct AlfredWorkflowEditorView: View {
       isRunningTest: isRunningTest,
       onCancelTest: onCancelTest,
       importURLProvider: importURLProvider,
-      exportURLProvider: exportURLProvider)
+      exportURLProvider: exportURLProvider,
+      auxiliarySettings: auxiliarySettings)
   }
 
   var body: some View {
@@ -141,8 +158,7 @@ struct AlfredWorkflowEditorView: View {
           store: store,
           context: hostContext,
           isPopoutWindow: false,
-          onTogglePopout: { popout.present(store: store, context: hostContext) },
-          auxiliarySettings: auxiliarySettings
+          onTogglePopout: { popout.present(store: store, context: hostContext) }
         )
       }
     }
@@ -166,6 +182,10 @@ struct AlfredWorkflowEditorView: View {
     .onChange(of: transientCandidate) { _, _ in popout.update(context: hostContext) }
     .onChange(of: isRunningTest) { _, _ in popout.update(context: hostContext) }
     .onChange(of: loadError) { _, _ in popout.update(context: hostContext) }
+    .onReceive(authorizationChanges) { _ in
+      // The independent window observes the same editor store but has its own view hierarchy.
+      if popout.isPresented { store.objectWillChange.send() }
+    }
     .onDisappear {
       popout.close()
       onClearTransientCandidate?()
@@ -181,10 +201,13 @@ private struct WorkflowEditorHostContext {
   let documents: [WorkflowDocument]
   let loadError: String?
   let isEntryApproved: (WorkflowDocument, String) -> Bool
+  let isEntryRemembered: (WorkflowDocument, String) -> Bool
   let onImport: (URL) throws -> WorkflowDocument
   let onSave: (WorkflowDocument) throws -> Void
   let onDelete: (UUID) throws -> Void
   let onApprove: ((WorkflowDocument, String) async throws -> Void)?
+  let onRemember: ((WorkflowDocument, String) async throws -> Void)?
+  let onRememberEntries: (([WorkflowDocument], Set<UUID>) async throws -> Void)?
   let onRevoke: ((WorkflowDocument, String) -> Void)?
   let onExport: ((WorkflowDocument) throws -> Data)?
   let onTest: (WorkflowDocument, String, String) -> Void
@@ -196,6 +219,7 @@ private struct WorkflowEditorHostContext {
   let onCancelTest: (() -> Void)?
   let importURLProvider: (() -> URL?)?
   let exportURLProvider: ((String) -> URL?)?
+  let auxiliarySettings: AnyView?
 }
 
 @MainActor
@@ -355,6 +379,26 @@ struct PendingApprovalTarget: Identifiable, Equatable {
   var id: UUID { entry.id }
 }
 
+private enum WorkflowApprovalDuration {
+  case session
+  case remembered
+}
+
+private struct WorkflowBatchApprovalPreview: Identifiable {
+  struct Group: Identifiable, Equatable {
+    let document: WorkflowDocument
+    let entries: [WorkflowDocument.Entry]
+
+    var id: UUID { document.id }
+  }
+
+  let id = UUID()
+  let groups: [Group]
+  let skippedRemembered: Int
+
+  var entryCount: Int { groups.reduce(0) { $0 + $1.entries.count } }
+}
+
 @MainActor
 final class WorkflowEditorStore: ObservableObject {
   @Published var searchText: String = ""
@@ -369,6 +413,7 @@ final class WorkflowEditorStore: ObservableObject {
   @Published var statusIsError: Bool = false
   @Published var isApproving: Bool = false
   @Published var pendingApproval: PendingApprovalTarget?
+  @Published fileprivate var pendingBatchApproval: WorkflowBatchApprovalPreview?
   @Published var pendingImportConflict: PendingImportConflict?
   @Published var showingDeleteConfirm: Bool = false
   @Published var showingDiscardConfirm: Bool = false
@@ -900,7 +945,7 @@ final class WorkflowEditorStore: ObservableObject {
       entries[id] = WorkflowDraftEntry(
         draft: entry.draft, baseline: entry.draft, importedSnapshot: nil)
       importedDraftIDs.remove(id)
-      setStatus("已保存「\(entry.draft.name)」。运行前请确认已启用并完成本次会话授权。", isError: false)
+      setStatus("已保存「\(entry.draft.name)」。", isError: false)
     } catch {
       setStatus(Self.readableError(error), isError: true)
     }
@@ -1004,8 +1049,6 @@ private struct WorkflowEditorWorkspaceView: View {
   let isPopoutWindow: Bool
   let onTogglePopout: () -> Void
 
-  var auxiliarySettings: AnyView? = nil
-
   @Environment(\.devPilotPalette) private var palette
   @State private var showsInspector = true
   @State private var showsLibrary = false
@@ -1057,7 +1100,7 @@ private struct WorkflowEditorWorkspaceView: View {
           using: context.onDelete, clearTransient: context.onClearTransientCandidate)
       }
     } message: {
-      Text("删除后将从本地工作流库移除，并撤销本次会话的运行授权。")
+      Text("删除后将从本地工作流库移除，并撤销该工作流的所有运行授权。")
     }
     .alert("放弃未保存的修改？", isPresented: $store.showingDiscardConfirm) {
       Button("保留修改", role: .cancel) {}
@@ -1069,10 +1112,23 @@ private struct WorkflowEditorWorkspaceView: View {
     }
     .sheet(item: $store.pendingApproval) { target in
       WorkflowApprovalSheetView(
+        store: store,
         target: target,
-        isApproving: store.isApproving,
+        allowsRemembered: context.onRemember != nil,
+        allowsSession: context.onApprove != nil,
         onCancel: { store.pendingApproval = nil },
-        onConfirm: { confirmApproveAndRun(target) })
+        onConfirm: { duration in
+          authorizeEntry(
+            doc: target.document, entry: target.entry, duration: duration,
+            testInput: target.testInput)
+        })
+    }
+    .sheet(item: $store.pendingBatchApproval) { preview in
+      WorkflowBatchApprovalSheetView(
+        store: store,
+        preview: preview,
+        onCancel: { store.pendingBatchApproval = nil },
+        onConfirm: { confirmBatchApproval(preview) })
     }
     .sheet(item: $store.pendingImportConflict) { conflict in
       WorkflowImportConflictSheetView(
@@ -1234,7 +1290,7 @@ private struct WorkflowEditorWorkspaceView: View {
         }
         .accessibilityIdentifier("devpilot.workflow.editor.popout")
 
-        if let auxiliarySettings { auxiliarySettings }
+        if let auxiliarySettings = context.auxiliarySettings { auxiliarySettings }
       }
       .font(.system(size: 12))
       .frame(height: 53)
@@ -1426,7 +1482,10 @@ private struct WorkflowEditorWorkspaceView: View {
       entryState: entryState,
       compiledEntries: compiledEntries,
       availableHeight: availableHeight,
-      onApproveEntry: { doc, entry in approveEntry(doc: doc, entry: entry) },
+      onApproveEntry: { doc, entry, duration in
+        authorizeEntry(doc: doc, entry: entry, duration: duration)
+      },
+      onPreviewBatch: previewBatchApproval,
       onRevokeEntry: { doc, entry in revokeEntry(doc: doc, entry: entry) },
       onRequestTest: { doc, entry in requestTest(doc: doc, entry: entry) })
   }
@@ -1707,27 +1766,43 @@ private struct WorkflowEditorWorkspaceView: View {
     }
   }
 
-  private func approveEntry(doc: WorkflowDocument, entry: WorkflowDocument.Entry) {
-    guard let onApprove = context.onApprove else {
-      store.setStatus("当前宿主未接入会话授权回调。", isError: true)
-      return
-    }
+  private func authorizeEntry(
+    doc: WorkflowDocument, entry: WorkflowDocument.Entry, duration: WorkflowApprovalDuration,
+    testInput: String? = nil
+  ) {
+    let authorize = duration == .remembered ? context.onRemember : context.onApprove
+    guard let authorize, !store.isApproving else { return }
     store.isApproving = true
     Task {
       defer { store.isApproving = false }
       do {
-        try await onApprove(doc, entry.trigger.id)
-        store.setStatus("已授权入口「/wf \(entry.trigger.keyword)」（仅本次会话有效）。", isError: false)
+        try await authorize(doc, entry.trigger.id)
+        if let testInput {
+          store.pendingApproval = nil
+          store.setStatus(nil, isError: false)
+          context.onTest(doc, entry.trigger.id, testInput)
+        } else {
+          let scope = duration == .remembered ? "已设为始终允许" : "已允许本次会话"
+          store.setStatus("入口「/wf \(entry.trigger.keyword)」\(scope)。", isError: false)
+        }
       } catch {
+        store.pendingApproval = nil
         store.setStatus(WorkflowEditorStore.readableError(error), isError: true)
       }
     }
   }
 
   private func revokeEntry(doc: WorkflowDocument, entry: WorkflowDocument.Entry) {
-    context.onRevoke?(doc, entry.trigger.id)
+    guard let revoke = context.onRevoke, !store.isApproving else { return }
+    revoke(doc, entry.trigger.id)
+    if context.isEntryRemembered(doc, entry.trigger.id)
+      || context.isEntryApproved(doc, entry.trigger.id)
+    {
+      store.setStatus("未能撤销入口「/wf \(entry.trigger.keyword)」的授权。", isError: true)
+      return
+    }
     context.onClearTransientCandidate?()
-    store.setStatus("已撤销入口「/wf \(entry.trigger.keyword)」的本次会话授权。", isError: false)
+    store.setStatus("已撤销入口「/wf \(entry.trigger.keyword)」的授权。", isError: false)
   }
 
   private func requestTest(doc: WorkflowDocument, entry: WorkflowDocument.Entry) {
@@ -1742,7 +1817,10 @@ private struct WorkflowEditorWorkspaceView: View {
         isError: true)
       return
     }
-    if context.isEntryApproved(doc, entry.trigger.id) || context.onApprove == nil {
+    if context.isEntryRemembered(doc, entry.trigger.id)
+      || context.isEntryApproved(doc, entry.trigger.id)
+      || (context.onApprove == nil && context.onRemember == nil)
+    {
       store.setStatus(nil, isError: false)
       context.onTest(doc, entry.trigger.id, input)
     } else {
@@ -1751,22 +1829,59 @@ private struct WorkflowEditorWorkspaceView: View {
     }
   }
 
-  private func confirmApproveAndRun(_ target: PendingApprovalTarget) {
-    guard let onApprove = context.onApprove else {
-      store.pendingApproval = nil
-      context.onTest(target.document, target.entry.trigger.id, target.testInput)
+  private func makeBatchApprovalPreview(
+    for documents: [WorkflowDocument]
+  ) -> WorkflowBatchApprovalPreview {
+    var skippedRemembered = 0
+    let groups = documents.filter(\.isEnabled).compactMap {
+      document -> WorkflowBatchApprovalPreview.Group? in
+      let entries = document.compiledEntries().filter { entry in
+        // Document compilation only produces local manifests and native candidates.
+        guard entry.isRunnable else { return false }
+        if context.isEntryRemembered(document, entry.trigger.id) {
+          skippedRemembered += 1
+          return false
+        }
+        return true
+      }
+      return entries.isEmpty
+        ? nil
+        : WorkflowBatchApprovalPreview.Group(document: document, entries: entries)
+    }
+    return WorkflowBatchApprovalPreview(groups: groups, skippedRemembered: skippedRemembered)
+  }
+
+  private func previewBatchApproval() {
+    guard context.onRememberEntries != nil, context.loadError == nil, !store.isApproving else {
+      return
+    }
+    store.pendingBatchApproval = makeBatchApprovalPreview(for: context.documents)
+  }
+
+  private func confirmBatchApproval(_ preview: WorkflowBatchApprovalPreview) {
+    guard let remember = context.onRememberEntries, !store.isApproving, preview.entryCount > 0
+    else {
+      return
+    }
+    let documents = preview.groups.map(\.document)
+    guard context.loadError == nil, documents.allSatisfy(context.documents.contains),
+      preview.groups == makeBatchApprovalPreview(for: documents).groups
+    else {
+      store.pendingBatchApproval = nil
+      store.setStatus("已保存的入口或授权状态有变化，请重新预览批量授权清单。", isError: true)
       return
     }
     store.isApproving = true
     Task {
-      defer { store.isApproving = false }
+      defer {
+        store.isApproving = false
+        store.pendingBatchApproval = nil
+      }
       do {
-        try await onApprove(target.document, target.entry.trigger.id)
-        store.pendingApproval = nil
-        store.setStatus("已授权并开始试运行「/wf \(target.entry.trigger.keyword)」。", isError: false)
-        context.onTest(target.document, target.entry.trigger.id, target.testInput)
+        let reviewedIDs = Set(preview.groups.flatMap { $0.entries.map(\.id) })
+        try await remember(documents, reviewedIDs)
+        store.setStatus("已将 \(preview.entryCount) 个入口设为始终允许。", isError: false)
       } catch {
-        store.pendingApproval = nil
         store.setStatus(WorkflowEditorStore.readableError(error), isError: true)
       }
     }
@@ -2809,7 +2924,7 @@ private struct WorkflowNodeInspectorView: View {
   }
 }
 
-// MARK: - Diagnostics, Save, Session Approval, and Test Runner
+// MARK: - Diagnostics, Authorization, and Test Runner
 
 private struct WorkflowDiagnosticsAndTestView: View {
   @ObservedObject var store: WorkflowEditorStore
@@ -2818,7 +2933,8 @@ private struct WorkflowDiagnosticsAndTestView: View {
   let entryState: WorkflowDraftEntry
   let compiledEntries: [WorkflowDocument.Entry]
   let availableHeight: CGFloat
-  let onApproveEntry: (WorkflowDocument, WorkflowDocument.Entry) -> Void
+  let onApproveEntry: (WorkflowDocument, WorkflowDocument.Entry, WorkflowApprovalDuration) -> Void
+  let onPreviewBatch: () -> Void
   let onRevokeEntry: (WorkflowDocument, WorkflowDocument.Entry) -> Void
   let onRequestTest: (WorkflowDocument, WorkflowDocument.Entry) -> Void
 
@@ -2835,6 +2951,10 @@ private struct WorkflowDiagnosticsAndTestView: View {
     return compiledEntries.first
   }
 
+  private var showsAuthorization: Bool {
+    context.onApprove != nil || context.onRemember != nil || context.onRememberEntries != nil
+  }
+
   private var publishValidationError: String? {
     guard draft.isEnabled else { return nil }
     do {
@@ -2849,6 +2969,7 @@ private struct WorkflowDiagnosticsAndTestView: View {
     let compact = availableHeight < 640
     ScrollView {
       VStack(alignment: .leading, spacing: compact ? 8 : 16) {
+        authorizationSection
         diagnosticsHeader
         testRunnerSection
           .padding(.top, compact ? 0 : 9)
@@ -2870,11 +2991,7 @@ private struct WorkflowDiagnosticsAndTestView: View {
         }
 
         if showsDiagnostics {
-          VStack(alignment: .leading, spacing: 10) {
-            diagnosticsSection
-            Divider()
-            authorizationSection
-          }
+          diagnosticsSection
         }
       }
       .padding(.horizontal, 20)
@@ -2901,7 +3018,7 @@ private struct WorkflowDiagnosticsAndTestView: View {
     let title =
       count > 0
       ? "\(count) 个兼容性问题"
-      : (hasIssue ? "需要检查工作流" : "入口与运行授权")
+      : (hasIssue ? "需要检查工作流" : "入口兼容诊断")
     return VStack(alignment: .leading, spacing: 11) {
       HStack(spacing: 8) {
         Button {
@@ -2950,9 +3067,6 @@ private struct WorkflowDiagnosticsAndTestView: View {
 
   private var diagnosticsSection: some View {
     VStack(alignment: .leading, spacing: 6) {
-      Label("入口兼容诊断", systemImage: "checkmark.shield")
-        .font(.system(size: 12, weight: .semibold))
-
       if let publishError = publishValidationError {
         Label(publishError, systemImage: "exclamationmark.triangle.fill")
           .font(.caption)
@@ -2976,110 +3090,140 @@ private struct WorkflowDiagnosticsAndTestView: View {
 
   private func entryDiagnosticRow(_ entry: WorkflowDocument.Entry) -> some View {
     let isSelected = activeEntry?.id == entry.id
-    let savedDoc = entryState.hasChanges ? nil : entryState.baseline
-    let isApproved = savedDoc.map { context.isEntryApproved($0, entry.trigger.id) } ?? false
-    let canAuthorize =
-      savedDoc != nil && savedDoc?.isEnabled == true && entry.isRunnable && !store.isApproving
-
-    return HStack(spacing: 8) {
-      Button {
-        store.selectedTestTriggerID = entry.trigger.id
-        store.selectedNodeID = entry.trigger.id
-        store.canvasLocationRevision += 1
-      } label: {
-        VStack(alignment: .leading, spacing: 2) {
-          HStack(spacing: 6) {
-            Text(entry.trigger.keyword.isEmpty ? "（未设关键词）" : "/wf \(entry.trigger.keyword)")
-              .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            Text(entryStatusLabel(entry: entry, isApproved: isApproved))
-              .font(.caption2)
-              .foregroundStyle(entryStatusColor(entry: entry, isApproved: isApproved))
-            Text("· \(entryOutputLabel(entry))")
-              .font(.caption2)
-              .foregroundStyle(.secondary)
-          }
-          if let diagnostic = entry.diagnostic {
-            Text(diagnostic)
-              .font(.caption2)
-              .foregroundStyle(entry.isRunnable ? Color.secondary : Color.orange)
-          }
+    let duration = approvalDuration(for: entry)
+    return Button {
+      store.selectedTestTriggerID = entry.trigger.id
+      store.selectedNodeID = entry.trigger.id
+      store.canvasLocationRevision += 1
+    } label: {
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 6) {
+          Text(entry.trigger.keyword.isEmpty ? "（未设关键词）" : "/wf \(entry.trigger.keyword)")
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+          Text(authorizationLabel(for: entry, duration: duration))
+            .font(.caption2)
+            .foregroundStyle(duration != nil ? Color.green : Color.secondary)
+          Text("· \(entryOutputLabel(entry))")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-          RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
-        )
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-
-      if compiledEntries.count > 1, let savedDoc, context.onApprove != nil {
-        if isApproved {
-          Button("撤销授权") {
-            onRevokeEntry(savedDoc, entry)
-          }
-          .buttonStyle(.bordered)
-          .controlSize(.mini)
-          .accessibilityIdentifier("devpilot.workflow.editor.revoke.\(entry.trigger.id)")
-        } else {
-          Button("授权运行") {
-            onApproveEntry(savedDoc, entry)
-          }
-          .buttonStyle(.bordered)
-          .controlSize(.mini)
-          .disabled(!canAuthorize)
-          .accessibilityIdentifier("devpilot.workflow.editor.approve.\(entry.trigger.id)")
+        if let diagnostic = entry.diagnostic {
+          Text(diagnostic)
+            .font(.caption2)
+            .foregroundStyle(entry.isRunnable ? Color.secondary : Color.orange)
         }
       }
+      .padding(.vertical, 4)
+      .padding(.horizontal, 6)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        RoundedRectangle(cornerRadius: 7).fill(
+          isSelected ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.06))
+      )
+      .contentShape(Rectangle())
     }
-    .padding(.horizontal, 4)
-    .padding(.vertical, 2)
-    .background(.quaternary.opacity(0.18), in: RoundedRectangle(cornerRadius: 7))
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
   }
 
+  @ViewBuilder
   private var authorizationSection: some View {
-    let savedDoc = entryState.hasChanges ? nil : entryState.baseline
-    let current = activeEntry
-    let isApproved =
-      savedDoc.flatMap { doc in current.map { context.isEntryApproved(doc, $0.trigger.id) } }
-      ?? false
-    let canAuthorize =
-      savedDoc != nil && savedDoc?.isEnabled == true && current?.isRunnable == true
-      && !store.isApproving
-
-    return HStack(spacing: 8) {
-      if let current, context.onApprove != nil {
-        if let savedDoc, isApproved {
-          Label("本次会话已授权", systemImage: "checkmark.seal.fill")
-            .font(.caption2)
-            .foregroundStyle(.green)
-          Button("撤销授权") {
-            onRevokeEntry(savedDoc, current)
+    if showsAuthorization {
+      VStack(alignment: .leading, spacing: 7) {
+        HStack(spacing: 8) {
+          Label("运行授权", systemImage: "checkmark.shield")
+            .font(.system(size: 14, weight: .semibold))
+          if store.isApproving { ProgressView().controlSize(.small) }
+          Spacer()
+          if context.onRememberEntries != nil {
+            Button(action: onPreviewBatch) {
+              Label("批量授权…", systemImage: "checkmark.shield")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(context.loadError != nil || store.isApproving)
+            .help("预览已保存、已启用且可在本机运行的入口")
+            .accessibilityIdentifier("devpilot.workflow.editor.approveBatch")
           }
-          .buttonStyle(.bordered)
-          .controlSize(.small)
-          .accessibilityIdentifier("devpilot.workflow.editor.revoke")
-        } else {
-          Button(store.isApproving ? "正在授权…" : "授权运行（仅本次会话）") {
-            if let savedDoc {
-              onApproveEntry(savedDoc, current)
+        }
+        if let current = activeEntry {
+          let duration = approvalDuration(for: current)
+          HStack(spacing: 8) {
+            if compiledEntries.count > 1 {
+              entryPicker
+            } else if !current.trigger.keyword.isEmpty {
+              Text("/wf \(current.trigger.keyword)")
+                .font(.caption.monospaced())
+                .lineLimit(1)
+            }
+            Text(authorizationLabel(for: current, duration: duration))
+              .font(.caption)
+              .foregroundStyle(duration == nil ? Color.secondary : Color.green)
+              .accessibilityIdentifier("devpilot.workflow.editor.authorizationStatus")
+            Spacer(minLength: 0)
+            if let saved = entryState.baseline, !entryState.hasChanges, saved.isEnabled,
+              current.isRunnable
+            {
+              authorizationActions(saved: saved, entry: current, duration: duration)
+                .fixedSize()
+                .disabled(store.isApproving)
             }
           }
-          .buttonStyle(.bordered)
-          .controlSize(.small)
-          .disabled(!canAuthorize)
-          .help(
-            entryState.hasChanges
-              ? "请先保存修改后再授权"
-              : (savedDoc?.isEnabled != true
-                ? "请先启用并保存工作流"
-                : (current.isRunnable ? "授权后仅在本次会话内允许运行该入口" : "请先修复不兼容节点"))
-          )
-          .accessibilityIdentifier("devpilot.workflow.editor.approve")
+          if context.onRemember != nil {
+            Text("选择“始终允许”后，重启仍可运行。更改执行步骤、参数或来源版本后需重新授权。")
+              .font(.caption2)
+              .foregroundStyle(palette.sub)
+          }
         }
       }
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("devpilot.workflow.editor.authorization")
+    }
+  }
+
+  private func authorizationActions(
+    saved: WorkflowDocument, entry: WorkflowDocument.Entry, duration: WorkflowApprovalDuration?
+  ) -> some View {
+    HStack(spacing: 7) {
+      if duration != .remembered, context.onRemember != nil {
+        Button("始终允许") { onApproveEntry(saved, entry, .remembered) }
+          .buttonStyle(.borderedProminent)
+          .help(duration == .session ? "将本次会话授权升级为始终允许" : "重新打开应用后仍可运行此入口")
+          .accessibilityIdentifier("devpilot.workflow.editor.remember")
+      }
+      if duration == nil, context.onApprove != nil {
+        Button("仅本次会话") { onApproveEntry(saved, entry, .session) }
+          .buttonStyle(.bordered)
+          .accessibilityIdentifier("devpilot.workflow.editor.approve")
+      }
+      if duration != nil, context.onRevoke != nil {
+        Button("撤销授权") { onRevokeEntry(saved, entry) }
+          .buttonStyle(.bordered)
+          .accessibilityIdentifier("devpilot.workflow.editor.revoke")
+      }
+    }
+    .controlSize(.small)
+  }
+
+  private func approvalDuration(for entry: WorkflowDocument.Entry) -> WorkflowApprovalDuration? {
+    guard let saved = entryState.baseline, !entryState.hasChanges, saved.isEnabled,
+      entry.isRunnable
+    else { return nil }
+    if context.isEntryRemembered(saved, entry.trigger.id) { return .remembered }
+    if context.isEntryApproved(saved, entry.trigger.id) { return .session }
+    return nil
+  }
+
+  private func authorizationLabel(
+    for entry: WorkflowDocument.Entry, duration: WorkflowApprovalDuration?
+  ) -> String {
+    if entryState.hasChanges { return "请先保存修改" }
+    if entryState.baseline?.isEnabled != true { return "请先启用并保存" }
+    if !entry.isRunnable { return "入口需先修复" }
+    switch duration {
+    case .remembered: return "始终允许"
+    case .session: return "本次会话已允许"
+    case nil: return "未授权"
     }
   }
 
@@ -3091,27 +3235,8 @@ private struct WorkflowDiagnosticsAndTestView: View {
       && !context.isRunningTest && !store.isApproving
 
     return VStack(alignment: .leading, spacing: 8) {
-      if compiledEntries.count > 1 {
-        HStack(spacing: 8) {
-          Picker(
-            "入口",
-            selection: Binding(
-              get: { activeEntry?.trigger.id ?? "" },
-              set: { store.selectedTestTriggerID = $0 })
-          ) {
-            ForEach(compiledEntries) { entry in
-              Text(
-                entry.trigger.keyword.isEmpty ? entry.trigger.id : "/wf \(entry.trigger.keyword)"
-              )
-              .tag(entry.trigger.id)
-            }
-          }
-          .labelsHidden()
-          .frame(maxWidth: 170)
-          .controlSize(.small)
-          .accessibilityIdentifier("devpilot.workflow.editor.testEntry")
-          Spacer()
-        }
+      if compiledEntries.count > 1 && !showsAuthorization {
+        entryPicker
       }
 
       HStack(spacing: 15) {
@@ -3159,6 +3284,24 @@ private struct WorkflowDiagnosticsAndTestView: View {
       }
 
     }
+  }
+
+  private var entryPicker: some View {
+    Picker(
+      "入口",
+      selection: Binding(
+        get: { activeEntry?.trigger.id ?? "" },
+        set: { store.selectedTestTriggerID = $0 })
+    ) {
+      ForEach(compiledEntries) { entry in
+        Text(entry.trigger.keyword.isEmpty ? entry.trigger.id : "/wf \(entry.trigger.keyword)")
+          .tag(entry.trigger.id)
+      }
+    }
+    .labelsHidden()
+    .frame(maxWidth: 170)
+    .controlSize(.small)
+    .accessibilityIdentifier("devpilot.workflow.editor.testEntry")
   }
 
   private func transientCandidateCard(_ candidate: WorkflowTestCandidate) -> some View {
@@ -3243,18 +3386,6 @@ private struct WorkflowDiagnosticsAndTestView: View {
     }
   }
 
-  private func entryStatusLabel(entry: WorkflowDocument.Entry, isApproved: Bool) -> String {
-    if !entry.isRunnable { return "待修复" }
-    if isApproved { return "已授权" }
-    return entry.diagnostic == nil ? "可运行" : "可运行（含提示）"
-  }
-
-  private func entryStatusColor(entry: WorkflowDocument.Entry, isApproved: Bool) -> Color {
-    if !entry.isRunnable { return .orange }
-    if isApproved { return .green }
-    return .blue
-  }
-
   private func entryOutputLabel(_ entry: WorkflowDocument.Entry) -> String {
     if let candidate = entry.nativeCandidate {
       switch candidate {
@@ -3273,10 +3404,12 @@ private struct WorkflowDiagnosticsAndTestView: View {
 // MARK: - Explicit Approval Sheet for Test Execution
 
 private struct WorkflowApprovalSheetView: View {
+  @ObservedObject var store: WorkflowEditorStore
   let target: PendingApprovalTarget
-  let isApproving: Bool
+  let allowsRemembered: Bool
+  let allowsSession: Bool
   let onCancel: () -> Void
-  let onConfirm: () -> Void
+  let onConfirm: (WorkflowApprovalDuration) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
@@ -3312,26 +3445,113 @@ private struct WorkflowApprovalSheetView: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
 
-      Text("本次授权仅在当前会话有效。退出应用、清除会话或修改流程执行图/参数后，需要重新授权。")
+      VStack(alignment: .leading, spacing: 5) {
+        if allowsRemembered {
+          Text("选择“始终允许”后，重启仍可运行。修改执行步骤或参数后需重新授权。")
+        }
+        if allowsSession {
+          Text("仅本次会话在退出应用或清除会话后失效。")
+        }
+      }
+      .font(.caption)
+      .foregroundStyle(.secondary)
+
+      HStack(spacing: 8) {
+        if store.isApproving { ProgressView().controlSize(.small) }
+        Spacer(minLength: 0)
+        Button("取消", action: onCancel)
+          .keyboardShortcut(.cancelAction)
+          .accessibilityIdentifier("devpilot.workflow.editor.approveSheet.cancel")
+        if allowsSession {
+          Button("仅本次会话并试运行") { onConfirm(.session) }
+            .accessibilityIdentifier("devpilot.workflow.editor.approveSheet.confirm")
+        }
+        if allowsRemembered {
+          Button("始终允许并试运行") { onConfirm(.remembered) }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("devpilot.workflow.editor.approveSheet.remember")
+        }
+      }
+      .disabled(store.isApproving)
+    }
+    .padding(18)
+    .frame(width: 465)
+    .interactiveDismissDisabled(store.isApproving)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("devpilot.workflow.editor.approveSheet")
+  }
+}
+
+private struct WorkflowBatchApprovalSheetView: View {
+  @ObservedObject var store: WorkflowEditorStore
+  let preview: WorkflowBatchApprovalPreview
+  let onCancel: () -> Void
+  let onConfirm: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Label("批量授权本地工作流", systemImage: "checkmark.shield")
+        .font(.headline)
+
+      Text("清单使用已保存版本，仅包含已启用且可在本机运行的入口。")
         .font(.caption)
         .foregroundStyle(.secondary)
 
-      HStack {
-        Spacer()
-        Button("取消", action: onCancel)
-          .keyboardShortcut(.cancelAction)
-          .disabled(isApproving)
-          .accessibilityIdentifier("devpilot.workflow.editor.approveSheet.cancel")
-        Button(isApproving ? "正在授权…" : "授权并试运行", action: onConfirm)
-          .buttonStyle(.borderedProminent)
-          .keyboardShortcut(.defaultAction)
-          .disabled(isApproving)
-          .accessibilityIdentifier("devpilot.workflow.editor.approveSheet.confirm")
+      if preview.entryCount == 0 {
+        Text("没有需要授权的入口。")
+          .font(.subheadline)
+      } else {
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 10) {
+            ForEach(preview.groups) { group in
+              VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: group.document.name)
+                  .font(.subheadline.weight(.semibold))
+                ForEach(group.entries) { entry in
+                  Text("/wf \(entry.trigger.keyword)").font(.caption.monospaced())
+                }
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
+            }
+          }
+          .padding(10)
+        }
+        .frame(minHeight: 72, maxHeight: 235)
+        .scrollBounceBehavior(.basedOnSize)
+        .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityIdentifier("devpilot.workflow.editor.approveBatchSheet.entries")
       }
+
+      if preview.skippedRemembered > 0 {
+        Text("已跳过 \(preview.skippedRemembered) 个设置为始终允许的入口。")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+      if preview.entryCount > 0 {
+        Text("重启后仍可运行，可逐个撤销。更改执行步骤或参数后需重新授权。")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+
+      HStack(spacing: 8) {
+        if store.isApproving { ProgressView().controlSize(.small) }
+        Spacer()
+        Button(preview.entryCount == 0 ? "关闭" : "取消", action: onCancel)
+          .keyboardShortcut(.cancelAction)
+          .accessibilityIdentifier("devpilot.workflow.editor.approveBatchSheet.cancel")
+        if preview.entryCount > 0 {
+          Button("始终允许 \(preview.entryCount) 个入口", action: onConfirm)
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("devpilot.workflow.editor.approveBatchSheet.confirm")
+        }
+      }
+      .disabled(store.isApproving)
     }
     .padding(18)
-    .frame(width: 420)
-    .accessibilityIdentifier("devpilot.workflow.editor.approveSheet")
+    .frame(width: 470)
+    .interactiveDismissDisabled(store.isApproving)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("devpilot.workflow.editor.approveBatchSheet")
   }
 }
 
