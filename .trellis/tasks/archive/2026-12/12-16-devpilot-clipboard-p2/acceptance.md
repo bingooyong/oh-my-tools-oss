@@ -21,7 +21,9 @@
 | 离屏面板补测 | 36 项通过，含 560 × 360 页面、延迟读取、磁盘图片加载期间移除、失焦和重开。临时驱动位于 `races/` |
 | 构建和静态检查 | arm64 Xcode Debug、Swift 6 macOS 14 编译目标、严格 swift-format、Python 语法、仓库内文档链接和 git diff --check 通过 |
 
-## 前台和设备边界
+## 首轮前台和设备边界
+
+后续提交 `957cab9` 的 Settings 和 Alfred 完整窗口验收已通过，详见[回焦补验与设备结果](focus-acceptance.md)。
 
 - 完整 Settings 与 Alfred 窗口脚本均退出 1。Settings 跑过 P2 快捷键、交接和复制队首回焦，随后 Esc 回焦时 Chrome 获得前台。较早重跑也记录了 Orca 激活时测试面板关闭。Alfred 最后一次通过 Esc 回焦与精确 UUID 复制，在复制后回到设置的断言失败。早先 `Alfred-isolated2` 通过这两条回焦断言，在外部测试窗口激活时失败。跨应用连续回焦的稳定性仍待确认。
 - 当前运行探针的事件投递权限为 false。实际安装版权限、实体键盘与输入法、VoiceOver、目标应用真实消费、Apple 模型真机推理、Intel 和 macOS 14 真机均待现场核验。
