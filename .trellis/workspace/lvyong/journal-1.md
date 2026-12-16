@@ -1103,3 +1103,38 @@ Extended native settings buttons to the whole sidebar row. Built, installed and 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 33: Mac DevPilot 剪贴板 P2 操作、转换与工作台联动
+<!-- trellis-session: v=2 fp=e49d376c01f499e5 -->
+
+**Date**: 2026-12-16
+**Task**: Mac DevPilot 剪贴板 P2 操作、转换与工作台联动
+**Package**: mac-devpilot
+**Branch**: `main`
+
+### Summary
+
+完成本地源码、用例和规范，验收与限制记录在 12-16-devpilot-clipboard-p2。
+
+### Main Changes
+
+- 按队首确认粘贴，支持原图、纯文本、11 项转换、授权工作流和单次 Bot 草稿。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d442389` | feat(mac-devpilot): add reviewed paste queues, local transforms and clipboard handoff |
+
+### Testing
+
+- [OK] Core 167 项、采样 129 项、预览 39 项、Carbon 48 项、交接 35 项、离屏面板 36 项与 Debug 构建通过。两组完整前台验收未通过。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 在连续前台环境复核回焦和目标应用粘贴，在支持 Apple 智能的设备验证推理。
