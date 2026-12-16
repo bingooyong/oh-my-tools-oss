@@ -66,6 +66,7 @@ def main():
         root / "Apps/MacDevPilot/SettingsWindowController.swift",
         root / "Apps/MacDevPilot/ServicesSettingsView.swift",
         root / "Apps/MacDevPilot/PortsView.swift",
+        root / "Tests/ClipboardFocusTrace.swift",
         root / "Tests/NativeSettingsHarness/NativeSettingsHarness.swift",
     ]
     subprocess.run(

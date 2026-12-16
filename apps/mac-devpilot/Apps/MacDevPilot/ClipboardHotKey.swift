@@ -35,8 +35,10 @@ struct ClipboardHotKey: Codable, Equatable {
     return !(keyCode == UInt16(kVK_Space) && modifiers == .control)
   }
 
+  var keyName: String? { Self.keyNames[keyCode] }
+
   var quickCopyIndex: Int? {
-    guard modifiers == .command, let name = Self.keyNames[keyCode], let digit = Int(name),
+    guard modifiers == .command, let name = keyName, let digit = Int(name),
       (1...9).contains(digit)
     else { return nil }
     return digit - 1
@@ -47,7 +49,7 @@ struct ClipboardHotKey: Codable, Equatable {
       (.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘"),
     ]
     return glyphs.compactMap { modifiers.contains($0.0) ? $0.1 : nil }.joined()
-      + (Self.keyNames[keyCode] ?? "")
+      + (keyName ?? "")
   }
 
   var carbonModifiers: UInt32 {

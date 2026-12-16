@@ -287,10 +287,12 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   }
 
   func dismissReturningFocus() {
-    closeForPanelSwitch()?.restore()
+    dismiss(restoringFocus: true)
   }
 
-  override func close() {
+  override func close() { dismiss(restoringFocus: false) }
+
+  private func dismiss(restoringFocus: Bool) {
     guard let panel = window else { return }
     panel.delegate = nil
     let clipboardAction = hudState.clipboardAction
@@ -299,8 +301,13 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     } else {
       onClose?()
     }
+    let target = restoringFocus && PanelFocusTarget.canRestore(from: panel) ? previousFocus : nil
     previousFocus = nil
-    panel.orderOut(nil)
+    if let target {
+      target.dismiss(panel)
+    } else {
+      panel.orderOut(nil)
+    }
     if clipboardAction != nil { panel.contentView = nil }
     window = nil
     editor = nil
@@ -580,6 +587,10 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
       return
     }
     shouldRestoreAfterDirectoryPicker = false
+    guard previousFocus?.ownsForeground == true else {
+      close()
+      return
+    }
     orderFront(panel)
   }
 

@@ -113,9 +113,29 @@ private final class FocusFixtureDelegate: NSObject, NSApplicationDelegate {
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 720, height: 500),
       styleMask: [.titled], backing: .buffered, defer: false)
+    let editor = NSTextView(frame: window.contentView?.bounds ?? .zero)
+    editor.isRichText = false
+    window.contentView = editor
     window.center()
     window.makeKeyAndOrderFront(nil)
+    window.makeFirstResponder(editor)
     self.window = window
+    guard let token = CommandLine.arguments.last.flatMap(UUID.init(uuidString:)) else { return }
+    let board = NSPasteboard(name: .init("devpilot.paste.\(token)"))
+    let receipt = NSPasteboard(name: .init("devpilot.receipt.\(token)"))
+    Task {
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        guard NSApp.isActive, window.isKeyWindow, window.firstResponder === editor,
+          board.data(forType: SystemClipboardPasteboard.restoreMarkerType) != nil
+        else { continue }
+        // Read through the real editor, from only the per-run named board.
+        guard editor.readSelection(from: board) else { return }
+        receipt.clearContents()
+        receipt.setString(editor.string, forType: .string)
+        return
+      }
+    }
   }
 }
 
@@ -1399,27 +1419,15 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  private func verifyClipboardHistoryHandoff(from original: NSWindow, defaults: UserDefaults)
-    async throws
-  {
-    let board = NSPasteboard.withUniqueName()
-    defer { board.releaseGlobally() }
-    let clipboard = ClipboardController(
-      directory: output.appendingPathComponent("clipboard-handoff"), defaults: defaults,
-      pasteboard: SystemClipboardPasteboard(pasteboard: { board }),
-      hotKey: HarnessClipboardKey([]), frontmost: { "com.devpilot.synthetic-editor" },
-      automaticMonitoring: false)
-    let history = ClipboardPanelController(model: clipboard)
+  private func verifyClipboardHistoryHandoff(
+    from original: NSWindow, board: NSPasteboard, clipboard: ClipboardController,
+    history: ClipboardPanelController
+  ) async throws {
     let workbench = QuickCommandPanelController(clipboard: clipboard)
     workbench.onOpenHistoryEntry = { [weak workbench] query, entryID in
       history.show(query: query, selecting: entryID, returningTo: workbench?.closeForPanelSwitch())
     }
-    clipboard.start()
-    defer {
-      workbench.close()
-      history.close()
-      clipboard.shutdown()
-    }
+    defer { workbench.close() }
     clipboard.setCaptureEnabled(true)
     let query = "handoff"
     let selectedText = "\(query)\nOlder entry 🧪"
@@ -1488,8 +1496,11 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     let clipboard = ClipboardController(
       directory: output.appendingPathComponent("unused-clipboard"), defaults: defaults,
       pasteboard: SystemClipboardPasteboard(pasteboard: { board }),
-      hotKey: HarnessClipboardKey([]), automaticMonitoring: false)
+      hotKey: HarnessClipboardKey([]), frontmost: { "com.devpilot.synthetic-editor" },
+      automaticMonitoring: false)
     let history = ClipboardPanelController(model: clipboard)
+    let focusTrace = ClipboardFocusTrace(presenter: history)
+    defer { focusTrace.finish(in: output) }
     let fileSearchAction = coordinator.onToggleFileSearch
     coordinator.onToggleFileSearch = {
       panel.hudState.clipboardShortcutIndex = clipboard.activeShortcut?.quickCopyIndex
@@ -1502,7 +1513,11 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
     original.makeKeyAndOrderFront(nil)
     try await waitFor("settings window takes focus") { original.isKeyWindow }
-    try await verifyClipboardHistoryHandoff(from: original, defaults: defaults)
+    focusTrace.record("before Workbench handoff")
+    clipboard.start()
+    try await verifyClipboardHistoryHandoff(
+      from: original, board: board, clipboard: clipboard, history: history)
+    focusTrace.record("after Workbench handoff")
     history.show()
     try await waitFor("clipboard takes focus") { history.window?.isKeyWindow == true }
     panel.show(returningTo: history.closeForPanelSwitch())
@@ -1524,7 +1539,14 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = true
     configuration.createsNewApplicationInstance = true
-    configuration.arguments = ["--focus-fixture"]
+    let token = UUID()
+    let payload = NSPasteboard(name: .init("devpilot.paste.\(token)"))
+    let receipt = NSPasteboard(name: .init("devpilot.receipt.\(token)"))
+    defer {
+      payload.releaseGlobally()
+      receipt.releaseGlobally()
+    }
+    configuration.arguments = ["--focus-fixture", token.uuidString]
     let otherApp = try await NSWorkspace.shared.openApplication(
       at: fixture, configuration: configuration)
     defer { otherApp.terminate() }
@@ -1636,6 +1658,35 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
         && NSWorkspace.shared.frontmostApplication?.processIdentifier == foreground
     }
 
+    // The receiver accepts only marked writes from the production copy path.
+    let expected = "Queue handoff\n测试 🧪"
+    let transfer = ClipboardController(
+      directory: output.appendingPathComponent("queue-handoff"), defaults: defaults,
+      pasteboard: SystemClipboardPasteboard(pasteboard: { payload }),
+      hotKey: HarnessClipboardKey([]), frontmost: { "com.devpilot.synthetic-editor" },
+      automaticMonitoring: false)
+    transfer.start()
+    defer { transfer.shutdown() }
+    transfer.setCaptureEnabled(true)
+    payload.clearContents()
+    try check(payload.setString(expected, forType: .string), "seed queue on dedicated board")
+    await transfer.pollNow()
+    payload.clearContents()
+    let entry = try require(transfer.entries.first, "queue fixture entry")
+    transfer.enqueuePaste(entry)
+    let queuePanel = ClipboardPanelController(model: transfer)
+    defer { queuePanel.close() }
+    queuePanel.show()
+    let queueWindow = try require(queuePanel.window, "queue window above external editor")
+    try await checkSettledOrder(queueWindow, "external queue copy starts from focused panel")
+    try check(receipt.data(forType: .string) == nil, "editor has not consumed the seed")
+    try sendKey("c", keyCode: kVK_ANSI_C, to: queueWindow, modifiers: [.option, .command])
+    try await waitFor("external editor consumes the queued text with original focus") {
+      queuePanel.window == nil && transfer.pasteQueue.isEmpty && hasWindowOrder()
+        && NSWorkspace.shared.frontmostApplication == otherApp
+        && receipt.data(forType: .string) == Data(expected.utf8)
+    }
+
     for cycle in 1...10 {
       history.show()
       try await waitFor("cycle \(cycle): clipboard takes key focus") {
@@ -1659,10 +1710,13 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  private func sendKey(_ characters: String, keyCode: Int, to window: NSWindow) throws {
+  private func sendKey(
+    _ characters: String, keyCode: Int, to window: NSWindow,
+    modifiers: NSEvent.ModifierFlags = []
+  ) throws {
     let event = try require(
       NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: [],
+        with: .keyDown, location: .zero, modifierFlags: modifiers,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
         context: nil, characters: characters, charactersIgnoringModifiers: characters,
         isARepeat: false, keyCode: UInt16(keyCode)),
