@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "原生工程与验证"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard.md", "reason": "采集、自写与焦点"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard-library.md", "reason": "身份及识别结果"}
+{"file": ".trellis/spec/mac-devpilot/native/alfred-assistant.md", "reason": "工作台授权与网关"}
