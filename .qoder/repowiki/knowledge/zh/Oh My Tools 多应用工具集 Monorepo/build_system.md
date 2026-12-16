@@ -22,7 +22,7 @@ Oh My Tools 是一个基于 **pnpm workspace** 的 monorepo，聚合了三个独
 | `apps/mac-devpilot/scripts/verify.sh` | 驱动 mac-devpilot 的 unit/build/bundle 三类验证 |
 | `.github/workflows/ci.yml` | PR/main 触发：web vitest + plugin-sdk vitest + Rust lib test |
 | `.github/workflows/release.yml` | tag `v*` 或 workflow_dispatch 触发：macOS 上构建 universal dmg/app.zip 并发布 GitHub Release |
-| `.github/workflows/mac-devpilot.yml` | 针对 `apps/mac-devpilot/**` 变更触发 native scaffold 验证 |
+| `.github/workflows/mac-devpilot.yml` | 针对 `apps/mac-devpilot/**` 变更触发 native scaffold 验证（含剪贴板历史能力的相关 verify-* 脚本） |
 | `apps/web/Dockerfile` | Web 静态资源镜像（Nginx 部署用，见 `nginx.conf`） |
 | `apps/web/netlify.toml` / `vercel.json` | Web 在 Netlify/Vercel 的托管配置 |
 
@@ -44,6 +44,7 @@ Oh My Tools 是一个基于 **pnpm workspace** 的 monorepo，聚合了三个独
 - 触发条件限定在 `apps/mac-devpilot/**`、对应 workflow 文件和 `docs/mac-devpilot/**`。
 - 在 `macos-15` 上运行 `doctor.sh`、安装 tmux/node（brew）、依次执行 `verify.sh unit` → `verify.sh build` → `verify.sh bundle`。
 - 将 `apps/mac-devpilot/build/evidence/` 作为 artifact 上传，用于留存可复现的构建证据。
+- 该流程通过 `verify-smart-break.py`、`verify-settings-window.py`、`verify-ports-ui.py`、`verify-clipboard-sampler.py` 等脚本覆盖智能休息、设置窗口、端口管理与剪贴板历史的运行时验收（这些脚本随 Xcode 同一目标的 `project.pbxproj` 被纳入验证管线）。
 
 ## 本地开发约定
 
@@ -70,3 +71,4 @@ Oh My Tools 是一个基于 **pnpm workspace** 的 monorepo，聚合了三个独
 5. Universal 构建要求同时注册 `aarch64-apple-darwin` 与 `x86_64-apple-darwin` 两个 Rust target。
 6. mac-devpilot 的 CI 触发范围通过 `paths:` 精确限定到 `apps/mac-devpilot/**`、其自身 workflow 及 `docs/mac-devpilot/**`。
 7. Docker 仅服务于 `apps/web` 的静态资源分发（`apps/web/Dockerfile` + `nginx.conf`），仓库无跨语言的通用 Docker 构建层。
+8. Mac DevPilot 的构建与验证以 Xcode single-target（MacDevPilot.xcodeproj/project.pbxproj）为中心，`Scripts/` 下的 `doctor.sh`、`verify.sh` 以及 `verify-{smart-break,settings-window,ports-ui,clipboard-sampler,tmux-argv}.py` 构成其本机验证链路，且与 Service Browser Controller、Ports View、SmartBreak 控制器同属一个构建产物，新能力（如剪贴板历史相关组件）应延续这一组织方式以保持构建一致。

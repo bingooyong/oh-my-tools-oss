@@ -6,7 +6,9 @@ scope:
     - apps/mac-devpilot/docs/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: mac_devpilot/app_lifecycle_and_menu_bar_ui
+      reason: build_scripts_and_docs 通过 scripts/ 编排 xcodebuild/build 和测试命令，并将 stdout/stderr/退出码固化为 docs/evidence JSON。
 kk_module_id: 9e1a0270-c6a3-42a1-b813-80687bb3c03c
 kk_ordinal: 3
 kk_cards:

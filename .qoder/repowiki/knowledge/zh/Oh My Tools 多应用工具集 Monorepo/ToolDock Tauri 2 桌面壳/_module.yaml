@@ -5,7 +5,13 @@ scope:
     - apps/desktop/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: build_scripts
+      reason: CI workflow 使用 build_scripts 中的通用二进制构建脚本分别产出 desktop_shell（Tauri）与 mac_devpilot（Xcode）的发布产物。
+    - path: plugin_sdk
+      reason: Tauri 桌面壳作为 ToolDock Host 消费 plugin_sdk 的 manifest/worker 协议来加载与校验插件包（如 example_plugins）。
+    - path: example_plugins
+      reason: ToolDock 桌面壳可装载并运行 example_plugins 提供的 Base64/Markdown 两类示例插件包，二者构成 Host–Plugin 对偶关系。
 kk_module_id: 01a17a1c-35ae-48b5-90e9-5bb0c37eb900
 kk_ordinal: 1
 kk_cards:

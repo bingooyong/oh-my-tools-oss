@@ -7,7 +7,11 @@ scope:
     - apps/web/src/tools/tools.types.ts
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: web_app/tools/crypto_security
+      reason: web 工具箱的 defineTool + ToolDefinition 注册表与 runtime 适配器由 web_app/tools/shared_files 中的 index.ts、tools.types.ts 统一组织并提供最近使用/收藏持久化。
+    - path: web_app/tools/registry_and_runtime
+      reason: 各分类工具子模块（converters/web_utilities/media_image/network_ip）均通过 tools/shared_files 中的 index.ts 集中注册并纳入分类导航。
 kk_module_id: 4044017c-8335-4b1b-94b8-7156e7ef101a
 kk_ordinal: 11
 kk_cards:

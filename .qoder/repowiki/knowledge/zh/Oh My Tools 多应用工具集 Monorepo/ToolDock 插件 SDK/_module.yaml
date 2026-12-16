@@ -5,7 +5,9 @@ scope:
     - packages/plugin-sdk/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: example_plugins
+      reason: 示例插件基于 plugin_sdk 的 Worker 运行时与 manifest 结构实现 Base64 编解码与 Markdown iframe 预览两种沙箱运行方式。
 kk_module_id: 39eb2743-d1ba-45dd-aa0e-e45672c252b4
 kk_ordinal: 3
 kk_cards:

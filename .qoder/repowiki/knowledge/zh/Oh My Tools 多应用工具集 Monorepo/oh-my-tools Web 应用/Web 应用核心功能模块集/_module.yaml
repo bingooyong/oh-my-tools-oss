@@ -5,7 +5,9 @@ scope:
     - apps/web/src/modules/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: web_app/plugins_and_app_shell
+      reason: web_app/plugins_and_app_shell 装配全局插件与 Naive UI 主题，为 core_modules（命令面板、dashboard）提供共享运行时 Shell。
 kk_module_id: 36720620-35fd-40a2-aa19-807ba63666f3
 kk_ordinal: 2
 kk_cards:

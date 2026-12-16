@@ -5,7 +5,9 @@ scope:
     - apps/web/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: plugin_sdk
+      reason: Web 应用通过 ToolDock 插件协议与 plugin_sdk 定义的 Host↔Worker 消息协议协作，加载并运行独立工具插件。
 kk_module_id: 1b3e91da-b1bb-4046-9cfa-785f2ff192e9
 kk_cards:
     architecture_design:

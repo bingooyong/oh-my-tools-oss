@@ -6,7 +6,7 @@
 |---|---|---|---|
 | Web (Vue/Vite) | 通过 `import.meta.env` 注入的环境变量，由 `figue` 做 schema 校验 | `apps/web/src/config.ts` 使用 `figue()` 定义类型化配置树，调用 `.loadEnv({ ...import.meta.env, PACKAGE_VERSION })` 后 `.validate().getConfig()` | `apps/web/src/config.ts`, `apps/web/vite.config.ts` |
 | Tauri 桌面壳 | JSON Schema (`$schema: https://schema.tauri.app/config/2`) | Tauri 构建期读取 `tauri.conf.json` | `apps/desktop/src-tauri/tauri.conf.json` |
-| macOS DevPilot | YAML + JSON（服务配置 + 信任记录） | Swift `ConfigRepository` 使用自定义 `ConfigurationCodec`（基于 Yams 解析 YAML）持久化到私有目录 | `Packages/DevPilotCore/Sources/DevPilotCore/ConfigRepository.swift`, `ConfigurationModels.swift` |
+| macOS DevPilot | YAML + JSON（服务配置 + 偏好设置） | Swift `ConfigRepository` 使用自定义 `ConfigurationCodec` 解析 YAML；剪贴板设置走 `UserDefaults` JSON 负载（v1） | `Packages/DevPilotCore/Sources/DevPilotCore/ConfigRepository.swift`, `ConfigurationModels.swift`, `Apps/MacDevPilot/ClipboardPreferences.swift` |
 | Trellis 工作流 | YAML | Trellis CLI 自行解析 `.trellis/config.yaml` | `.trellis/config.yaml` |
 | Codex 工作流 | TOML | Codex CLI 合并用户级 `~/.codex/config.toml` 与项目级 `.codex/config.toml` | `.codex/config.toml` |
 
@@ -24,7 +24,7 @@
 
 `apps/desktop/src-tauri/tauri.conf.json` 遵循官方 JSON Schema（`$schema: https://schema.tauri.app/config/2`），集中声明产品名称、版本号、identifier、构建命令（调用 `pnpm --filter it-tools exec vite build`）、窗口尺寸、CSP、打包目标与 macOS 最低版本 12.0。Rust 侧还定义了 `ServerConfig` 结构体用于本地静态服务器运行参数，但无外部 YAML/TOML 配置入口。
 
-## macOS DevPilot：`ConfigRepository` 安全配置存储
+## macOS DevPilot：`ConfigRepository` 安全配置存储 + `ClipboardPreferences`
 
 Swift 端的 `ConfigRepository` 是服务配置的**唯一文件边界**（源码注释明确："The sole file boundary for service definitions and local execution-plan approvals"），负责读写以下文件：
 - `config.yaml` — 活动配置
@@ -41,7 +41,9 @@ Swift 端的 `ConfigRepository` 是服务配置的**唯一文件边界**（源�
 - 通过 `CatalogPrivateDirectory` 进行身份验证与权限检查，目录不安全时直接返回 `unsafeStorage` 而非泄露原始字节
 - `ConfigRepositoryState` 暴露单调递增的 `observationSequence`、`revision`、`diagnostic`、`unsupportedServices` 供 UI 消费
 
-YAML 模型位于 `ConfigurationModels.swift`，使用 `Decodable` 枚举 `ServiceKind` 区分 `colima` 与 `tmuxProcess` 两种服务类型。
+YAML 模型位于 `ConfigurationModels.swift`，使用 `Decodable` 枚举 `ServiceKind` 区分 `colima` 与 `tmuxProcess` 两种服务类型，顶层 `Configuration` 带 `schemaVersion: Int` 字段（当前为 1），并提供 `GlobalSettings`、`ToolPaths`、`HTTPHealthConfiguration`、`TmuxProcessConfiguration` 等子结构，全部使用 `rejectUnknownKeys` 做未知字段拒绝。
+
+此外，剪贴板历史功能引入独立的轻量偏好层：`ClipboardPreferences` 基于 `UserDefaults`（key = `devpilot.clipboard.preferences.v1`）序列化 JSON Payload，Payload 含 `version: Int` 与 `settings: ClipboardSettings`，`load()` 校验 `version == 1` 且大小 ≤ 64 KB，并在快照或字段不合法时返回 `(ClipboardSettings(), needsReset: true)`；`reset()` 删除该 key。`SmartBreakController` 恢复中断任务时会复位剪贴板状态（配合该 preferences），使其与原有服务目录、端口管理并列，保持在同一 Xcode 目标内。
 
 ## Trellis 与 Codex 工具链配置
 
@@ -54,7 +56,9 @@ YAML 模型位于 `ConfigurationModels.swift`，使用 `Decodable` 枚举 `Servi
 2. **Tauri 配置走 JSON Schema**：`tauri.conf.json` 受 `$schema` 约束，无效字段会在构建时被 Tauri 拒绝。
 3. **DevPilot 配置变更需要 revision 匹配**：`save` / `approve` 均接受 `expectedRevision`，并发修改时通过 `conflict` 错误中止，防止竞态条件。
 4. **DevPilot 信任记录与配置分离**：服务执行审批单独存放在 `service-trust.json`，导出时不泄露 argv/environment 明文（`exportConfiguration` 用 `<redacted>` 占位）。
-5. **DevPilot 目录安全性检查**：`ConfigRepository.init` 通过 `CatalogPrivateDirectory.validateIdentity()` 验证目录权限/链接/身份，不安全时立即失败（`unsafeStorage`），不继续读取。
+5. **DevPilot 目录安全性检查**：`ConfigRepository.init` 通过 `CatalogPrivateDirectory.validateIdentity()` 验证目录权限/链接/身份，不安全时立即失败（`unsafeStorage`），不继续读取。底层实现限定目录模式 0700、单用户，文件大小上限 1 MB（`maximumBytes`），写路径先 `openat(..., O_EXCL)` 临时文件再 `linkat`/`renameat` 原子发布，读路径对每次 `stat` 做设备+inode+mtime 一致性比对。
 6. **Trellis channel worker guard 优先级**：源码注释写明 `CLI flag > env var (TRELLIS_CHANNEL_WORKER_IDLE_TIMEOUT / TRELLIS_CHANNEL_MAX_LIVE_WORKERS) > config.yaml > built-in default`。
 7. **Codex 项目配置优先于用户配置**：`.codex/config.toml` 中的 `[agents] max_depth = 1` 明确注释 "Project config takes precedence over user-level `~/.codex/config.toml`"，作为强制深度上限。
 8. **无跨宿主共享配置**：Web、Tauri、macOS DevPilot 之间不存在共享的配置加载库或配置中心，各宿主自管其生命周期配置。
+9. **DevPilot 配置 schema 演进**：`Configuration.schemaVersion` 随文件变更递增；YAML 顶层结构含 `schemaVersion`、`settings`、`toolPaths`、`services` 四段，解码时使用 `StrictCodingKey` 拒绝未知键，保证向后兼容。
+10. **剪贴板偏好使用版本化 JSON 负载**：`ClipboardPreferences.Payload.version` 用于判定数据可迁移性（`load` 只接受 `version == 1`），超出 64 KB 或反序列化失败即触发 `needsReset`，配合 `reset()` 清除旧数据。

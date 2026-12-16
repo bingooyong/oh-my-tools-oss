@@ -6,7 +6,9 @@ scope:
     - .github/workflows/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: mac_devpilot
+      reason: CI workflow 通过 scripts/ 中 MacDevPilot 本地构建脚本编译并打包 apps/mac-devpilot，驱动桌面应用分发流程。
 kk_module_id: 25618fde-1ead-4a2a-ac0e-299f5b957f03
 kk_ordinal: 7
 kk_cards:

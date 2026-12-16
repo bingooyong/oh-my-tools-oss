@@ -5,7 +5,9 @@ scope:
     - apps/web/src/tools/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: web_app/composables_and_utils
+      reason: Web 应用通过 composables_and_utils 中的 Pinia store、URL/Storage 同步与 Base64 工具被各 tools 子模块复用。
 kk_module_id: d40681f6-46e1-4a61-9236-c6a7e58216fd
 kk_ordinal: 4
 kk_cards:

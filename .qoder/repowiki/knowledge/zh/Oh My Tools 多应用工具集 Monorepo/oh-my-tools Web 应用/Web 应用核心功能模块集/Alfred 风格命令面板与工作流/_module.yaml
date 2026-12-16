@@ -5,7 +5,11 @@ scope:
     - apps/web/src/modules/command-palette/
 source_files: []
 depends_on: []
-related_to: []
+related_to:
+    - path: web_app/tool_registry
+      reason: 命令面板模糊搜索工具列表依赖 web_app/tool_registry 的运行时注册表，作为 Web 端发现入口。
+    - path: web_app/core_modules/dashboard
+      reason: Dashboard 工作台与 command_palette 命令面板均作为 Web 应用首页的工具发现入口，分别承担可视化快捷面板和键盘输入两种路径。
 kk_module_id: 2b5d6277-17ab-4a50-830c-0c0ac086f4bb
 kk_cards:
     architecture_design:
