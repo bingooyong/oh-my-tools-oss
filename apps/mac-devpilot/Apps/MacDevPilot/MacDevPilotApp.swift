@@ -350,6 +350,12 @@ final class MaintenanceApplicationCoordinator {
     }
     clipboardPanel.onOpenSettings = { [weak self] in self?.settings.showClipboard() }
     clipboardPanel.onOpenQuickCommand = { [weak self] in self?.showQuickCommand() }
+    clipboardPanel.onOpenClipboardAction = { [weak self] text, isBot in
+      guard let self, self.canShowPanel else { return }
+      self.quickCommandPanel.showClipboardAction(
+        text, isBot: isBot, coordinator: self.commandCoordinator,
+        returningTo: self.prepareWorkbench())
+    }
     quickCommandPanel.onOpenShortcutSettings = { [weak self] in self?.settings.showPane(.shortcuts)
     }
     observeClipboardPresentationPriority()

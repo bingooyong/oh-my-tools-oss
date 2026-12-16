@@ -29,7 +29,14 @@ def main():
         action="store_true",
         help="Exercise Settings and workflow window layout, fullscreen, and draft handoff.",
     )
+    parser.add_argument(
+        "--clipboard-handoff-only",
+        action="store_true",
+        help="Run isolated clipboard Workflow and Bot checks without activating the app.",
+    )
     args = parser.parse_args()
+    if args.clipboard_handoff_only and (args.alfred_packages or args.workflow_window_only):
+        parser.error("Choose clipboard handoff alone or the interactive Workflow checks.")
 
     products = root / "Packages/DevPilotCore/.build/out/Products/Debug"
     if not (products / "libDevPilotCore.a").is_file():
@@ -107,6 +114,16 @@ def main():
     subprocess.run(
         ["codesign", "--force", "--sign", "-", "--timestamp=none", str(app)], check=True
     )
+    evidence = stage / "evidence"
+    evidence.mkdir()
+    if args.clipboard_handoff_only:
+        subprocess.run(
+            [str(executable), str(evidence), "--clipboard-handoff-only"],
+            check=True,
+            timeout=120,
+        )
+        return publish_report(evidence, args.output_dir)
+
     focus_app = stage / "FocusFixture.app"
     focus_executable = focus_app / "Contents/MacOS/AlfredHarness"
     focus_executable.parent.mkdir(parents=True)
@@ -123,8 +140,6 @@ def main():
         check=True,
     )
 
-    evidence = stage / "evidence"
-    evidence.mkdir()
     stdout = stage / "stdout.txt"
     stderr = stage / "stderr.txt"
     stdout.touch()
@@ -156,14 +171,18 @@ def main():
             "Native Alfred harness did not write a report: "
             + stderr.read_text()[-3000:]
         )
-    report = json.loads(report_file.read_text())
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    publish_report(evidence, args.output_dir)
+
+
+def publish_report(evidence, output_dir):
+    report = json.loads((evidence / "result.json").read_text())
+    output_dir.mkdir(parents=True, exist_ok=True)
     for artifact in evidence.iterdir():
         if artifact.is_file():
-            shutil.copy2(artifact, args.output_dir / artifact.name)
+            shutil.copy2(artifact, output_dir / artifact.name)
     print(
         json.dumps(
-            {"result": report, "outputDir": str(args.output_dir)},
+            {"result": report, "outputDir": str(output_dir)},
             ensure_ascii=False,
             indent=2,
         )

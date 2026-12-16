@@ -62,7 +62,7 @@ Applies to the native menu entry, Alfred-style split-pane search panel (`Clipboa
 - For a timed reduction, validate the deletion preview before publishing a shorter preference. When SQLite has committed a change and the preference write fails, display the effective policy and retain a separate `storagePreferencesPending` warning. `retryStoragePreferences()` writes that policy without replaying the transaction. An immediate `UserDefaults` readback verifies the process-visible value only.
 - Test both omitted and explicit IDs against an unsupported schema and a changed database. Compare file bytes before and after repeated exits. Inject rejected writes, reconstruct the controller with the same suite, verify the original UUID and policy, then confirm a successful exit and verify the next capture is session-only. Include a stale exit and a stale reset after recovery.
 
-See [organization, local recognition and backups](clipboard-library.md) for annotation storage, OCR and encrypted recovery.
+See [organization, local recognition and backups](clipboard-library.md) for storage, OCR, [paste and transformations](clipboard-library.md#explicit-paste-and-transformation-actions).
 
 ## Validation and error matrix
 
