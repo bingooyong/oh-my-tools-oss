@@ -34,7 +34,9 @@ Tauri 会自行启动 `http://localhost:5174` 上的 Vite 服务。发布工作�
 
 ## Mac DevPilot（SwiftUI）
 
-独立的 macOS 原生菜单栏应用，用来管理 Colima 环境和本机开发服务，查看 TCP 监听端口。源码还包含剪贴板历史、命令工作台、桌宠与智能休息。
+独立的 macOS 原生菜单栏应用，当前版本是 0.1.8。用来管理 Colima 环境和本机开发服务，查看 TCP 监听端口。还提供剪贴板历史、授权目录文件搜索、Alfred 风格命令工作台与工作流、模型网关、桌宠和智能休息。
+
+剪贴板默认记录新复制的文本和图片，保存在本机，普通记录默认保留 30 天。可在设置里暂停采集，并调整保留时间和容量。应用也可以按需启动随包的 ToolDock，默认地址是 `http://127.0.0.1:17653/`。
 
 从源码运行需要 macOS 14 或更新版本、支持 Swift 6 的 Xcode 和 Python 3。
 
@@ -50,7 +52,7 @@ apps/mac-devpilot/scripts/build-app.sh --configuration Debug --local
 
 ## 发布与验证
 
-在 GitHub Releases 上按上述标签查找已发布的桌面安装包。[GitHub Releases](https://github.com/bingooyong/oh-my-tools/releases)
+Mac DevPilot 当前发布版本是 0.1.8，安装包在 `mac-devpilot-v0.1.8`。`mac-devpilot-v0.1.6` 和 `mac-devpilot-v0.1.7` 也附有 DMG。更早的 Mac DevPilot 0.1.0、0.1.1，以及 ToolDock 的 `v0.1.0`、`v0.1.1`，发布页上已没有安装包。[GitHub Releases](https://github.com/bingooyong/oh-my-tools/releases)
 
 - Web 与 ToolDock 在 CI 中运行 Web 单元测试、插件 SDK 测试及桌面 Rust 库测试。本地对应命令是 `pnpm test:all`。[CI 工作流](.github/workflows/ci.yml)
 - Mac DevPilot 有独立 CI，运行 Core 测试、双架构构建与应用包校验。[Mac DevPilot CI 工作流](.github/workflows/mac-devpilot.yml)
