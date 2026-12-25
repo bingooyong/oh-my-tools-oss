@@ -1162,3 +1162,25 @@ Extended native settings buttons to the whole sidebar row. Built, installed and 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 35: MacDevPilot 剪贴板透明搜索与默认持久化
+<!-- trellis-session: v=2 fp=9aa4fd656a307dfa -->
+
+**Date**: 2026-12-25
+**Task**: MacDevPilot 剪贴板透明搜索与默认持久化
+**Branch**: `bingooyong/feat-mac-devpilot-input`
+
+### Summary
+
+剪贴板搜索框对齐命令面板，修复聚焦时图标与文字重叠。新配置默认开启图文采集、本机保存和 30 天保留，保留已有设置和安全恢复。隔离测试、前台设置及四主题渲染通过。CLI 使用 SDK 26.5 编译链接，完整 Xcode 未安装。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a5e46c0` | feat(mac): unify clipboard search styling and persist new history for 30 days by default |
+
+### Status
+
+[OK] **Completed**

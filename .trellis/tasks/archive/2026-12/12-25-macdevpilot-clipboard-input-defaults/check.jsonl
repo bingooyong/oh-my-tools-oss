@@ -1,0 +1,2 @@
+{"file":".trellis/spec/mac-devpilot/native/index.md","reason":"Native testing, visual and build guidelines"}
+{"file":".trellis/spec/mac-devpilot/native/clipboard.md","reason":"Read full clipboard contract including visual checks on disk. Approved PRD supersedes old default policy."}

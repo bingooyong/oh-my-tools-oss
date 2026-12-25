@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 34
-- **Last Active**: 2026-12-16
+- **Total Sessions**: 35
+- **Last Active**: 2026-12-25
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1164 | Active |
+| `journal-1.md` | ~1186 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 35 | 2026-12-25 | MacDevPilot 剪贴板透明搜索与默认持久化 | `a5e46c0` | `bingooyong/feat-mac-devpilot-input` |
 | 34 | 2026-12-16 | MacDevPilot 工作流脚本节点与快捷键 P0 | `0b37a7e`, `e76fe79` | `main` |
 | 33 | 2026-12-16 | Mac DevPilot 剪贴板 P2 操作、转换与工作台联动 | `d442389` | `main` |
 | 32 | 2026-12-16 | Mac DevPilot 剪贴板 P0 大库分页与空间管理 | `daffa2a`, `505e3a5` | `main` |

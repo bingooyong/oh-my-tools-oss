@@ -217,6 +217,8 @@ private struct AssertionFailure: Error {
       assertions.append(label)
     }
 
+    assertions.append(contentsOf: try await verifyPreferences(at: fixtureRoot))
+    try saveSessionFixture(defaults)
     let clipboardDirectory = fixtureRoot.appendingPathComponent("Clipboard", isDirectory: true)
     let board = FakePasteboard()
     let hotKey = FakeHotKey()
@@ -231,14 +233,14 @@ private struct AssertionFailure: Error {
     try check(
       controller.hotKeyStatus == .registered && controller.activeShortcut?.displayName == "⌘1"
         && hotKey.shortcut == controller.settings.shortcut && hotKey.shortcut?.quickCopyIndex == 0,
-      "fresh settings register Command-1 for clipboard history independently of capture")
+      "explicit session fixture registers Command-1 independently of capture")
     await controller.pollNow()
     try check(
       board.versionReads == 0 && board.metadataReads == 0 && board.textReads == 0,
-      "default disabled path makes no board calls")
+      "explicit disabled path makes no board calls")
     try check(
       !FileManager.default.fileExists(atPath: clipboardDirectory.path),
-      "default session mode creates no history directory")
+      "explicit session mode creates no history directory")
 
     controller.setCaptureEnabled(true)
     var publications = 0
@@ -521,10 +523,11 @@ private struct AssertionFailure: Error {
       "a damaged payload remains intact and capture stays unavailable")
     rejected.resetPreferences()
     try check(
-      defaults.object(forKey: ClipboardPreferences.key) == nil
+      !preferences.load().needsReset && preferences.load().settings == rejected.settings
         && rejected.activeShortcut?.displayName == "⌘1"
         && hotKey.shortcut == rejected.activeShortcut
-        && !rejected.settings.captureEnabled,
+        && !rejected.settings.captureEnabled && rejected.settings.storageMode == .session
+        && rejected.settings.retention == .week,
       "explicit reset restores the default shortcut immediately and leaves capture off")
     try check(
       !FileManager.default.fileExists(atPath: clipboardDirectory.path),
@@ -608,6 +611,7 @@ private struct AssertionFailure: Error {
       throw AssertionFailure(label: "retention fixture defaults")
     }
     defer { maintenanceDefaults.removePersistentDomain(forName: maintenanceSuiteName) }
+    try saveSessionFixture(maintenanceDefaults)
     let maintenanceBoard = FakePasteboard()
     let maintenanceDirectory = fixtureRoot.appendingPathComponent("expiry")
     let retentionDate = OSAllocatedUnfairLock(initialState: Date())
@@ -707,6 +711,7 @@ private struct AssertionFailure: Error {
       throw AssertionFailure(label: "restart fixture defaults")
     }
     defer { restartDefaults.removePersistentDomain(forName: restartSuite) }
+    try saveSessionFixture(restartDefaults)
     let restartBoard = FakePasteboard()
     func restartController() -> ClipboardController {
       ClipboardController(
@@ -780,7 +785,9 @@ private struct AssertionFailure: Error {
       throw AssertionFailure(label: "scale fixture defaults")
     }
     defer { libraryDefaults.removePersistentDomain(forName: librarySuite) }
-    let legacy = Data(#"{"version":1,"settings":{"storageMode":"session"}}"#.utf8)
+    let legacy = Data(
+      #"{"version":1,"settings":{"captureEnabled":false,"storageMode":"session","retention":"week"}}"#
+        .utf8)
     libraryDefaults.set(legacy, forKey: ClipboardPreferences.key)
     let libraryBoard = FakePasteboard()
     let library = ClipboardController(
@@ -957,6 +964,7 @@ private struct AssertionFailure: Error {
       throw AssertionFailure(label: "image fixture defaults")
     }
     defer { imageDefaults.removePersistentDomain(forName: imageSuiteName) }
+    try saveSessionFixture(imageDefaults)
     let imageBoard = FakePasteboard()
     let imageClock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_700_000_000))
     let imageController = ClipboardController(
@@ -1066,6 +1074,7 @@ private struct AssertionFailure: Error {
       throw AssertionFailure(label: "real image fixture defaults")
     }
     defer { realImageDefaults.removePersistentDomain(forName: realImageSuiteName) }
+    try saveSessionFixture(realImageDefaults)
     let realImageClock = OSAllocatedUnfairLock(
       initialState: Date(timeIntervalSince1970: 1_700_001_000))
     let realImageController = ClipboardController(
@@ -1147,12 +1156,283 @@ private struct AssertionFailure: Error {
     print(String(decoding: output, as: UTF8.self))
   }
 
+  @MainActor private static func saveSessionFixture(_ defaults: UserDefaults) throws {
+    guard
+      ClipboardPreferences(defaults: defaults).save(
+        ClipboardSettings(captureEnabled: false, storageMode: .session, retention: .week))
+    else { throw AssertionFailure(label: "explicit session fixture preferences") }
+  }
+
+  @MainActor private static func waitForStartup(_ model: ClipboardController) async throws {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while model.isHistoryBusy, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    guard !model.isHistoryBusy else { throw AssertionFailure(label: "clipboard startup timed out") }
+  }
+
+  @MainActor private static func verifyPreferences(at root: URL) async throws -> [String] {
+    var checks: [String] = []
+    func check(_ condition: Bool, _ label: String) throws {
+      guard condition else { throw AssertionFailure(label: label) }
+      checks.append(label)
+    }
+    let fresh = ClipboardSettings()
+    try check(
+      fresh.captureEnabled && fresh.captureImages && !fresh.automaticOCR
+        && fresh.storageMode == .disk && fresh.retention == .month
+        && fresh.shortcut == .defaultClipboard,
+      "fresh defaults capture images and text to disk for thirty days with OCR off")
+
+    let freshSuite = "devpilot.clipboard.fresh.\(UUID().uuidString)"
+    guard let freshDefaults = UserDefaults(suiteName: freshSuite) else {
+      throw AssertionFailure(label: "fresh preference suite")
+    }
+    defer { freshDefaults.removePersistentDomain(forName: freshSuite) }
+    let freshDirectory = root.appendingPathComponent("fresh-defaults")
+    let board = FakePasteboard()
+    let date = OSAllocatedUnfairLock(initialState: Date())
+    func freshController() -> ClipboardController {
+      ClipboardController(
+        directory: freshDirectory, defaults: freshDefaults, pasteboard: board, hotKey: FakeHotKey(),
+        frontmost: { "org.example.fresh" }, automaticMonitoring: false,
+        retentionClock: { date.withLock { $0 } })
+    }
+    let savedID: UUID
+    do {
+      let model = freshController()
+      defer { model.shutdown() }
+      board.replace(with: Data("preexisting fresh fixture".utf8))
+      model.start()
+      try await waitForStartup(model)
+      try check(
+        model.settings == fresh && model.captureStatus == .monitoring
+          && model.diskUsage != nil && board.textReads == 0 && board.metadataReads == 0,
+        "absent preferences start capture and real disk storage with a fresh board baseline")
+      board.replace(with: Data("fresh disk fixture".utf8))
+      await model.pollNow()
+      guard let entry = model.entries.first else {
+        throw AssertionFailure(label: "fresh default capture")
+      }
+      savedID = entry.id
+      try check(
+        entry.isPersisted
+          && FileManager.default.fileExists(
+            atPath: freshDirectory.appendingPathComponent("history.sqlite3").path),
+        "fresh capture writes SQLite without any preference setters")
+    }
+    date.withLock { $0.addTimeInterval(8 * 86_400) }
+    do {
+      let model = freshController()
+      defer { model.shutdown() }
+      model.start()
+      try await waitForStartup(model)
+      try check(
+        model.captureStatus == .monitoring && model.settings == fresh
+          && model.entries.map(\.id) == [savedID] && model.entries.first?.isPersisted == true,
+        "restart with absent preferences restores the saved UUID beyond seven days")
+    }
+    date.withLock { $0.addTimeInterval(22 * 86_400) }
+    do {
+      let model = freshController()
+      defer { model.shutdown() }
+      model.start()
+      try await waitForStartup(model)
+      try check(
+        model.captureStatus == .monitoring && model.settings.retention == .month
+          && model.entries.isEmpty && freshDefaults.object(forKey: ClipboardPreferences.key) == nil,
+        "fresh disk policy expires ordinary rows at thirty days without writing preferences")
+    }
+
+    let legacyCases: [(String, String, Bool, ClipboardStorageMode, ClipboardRetention)] = [
+      ("all absent", #"{}"#, true, .disk, .month),
+      (
+        "capture absent", #"{"storageMode":"session","retention":"week"}"#,
+        true, .session, .week
+      ),
+      (
+        "storage absent", #"{"captureEnabled":false,"retention":"week"}"#,
+        false, .disk, .week
+      ),
+      (
+        "retention absent", #"{"captureEnabled":false,"storageMode":"session"}"#,
+        false, .session, .month
+      ),
+      (
+        "explicit opt outs",
+        #"{"captureEnabled":false,"captureImages":false,"automaticOCR":true,"storageMode":"session","retention":"week"}"#,
+        false, .session, .week
+      ),
+      (
+        "explicit null shortcut",
+        #"{"captureEnabled":false,"storageMode":"session","retention":"week","shortcut":null}"#,
+        false, .session, .week
+      ),
+    ]
+    for (label, json, capture, mode, retention) in legacyCases {
+      let suite = "devpilot.clipboard.legacy.\(UUID().uuidString)"
+      guard let defaults = UserDefaults(suiteName: suite) else {
+        throw AssertionFailure(label: "legacy preference suite")
+      }
+      defer { defaults.removePersistentDomain(forName: suite) }
+      let bytes = Data("{\"version\":1,\"settings\":\(json)}".utf8)
+      defaults.set(bytes, forKey: ClipboardPreferences.key)
+      let loaded = ClipboardPreferences(defaults: defaults).load()
+      try check(
+        !loaded.needsReset && loaded.settings.captureEnabled == capture
+          && loaded.settings.storageMode == mode && loaded.settings.retention == retention
+          && loaded.settings.shortcut == nil,
+        "v1 \(label) uses only missing field defaults and preserves a removed shortcut")
+      if label == "explicit opt outs" {
+        try check(
+          !loaded.settings.captureImages && loaded.settings.automaticOCR,
+          "legacy explicit image and OCR settings remain unchanged")
+        let legacyBoard = FakePasteboard()
+        let directory = root.appendingPathComponent("legacy-opt-outs")
+        for _ in 0..<2 {
+          let model = ClipboardController(
+            directory: directory, defaults: defaults, pasteboard: legacyBoard,
+            hotKey: FakeHotKey(), automaticMonitoring: false)
+          model.start()
+          try await waitForStartup(model)
+          defer { model.shutdown() }
+          await model.pollNow()
+          try check(
+            model.settings == loaded.settings && model.captureStatus == .disabled
+              && model.hotKeyStatus == .disabled && legacyBoard.versionReads == 0
+              && !FileManager.default.fileExists(atPath: directory.path)
+              && defaults.data(forKey: ClipboardPreferences.key) == bytes,
+            "legacy opt outs survive controller restart without board, disk or preference writes")
+        }
+      }
+    }
+
+    let invalidSettings: [(String, String)] = [
+      ("null capture", #"{"captureEnabled":null}"#),
+      ("null images", #"{"captureImages":null}"#),
+      ("null OCR", #"{"automaticOCR":null}"#),
+      ("null exclusions", #"{"userExcludedBundleIDs":null}"#),
+      ("null limit", #"{"diskLimitMiB":null}"#),
+      ("wrong capture type", #"{"captureEnabled":"false"}"#),
+      ("null storage", #"{"storageMode":null}"#),
+      ("wrong storage type", #"{"storageMode":false}"#),
+      ("unknown storage", #"{"storageMode":"unknown"}"#),
+      ("null retention", #"{"retention":null}"#),
+      ("wrong retention type", #"{"retention":30}"#),
+      ("unknown retention", #"{"retention":"unknown"}"#),
+      ("permanent session", #"{"storageMode":"session","retention":"forever"}"#),
+      ("invalid disk limit", #"{"diskLimitMiB":15}"#),
+    ]
+    var invalidPayloads = invalidSettings.map { label, json in
+      (label, Data("{\"version\":1,\"settings\":\(json)}".utf8))
+    }
+    invalidPayloads.append(contentsOf: [
+      ("corrupt", Data("unsupported preference payload".utf8)),
+      ("unsupported version", Data(#"{"version":2,"settings":{}}"#.utf8)),
+      ("oversized", Data(repeating: 32, count: 64 * 1024 + 1)),
+    ])
+    for (label, bytes) in invalidPayloads {
+      let suite = "devpilot.clipboard.invalid.\(UUID().uuidString)"
+      guard let defaults = UserDefaults(suiteName: suite) else {
+        throw AssertionFailure(label: "invalid preference suite")
+      }
+      defer { defaults.removePersistentDomain(forName: suite) }
+      defaults.set(bytes, forKey: ClipboardPreferences.key)
+      let invalidBoard = FakePasteboard()
+      let hotKey = FakeHotKey()
+      let directory = root.appendingPathComponent("invalid-\(UUID().uuidString)")
+      let model = ClipboardController(
+        directory: directory, defaults: defaults, pasteboard: invalidBoard, hotKey: hotKey,
+        automaticMonitoring: false)
+      defer { model.shutdown() }
+      model.start()
+      model.setCaptureEnabled(true)
+      await model.setStorageMode(.disk)
+      invalidBoard.replace(with: Data("rejected fixture".utf8))
+      await model.pollNow()
+      try check(
+        model.preferencesNeedReset && !model.settings.captureEnabled
+          && model.settings.storageMode == .session && model.settings.retention == .week
+          && model.captureStatus == .settingsUnavailable && model.hotKeyStatus == .disabled
+          && hotKey.shortcut == nil && invalidBoard.versionReads == 0
+          && invalidBoard.metadataReads == 0 && invalidBoard.textReads == 0
+          && model.entries.isEmpty && !FileManager.default.fileExists(atPath: directory.path)
+          && defaults.data(forKey: ClipboardPreferences.key) == bytes,
+        "\(label) fails closed and preserves original bytes without hotkey, board or disk access")
+    }
+
+    let resetSuite = "devpilot.clipboard.reset.\(UUID().uuidString)"
+    guard let resetDefaults = FixtureClipboardDefaults(suiteName: resetSuite) else {
+      throw AssertionFailure(label: "reset preference suite")
+    }
+    defer { resetDefaults.removePersistentDomain(forName: resetSuite) }
+    let damaged = Data("corrupt reset fixture".utf8)
+    resetDefaults.set(damaged, forKey: ClipboardPreferences.key)
+    let resetDirectory = root.appendingPathComponent("reset-defaults")
+    let resetBoard = FakePasteboard()
+    var expectedReset = ClipboardSettings.recovery
+    expectedReset.shortcut = .defaultClipboard
+    do {
+      let model = ClipboardController(
+        directory: resetDirectory, defaults: resetDefaults, pasteboard: resetBoard,
+        hotKey: FakeHotKey(), automaticMonitoring: false)
+      model.start()
+      defer { model.shutdown() }
+      resetDefaults.rejectWrites = true
+      model.resetPreferences()
+      try check(
+        model.preferencesNeedReset && model.settings == .recovery
+          && model.captureStatus == .settingsUnavailable && model.hotKeyStatus == .disabled
+          && model.operationStatus?.isError == true
+          && resetDefaults.data(forKey: ClipboardPreferences.key) == damaged,
+        "failed reset persistence keeps corrupt preferences and recovery controls locked")
+      var persistedBeforeUnlock = false
+      let observation = model.$preferencesNeedReset.sink { needsReset in
+        guard !needsReset else { return }
+        let saved = ClipboardPreferences(defaults: resetDefaults).load()
+        persistedBeforeUnlock = !saved.needsReset && saved.settings == expectedReset
+      }
+      defer { observation.cancel() }
+      resetDefaults.rejectWrites = false
+      model.resetPreferences()
+      try check(
+        persistedBeforeUnlock && !model.preferencesNeedReset && model.settings == expectedReset
+          && model.operationStatus?.isError == false
+          && model.captureStatus == .disabled && model.hotKeyStatus == .registered
+          && model.activeShortcut == .defaultClipboard && resetBoard.versionReads == 0,
+        "explicit reset saves and reads back off session week settings before unlocking UI")
+    }
+    do {
+      guard let reloadedDefaults = UserDefaults(suiteName: resetSuite) else {
+        throw AssertionFailure(label: "reset restart suite")
+      }
+      let hotKey = FakeHotKey()
+      let model = ClipboardController(
+        directory: resetDirectory, defaults: reloadedDefaults, pasteboard: resetBoard,
+        hotKey: hotKey, automaticMonitoring: false)
+      defer { model.shutdown() }
+      model.start()
+      try await waitForStartup(model)
+      resetBoard.replace(with: Data("capture remains off after reset restart".utf8))
+      await model.pollNow()
+      try check(
+        !model.preferencesNeedReset && model.settings == expectedReset
+          && model.captureStatus == .disabled && model.activeShortcut == .defaultClipboard
+          && hotKey.shortcut == .defaultClipboard && resetBoard.versionReads == 0
+          && resetBoard.textReads == 0 && model.entries.isEmpty
+          && !FileManager.default.fileExists(atPath: resetDirectory.path),
+        "reset survives restart with capture off session week and the default shortcut")
+    }
+    return checks
+  }
+
   @MainActor private static func verifyPasteActions(at root: URL) async throws -> [String] {
     let suite = "devpilot.paste.\(UUID().uuidString)"
     guard let defaults = UserDefaults(suiteName: suite) else {
       throw AssertionFailure(label: "paste defaults")
     }
     defer { defaults.removePersistentDomain(forName: suite) }
+    try saveSessionFixture(defaults)
     let board = FakePasteboard()
     let center = NotificationCenter()
     var denied = false
@@ -1298,6 +1578,7 @@ private struct AssertionFailure: Error {
       throw AssertionFailure(label: "library defaults")
     }
     defer { defaults.removePersistentDomain(forName: suite) }
+    try saveSessionFixture(defaults)
     let board = FakePasteboard()
     let model = ClipboardController(
       directory: root.appendingPathComponent("Library"), defaults: defaults, pasteboard: board,
