@@ -52,7 +52,7 @@ apps/mac-devpilot/scripts/build-app.sh --configuration Debug --local
 
 ## 发布与验证
 
-Mac DevPilot 当前发布版本是 0.1.8，安装包在 `mac-devpilot-v0.1.8`。`mac-devpilot-v0.1.6` 和 `mac-devpilot-v0.1.7` 也附有 DMG。更早的 Mac DevPilot 0.1.0、0.1.1，以及 ToolDock 的 `v0.1.0`、`v0.1.1`，发布页上已没有安装包。[GitHub Releases](https://github.com/bingooyong/oh-my-tools/releases)
+Mac DevPilot 源码当前版本是 0.1.8。这个仓库的标签 `mac-devpilot-v0.1.0` 到 `mac-devpilot-v0.1.8`，以及 ToolDock 的 `v0.1.0`、`v0.1.1`，都还没有对应的 GitHub Release 安装包。发布页在这里：[GitHub Releases](https://github.com/bingooyong/oh-my-tools-oss/releases)
 
 - Web 与 ToolDock 在 CI 中运行 Web 单元测试、插件 SDK 测试及桌面 Rust 库测试。本地对应命令是 `pnpm test:all`。[CI 工作流](.github/workflows/ci.yml)
 - Mac DevPilot 有独立 CI，运行 Core 测试、双架构构建与应用包校验。[Mac DevPilot CI 工作流](.github/workflows/mac-devpilot.yml)

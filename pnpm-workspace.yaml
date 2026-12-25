@@ -5,3 +5,7 @@ packages:
 allowBuilds:
   esbuild: true
   vue-demi: true
+overrides:
+  probe-image-size: 7.5.0
+  source-map-js: 1.2.2
+  cross-spawn: 7.1.1
