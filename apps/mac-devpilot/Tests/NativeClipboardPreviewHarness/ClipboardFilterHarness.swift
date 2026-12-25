@@ -99,7 +99,8 @@ extension ClipboardPanelController {
     }
     try check(
       ClipboardPreferences(defaults: defaults).save(
-        ClipboardSettings(storageMode: .disk, shortcut: nil)), "isolated SQLite preferences")
+        ClipboardSettings(captureEnabled: false, storageMode: .disk, shortcut: nil)),
+      "isolated SQLite preferences with capture explicitly off")
     let board = FilterFixtureBoard()
     let model = ClipboardController(
       directory: directory, defaults: defaults, pasteboard: board,
@@ -244,6 +245,152 @@ extension ClipboardPanelController {
           try render(suffix)
         }
 
+        func checkSearch() async throws {
+          _ = try node("search")
+          guard let field = content.subviews.compactMap({ $0 as? NSSearchField }).first,
+            let cell = field.cell as? NSSearchFieldCell
+          else { throw FilterFailure(description: "\(label) missing native search field") }
+          try check(
+            !field.drawsBackground && !field.isBezeled && !field.isBordered
+              && field.backgroundColor?.alphaComponent == 0 && field.focusRingType == .none,
+            "\(label) search has transparent borderless styling without a heavy focus ring")
+          try check(
+            field.isEditable && field.isSelectable && cell.searchButtonCell != nil
+              && cell.cancelButtonCell != nil && field.delegate === controller
+              && field.accessibilityLabel() == "搜索剪贴板历史"
+              && field.placeholderAttributedString?.string.isEmpty == false,
+            "\(label) retains native editing, search/cancel, placeholder and AX label")
+          let textRect = cell.searchTextRect(forBounds: field.bounds)
+          try check(
+            abs(textRect.midY - field.bounds.midY) <= 3
+              && field.bounds.height <= 24,
+            "\(label) native search text and editing rect are vertically centered")
+
+          func capture() throws -> NSBitmapImageRep {
+            content.layoutSubtreeIfNeeded()
+            guard let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
+              throw FilterFailure(description: "\(label) search bitmap unavailable")
+            }
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            return bitmap
+          }
+          field.isHidden = true
+          let surface = try capture()
+          field.isHidden = false
+          let placeholder = try capture()
+          try placeholder.representation(using: .png, properties: [:])?.write(
+            to: output.appendingPathComponent("\(label)-search-placeholder.png"), options: .atomic)
+          field.stringValue = regular
+          controller.controlTextDidChange(
+            Notification(name: NSControl.textDidChangeNotification, object: field))
+          try await results([regular], "\(label) native search updates filtered results")
+          let entered = try capture()
+          let frame = field.convert(field.bounds, to: content)
+          let scale = CGFloat(surface.pixelsWide) / content.bounds.width
+          let top = content.isFlipped ? frame.minY : content.bounds.maxY - frame.maxY
+          let rect = CGRect(x: frame.minX, y: top, width: frame.width, height: frame.height)
+          func difference(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> CGFloat {
+            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+              let background = surface.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+            else { throw FilterFailure(description: "\(label) missing search pixels") }
+            return max(
+              abs(color.redComponent - background.redComponent),
+              abs(color.greenComponent - background.greenComponent),
+              abs(color.blueComponent - background.blueComponent))
+          }
+          // Compare the actual panel with its search field hidden. The empty right-hand
+          // lane must reveal exactly the same surface with placeholder and entered text.
+          // A filled well or default bezel changes thousands of these rendered pixels.
+          var filled = 0
+          var samples = 0
+          var inkRows: [Int] = []
+          var placeholderRows: [Int] = []
+          var gapInk = 0
+          for y in Int((rect.minY + 1) * scale)..<Int((rect.maxY - 1) * scale) {
+            for x in Int((rect.maxX - 100) * scale)..<Int((rect.maxX - 30) * scale) {
+              samples += 1
+              if try difference(placeholder, x: x, y: y) > 0.02
+                || difference(entered, x: x, y: y) > 0.02
+              {
+                filled += 1
+              }
+            }
+            for x in Int((rect.minX + 35) * scale)..<Int((rect.minX + 175) * scale) {
+              if try difference(entered, x: x, y: y) > 0.2 { inkRows.append(y) }
+              if try difference(placeholder, x: x, y: y) > 0.2 { placeholderRows.append(y) }
+            }
+            for x in Int((rect.minX + 22) * scale)..<Int((rect.minX + 24) * scale) {
+              if try difference(placeholder, x: x, y: y) > 0.02
+                || difference(entered, x: x, y: y) > 0.02
+              {
+                gapInk += 1
+              }
+            }
+          }
+          try check(
+            samples > 1000 && filled == 0,
+            "\(label) rendered placeholder and entered search reveal panel surface (\(samples) pixels)"
+          )
+          guard let first = inkRows.min(), let last = inkRows.max() else {
+            throw FilterFailure(description: "\(label) entered search text is not visible")
+          }
+          let inkCenter = CGFloat(first + last) / (2 * scale)
+          try entered.representation(using: .png, properties: [:])?.write(
+            to: output.appendingPathComponent("\(label)-search-entered.png"), options: .atomic)
+          try check(
+            inkRows.count > 50 && abs(inkCenter - rect.midY) <= 3,
+            "\(label) rendered search glyphs center=\(inkCenter) expected=\(rect.midY), ink=\(inkRows.count)"
+          )
+          guard let placeholderFirst = placeholderRows.min(),
+            let placeholderLast = placeholderRows.max()
+          else { throw FilterFailure(description: "\(label) placeholder is not visible") }
+          try check(
+            abs(CGFloat(placeholderFirst + placeholderLast) / (2 * scale) - rect.midY) <= 3
+              && placeholderRows.count > 50 && gapInk == 0,
+            "\(label) placeholder center=\(CGFloat(placeholderFirst + placeholderLast) / (2 * scale)) expected=\(rect.midY) ink=\(placeholderRows.count) gapInk=\(gapInk)"
+          )
+          guard let cancel = cell.cancelButtonCell, let action = cancel.action else {
+            throw FilterFailure(description: "\(label) missing native cancel action")
+          }
+          try check(
+            app.sendAction(action, to: cancel.target, from: field),
+            "\(label) dispatches native cancel action without a pointer click")
+          try await results(all, "\(label) native cancel clears search and restores rows")
+          try check(field.stringValue.isEmpty, "\(label) native cancel clears the field")
+          try check(
+            panel.makeFirstResponder(field), "\(label) search accepts an in-process responder")
+          guard let editor = field.currentEditor() as? NSTextView else {
+            throw FilterFailure(description: "\(label) native field editor unavailable")
+          }
+          try check(
+            !editor.drawsBackground && editor.insertionPointColor == field.textColor,
+            "\(label) native editor is transparent with a text-colored caret")
+          let editingRect = editor.convert(editor.bounds, to: field)
+          let padding = editor.textContainer?.lineFragmentPadding ?? 0
+          try check(
+            abs(editingRect.minX + padding - textRect.minX) <= 2
+              && abs(editingRect.maxX - padding - textRect.maxX) <= 2,
+            "\(label) editing region \(editingRect) stays between search and cancel buttons")
+          let focused = try capture()
+          try focused.representation(using: .png, properties: [:])?.write(
+            to: output.appendingPathComponent("\(label)-search-focused.png"), options: .atomic)
+          editor.setMarkedText(
+            "合成输入", selectedRange: NSRange(location: 4, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+          controller.controlTextDidChange(
+            Notification(name: NSControl.textDidChangeNotification, object: field))
+          try check(
+            editor.hasMarkedText() && controller.fixtureFilterSelection.filters.query.isEmpty,
+            "\(label) marked text stays in native editor without filtering before commit")
+          editor.unmarkText()
+          field.abortEditing()
+          panel.makeFirstResponder(nil)
+          field.stringValue = ""
+          controller.controlTextDidChange(
+            Notification(name: NSControl.textDidChangeNotification, object: field))
+          try await results(all, "\(label) composition fixture restores empty search")
+        }
+
         func verifyToggle(_ id: String, name: String, isOn: Bool) throws {
           let control = try node(id)
           let titleElement = Self.filterAXRead(control, "accessibilityTitleUIElement") as? NSObject
@@ -272,6 +419,7 @@ extension ClipboardPanelController {
 
         try await results(all, "\(label) shows all four entries")
         try await snapshot("unselected")
+        try await checkSearch()
         try verifyToggle("favoritesOnly", name: "只看收藏", isOn: false)
         try verifyToggle("pinnedOnly", name: "只看固定", isOn: false)
         for id in [

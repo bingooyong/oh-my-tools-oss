@@ -260,9 +260,13 @@ struct ClipboardOperationStatus: Equatable {
 
   func resetPreferences() {
     guard preferencesNeedReset else { return }
-    preferences.reset()
-    settings = ClipboardSettings()
+    guard let restored = preferences.reset() else {
+      setOperation(ClipboardOperationStatus("无法保存剪贴板设置。", isError: true))
+      return
+    }
+    settings = restored
     preferencesNeedReset = false
+    setOperation(ClipboardOperationStatus("已重置剪贴板设置，采集保持关闭。"))
     if running { updateHotKey(settings.shortcut) }
     reconcileCapture()
   }

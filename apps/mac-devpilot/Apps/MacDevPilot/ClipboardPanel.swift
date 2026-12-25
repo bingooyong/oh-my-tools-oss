@@ -5,6 +5,50 @@ import DevPilotCore
 import ImageIO
 import SwiftUI
 
+@MainActor
+private final class ClipboardSearchField: NSSearchField {
+  override class var cellClass: AnyClass? {
+    get { ClipboardSearchCell.self }
+    set { super.cellClass = newValue }
+  }
+}
+
+@MainActor
+private final class ClipboardSearchCell: NSSearchFieldCell {
+  // Borderless AppKit fields can give the editor the full width, including both buttons.
+  // Use the native text region for keyboard selection and mouse editing alike.
+  private func editorFrame(_ frame: NSRect, for editor: NSText) -> NSRect {
+    let padding = (editor as? NSTextView)?.textContainer?.lineFragmentPadding ?? 0
+    return searchTextRect(forBounds: frame).insetBy(dx: -padding, dy: 0)
+  }
+
+  override func select(
+    withFrame frame: NSRect, in view: NSView, editor: NSText, delegate: Any?, start: Int,
+    length: Int
+  ) {
+    super.select(
+      withFrame: editorFrame(frame, for: editor), in: view, editor: editor, delegate: delegate,
+      start: start, length: length)
+  }
+
+  override func edit(
+    withFrame frame: NSRect, in view: NSView, editor: NSText, delegate: Any?, event: NSEvent?
+  ) {
+    super.edit(
+      withFrame: editorFrame(frame, for: editor), in: view, editor: editor, delegate: delegate,
+      event: event)
+  }
+
+  override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
+    let editor = super.setUpFieldEditorAttributes(textObj)
+    if let view = editor as? NSTextView {
+      view.drawsBackground = false
+      view.insertionPointColor = textColor ?? .textColor
+    }
+    return editor
+  }
+}
+
 /// Keep the original paste destination through a switch between the two panels.
 @MainActor
 struct PanelFocusTarget {
@@ -222,9 +266,21 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     panel.handleKey = { [weak self] in self?.handleKey($0) ?? false }
     panel.hasMarkedText = { [weak self] in self?.hasMarkedText == true }
 
-    let field = NSSearchField(string: "")
+    let field = ClipboardSearchField(string: "")
+    field.isBezeled = false
+    field.isBordered = false
+    field.drawsBackground = false
+    field.backgroundColor = .clear
+    field.focusRingType = .none
     field.placeholderString = "搜索内容、来源、分组、标签、备注或图片文字"
     field.font = .systemFont(ofSize: 13)
+    // The attributed placeholder follows the native text inset in a borderless
+    // field; the plain placeholder can overlap the search button on macOS.
+    field.placeholderAttributedString = NSAttributedString(
+      string: field.placeholderString ?? "",
+      attributes: [
+        .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.placeholderTextColor,
+      ])
     field.delegate = self
     field.target = self
     field.action = #selector(submitSearchField(_:))
@@ -252,7 +308,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
       .background {
         DevPilotPanelColorBridge { [weak field] palette in
           field?.textColor = NSColor(palette.text)
-          field?.backgroundColor = NSColor(palette.well)
+          (field?.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(palette.text)
           field?.appearance = NSAppearance(named: palette.isLight ? .aqua : .darkAqua)
         }
       }
@@ -265,10 +321,10 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     content.addSubview(history)
     content.addSubview(field)
     NSLayoutConstraint.activate([
-      field.topAnchor.constraint(equalTo: content.topAnchor, constant: 74),
+      field.centerYAnchor.constraint(equalTo: content.topAnchor, constant: 94),
       field.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
       field.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-      field.heightAnchor.constraint(equalToConstant: 40),
+      field.heightAnchor.constraint(equalToConstant: 22),
       history.topAnchor.constraint(equalTo: content.topAnchor),
       history.leadingAnchor.constraint(equalTo: content.leadingAnchor),
       history.trailingAnchor.constraint(equalTo: content.trailingAnchor),

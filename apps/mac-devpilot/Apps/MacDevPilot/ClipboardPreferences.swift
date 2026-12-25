@@ -3,19 +3,19 @@ import Foundation
 
 struct ClipboardSettings: Codable, Equatable {
   var diskLimitMiB = ClipboardHistoryRepository.defaultDiskLimitMiB
-  var captureEnabled = false
-  var captureImages = true
+  var captureEnabled: Bool
+  var captureImages: Bool
   var automaticOCR = false
-  var storageMode = ClipboardStorageMode.session
-  var retention = ClipboardRetention.week
+  var storageMode: ClipboardStorageMode
+  var retention: ClipboardRetention
   var shortcut: ClipboardHotKey?
-  var userExcludedBundleIDs: Set<String> = []
+  var userExcludedBundleIDs: Set<String>
 
   init(
-    captureEnabled: Bool = false,
+    captureEnabled: Bool = true,
     captureImages: Bool = true,
-    storageMode: ClipboardStorageMode = .session,
-    retention: ClipboardRetention = .week,
+    storageMode: ClipboardStorageMode = .disk,
+    retention: ClipboardRetention = .month,
     shortcut: ClipboardHotKey? = ClipboardHotKey.defaultClipboard,
     userExcludedBundleIDs: Set<String> = []
   ) {
@@ -28,20 +28,26 @@ struct ClipboardSettings: Codable, Equatable {
   }
 
   init(from decoder: any Decoder) throws {
+    self.init()
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    diskLimitMiB =
-      try container.decodeIfPresent(Int.self, forKey: .diskLimitMiB)
-      ?? ClipboardHistoryRepository.defaultDiskLimitMiB
-    captureEnabled = try container.decodeIfPresent(Bool.self, forKey: .captureEnabled) ?? false
-    captureImages = try container.decodeIfPresent(Bool.self, forKey: .captureImages) ?? true
-    automaticOCR = try container.decodeIfPresent(Bool.self, forKey: .automaticOCR) ?? false
-    storageMode =
-      try container.decodeIfPresent(ClipboardStorageMode.self, forKey: .storageMode) ?? .session
-    retention =
-      try container.decodeIfPresent(ClipboardRetention.self, forKey: .retention) ?? .week
+    // Missing v1 fields inherit the initializer defaults. Explicit null is invalid.
+    func value<T: Decodable>(_ key: CodingKeys, default fallback: T) throws -> T {
+      guard container.contains(key) else { return fallback }
+      return try container.decode(T.self, forKey: key)
+    }
+    diskLimitMiB = try value(.diskLimitMiB, default: diskLimitMiB)
+    captureEnabled = try value(.captureEnabled, default: captureEnabled)
+    captureImages = try value(.captureImages, default: captureImages)
+    automaticOCR = try value(.automaticOCR, default: automaticOCR)
+    storageMode = try value(.storageMode, default: storageMode)
+    retention = try value(.retention, default: retention)
+    userExcludedBundleIDs = try value(.userExcludedBundleIDs, default: userExcludedBundleIDs)
+    // Older v1 encoders omit a removed shortcut, so absence must keep it disabled.
     shortcut = try container.decodeIfPresent(ClipboardHotKey.self, forKey: .shortcut)
-    userExcludedBundleIDs =
-      try container.decodeIfPresent(Set<String>.self, forKey: .userExcludedBundleIDs) ?? []
+  }
+
+  static var recovery: ClipboardSettings {
+    ClipboardSettings(captureEnabled: false, storageMode: .session, retention: .week, shortcut: nil)
   }
 
   static func normalizedExclusions(_ values: Set<String>) -> Set<String> {
@@ -71,7 +77,7 @@ struct ClipboardSettings: Codable, Equatable {
 
   func load() -> (settings: ClipboardSettings, needsReset: Bool) {
     guard defaults.object(forKey: Self.key) != nil else { return (ClipboardSettings(), false) }
-    let recovery = (ClipboardSettings(shortcut: nil), true)
+    let recovery = (ClipboardSettings.recovery, true)
     guard let bytes = defaults.data(forKey: Self.key), bytes.count <= 64 * 1024,
       let payload = try? JSONDecoder().decode(Payload.self, from: bytes), payload.version == 1
     else { return recovery }
@@ -99,5 +105,9 @@ struct ClipboardSettings: Codable, Equatable {
     return defaults.data(forKey: Self.key) == bytes
   }
 
-  func reset() { defaults.removeObject(forKey: Self.key) }
+  func reset() -> ClipboardSettings? {
+    var settings = ClipboardSettings.recovery
+    settings.shortcut = .defaultClipboard
+    return save(settings) ? settings : nil
+  }
 }

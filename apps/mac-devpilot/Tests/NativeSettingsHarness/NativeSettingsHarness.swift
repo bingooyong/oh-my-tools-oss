@@ -404,7 +404,10 @@ private enum HarnessFailure: Error { case assertion(String) }
         throw HarnessFailure.assertion("Interactive clipboard defaults unavailable")
       }
       defer { clipboardDefaults.removePersistentDomain(forName: clipboardSuite) }
-      guard ClipboardPreferences(defaults: clipboardDefaults).save(ClipboardSettings(shortcut: nil))
+      guard
+        ClipboardPreferences(defaults: clipboardDefaults).save(
+          ClipboardSettings(
+            captureEnabled: false, storageMode: .session, retention: .week, shortcut: nil))
       else { throw HarnessFailure.assertion("Could not isolate interactive clipboard shortcuts") }
       let interactiveClipboard = ClipboardController(
         directory: temporary.appendingPathComponent("interactive-clipboard"),
@@ -560,7 +563,12 @@ private enum HarnessFailure: Error { case assertion(String) }
   ) async throws {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
-    guard ClipboardPreferences(defaults: defaults).save(ClipboardSettings(shortcut: nil)) else {
+    // Test session-only copies before switching to a separate persisted image fixture.
+    guard
+      ClipboardPreferences(defaults: defaults).save(
+        ClipboardSettings(
+          captureEnabled: false, storageMode: .session, retention: .week, shortcut: nil))
+    else {
       throw HarnessFailure.assertion("Could not isolate clipboard shortcuts")
     }
     let clipboard = ClipboardController(
@@ -646,8 +654,26 @@ private enum HarnessFailure: Error { case assertion(String) }
       focusTrace.record("after key \(code) at line \(line)")
     }
 
-    guard let editor = window.firstResponder as? NSTextView else {
-      throw HarnessFailure.assertion("Clipboard search field editor unavailable for marked text")
+    guard let field = window.initialFirstResponder as? NSSearchField,
+      let editor = field.currentEditor() as? NSTextView, window.firstResponder === editor,
+      !editor.drawsBackground || editor.backgroundColor.alphaComponent == 0
+    else {
+      throw HarnessFailure.assertion("Expected a focused, transparent clipboard search editor")
+    }
+    let selection = presenter.fixtureFilterSelection
+    editor.insertText("合成", replacementRange: NSRange(location: 0, length: 0))
+    guard let cell = field.cell as? NSSearchFieldCell,
+      abs(
+        editor.convert(editor.textContainerOrigin, to: field).x
+          + (editor.textContainer?.lineFragmentPadding ?? 0)
+          - cell.searchTextRect(forBounds: field.bounds).minX) <= 2
+    else { throw HarnessFailure.assertion("Focused search text overlaps the search icon") }
+    try await waitUntil("committed search text filters clipboard history") {
+      !selection.isLoading && selection.entries.map(\.text) == [syntheticText]
+    }
+    editor.insertText("", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+    try await waitUntil("clearing the query restores clipboard history and keeps focus") {
+      !selection.isLoading && selection.entries.count == 2 && window.firstResponder === editor
     }
     let markedKeys: [(UInt16, String, NSEvent.ModifierFlags, String)] = [
       (125, "\u{F701}", [], "Down"),

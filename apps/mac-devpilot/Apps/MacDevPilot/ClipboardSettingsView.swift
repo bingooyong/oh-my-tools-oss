@@ -978,7 +978,7 @@ struct ClipboardSettingsView: View {
         "会删除会话中和磁盘上的所有历史，包括固定项。"
       case .diskCleanup(let preview): preview.message
       case .resetPreferences:
-        "会清除无法读取的剪贴板设置并恢复默认。采集将保持关闭。"
+        "重置后采集保持关闭，保存方式设为「仅本次运行」。磁盘上已有的历史不会被删除。"
       case .resetDisk:
         "会删除磁盘上的历史和固定项，并建立空白的本机历史。"
       }

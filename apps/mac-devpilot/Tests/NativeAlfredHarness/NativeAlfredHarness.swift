@@ -325,8 +325,11 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
       hotKeyController: workbenchKey, fileSearchHotKeyStore: fileStore,
       fileSearchHotKeyController: fileKey,
       workflowDocumentStore: WorkflowDocumentStore(defaults: defaults))
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
     let clipboard = ClipboardController(
       directory: output.appendingPathComponent("unused-clipboard"), defaults: defaults,
+      pasteboard: SystemClipboardPasteboard(pasteboard: { board }),
       hotKey: HarnessClipboardKey([workbenchKey, fileKey]), automaticMonitoring: false)
     defer {
       clipboard.shutdown()
@@ -2022,6 +2025,9 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     }
     defer { workbench.close() }
     clipboard.setCaptureEnabled(true)
+    try await waitFor("history is ready before the first handoff copy") {
+      clipboard.captureStatus == .monitoring && !clipboard.isHistoryBusy
+    }
     let query = "handoff"
     let selectedText = "\(query)\nOlder entry 🧪"
     let firstMatch = "\(query)\nNewer entry"
@@ -2269,6 +2275,9 @@ private final class AlfredHarnessDelegate: NSObject, NSApplicationDelegate {
     transfer.start()
     defer { transfer.shutdown() }
     transfer.setCaptureEnabled(true)
+    try await waitFor("queue is ready before the first handoff copy") {
+      transfer.captureStatus == .monitoring && !transfer.isHistoryBusy
+    }
     payload.clearContents()
     try check(payload.setString(expected, forType: .string), "seed queue on dedicated board")
     await transfer.pollNow()
