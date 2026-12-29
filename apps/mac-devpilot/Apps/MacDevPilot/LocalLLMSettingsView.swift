@@ -197,6 +197,7 @@ final class LocalLLMController: ObservableObject {
   @Published private(set) var binaryInfo: LocalLLMRuntimeBinaryInfo?
   @Published private(set) var brewExecutableURL: URL?
   @Published private(set) var ollamaHealthy: Bool = false
+  @Published private(set) var ollamaInstalledModels: [String] = []
   @Published private(set) var installedModels: [LocalLLMInstalledModel] = []
   @Published private(set) var isWorking: Bool = false
   @Published private(set) var isInstallingRuntime: Bool = false
@@ -256,7 +257,7 @@ final class LocalLLMController: ObservableObject {
       if let active = activeInstalledModel {
         return active.id
       }
-      if preferences.enableOllamaFallback && ollamaHealthy {
+      if preferences.enableOllamaFallback && ollamaHealthy && !ollamaInstalledModels.isEmpty {
         let trimmed = preferences.ollamaModelName.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "qwen2.5:3b" : trimmed
       }
@@ -272,7 +273,7 @@ final class LocalLLMController: ObservableObject {
       if let active = activeInstalledModel {
         return active.manifest.displayName
       }
-      if preferences.enableOllamaFallback && ollamaHealthy {
+      if preferences.enableOllamaFallback && ollamaHealthy && !ollamaInstalledModels.isEmpty {
         return "Ollama · \(effectiveModelID ?? "qwen2.5:3b")"
       }
       return "未选择模型"
@@ -282,21 +283,30 @@ final class LocalLLMController: ObservableObject {
   var isAvailableForInference: Bool {
     switch preferences.backendMode {
     case .externalOllama:
-      return ollamaHealthy && !(effectiveModelID ?? "").isEmpty
+      return ollamaHealthy && !ollamaInstalledModels.isEmpty && !(effectiveModelID ?? "").isEmpty
     case .managedLlamaServer:
       if binaryInfo != nil && activeInstalledModel != nil {
         return true
       }
-      return preferences.enableOllamaFallback && ollamaHealthy && !(effectiveModelID ?? "").isEmpty
+      return preferences.enableOllamaFallback && ollamaHealthy && !ollamaInstalledModels.isEmpty
+        && !(effectiveModelID ?? "").isEmpty
     }
   }
 
   var unavailableReason: String? {
     if isAvailableForInference { return nil }
+    let emptyOllamaMessage =
+      "Ollama 已运行但尚未拉取任何模型。请前往「设置 → 本机大模型」一键安装 llama-server 并下载模型，或执行 ollama pull qwen2.5:3b。"
     switch preferences.backendMode {
     case .externalOllama:
+      if ollamaHealthy && ollamaInstalledModels.isEmpty {
+        return emptyOllamaMessage
+      }
       return "未检测到本机 Ollama 服务 (127.0.0.1:11434)，请先启动 Ollama 或切换到托管 llama-server。"
     case .managedLlamaServer:
+      if preferences.enableOllamaFallback && ollamaHealthy && ollamaInstalledModels.isEmpty {
+        return emptyOllamaMessage
+      }
       if binaryInfo == nil && installedModels.isEmpty {
         return "请在「设置 → 本机大模型」导入 llama-server 并添加 .gguf 模型（或启动本机 Ollama）。"
       }
@@ -348,7 +358,17 @@ final class LocalLLMController: ObservableObject {
       installedModels = []
       binaryInfo = nil
     }
-    ollamaHealthy = await LoopbackLocalLLMHealthProber().isOllamaHealthy(port: 11_434)
+    let prober = LoopbackLocalLLMHealthProber()
+    ollamaHealthy = await prober.isOllamaHealthy(port: 11_434)
+    if ollamaHealthy {
+      let models = await prober.listOllamaModels(port: 11_434)
+      if !models.isEmpty && !models.contains(preferences.ollamaModelName) {
+        preferences.ollamaModelName = models[0]
+      }
+      ollamaInstalledModels = models
+    } else {
+      ollamaInstalledModels = []
+    }
     await refreshRuntimeState()
   }
 
@@ -864,6 +884,45 @@ final class LocalLLMController: ObservableObject {
       return "llama-server 提前退出（退出码 \(code)）。"
     case LocalLLMRuntimeError.healthCheckFailed:
       return "本机模型健康检查失败。"
+    case let chatError as GatewayChatError:
+      switch chatError {
+      case .unsupportedStatus(404):
+        return "所选本机模型不存在或尚未拉取。请在终端执行 ollama pull 拉取模型，或在「设置 → 本机大模型」切换到已安装的模型。"
+      case .unsupportedStatus(let code):
+        return "本机模型服务返回了不支持的 HTTP 状态码（\(code)）。"
+      case .invalidMessage:
+        return "发送给本机模型的消息格式无效。"
+      case .invalidRequest:
+        return "本机模型请求参数无效，请检查模型名称与服务配置。"
+      case .requestTooLarge:
+        return "请求内容过大，请缩短输入后重试。"
+      case .unauthorized:
+        return "本机模型服务拒绝了请求（未授权）。"
+      case .rateLimited:
+        return "本机模型服务触发了限流，请稍后重试。"
+      case .serverFailure:
+        return "本机模型服务内部错误，请检查 Ollama 或 llama-server 状态。"
+      case .redirectRejected:
+        return "已拒绝本机模型服务的异常重定向响应。"
+      case .invalidResponse:
+        return "本机模型服务返回了无法解析的响应。"
+      case .protocolFailure:
+        return "本机模型通信协议异常，请确认服务兼容 OpenAI 接口。"
+      case .streamMissingDone:
+        return "本机模型流式响应意外中断。"
+      case .responseTooLarge:
+        return "本机模型返回内容超过大小上限。"
+      case .timedOut:
+        return "本机模型推理超时，请稍后重试或换用更小的模型。"
+      case .cancelled:
+        return "已取消本机模型请求。"
+      case .busy:
+        return "本机推理引擎正忙，请稍后重试。"
+      case .blockedSensitiveOrigin:
+        return "安全策略已阻止向当前端点发送敏感来源数据。"
+      case .endpointNotVerified:
+        return "本机模型端点未通过回环地址校验，已拒绝发送请求。"
+      }
     default:
       return "本机推理失败：\(error.localizedDescription)"
     }
@@ -1235,28 +1294,63 @@ struct LocalLLMSettingsView: View {
   }
 
   private var ollamaRow: some View {
-    VStack(alignment: .leading, spacing: 0) {
+    let badge: DevPilotStatusBadge = {
+      if controller.ollamaHealthy && !controller.ollamaInstalledModels.isEmpty {
+        return DevPilotStatusBadge(
+          text: "已连接 · \(controller.ollamaInstalledModels.count) 个模型",
+          systemImage: "checkmark.circle.fill",
+          color: palette.success
+        )
+      }
+      if controller.ollamaHealthy {
+        return DevPilotStatusBadge(
+          text: "已连接 · 无模型",
+          systemImage: "exclamationmark.triangle",
+          color: palette.warning
+        )
+      }
+      return DevPilotStatusBadge(
+        text: "未检测到",
+        systemImage: "exclamationmark.circle",
+        color: palette.muted
+      )
+    }()
+
+    return VStack(alignment: .leading, spacing: 0) {
       DevPilotSettingsRow(
         title: "Ollama 回环 (127.0.0.1:11434)",
         subtitle: "仅允许本机 127.0.0.1:11434，不发起外部网络请求。",
         symbol: "network",
-        badge: DevPilotStatusBadge(
-          text: controller.ollamaHealthy ? "已连接" : "未检测到",
-          systemImage: controller.ollamaHealthy ? "checkmark.circle.fill" : "exclamationmark.circle",
-          color: controller.ollamaHealthy ? palette.success : palette.muted
-        )
+        badge: badge
       ) {
         HStack(spacing: 10) {
-          TextField(
-            "Ollama 模型名",
-            text: Binding(
-              get: { controller.preferences.ollamaModelName },
-              set: { controller.preferences.ollamaModelName = $0 }
+          if !controller.ollamaInstalledModels.isEmpty {
+            Picker(
+              "Ollama 模型",
+              selection: Binding(
+                get: { controller.preferences.ollamaModelName },
+                set: { controller.preferences.ollamaModelName = $0 }
+              )
+            ) {
+              ForEach(controller.ollamaInstalledModels, id: \.self) { model in
+                Text(model).tag(model)
+              }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .frame(width: 180)
+          } else {
+            TextField(
+              "Ollama 模型名",
+              text: Binding(
+                get: { controller.preferences.ollamaModelName },
+                set: { controller.preferences.ollamaModelName = $0 }
+              )
             )
-          )
-          .textFieldStyle(.roundedBorder)
-          .font(DevPilotTypography.mono)
-          .frame(width: 160)
+            .textFieldStyle(.roundedBorder)
+            .font(DevPilotTypography.mono)
+            .frame(width: 160)
+          }
           Button("检测连接") {
             Task { await controller.refreshAll() }
           }
@@ -1265,7 +1359,7 @@ struct LocalLLMSettingsView: View {
         }
       }
 
-      if !controller.ollamaHealthy {
+      if !controller.ollamaHealthy || controller.ollamaInstalledModels.isEmpty {
         let modelName = controller.preferences.ollamaModelName
           .trimmingCharacters(in: .whitespacesAndNewlines)
         let effectiveName = modelName.isEmpty ? "qwen2.5:3b" : modelName

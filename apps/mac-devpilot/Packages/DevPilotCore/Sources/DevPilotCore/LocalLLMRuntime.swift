@@ -121,6 +121,13 @@ public struct SystemLocalLLMProcessSpawner: LocalLLMProcessSpawning {
 }
 
 public struct LoopbackLocalLLMHealthProber: LocalLLMHealthProbing {
+  private struct OllamaTagsResponse: Decodable {
+    struct Model: Decodable {
+      let name: String?
+    }
+    let models: [Model]?
+  }
+
   public init() {}
 
   public func isLlamaServerHealthy(port: UInt16) async -> Bool {
@@ -131,8 +138,37 @@ public struct LoopbackLocalLLMHealthProber: LocalLLMHealthProbing {
     await probeHTTP(port: port, path: "/api/tags")
   }
 
+  public static func parseOllamaTagModels(from data: Data) -> [String] {
+    guard !data.isEmpty,
+      let decoded = try? JSONDecoder().decode(OllamaTagsResponse.self, from: data),
+      let models = decoded.models
+    else {
+      return []
+    }
+    var seen = Set<String>()
+    var result: [String] = []
+    for entry in models {
+      guard let rawName = entry.name else { continue }
+      let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+      result.append(trimmed)
+    }
+    return result
+  }
+
+  public func listOllamaModels(port: UInt16) async -> [String] {
+    guard let data = await fetchLoopbackData(port: port, path: "/api/tags") else {
+      return []
+    }
+    return Self.parseOllamaTagModels(from: data)
+  }
+
   private func probeHTTP(port: UInt16, path: String) async -> Bool {
-    guard let url = URL(string: "http://127.0.0.1:\(port)\(path)") else { return false }
+    await fetchLoopbackData(port: port, path: path) != nil
+  }
+
+  private func fetchLoopbackData(port: UInt16, path: String) async -> Data? {
+    guard let url = URL(string: "http://127.0.0.1:\(port)\(path)") else { return nil }
     var request = URLRequest(url: url)
     request.httpMethod = "GET"
     request.timeoutInterval = 1.0
@@ -142,11 +178,13 @@ public struct LoopbackLocalLLMHealthProber: LocalLLMHealthProbing {
     let session = URLSession(configuration: config, delegate: GatewayRedirectDelegate(), delegateQueue: nil)
     defer { session.invalidateAndCancel() }
     do {
-      let (_, response) = try await session.data(for: request)
-      guard let http = response as? HTTPURLResponse else { return false }
-      return (200...299).contains(http.statusCode)
+      let (data, response) = try await session.data(for: request)
+      guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+        return nil
+      }
+      return data
     } catch {
-      return false
+      return nil
     }
   }
 }

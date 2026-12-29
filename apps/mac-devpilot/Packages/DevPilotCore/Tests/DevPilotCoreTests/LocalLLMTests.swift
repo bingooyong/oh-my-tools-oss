@@ -152,7 +152,43 @@ struct LocalLLMTests {
     #expect(text.contains("qwen2.5-1.5b-instruct-q4_k_m"))
   }
 
-  // MARK: - 2. LocalLLMModels & LocalLLMModelStore
+  // MARK: - 2. Ollama Tags Parsing
+
+  @Test func parseOllamaTagModelsHandlesEmptyPopulatedDedupAndMalformedJSON() {
+    #expect(LoopbackLocalLLMHealthProber.parseOllamaTagModels(from: Data()).isEmpty)
+    #expect(
+      LoopbackLocalLLMHealthProber.parseOllamaTagModels(from: Data(#"{"models":[]}"#.utf8)).isEmpty
+    )
+
+    let populated = Data(
+      #"""
+      {
+        "models": [
+          {"name": " qwen2.5:3b "},
+          {"name": ""},
+          {"name": "   "},
+          {"name": "llama3.2:1b"},
+          {"name": "qwen2.5:3b"},
+          {"digest": "missing-name"},
+          {"name": "deepseek-r1:1.5b"}
+        ]
+      }
+      """#.utf8)
+    #expect(
+      LoopbackLocalLLMHealthProber.parseOllamaTagModels(from: populated)
+        == ["qwen2.5:3b", "llama3.2:1b", "deepseek-r1:1.5b"]
+    )
+
+    #expect(
+      LoopbackLocalLLMHealthProber.parseOllamaTagModels(from: Data("{not json".utf8)).isEmpty
+    )
+    #expect(
+      LoopbackLocalLLMHealthProber.parseOllamaTagModels(from: Data(#"{"models":"bad"}"#.utf8))
+        .isEmpty
+    )
+  }
+
+  // MARK: - 3. LocalLLMModels & LocalLLMModelStore
 
   @Test func catalogContainsRecommended1_5BTo3BQ4KMModels() {
     let catalog = LocalLLMCatalogEntry.recommendedCatalog
