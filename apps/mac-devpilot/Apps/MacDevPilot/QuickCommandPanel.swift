@@ -500,6 +500,7 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
         editor.string = routed.remainder
         editor.setSelectedRange(NSRange(location: routed.remainder.utf16.count, length: 0))
         updateModeButton()
+        window?.makeFirstResponder(editor)
       }
     }
     notifyLiveQuery()
@@ -507,7 +508,10 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
 
   func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
     guard !textView.hasMarkedText() else { return false }
-    if selector == #selector(NSResponder.insertNewline(_:)) {
+    if selector == #selector(NSResponder.insertNewline(_:))
+      || selector == #selector(NSResponder.insertLineBreak(_:))
+      || selector == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:))
+    {
       submit()
       return true
     }
@@ -743,10 +747,10 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     guard let editor, !editor.hasMarkedText(), hudState.clipboardAction == nil else { return }
     defer { restoreAfterDirectoryPicker() }
     let currentText = editor.string
-    if mode == .clipboardSearch, !clipboardSearchLocked, featureFlags.fileSearchEnabled,
-      FileSearchCommandParser.isCommand(currentText)
+    if mode == .clipboardSearch, !clipboardSearchLocked,
+      let prefix = PanelRouter.bareCommandPrefix(for: currentText, featureFlags: featureFlags)
     {
-      applyInputText(currentText + " ")
+      applyInputText(prefix)
       return
     }
     let routed = QuickCommandRouter.route(

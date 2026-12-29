@@ -72,9 +72,30 @@ public enum FileSearchCommandParser {
 
 /// Pure routing for the shared panel. It performs no side effects or execution.
 public enum PanelRouter {
-  private static let prefixes: [(String, PanelMode)] = [
-    ("/svc ", .service), ("/port ", .port), ("/tool ", .tool), ("@bot ", .bot),
+  private static let commandModes: [(String, PanelMode)] = [
+    ("/svc", .service), ("/port", .port), ("/tool", .tool), ("@bot", .bot),
   ]
+
+  private static func isCommandSeparator(_ character: Character) -> Bool {
+    character == " " || character == "　" || character == "\t"
+  }
+
+  public static func bareCommandPrefix(
+    for input: String, featureFlags: PanelFeatureFlags = PanelFeatureFlags()
+  ) -> String? {
+    let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.lowercased() == "@bot" {
+      return "@bot "
+    }
+    switch trimmed {
+    case "/svc": return "/svc "
+    case "/port": return "/port "
+    case "/tool": return "/tool "
+    case "/find", "find": return featureFlags.fileSearchEnabled ? "/find " : nil
+    case "/wf": return featureFlags.workflowEnabled ? "/wf " : nil
+    default: return nil
+    }
+  }
 
   public static func route(
     input: String, currentMode: PanelMode = .clipboard,
@@ -90,17 +111,22 @@ public enum PanelRouter {
       return PanelRoutingResult(mode: currentMode, text: input)
     }
 
-    var available = prefixes
     if featureFlags.fileSearchEnabled, let result = FileSearchCommandParser.parse(input) {
       return result
     }
+
+    var available = commandModes
     if featureFlags.workflowEnabled {
-      available.append(("/wf ", .workflow))
+      available.append(("/wf", .workflow))
     }
 
-    for (prefix, mode) in available where input.hasPrefix(prefix) {
-      return PanelRoutingResult(
-        mode: mode, text: String(input.dropFirst(prefix.count)), matchedPrefix: prefix)
+    if let separator = input.prefix(6).firstIndex(where: isCommandSeparator) {
+      let command = String(input[..<separator])
+      if let (_, mode) = available.first(where: { $0.0 == command }) {
+        let end = input.index(after: separator)
+        return PanelRoutingResult(
+          mode: mode, text: String(input[end...]), matchedPrefix: String(input[..<end]))
+      }
     }
 
     return PanelRoutingResult(mode: .clipboard, text: input)

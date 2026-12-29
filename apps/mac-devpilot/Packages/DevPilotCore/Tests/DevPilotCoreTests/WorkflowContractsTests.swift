@@ -62,6 +62,69 @@ struct WorkflowContractsTests {
     #expect(workflow.text == "summarize")
   }
 
+  @Test func bareCommandPrefixMatchesSupportedBareCommandsAndRespectsFlags() {
+    let defaultFlags = PanelFeatureFlags()
+    #expect(PanelRouter.bareCommandPrefix(for: "@bot", featureFlags: defaultFlags) == "@bot ")
+    #expect(PanelRouter.bareCommandPrefix(for: "@BOT", featureFlags: defaultFlags) == "@bot ")
+    #expect(PanelRouter.bareCommandPrefix(for: "  @BoT  ", featureFlags: defaultFlags) == "@bot ")
+    #expect(PanelRouter.bareCommandPrefix(for: "/svc", featureFlags: defaultFlags) == "/svc ")
+    #expect(PanelRouter.bareCommandPrefix(for: "/port", featureFlags: defaultFlags) == "/port ")
+    #expect(PanelRouter.bareCommandPrefix(for: "/tool", featureFlags: defaultFlags) == "/tool ")
+    #expect(PanelRouter.bareCommandPrefix(for: "/find", featureFlags: defaultFlags) == nil)
+    #expect(PanelRouter.bareCommandPrefix(for: "find", featureFlags: defaultFlags) == nil)
+    #expect(PanelRouter.bareCommandPrefix(for: "/wf", featureFlags: defaultFlags) == nil)
+    #expect(PanelRouter.bareCommandPrefix(for: "@bothello", featureFlags: defaultFlags) == nil)
+
+    let enabledFlags = PanelFeatureFlags(fileSearchEnabled: true, workflowEnabled: true)
+    #expect(PanelRouter.bareCommandPrefix(for: "/find", featureFlags: enabledFlags) == "/find ")
+    #expect(PanelRouter.bareCommandPrefix(for: "find", featureFlags: enabledFlags) == "/find ")
+    #expect(PanelRouter.bareCommandPrefix(for: "/wf", featureFlags: enabledFlags) == "/wf ")
+  }
+
+  @Test func routeAcceptsFullWidthSpaceAndTabSeparatorsWithoutMidWordStripping() {
+    let flags = PanelFeatureFlags(workflowEnabled: true)
+
+    let fullWidth = PanelRouter.route(input: "@bot　你好", featureFlags: flags)
+    #expect(fullWidth.mode == .bot)
+    #expect(fullWidth.text == "你好")
+    #expect(fullWidth.matchedPrefix == "@bot　")
+
+    let tab = PanelRouter.route(input: "@bot\t你好", featureFlags: flags)
+    #expect(tab.mode == .bot)
+    #expect(tab.text == "你好")
+    #expect(tab.matchedPrefix == "@bot\t")
+
+    let svcTab = PanelRouter.route(input: "/svc\tweb", featureFlags: flags)
+    #expect(svcTab.mode == .service)
+    #expect(svcTab.text == "web")
+    #expect(svcTab.matchedPrefix == "/svc\t")
+
+    let portFullWidth = PanelRouter.route(input: "/port　8080", featureFlags: flags)
+    #expect(portFullWidth.mode == .port)
+    #expect(portFullWidth.text == "8080")
+    #expect(portFullWidth.matchedPrefix == "/port　")
+
+    let toolTab = PanelRouter.route(input: "/tool\tb64", featureFlags: flags)
+    #expect(toolTab.mode == .tool)
+    #expect(toolTab.text == "b64")
+    #expect(toolTab.matchedPrefix == "/tool\t")
+
+    let wfFullWidth = PanelRouter.route(input: "/wf　sum", featureFlags: flags)
+    #expect(wfFullWidth.mode == .workflow)
+    #expect(wfFullWidth.text == "sum")
+    #expect(wfFullWidth.matchedPrefix == "/wf　")
+
+    let midWord = PanelRouter.route(input: "@bothello", featureFlags: flags)
+    #expect(midWord.mode == .clipboard)
+    #expect(midWord.text == "@bothello")
+    #expect(midWord.matchedPrefix == nil)
+
+    let midWordWithSpace = PanelRouter.route(input: "@bothello hi", featureFlags: flags)
+    #expect(midWordWithSpace.mode == .clipboard)
+    #expect(midWordWithSpace.text == "@bothello hi")
+    #expect(midWordWithSpace.matchedPrefix == nil)
+  }
+
   @Test func actionOriginsExposeConservativeSourcePolicy() {
     #expect(ActionOrigin.fileSearch.sensitiveClass == .strict)
     #expect(ActionOrigin.fileSearch.localOnly)

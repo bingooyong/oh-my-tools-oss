@@ -820,6 +820,25 @@ final class AlfredCommandCoordinator: ObservableObject {
           updateLiveTranslationCandidates(query: query, preferYoudao: preferYoudao)
         }
       } else {
+        if trimmed.hasPrefix("@") || trimmed.hasPrefix("/") {
+          let needle = trimmed.lowercased()
+          let catalogMatches = BuiltInToolsEngine.emptyStateCatalog().filter { item in
+            if item.id == "cat.find", !commandFlags.fileSearchEnabled { return false }
+            if item.id == "cat.wf", !commandFlags.workflowEnabled { return false }
+            let insertMatch =
+              item.insertCommandText?
+              .trimmingCharacters(in: .whitespacesAndNewlines)
+              .lowercased()
+              .hasPrefix(needle) == true
+            let titleMatch = item.title.lowercased().hasPrefix(needle)
+            return insertMatch || titleMatch
+          }
+          if !catalogMatches.isEmpty {
+            candidates = catalogMatches
+            selectedIndex = 0
+            return
+          }
+        }
         // Ordinary text falls back to Clipboard History on Return; show a clear 1-row hint.
         candidates = [
           CommandCandidateItem(
