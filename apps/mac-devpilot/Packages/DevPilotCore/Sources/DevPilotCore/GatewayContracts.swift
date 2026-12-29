@@ -291,13 +291,23 @@ public enum GatewayURLPolicy {
     return kind == .privateNetwork || kind == .global
   }
 
+  static func isLoopbackAddress(_ address: String) -> Bool {
+    GatewayAddress(address) == .loopback
+  }
+
   public static func validate(_ raw: String) throws -> URL {
+    try validate(raw, allowLoopbackHTTP: false)
+  }
+
+  public static func validate(_ raw: String, allowLoopbackHTTP: Bool) throws -> URL {
     guard raw.utf8.count <= 2_048, !raw.contains("\0"),
       var parts = URLComponents(string: raw, encodingInvalidCharacters: false)
     else { throw GatewayURLPolicyError.invalidURL }
-    guard parts.scheme?.lowercased() == "https" else {
+    let scheme = parts.scheme?.lowercased()
+    guard scheme == "https" || (allowLoopbackHTTP && scheme == "http") else {
       throw GatewayURLPolicyError.unsupportedScheme
     }
+    let schemePrefixLength = scheme == "http" ? 7 : 8
     guard parts.user == nil, parts.password == nil else {
       throw GatewayURLPolicyError.credentialsInURL
     }
@@ -307,12 +317,16 @@ public enum GatewayURLPolicy {
       throw GatewayURLPolicyError.encodedHost
     }
     guard let host = parts.url?.host?.lowercased(), !host.isEmpty,
-      !raw.dropFirst(8).prefix(while: { $0 != "/" }).hasSuffix(":"),
+      !raw.dropFirst(schemePrefixLength).prefix(while: { $0 != "/" }).hasSuffix(":"),
       parts.port.map({ (1...65_535).contains($0) }) ?? true
     else { throw GatewayURLPolicyError.invalidHost }
     if let address = GatewayAddress(host) {
       guard address != .prohibited else { throw GatewayURLPolicyError.prohibitedAddress }
+      if scheme == "http", address != .loopback {
+        throw GatewayURLPolicyError.unsupportedScheme
+      }
     } else {
+      guard scheme == "https" else { throw GatewayURLPolicyError.unsupportedScheme }
       let labels = host.split(separator: ".", omittingEmptySubsequences: false)
       guard host.utf8.count <= 253, host != "localhost", !host.hasSuffix(".localhost"),
         host != "metadata.google.internal", host != "metadata", host != "instance-data",
@@ -337,9 +351,11 @@ public enum GatewayURLPolicy {
     {
       throw GatewayURLPolicyError.repeatedVersionPath
     }
-    parts.scheme = "https"
+    parts.scheme = scheme
     parts.percentEncodedHost = encodedHost.lowercased()
-    if parts.port == 443 { parts.port = nil }
+    if (scheme == "https" && parts.port == 443) || (scheme == "http" && parts.port == 80) {
+      parts.port = nil
+    }
     parts.path = segments.isEmpty ? "" : "/" + segments.joined(separator: "/")
     guard let url = parts.url, url.host?.lowercased() == host else {
       throw GatewayURLPolicyError.invalidURL
@@ -348,7 +364,7 @@ public enum GatewayURLPolicy {
   }
 
   public static func normalizedBaseURL(_ raw: String, trustClass: GatewayTrustClass) throws -> URL {
-    let url = try validate(raw)
+    let url = try validate(raw, allowLoopbackHTTP: trustClass == .onDevice)
     guard let host = url.host else { throw GatewayURLPolicyError.invalidHost }
     let address = GatewayAddress(host)
     switch trustClass {
@@ -358,10 +374,16 @@ public enum GatewayURLPolicy {
         throw GatewayURLPolicyError.onDeviceRequiresLoopback
       }
     case .privateGateway:
+      guard url.scheme?.lowercased() == "https" else {
+        throw GatewayURLPolicyError.unsupportedScheme
+      }
       guard address != .loopback else {
         throw GatewayURLPolicyError.privateGatewayRequiresAuthorization
       }
     case .publicCloud:
+      guard url.scheme?.lowercased() == "https" else {
+        throw GatewayURLPolicyError.unsupportedScheme
+      }
       guard address == nil || address == .global else {
         throw GatewayURLPolicyError.publicCloudCannotUsePrivateAddress
       }
@@ -397,9 +419,23 @@ public enum GatewayConnectionPolicy {
       throw GatewayURLPolicyError.endpointRevisionChanged
     }
     guard !evidence.usedProxy else { throw GatewayURLPolicyError.proxyNotAllowed }
+    let scheme = evidence.baseURL.scheme?.lowercased()
+    let isLoopbackHTTP = scheme == "http" && profile.trustClass == .onDevice
+    guard scheme == "https" || isLoopbackHTTP else {
+      throw GatewayURLPolicyError.unsupportedScheme
+    }
     guard evidence.addressBindingVerified, let connected = evidence.connectedAddress?.lowercased(),
-      evidence.tlsServerName?.lowercased() == host, !evidence.resolvedAddresses.isEmpty
+      !evidence.resolvedAddresses.isEmpty
     else { throw GatewayURLPolicyError.endpointNotBound }
+    if isLoopbackHTTP {
+      guard evidence.tlsServerName == nil else {
+        throw GatewayURLPolicyError.endpointNotBound
+      }
+    } else {
+      guard evidence.tlsServerName?.lowercased() == host else {
+        throw GatewayURLPolicyError.endpointNotBound
+      }
+    }
     let addresses = Set(evidence.resolvedAddresses.map { $0.lowercased() })
     guard addresses.contains(connected), GatewayAddress(host) == nil || addresses == Set([host])
     else {
