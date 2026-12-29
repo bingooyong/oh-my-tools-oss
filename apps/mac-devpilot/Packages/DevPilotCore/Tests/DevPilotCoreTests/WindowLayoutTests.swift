@@ -1098,4 +1098,53 @@ struct WindowLayoutTests {
       }
     }
   }
+
+  @Test func clampedMinimumSizeAndAnchoredOrigin() {
+    let leftQuarterTarget = WindowLayoutRect(x: 0, y: 0, width: 378, height: 900)
+    let leftClamped = WindowLayoutRect(x: 0, y: 0, width: 500, height: 900)
+    let leftQuarterSpec = WindowLayoutTargetSpec.custom(
+      WindowLayoutCustomSpec(axis: .left, fraction: 0.25))
+    #expect(
+      WindowLayoutGeometry.acceptsClampedMinimumSize(
+        actual: leftClamped, target: leftQuarterTarget, spec: leftQuarterSpec)
+    )
+    #expect(
+      !WindowLayoutGeometry.acceptsClampedMinimumSize(
+        actual: WindowLayoutRect(x: 0, y: 0, width: 300, height: 900),
+        target: leftQuarterTarget,
+        spec: leftQuarterSpec
+      )
+    )
+    #expect(
+      !WindowLayoutGeometry.acceptsClampedMinimumSize(
+        actual: leftClamped, target: leftQuarterTarget, spec: .action(.restore))
+    )
+
+    let rightQuarterTarget = WindowLayoutRect(x: 1134, y: 0, width: 378, height: 900)
+    let rightClamped = WindowLayoutRect(x: 1012, y: 0, width: 500, height: 900)
+    let rightQuarterSpec = WindowLayoutTargetSpec.custom(
+      WindowLayoutCustomSpec(axis: .right, fraction: 0.25))
+    #expect(
+      WindowLayoutGeometry.acceptsClampedMinimumSize(
+        actual: rightClamped, target: rightQuarterTarget, spec: rightQuarterSpec)
+    )
+
+    let rightOrigin = WindowLayoutGeometry.anchoredAXOrigin(
+      targetAX: WindowLayoutRect(x: 1134, y: 25, width: 378, height: 900),
+      actualWidth: 500,
+      actualHeight: 900,
+      spec: rightQuarterSpec
+    )
+    #expect(rightOrigin.x == 1012 && rightOrigin.y == 25)
+
+    let bottomQuarterSpec = WindowLayoutTargetSpec.custom(
+      WindowLayoutCustomSpec(axis: .bottom, fraction: 0.25))
+    let bottomOrigin = WindowLayoutGeometry.anchoredAXOrigin(
+      targetAX: WindowLayoutRect(x: 0, y: 700, width: 1512, height: 225),
+      actualWidth: 1512,
+      actualHeight: 360,
+      spec: bottomQuarterSpec
+    )
+    #expect(bottomOrigin.x == 0 && bottomOrigin.y == 565)
+  }
 }

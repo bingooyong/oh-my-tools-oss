@@ -1005,6 +1005,7 @@ final class WindowLayoutAXExecutor: WindowLayoutAXBackend, @unchecked Sendable {
       applyPositionSizePosition(
         element: record.element,
         targetAX: targetAX,
+        spec: spec,
         deadline: deadline,
         isTopologyValid: isTopologyValid,
         shouldCancel: shouldCancel
@@ -1116,6 +1117,15 @@ final class WindowLayoutAXExecutor: WindowLayoutAXBackend, @unchecked Sendable {
       return .failedUnchanged(reason: "目标窗口拒绝了本次位置或尺寸调整", euiRestore: euiRestore)
     }
 
+    if WindowLayoutGeometry.acceptsClampedMinimumSize(
+      actual: lastObserved,
+      target: targetRect,
+      spec: spec
+    ) {
+      let euiRestore = releaseEUI()
+      return .applied(actualRect: lastObserved, preOpRect: preOpRect, euiRestore: euiRestore)
+    }
+
     // Attempt a single best-effort rollback to `preOpRect` if budget permits.
     var reverted = false
     if hasBudget(until: deadline), isTopologyValid(), !shouldCancel() {
@@ -1123,6 +1133,7 @@ final class WindowLayoutAXExecutor: WindowLayoutAXBackend, @unchecked Sendable {
       applyPositionSizePosition(
         element: record.element,
         targetAX: revertAX,
+        spec: nil,
         deadline: deadline,
         isTopologyValid: isTopologyValid,
         shouldCancel: shouldCancel
@@ -1154,6 +1165,7 @@ final class WindowLayoutAXExecutor: WindowLayoutAXBackend, @unchecked Sendable {
   private func applyPositionSizePosition(
     element: AXUIElement,
     targetAX: WindowLayoutRect,
+    spec: WindowLayoutTargetSpec?,
     deadline: TimeInterval,
     isTopologyValid: () -> Bool,
     shouldCancel: () -> Bool
@@ -1183,11 +1195,21 @@ final class WindowLayoutAXExecutor: WindowLayoutAXBackend, @unchecked Sendable {
     guard hasBudget(until: deadline), !shouldCancel(), isTopologyValid(),
       clampTimeout(element, deadline: deadline)
     else { return }
-    _ = readAXSize(element: element)
+    let finalSize =
+      readAXSize(element: element) ?? CGSize(width: targetAX.width, height: targetAX.height)
+    let (finalX, finalY) =
+      spec.map {
+        WindowLayoutGeometry.anchoredAXOrigin(
+          targetAX: targetAX,
+          actualWidth: Double(finalSize.width),
+          actualHeight: Double(finalSize.height),
+          spec: $0
+        )
+      } ?? (targetAX.x, targetAX.y)
     guard hasBudget(until: deadline), !shouldCancel(), isTopologyValid(),
       clampTimeout(element, deadline: deadline)
     else { return }
-    _ = writePoint(element: element, x: targetAX.x, y: targetAX.y)
+    _ = writePoint(element: element, x: finalX, y: finalY)
   }
 
   private func sleepCancellable(

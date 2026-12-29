@@ -486,6 +486,76 @@ public enum WindowLayoutGeometry {
       return false
     }
 
+    return matchesAnchoredEdges(actual: actual, target: target, spec: spec)
+  }
+
+  /// Accepts a window frame that moved to the target anchor edge(s) but was clamped larger
+  /// than `target` by the target app's minimum window size (for example, 1/4 width clamped to 480pt).
+  public static func acceptsClampedMinimumSize(
+    actual: WindowLayoutRect,
+    target: WindowLayoutRect,
+    spec: WindowLayoutTargetSpec
+  ) -> Bool {
+    guard actual.isValidPositiveSize, target.isValidPositiveSize else {
+      return false
+    }
+    if case .action(.restore) = spec {
+      return false
+    }
+    guard actual.width >= target.width - frameTolerance,
+      actual.height >= target.height - frameTolerance,
+      actual.width > target.width + frameTolerance || actual.height > target.height + frameTolerance
+    else {
+      return false
+    }
+    return matchesAnchoredEdges(actual: actual, target: target, spec: spec)
+  }
+
+  /// Re-anchors an AX-coordinate (top-left origin) target origin when the app clamps
+  /// the window to a larger minimum size so right/bottom/center edges remain flush.
+  public static func anchoredAXOrigin(
+    targetAX: WindowLayoutRect,
+    actualWidth: Double,
+    actualHeight: Double,
+    spec: WindowLayoutTargetSpec
+  ) -> (x: Double, y: Double) {
+    let x: Double
+    switch spec {
+    case .action(.rightHalf), .action(.rightThird), .action(.rightTwoThirds),
+      .action(.topRight), .action(.bottomRight):
+      x = targetAX.x + (targetAX.width - actualWidth)
+    case .custom(let custom) where custom.axis == .right:
+      x = targetAX.x + (targetAX.width - actualWidth)
+    case .action(.center), .action(.centerHalf):
+      x = targetAX.x + (targetAX.width - actualWidth) / 2.0
+    case .custom(let custom) where custom.axis == .center:
+      x = targetAX.x + (targetAX.width - actualWidth) / 2.0
+    default:
+      x = targetAX.x
+    }
+
+    let y: Double
+    switch spec {
+    case .action(.bottomHalf), .action(.bottomLeft), .action(.bottomRight):
+      y = targetAX.y + (targetAX.height - actualHeight)
+    case .custom(let custom) where custom.axis == .bottom:
+      y = targetAX.y + (targetAX.height - actualHeight)
+    case .action(.center), .action(.centerHalf):
+      y = targetAX.y + (targetAX.height - actualHeight) / 2.0
+    case .custom(let custom) where custom.axis == .center:
+      y = targetAX.y + (targetAX.height - actualHeight) / 2.0
+    default:
+      y = targetAX.y
+    }
+
+    return (x, y)
+  }
+
+  private static func matchesAnchoredEdges(
+    actual: WindowLayoutRect,
+    target: WindowLayoutRect,
+    spec: WindowLayoutTargetSpec
+  ) -> Bool {
     switch spec {
     case .action(.leftHalf), .action(.leftThird), .action(.leftTwoThirds):
       return abs(actual.minX - target.minX) <= frameTolerance
@@ -523,6 +593,12 @@ public enum WindowLayoutGeometry {
     case .action(.bottomRight):
       return abs(actual.maxX - target.maxX) <= frameTolerance
         && abs(actual.minY - target.minY) <= frameTolerance
+    case .action(.center), .action(.centerHalf):
+      return abs(actual.midX - target.midX) <= frameTolerance
+        && abs(actual.midY - target.midY) <= frameTolerance
+    case .custom(let custom) where custom.axis == .center:
+      return abs(actual.midX - target.midX) <= frameTolerance
+        && abs(actual.midY - target.midY) <= frameTolerance
     default:
       return isApproxEqual(actual, target, tolerance: frameTolerance)
     }
