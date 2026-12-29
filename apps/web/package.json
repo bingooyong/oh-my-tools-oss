@@ -2,7 +2,7 @@
   "name": "it-tools",
   "type": "module",
   "version": "0.1.1",
-  "packageManager": "pnpm@9.11.0",
+  "packageManager": "pnpm@12.30.1",
   "description": "Collection of handy online tools for developers, with great UX. [vendored into ToolDock/oh-my-tools as apps/web]",
   "author": "Corentin Th <corentin.thomasset74+it-tools@gmail.com> (https://corentin.tech)",
   "license": "GNU GPLv3",
