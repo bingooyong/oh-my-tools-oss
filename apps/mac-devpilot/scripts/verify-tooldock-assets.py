@@ -17,7 +17,7 @@ PUBLIC_FILES = {
     "mstile-70x70.png", "robots.txt", "safari-pinned-tab.svg",
 }
 BUILT_ASSET = re.compile(
-    r"[^./][^/]*-[0-9a-f]{8}\.(?:css|gif|ico|jpe?g|js|json|png|svg|ttf|wasm|webp|woff2?)"
+    r"[^./][^/]*-[A-Za-z0-9_-]{8}\.(?:css|gif|ico|jpe?g|js|json|png|svg|ttf|wasm|webp|woff2?)"
 )
 
 
