@@ -100,7 +100,7 @@ struct WindowLayoutSettingsView: View {
           .accessibilityIdentifier("devpilot.windowLayout.enabled")
         }
         Divider()
-        settingRow("同向连按循环模式", subtitle: "三分模式按 1/2→2/3→1/3 切换；四分模式增加 1/4、3/4 与居中多档。") {
+        settingRow("同向连按循环模式", subtitle: "三分模式按 1/2→2/3→1/3 切换；四分模式按 1/2→1/4→3/4 切换（已有配置请选「四分循环」或点一次「极简循环预设」）。") {
           Picker(
             "同向连按循环模式",
             selection: Binding(
@@ -113,7 +113,7 @@ struct WindowLayoutSettingsView: View {
           }
           .labelsHidden()
           .pickerStyle(.menu)
-          .frame(width: 170)
+          .frame(width: 210)
           .disabled(store.requiresRecovery)
           .accessibilityIdentifier("devpilot.windowLayout.cycleMode")
         }
@@ -269,7 +269,7 @@ struct WindowLayoutSettingsView: View {
           .disabled(store.requiresRecovery)
           .accessibilityIdentifier("devpilot.windowLayout.preset.full")
         }
-        Text("极简预设使用 ⌃⌥Space、⌃⌥←/→/↑/↓、⌃⌥Return 与 ⌃⌥⌫ 并自动开启“四分+居中全循环”；可按需追加 ⌃⌥⌘→ 移到下一屏。")
+        Text("极简预设使用 ⌃⌥Space、⌃⌥←/→/↑/↓、⌃⌥Return 与 ⌃⌥⌫ 并自动开启“四分循环（1/2 → 1/4 → 3/4）”；已有配置请重新选择或点击一次预设，可按需追加 ⌃⌥⌘→ 移到下一屏。")
           .font(.caption2)
           .foregroundStyle(palette.muted)
         Divider()

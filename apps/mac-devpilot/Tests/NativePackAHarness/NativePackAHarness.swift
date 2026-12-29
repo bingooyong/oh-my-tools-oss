@@ -834,13 +834,13 @@ struct NativePackAHarness {
       try expect(store.settings.bindings.count == 6, "Minimal preset sets 6 action bindings (+1 picker = 7)")
       try expect(store.settings.bindings[.restore]?.keyCode == UInt16(kVK_Delete), "Restore bound to ⌃⌥⌫")
 
-      // Drive 4 consecutive leftHalf presses where step 3 (1/4) fails unchanged -> step 4 MUST advance to 3/4!
+      // Drive consecutive leftHalf presses in .quarters (1/2 -> 1/4 -> 3/4 -> 1/2):
+      // step 0 (1/2) succeeds, step 1 (1/4) is refused unchanged at 720pt -> step 2 MUST advance to 3/4!
+      let halfRect = WindowLayoutRect(x: 0, y: 24, width: 720, height: 852)
       let steps: [(WindowLayoutRect, WindowLayoutApplyOutcome)] = [
-        (WindowLayoutRect(x: 0, y: 24, width: 720, height: 852), .applied(actualRect: WindowLayoutRect(x: 0, y: 24, width: 720, height: 852), preOpRect: baseFrame, euiRestore: .skippedNotFlipped)),
-        (WindowLayoutRect(x: 0, y: 24, width: 960, height: 852), .applied(actualRect: WindowLayoutRect(x: 0, y: 24, width: 960, height: 852), preOpRect: WindowLayoutRect(x: 0, y: 24, width: 720, height: 852), euiRestore: .skippedNotFlipped)),
-        (WindowLayoutRect(x: 0, y: 24, width: 480, height: 852), .applied(actualRect: WindowLayoutRect(x: 0, y: 24, width: 480, height: 852), preOpRect: WindowLayoutRect(x: 0, y: 24, width: 960, height: 852), euiRestore: .skippedNotFlipped)),
-        // Step 3 requests 1/4 (360pt) -> refused unchanged at 480pt!
-        (WindowLayoutRect(x: 0, y: 24, width: 480, height: 852), .failedUnchanged(reason: "min width", euiRestore: .skippedNotFlipped)),
+        (halfRect, .applied(actualRect: halfRect, preOpRect: baseFrame, euiRestore: .skippedNotFlipped)),
+        // Step 1 requests 1/4 (360pt) -> refused unchanged at 720pt!
+        (halfRect, .failedUnchanged(reason: "min width", euiRestore: .skippedNotFlipped)),
       ]
       var currentFrame = baseFrame
       for (idx, (nextFrame, outcome)) in steps.enumerated() {
@@ -851,15 +851,19 @@ struct NativePackAHarness {
         try await Task.sleep(for: .milliseconds(25))
         currentFrame = nextFrame
       }
-      // Step 4 MUST advance to 3/4 (1080pt), NOT reset to 1/2 (720pt)!
+      // Step 1 must have requested 1/4 (0.25).
+      try expect(
+        ax.applyRecords[1].spec == .custom(WindowLayoutCustomSpec(axis: .left, fraction: 0.25)),
+        "Quarters 2nd press must request left 0.25 (got \(ax.applyRecords[1].spec))")
+      // Step 2 MUST advance to 3/4 (0.75), NOT reset to 1/2!
       ax.setFocused(windowID: 501, incarnation: inc, frame: currentFrame)
       ax.setOutcomeOverride(nil)
       coordinator.handleActionHotKey(.leftHalf)
-      try await waitUntil("Step 4 applied") { ax.applyRecords.count == 5 }
-      let lastSpec = ax.applyRecords[4].spec
+      try await waitUntil("Step 2 applied") { ax.applyRecords.count == 3 }
+      let lastSpec = ax.applyRecords[2].spec
       try expect(
         lastSpec == .custom(WindowLayoutCustomSpec(axis: .left, fraction: 0.75)),
-        "F11: After refused 1/4, next press must advance to left 0.75 (got \(lastSpec))")
+        "F11: After refused 1/4 (step 1), 3rd press must advance to left 0.75 (got \(lastSpec))")
 
       try expect(coordinator.applyFullMagnetPreset(), "applyFullMagnetPreset succeeds")
       try expect(store.settings.bindings.count == 17, "Full preset restores 17 bindings")

@@ -921,14 +921,12 @@ struct WindowLayoutTests {
     let rect0 = WindowLayoutRect(x: 0, y: 0, width: 720, height: 875)
     let expectedLeftSteps: [WindowLayoutTargetSpec] = [
       .action(.leftHalf),
-      .action(.leftTwoThirds),
-      .action(.leftThird),
       .custom(WindowLayoutCustomSpec(axis: .left, fraction: 0.25)),
       .custom(WindowLayoutCustomSpec(axis: .left, fraction: 0.75)),
     ]
 
     var previous: WindowLayoutCycleState?
-    for expectedIndex in 0..<6 {
+    for expectedIndex in 0..<4 {
       let step = WindowLayoutGeometry.effectiveTargetSpec(
         requested: .leftHalf,
         previous: previous,
@@ -938,8 +936,8 @@ struct WindowLayoutTests {
       let wrapped = expectedIndex % expectedLeftSteps.count
       #expect(step.stepIndex == wrapped)
       #expect(step.spec == expectedLeftSteps[wrapped])
-      // Simulate refused 1/4 write (settledRect stays at previous rect) -> next press MUST advance to 3/4!
-      let nextSettled = (wrapped == 3) ? (previous?.settledRect ?? rect0) : WindowLayoutRect(
+      // Simulate refused 1/4 write (step 1, settledRect stays at previous rect) -> next press MUST advance to 3/4 (step 2)!
+      let nextSettled = (wrapped == 1) ? (previous?.settledRect ?? rect0) : WindowLayoutRect(
         x: Double(wrapped * 100), y: 0, width: 600, height: 875
       )
       previous = WindowLayoutCycleState(
@@ -950,6 +948,29 @@ struct WindowLayoutTests {
         requestedRect: rect0
       )
     }
+
+    // Verify right/top/bottom quarters sequences are symmetric (1/2 -> 1/4 -> 3/4)
+    #expect(
+      WindowLayoutGeometry.cycleSteps(for: .rightHalf, cycleMode: .quarters) == [
+        .action(.rightHalf),
+        .custom(WindowLayoutCustomSpec(axis: .right, fraction: 0.25)),
+        .custom(WindowLayoutCustomSpec(axis: .right, fraction: 0.75)),
+      ]
+    )
+    #expect(
+      WindowLayoutGeometry.cycleSteps(for: .topHalf, cycleMode: .quarters) == [
+        .action(.topHalf),
+        .custom(WindowLayoutCustomSpec(axis: .top, fraction: 0.25)),
+        .custom(WindowLayoutCustomSpec(axis: .top, fraction: 0.75)),
+      ]
+    )
+    #expect(
+      WindowLayoutGeometry.cycleSteps(for: .bottomHalf, cycleMode: .quarters) == [
+        .action(.bottomHalf),
+        .custom(WindowLayoutCustomSpec(axis: .bottom, fraction: 0.25)),
+        .custom(WindowLayoutCustomSpec(axis: .bottom, fraction: 0.75)),
+      ]
+    )
 
     // Dragging > 8pt resets to step 0
     let dragged = WindowLayoutRect(x: 200, y: 200, width: 600, height: 875)
@@ -1000,12 +1021,36 @@ struct WindowLayoutTests {
       #expect(store.settings.sideRepeatCyclesThirds)
     }
 
-    // Legacy JSON without cycleMode, sideRepeatCyclesThirds = false -> .off
+    // Default WindowLayoutSettings() enables quarter cycling while staying disabled (0-TCC)
+    let defaultsSettings = WindowLayoutSettings()
+    #expect(!defaultsSettings.enabled)
+    #expect(defaultsSettings.cycleMode == .quarters)
+    #expect(defaultsSettings.sideRepeatCyclesThirds)
+    // Explicit legacy-style init(sideRepeatCyclesThirds: false) stays .off
+    let explicitOff = WindowLayoutSettings(sideRepeatCyclesThirds: false)
+    #expect(explicitOff.cycleMode == .off)
+    #expect(!explicitOff.sideRepeatCyclesThirds)
+
+    // Legacy JSON without cycleMode, sideRepeatCyclesThirds = false -> upgraded to .quarters
     try withDefaults { defaults in
       defaults.set(Data(goldenJSONString().utf8), forKey: WindowLayoutPreferencesStore.storageKey)
       let store = WindowLayoutPreferencesStore(defaults: defaults)
       #expect(!store.requiresRecovery)
+      #expect(store.settings.cycleMode == .quarters)
+      #expect(store.settings.sideRepeatCyclesThirds)
+    }
+
+    // Explicit "cycleMode": "off" stays .off
+    try withDefaults { defaults in
+      let explicitOffJSON = goldenJSONString().replacingOccurrences(
+        of: #""sideRepeatCyclesThirds": false,"#,
+        with: #""cycleMode": "off", "sideRepeatCyclesThirds": false,"#
+      )
+      defaults.set(Data(explicitOffJSON.utf8), forKey: WindowLayoutPreferencesStore.storageKey)
+      let store = WindowLayoutPreferencesStore(defaults: defaults)
+      #expect(!store.requiresRecovery)
       #expect(store.settings.cycleMode == .off)
+      #expect(!store.settings.sideRepeatCyclesThirds)
     }
 
     // Saving cycleMode = .quarters writes both cycleMode and synced sideRepeatCyclesThirds = true

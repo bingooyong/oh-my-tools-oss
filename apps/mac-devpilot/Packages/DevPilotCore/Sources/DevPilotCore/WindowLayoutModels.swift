@@ -291,7 +291,7 @@ public enum WindowLayoutCycleMode: String, CaseIterable, Codable, Sendable {
     switch self {
     case .off: "关闭"
     case .thirds: "三分循环"
-    case .quarters: "四分与居中循环"
+    case .quarters: "四分循环（1/2 → 1/4 → 3/4）"
     }
   }
 }
@@ -333,7 +333,7 @@ public struct WindowLayoutSettings: Codable, Equatable, Sendable {
     pickerEnabled: Bool = true,
     pickerShortcut: WindowLayoutShortcut = .defaultPicker,
     previewEnabled: Bool = true,
-    sideRepeatCyclesThirds: Bool = false,
+    sideRepeatCyclesThirds: Bool? = nil,
     cycleMode: WindowLayoutCycleMode? = nil,
     screenGap: Double = 0,
     windowGap: Double = 0,
@@ -348,9 +348,12 @@ public struct WindowLayoutSettings: Codable, Equatable, Sendable {
     if let cycleMode {
       self.cycleMode = cycleMode
       self.sideRepeatCyclesThirds = (cycleMode != .off)
-    } else {
+    } else if let sideRepeatCyclesThirds {
       self.sideRepeatCyclesThirds = sideRepeatCyclesThirds
       self.cycleMode = sideRepeatCyclesThirds ? .thirds : .off
+    } else {
+      self.cycleMode = .quarters
+      self.sideRepeatCyclesThirds = true
     }
     self.screenGap = screenGap
     self.windowGap = windowGap
@@ -449,8 +452,13 @@ public struct WindowLayoutSettings: Codable, Equatable, Sendable {
       let decodedMode = try container.decode(WindowLayoutCycleMode.self, forKey: .cycleMode)
       cycleMode = decodedMode
       sideRepeatCyclesThirds = (decodedMode != .off)
+    } else if sideRepeatCyclesThirds {
+      cycleMode = .thirds
     } else {
-      cycleMode = sideRepeatCyclesThirds ? .thirds : .off
+      // Legacy v1 payloads had `false` as the only default before `cycleMode` existed;
+      // upgrade them to quarter cycling (`1/2 -> 1/4 -> 3/4`). Explicit `"cycleMode": "off"` stays `.off`.
+      cycleMode = .quarters
+      sideRepeatCyclesThirds = true
     }
     screenGap = try container.decode(Double.self, forKey: .screenGap)
     windowGap = try container.decode(Double.self, forKey: .windowGap)

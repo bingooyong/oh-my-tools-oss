@@ -408,32 +408,26 @@ public enum WindowLayoutGeometry {
       case .leftHalf:
         return [
           .action(.leftHalf),
-          .action(.leftTwoThirds),
-          .action(.leftThird),
           .custom(WindowLayoutCustomSpec(axis: .left, fraction: 0.25)),
           .custom(WindowLayoutCustomSpec(axis: .left, fraction: 0.75)),
         ]
       case .rightHalf:
         return [
           .action(.rightHalf),
-          .action(.rightTwoThirds),
-          .action(.rightThird),
           .custom(WindowLayoutCustomSpec(axis: .right, fraction: 0.25)),
           .custom(WindowLayoutCustomSpec(axis: .right, fraction: 0.75)),
         ]
       case .topHalf:
         return [
           .action(.topHalf),
-          .custom(WindowLayoutCustomSpec(axis: .top, fraction: 1.0 / 3.0)),
-          .custom(WindowLayoutCustomSpec(axis: .top, fraction: 2.0 / 3.0)),
           .custom(WindowLayoutCustomSpec(axis: .top, fraction: 0.25)),
+          .custom(WindowLayoutCustomSpec(axis: .top, fraction: 0.75)),
         ]
       case .bottomHalf:
         return [
           .action(.bottomHalf),
-          .custom(WindowLayoutCustomSpec(axis: .bottom, fraction: 1.0 / 3.0)),
-          .custom(WindowLayoutCustomSpec(axis: .bottom, fraction: 2.0 / 3.0)),
           .custom(WindowLayoutCustomSpec(axis: .bottom, fraction: 0.25)),
+          .custom(WindowLayoutCustomSpec(axis: .bottom, fraction: 0.75)),
         ]
       case .maximize:
         return [

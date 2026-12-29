@@ -316,7 +316,7 @@ final class WindowLayoutCoordinator: ObservableObject {
       pickerShortcut: .minimalCyclePicker,
       bindings: WindowLayoutShortcut.minimalCycleBindings,
       cycleMode: .quarters,
-      successMessage: "已切换至极简循环预设（7 键，四分+居中全循环）。"
+      successMessage: "已切换至极简循环预设（7 键，四分循环 1/2 → 1/4 → 3/4）。"
     )
   }
 
