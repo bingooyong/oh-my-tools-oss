@@ -1303,6 +1303,30 @@ private struct ClipboardBackupSheet: View {
 private struct ClipboardHotKeyRecorder: NSViewRepresentable {
   let shortcut: ClipboardHotKey?
   let onChoose: (ClipboardHotKey?) -> Void
+  var onRecordingChange: (@MainActor (Bool) -> Void)? = nil
+  @Environment(\.hotKeyRecordingLease) private var recordingLease
+
+  @MainActor
+  final class Coordinator {
+    var lease: HotKeyRecordingLeaseCoordinator?
+    var onRecordingChange: (@MainActor (Bool) -> Void)?
+    private var leaseToken: UUID?
+    private var isActive = false
+
+    func setRecording(_ active: Bool) {
+      guard isActive != active else { return }
+      isActive = active
+      if active {
+        if leaseToken == nil { leaseToken = lease?.begin(owner: "clipboard") }
+      } else if let token = leaseToken {
+        leaseToken = nil
+        lease?.end(token)
+      }
+      onRecordingChange?(active)
+    }
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
 
   func makeNSView(context: Context) -> ClipboardHotKeyButton {
     let control = ClipboardHotKeyButton()
@@ -1310,27 +1334,63 @@ private struct ClipboardHotKeyRecorder: NSViewRepresentable {
     control.target = control
     control.action = #selector(ClipboardHotKeyButton.startRecording)
     control.setAccessibilityIdentifier("devpilot.clipboard.recordShortcut")
+    let coordinator = context.coordinator
+    coordinator.lease = recordingLease
+    coordinator.onRecordingChange = onRecordingChange
+    control.onRecordingChange = { [weak coordinator] active in
+      coordinator?.setRecording(active)
+    }
     return control
   }
 
   func updateNSView(_ control: ClipboardHotKeyButton, context: Context) {
+    let coordinator = context.coordinator
+    coordinator.lease = recordingLease
+    coordinator.onRecordingChange = onRecordingChange
     control.onChoose = { onChoose($0) }
+    control.onRecordingChange = { [weak coordinator] active in
+      coordinator?.setRecording(active)
+    }
     control.shortcutTitle = shortcut?.displayName ?? "录入快捷键"
+  }
+
+  static func dismantleNSView(_ control: ClipboardHotKeyButton, coordinator: Coordinator) {
+    control.onRecordingChange = { _ in }
+    coordinator.setRecording(false)
   }
 }
 
 private final class ClipboardHotKeyButton: NSButton {
   var onChoose: (ClipboardHotKey) -> Void = { _ in }
+  var onRecordingChange: @MainActor (Bool) -> Void = { _ in }
   var shortcutTitle = "录入快捷键" {
     didSet { if !isRecording { updateTitle() } }
   }
   private var isRecording = false
+  private var resignKeyObserver: (any NSObjectProtocol)?
 
   override var acceptsFirstResponder: Bool { true }
 
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if newWindow == nil && isRecording { stopRecording() }
+    super.viewWillMove(toWindow: newWindow)
+  }
+
   @objc func startRecording() {
     guard let window, window.makeFirstResponder(self) else { return }
-    isRecording = true
+    if !isRecording {
+      isRecording = true
+      resignKeyObserver = NotificationCenter.default.addObserver(
+        forName: NSWindow.didResignKeyNotification,
+        object: window,
+        queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated {
+          self?.stopRecording()
+        }
+      }
+      onRecordingChange(true)
+    }
     title = "请按组合键…"
     setAccessibilityLabel(title)
   }
@@ -1368,8 +1428,14 @@ private final class ClipboardHotKeyButton: NSButton {
   }
 
   private func stopRecording() {
+    if let observer = resignKeyObserver {
+      resignKeyObserver = nil
+      NotificationCenter.default.removeObserver(observer)
+    }
+    let wasRecording = isRecording
     isRecording = false
     updateTitle()
+    if wasRecording { onRecordingChange(false) }
   }
 
   private func updateTitle() {

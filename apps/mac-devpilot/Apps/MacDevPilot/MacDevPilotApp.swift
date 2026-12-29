@@ -34,6 +34,12 @@ struct MacDevPilotApp: App {
               stage: delegate.coordinator.pet.stage,
               onOpenPetSettings: { delegate.coordinator.settings.showPet() }))
         },
+        windowLayoutQuickBar: {
+          AnyView(
+            WindowLayoutMenuQuickBarView(
+              coordinator: delegate.coordinator.windowLayout,
+              onOpenSettings: { delegate.coordinator.settings.showWindowLayout() }))
+        },
         onOpenPortsPreferences: delegate.coordinator.settings.showPortsPreferences,
         onOpenToolbox: { delegate.coordinator.settings.showPane(.toolbox) }
       )
@@ -121,7 +127,9 @@ final class MaintenanceApplicationCoordinator {
   let commandCoordinator: AlfredCommandCoordinator
   let confirmationArbiter: ConfirmationArbiterStore
   let hotKeyRegistry: GlobalHotKeyRegistry
+  let windowLayout: WindowLayoutCoordinator
   private let toolbox = BundledToolbox()
+  private var recordingLeaseTokens: [String: UUID] = [:]
   /// Standalone desktop pet. Disabled by default: no panel, no task and no watcher.
   ///
   /// The bridge needs the settings controller, while the settings controller needs a way
@@ -189,6 +197,12 @@ final class MaintenanceApplicationCoordinator {
     self.commandCoordinator = commandCoordinator
     let quickCommandPanel = QuickCommandPanelController(clipboard: clipboard)
     self.quickCommandPanel = quickCommandPanel
+    let recordingLease = hotKeyRegistry.makeRecordingLeaseCoordinator()
+    let windowLayout = WindowLayoutCoordinator(
+      hotKey: hotKeyRegistry.makeWindowLayoutAdapter(),
+      recordingLease: recordingLease
+    )
+    self.windowLayout = windowLayout
     let petStageBox = PetStageBox()
     self.petStageBox = petStageBox
     self.settings = SettingsWindowController(
@@ -208,7 +222,12 @@ final class MaintenanceApplicationCoordinator {
       },
       gatewaySettingsBuilder: {
         AnyView(GatewaySettingsView(coordinator: commandCoordinator))
-      }, toolbox: toolbox)
+      },
+      windowLayoutSettingsBuilder: {
+        AnyView(WindowLayoutSettingsView(coordinator: windowLayout))
+      },
+      hotKeyRecordingLease: recordingLease,
+      toolbox: toolbox)
     if let ports = services.ports {
       let configuration: @Sendable () async -> DshLaunchConfiguration? = { @MainActor in
         LocalServiceCatalogRuntime.legacyConfiguration(in: catalog.activeSnapshot)
@@ -281,6 +300,55 @@ final class MaintenanceApplicationCoordinator {
     }
     quickCommandPanel.onCancelStream = { [weak commandCoordinator] in
       commandCoordinator?.cancelActiveStream()
+    }
+    quickCommandPanel.canCaptureBeforePresent = { [weak windowLayout] in
+      windowLayout?.isActiveForCapture ?? false
+    }
+    quickCommandPanel.onBeforePresentAsync = { [weak windowLayout] in
+      await windowLayout?.captureTargetForQuickCommandAsync()
+    }
+    quickCommandPanel.onReleaseCapturedTarget = { [weak windowLayout] opaque in
+      windowLayout?.releaseCapturedTarget(opaque)
+    }
+    windowLayout.onOpenSettings = { [weak self] in
+      self?.settings.showWindowLayout()
+    }
+    hotKeyRegistry.shouldRestoreWindowLayoutAfterRecording = { [weak windowLayout] in
+      windowLayout?.canRestoreAfterRecording ?? false
+    }
+    hotKeyRegistry.onRecordingStateDidChange = { [weak self, weak windowLayout] suspended in
+      windowLayout?.handleRecordingStateDidChange(suspended: suspended)
+      if !suspended, let self {
+        // R2-M4: Refresh cached UI registration status/errors after recording lease restoration.
+        self.commandCoordinator.refreshHotKeyRegistrationState()
+        if self.hotKeyRegistry.hasSmartBreakRestorationError {
+          self.smartBreak.setShortcutRecording(true)
+          self.smartBreak.setShortcutRecording(false)
+        }
+      }
+    }
+    commandCoordinator.onHotKeyRecordingChange = { [weak self] owner, recording in
+      guard let self else { return }
+      if recording {
+        if self.recordingLeaseTokens[owner] == nil {
+          self.recordingLeaseTokens[owner] = self.hotKeyRegistry.beginRecordingLease(owner: owner)
+        }
+      } else if let token = self.recordingLeaseTokens.removeValue(forKey: owner) {
+        self.hotKeyRegistry.endRecordingLease(token)
+      }
+    }
+    commandCoordinator.windowLayoutStatusProvider = { [weak windowLayout] in
+      windowLayout?.quickCommandStatus() ?? (enabled: false, requiresRecovery: false, trusted: false)
+    }
+    commandCoordinator.windowLayoutTargetProvider = { [weak quickCommandPanel] in
+      quickCommandPanel?.capturedWindowTarget
+    }
+    commandCoordinator.onExecuteWindowLayout = { [weak windowLayout] spec, captured in
+      guard let windowLayout else { return "窗口布局不可用。" }
+      return windowLayout.executeQuickCommand(spec: spec, capturedOpaque: captured)
+    }
+    commandCoordinator.onOpenWindowLayoutSettings = { [weak self] in
+      self?.settings.showWindowLayout()
     }
     quickCommandPanel.hudState.onCopyStream = { [weak commandCoordinator] output in
       commandCoordinator?.copyStreamResult(output)
@@ -472,6 +540,7 @@ final class MaintenanceApplicationCoordinator {
     smartBreak.start()
     startPanelControllers(clipboard: clipboard, commands: commandCoordinator)
     pet.start()
+    windowLayout.start()
     startupTask = Task { await catalog.startup() }
     watcherTask = Task { await catalog.watchConfiguration() }
   }
@@ -483,6 +552,11 @@ final class MaintenanceApplicationCoordinator {
     commandCoordinator.shutdown()
     clipboardPanel.close()
     quickCommandPanel.close()
+    for token in recordingLeaseTokens.values {
+      hotKeyRegistry.endRecordingLease(token)
+    }
+    recordingLeaseTokens.removeAll()
+    windowLayout.shutdown()
     confirmationArbiter.reset()
     clipboard.shutdown()
     clipboardPresentationObservers.removeAll()

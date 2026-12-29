@@ -2,11 +2,115 @@ import AppKit
 import Carbon.HIToolbox
 import DevPilotCore
 
+protocol WindowLayoutHotKeyControlling: AnyObject {
+  @MainActor func registerPicker(
+    shortcut: WindowLayoutShortcut,
+    onTrigger: @escaping @MainActor () -> Void
+  ) -> (registered: Bool, error: String?)
+  @MainActor func registerAction(
+    _ action: WindowLayoutAction,
+    shortcut: WindowLayoutShortcut,
+    onTrigger: @escaping @MainActor () -> Void
+  ) -> (registered: Bool, error: String?)
+  @MainActor func unregisterPicker()
+  @MainActor func unregisterAction(_ action: WindowLayoutAction)
+  @MainActor func unregisterAllWindowLayout()
+}
+
+struct GlobalHotKeyChord: Hashable, Sendable {
+  let keyCode: UInt16
+  let modifiers: UInt32
+}
+
+struct GlobalHotKeySystemRegistration: Sendable {
+  let id: UInt32
+  let token: UInt64
+}
+
+enum GlobalHotKeyRegisterOutcome: Equatable, Sendable {
+  case success(UInt64)
+  case failure(OSStatus)
+}
+
+@MainActor
+protocol GlobalHotKeySystemBackend: AnyObject {
+  func installHandler(handler: @escaping @MainActor (UInt32) -> Void) -> Bool
+  func removeHandler()
+  func register(chord: GlobalHotKeyChord, id: UInt32) -> GlobalHotKeyRegisterOutcome
+  func unregister(token: UInt64)
+}
+
+@MainActor
+private final class CarbonHotKeySystemBackend: GlobalHotKeySystemBackend {
+  private static let signature: OSType = 0x4450_484B  // "DPHK"
+  private var handlerRef: EventHandlerRef?
+  private var references: [UInt64: EventHotKeyRef] = [:]
+  private var nextToken: UInt64 = 0
+  private var onDispatch: (@MainActor (UInt32) -> Void)?
+
+  func installHandler(handler: @escaping @MainActor (UInt32) -> Void) -> Bool {
+    onDispatch = handler
+    guard handlerRef == nil else { return true }
+    var event = EventTypeSpec(
+      eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    return InstallEventHandler(
+      GetApplicationEventTarget(), Self.eventHandler, 1, &event,
+      Unmanaged.passUnretained(self).toOpaque(), &handlerRef) == noErr
+  }
+
+  func removeHandler() {
+    if let handlerRef { _ = RemoveEventHandler(handlerRef) }
+    handlerRef = nil
+    onDispatch = nil
+  }
+
+  func register(chord: GlobalHotKeyChord, id: UInt32) -> GlobalHotKeyRegisterOutcome {
+    let eventID = EventHotKeyID(signature: Self.signature, id: id)
+    var reference: EventHotKeyRef?
+    let status = RegisterEventHotKey(
+      UInt32(chord.keyCode), chord.modifiers, eventID, GetApplicationEventTarget(),
+      UInt32(kEventHotKeyExclusive), &reference)
+    guard status == noErr, let reference else { return .failure(status) }
+    nextToken &+= 1
+    if nextToken == 0 { nextToken = 1 }
+    references[nextToken] = reference
+    return .success(nextToken)
+  }
+
+  func unregister(token: UInt64) {
+    guard let reference = references.removeValue(forKey: token) else { return }
+    _ = UnregisterEventHotKey(reference)
+  }
+
+  private static let eventHandler: EventHandlerUPP = { _, event, userData in
+    guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+    var incoming = EventHotKeyID()
+    let status = GetEventParameter(
+      event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+      MemoryLayout<EventHotKeyID>.size, nil, &incoming)
+    guard status == noErr, incoming.signature == CarbonHotKeySystemBackend.signature else {
+      return status
+    }
+    let backend = Unmanaged<CarbonHotKeySystemBackend>.fromOpaque(userData).takeUnretainedValue()
+    let registrationID = incoming.id
+    if Thread.isMainThread {
+      MainActor.assumeIsolated {
+        backend.onDispatch?(registrationID)
+      }
+    } else {
+      Task { @MainActor [weak backend] in
+        backend?.onDispatch?(registrationID)
+      }
+    }
+    return noErr
+  }
+}
+
 /// Owns the application's Carbon hot-key handler and dispatches registrations by ID.
 ///
-/// Clipboard and Smart Break keep their existing controller contracts. Their adapters below
-/// route registration through this one registry so replacing one shortcut cannot leave two
-/// independent Carbon handlers behind.
+/// Clipboard, Smart Break, Alfred workbench, and Window Layout share this single registry so
+/// conflict arbitration, atomic replace-new-before-old, and recording-suspension leases stay
+/// consistent across the whole app.
 @MainActor
 final class GlobalHotKeyRegistry {
   fileprivate enum Owner: Hashable {
@@ -15,6 +119,15 @@ final class GlobalHotKeyRegistry {
     case quickCommand
     case fileSearch
     case workflow(UUID)
+    case windowPicker
+    case windowLayout(WindowLayoutAction)
+
+    var isWindowLayout: Bool {
+      switch self {
+      case .windowPicker, .windowLayout: true
+      default: false
+      }
+    }
   }
 
   private struct Shortcut: Hashable {
@@ -36,6 +149,18 @@ final class GlobalHotKeyRegistry {
       modifiers = value
     }
 
+    init(_ shortcut: WindowLayoutShortcut) {
+      keyCode = shortcut.keyCode
+      var value: UInt32 = 0
+      if shortcut.command { value |= UInt32(cmdKey) }
+      if shortcut.shift { value |= UInt32(shiftKey) }
+      if shortcut.option { value |= UInt32(optionKey) }
+      if shortcut.control { value |= UInt32(controlKey) }
+      modifiers = value
+    }
+
+    var chord: GlobalHotKeyChord { GlobalHotKeyChord(keyCode: keyCode, modifiers: modifiers) }
+
     var title: String {
       var result = ""
       if modifiers & UInt32(controlKey) != 0 { result += "⌃" }
@@ -51,14 +176,34 @@ final class GlobalHotKeyRegistry {
     let owner: Owner
     let shortcut: Shortcut
     let id: UInt32
-    let reference: EventHotKeyRef
-    let callback: @MainActor () -> Void
+    let token: UInt64
+    var callback: @MainActor () -> Void
   }
 
-  private static let signature: OSType = 0x4450_484B  // "DPHK"
-  private var handler: EventHandlerRef?
+  private struct SuspendedRegistration {
+    let shortcut: Shortcut
+    var callback: @MainActor () -> Void
+  }
+
+  private let backend: any GlobalHotKeySystemBackend
   private var nextID: UInt32 = 0
+  /// Logical reservations kept intact during recording leases so conflict detection never weakens.
+  private var reservedShortcuts: [Owner: Shortcut] = [:]
+  /// Active Carbon/system registrations.
   private var registrations: [Owner: Registration] = [:]
+  /// Registrations temporarily removed from Carbon while a recording lease is active.
+  private var suspendedRegistrations: [Owner: SuspendedRegistration] = [:]
+  /// Active recording lease tokens mapped to their owner labels.
+  private var recordingLeases: [UUID: String] = [:]
+  /// Errors recorded when restoring a suspended registration fails after a recording lease ends.
+  private var restorationErrors: [Owner: String] = [:]
+
+  /// Optional gate consulted when recording leases drop to zero. When `nil`, window-layout
+  /// registrations are restored automatically.
+  var shouldRestoreWindowLayoutAfterRecording: (@MainActor () -> Bool)?
+  /// Fired when aggregate recording suspension toggles (`true` when first lease starts, `false`
+  /// when last lease ends).
+  var onRecordingStateDidChange: (@MainActor (Bool) -> Void)?
 
   private lazy var clipboardAdapter = GlobalClipboardHotKeyAdapter(registry: self)
   private lazy var smartBreakAdapter = GlobalSmartBreakHotKeyAdapter(registry: self)
@@ -66,6 +211,14 @@ final class GlobalHotKeyRegistry {
     registry: self, owner: .quickCommand)
   private lazy var fileSearchAdapter = GlobalCommandHotKeyAdapter(
     registry: self, owner: .fileSearch)
+  private lazy var windowLayoutAdapter = GlobalWindowLayoutHotKeyAdapter(registry: self)
+
+  init(backend: (any GlobalHotKeySystemBackend)? = nil) {
+    self.backend = backend ?? CarbonHotKeySystemBackend()
+  }
+
+  var isRecordingSuspended: Bool { !recordingLeases.isEmpty }
+  var activeRecordingLeaseCount: Int { recordingLeases.count }
 
   func makeClipboardAdapter() -> any ClipboardHotKeyRegistering { clipboardAdapter }
 
@@ -79,11 +232,41 @@ final class GlobalHotKeyRegistry {
     GlobalCommandHotKeyAdapter(registry: self, owner: .workflow(id))
   }
 
+  func makeWindowLayoutAdapter() -> any WindowLayoutHotKeyControlling { windowLayoutAdapter }
+
+  func makeRecordingLeaseCoordinator() -> HotKeyRecordingLeaseCoordinator {
+    HotKeyRecordingLeaseCoordinator(
+      onBegin: { [weak self] owner in self?.beginRecordingLease(owner: owner) ?? UUID() },
+      onEnd: { [weak self] token in self?.endRecordingLease(token) })
+  }
+
+  func beginRecordingLease(owner: String) -> UUID {
+    let token = UUID()
+    let wasSuspended = isRecordingSuspended
+    recordingLeases[token] = owner
+    if !wasSuspended {
+      suspendActiveRegistrations()
+      onRecordingStateDidChange?(true)
+    }
+    return token
+  }
+
+  func endRecordingLease(_ token: UUID) {
+    guard recordingLeases.removeValue(forKey: token) != nil else { return }
+    guard recordingLeases.isEmpty else { return }
+    restoreSuspendedRegistrations()
+    onRecordingStateDidChange?(false)
+  }
+
   func shutdown() {
+    recordingLeases.removeAll()
+    suspendedRegistrations.removeAll()
     for owner in Array(registrations.keys) {
       unregister(owner: owner)
     }
-    removeHandler()
+    reservedShortcuts.removeAll()
+    restorationErrors.removeAll()
+    backend.removeHandler()
   }
 
   fileprivate func replaceClipboard(
@@ -115,11 +298,13 @@ final class GlobalHotKeyRegistry {
       return (false, "全局快捷键 \(shortcut.displayTitle) 已被 DevPilot 的其他功能使用。")
     }
     let result = replace(candidate, owner: .smartBreak, callback: onTrigger)
+    if result.status == .registered {
+      return (true, nil)
+    }
+    let rollbackNote = result.rolledBack ? "（已保留原有快捷键）" : ""
     return (
-      result.status == ReplacementStatus.registered,
-      result.status == ReplacementStatus.registered
-        ? nil
-        : "全局快捷键 \(shortcut.displayTitle) 已被其他应用占用，请在设置中更换组合键."
+      false,
+      "全局快捷键 \(shortcut.displayTitle) 已被其他应用占用，请在设置中更换组合键\(rollbackNote)。"
     )
   }
 
@@ -142,19 +327,55 @@ final class GlobalHotKeyRegistry {
       return (false, "全局快捷键 \(shortcut.displayTitle) 已被 DevPilot 的其他功能使用。")
     }
     let result = replace(candidate, owner: owner, callback: onTrigger)
+    let rollbackNote = result.rolledBack ? "（已保留原有快捷键）" : ""
     switch result.status {
     case .registered: return (true, nil)
     case .conflict:
-      return (false, "全局快捷键 \(shortcut.displayTitle) 已被其他应用占用，请在设置中更换组合键。")
-    case .unavailable: return (false, result.error)
+      return (false, "全局快捷键 \(shortcut.displayTitle) 已被其他应用占用，请在设置中更换组合键\(rollbackNote)。")
+    case .unavailable: return (false, (result.error ?? "快捷键注册失败。") + rollbackNote)
+    }
+  }
+
+  fileprivate func registerWindowLayout(
+    owner: Owner, shortcut: WindowLayoutShortcut, onTrigger: @escaping @MainActor () -> Void
+  ) -> (registered: Bool, error: String?) {
+    guard (try? shortcut.validate()) != nil else {
+      return (false, "窗口布局快捷键 \(shortcut.displayTitle) 无效。")
+    }
+    let candidate = Shortcut(shortcut)
+    guard canUse(candidate, for: owner) else {
+      return (false, "全局快捷键 \(shortcut.displayTitle) 已被 DevPilot 的其他功能使用。")
+    }
+    let result = replace(candidate, owner: owner, callback: onTrigger)
+    let rollbackNote = result.rolledBack ? "（已保留原有快捷键）" : ""
+    switch result.status {
+    case .registered: return (true, nil)
+    case .conflict:
+      return (false, "全局快捷键 \(shortcut.displayTitle) 已被其他应用占用\(rollbackNote)。")
+    case .unavailable:
+      return (false, (result.error ?? "窗口布局快捷键注册失败。") + rollbackNote)
+    }
+  }
+
+  fileprivate func unregisterAllWindowLayout() {
+    let owners = Set(registrations.keys)
+      .union(suspendedRegistrations.keys)
+      .union(reservedShortcuts.keys)
+      .filter(\.isWindowLayout)
+    for owner in owners {
+      unregister(owner: owner)
     }
   }
 
   fileprivate func isRegistered(owner: Owner) -> Bool { registrations[owner] != nil }
 
+  fileprivate func restorationError(for owner: Owner) -> String? { restorationErrors[owner] }
+
+  var hasSmartBreakRestorationError: Bool { restorationErrors[.smartBreak] != nil }
+
   private func canUse(_ candidate: Shortcut, for owner: Owner) -> Bool {
-    registrations.values.allSatisfy { registration in
-      registration.owner == owner || registration.shortcut != candidate
+    reservedShortcuts.allSatisfy { reservedOwner, reservedShortcut in
+      reservedOwner == owner || reservedShortcut != candidate
     }
   }
 
@@ -164,26 +385,50 @@ final class GlobalHotKeyRegistry {
     case unavailable
   }
 
+  /// Atomic register-new-then-unregister-old replacement.
+  ///
+  /// The previous Carbon registration stays active until the replacement succeeds, so a conflict
+  /// or OS registration error never drops the working binding.
   private func replace(
     _ shortcut: Shortcut, owner: Owner, callback: @escaping @MainActor () -> Void
-  ) -> (status: ReplacementStatus, error: String?) {
-    let previous = registrations.removeValue(forKey: owner)
-    if let previous { _ = UnregisterEventHotKey(previous.reference) }
-    guard installHandler() else {
-      _ = restore(previous)
-      if registrations.isEmpty { removeHandler() }
-      return (.unavailable, "快捷键注册失败。")
+  ) -> (status: ReplacementStatus, error: String?, rolledBack: Bool) {
+    if isRecordingSuspended {
+      reservedShortcuts[owner] = shortcut
+      suspendedRegistrations[owner] = SuspendedRegistration(shortcut: shortcut, callback: callback)
+      restorationErrors.removeValue(forKey: owner)
+      return (.registered, nil, false)
     }
+
+    if var existing = registrations[owner], existing.shortcut == shortcut {
+      existing.callback = callback
+      registrations[owner] = existing
+      reservedShortcuts[owner] = shortcut
+      restorationErrors.removeValue(forKey: owner)
+      return (.registered, nil, false)
+    }
+
+    let previous = registrations[owner]
+    guard installHandler() else {
+      if registrations.isEmpty { backend.removeHandler() }
+      return (.unavailable, "快捷键处理器安装失败。", previous != nil)
+    }
+
     switch register(shortcut, for: owner, callback: callback) {
     case .registered(let replacement):
       registrations[owner] = replacement
-      return (.registered, nil)
+      reservedShortcuts[owner] = shortcut
+      restorationErrors.removeValue(forKey: owner)
+      if let previous {
+        backend.unregister(token: previous.token)
+      }
+      return (.registered, nil, false)
     case .failed(let status):
-      _ = restore(previous)
-      if registrations.isEmpty { removeHandler() }
+      if registrations.isEmpty { backend.removeHandler() }
       let failureStatus: ReplacementStatus =
         status == eventHotKeyExistsErr ? .conflict : .unavailable
-      return (failureStatus, "快捷键注册失败。")
+      let message =
+        failureStatus == .conflict ? "快捷键已被其他应用占用。" : "快捷键注册失败（OSStatus \(status)）。"
+      return (failureStatus, message, previous != nil)
     }
   }
 
@@ -197,74 +442,79 @@ final class GlobalHotKeyRegistry {
   ) -> RegistrationResult {
     nextID &+= 1
     if nextID == 0 { nextID = 1 }
-    let id = EventHotKeyID(signature: Self.signature, id: nextID)
-    var reference: EventHotKeyRef?
-    let status = RegisterEventHotKey(
-      UInt32(shortcut.keyCode), shortcut.modifiers, id, GetApplicationEventTarget(),
-      UInt32(kEventHotKeyExclusive), &reference)
-    guard status == noErr, let reference else { return .failed(status) }
-    return .registered(
-      Registration(
-        owner: owner, shortcut: shortcut, id: nextID, reference: reference, callback: callback))
+    let id = nextID
+    switch backend.register(chord: shortcut.chord, id: id) {
+    case .success(let token):
+      return .registered(
+        Registration(
+          owner: owner, shortcut: shortcut, id: id, token: token, callback: callback))
+    case .failure(let status):
+      return .failed(status)
+    }
   }
 
-  private func restore(_ previous: Registration?) -> Bool {
-    guard let previous else { return true }
-    guard installHandler() else { return false }
-    if case .registered(let restored) = register(
-      previous.shortcut, for: previous.owner, callback: previous.callback)
-    {
-      registrations[previous.owner] = restored
-      return true
+  private func suspendActiveRegistrations() {
+    let active = Array(registrations.values)
+    for registration in active {
+      suspendedRegistrations[registration.owner] = SuspendedRegistration(
+        shortcut: registration.shortcut, callback: registration.callback)
+      registrations.removeValue(forKey: registration.owner)
+      backend.unregister(token: registration.token)
     }
-    return false
+    if registrations.isEmpty { backend.removeHandler() }
+  }
+
+  private func restoreSuspendedRegistrations() {
+    let pending = suspendedRegistrations
+    suspendedRegistrations.removeAll()
+    guard !pending.isEmpty else { return }
+
+    let restoreWindowLayout = shouldRestoreWindowLayoutAfterRecording?() ?? true
+    for (owner, suspended) in pending {
+      if owner.isWindowLayout && !restoreWindowLayout {
+        reservedShortcuts.removeValue(forKey: owner)
+        continue
+      }
+      guard installHandler() else {
+        reservedShortcuts.removeValue(forKey: owner)
+        restorationErrors[owner] = "录制结束后无法恢复快捷键 \(suspended.shortcut.title)（处理器安装失败）。"
+        continue
+      }
+      switch register(suspended.shortcut, for: owner, callback: suspended.callback) {
+      case .registered(let restored):
+        registrations[owner] = restored
+        reservedShortcuts[owner] = suspended.shortcut
+        restorationErrors.removeValue(forKey: owner)
+      case .failed(let status):
+        reservedShortcuts.removeValue(forKey: owner)
+        restorationErrors[owner] =
+          status == eventHotKeyExistsErr
+          ? "录制结束后无法恢复快捷键 \(suspended.shortcut.title)：已被其他应用占用。"
+          : "录制结束后无法恢复快捷键 \(suspended.shortcut.title)（OSStatus \(status)）。"
+      }
+    }
+    if registrations.isEmpty { backend.removeHandler() }
   }
 
   fileprivate func unregister(owner: Owner) {
+    suspendedRegistrations.removeValue(forKey: owner)
+    reservedShortcuts.removeValue(forKey: owner)
+    restorationErrors.removeValue(forKey: owner)
     guard let registration = registrations.removeValue(forKey: owner) else { return }
-    _ = UnregisterEventHotKey(registration.reference)
-    if registrations.isEmpty { removeHandler() }
+    backend.unregister(token: registration.token)
+    if registrations.isEmpty { backend.removeHandler() }
   }
 
   private func installHandler() -> Bool {
-    guard handler == nil else { return true }
-    var event = EventTypeSpec(
-      eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-    return InstallEventHandler(
-      GetApplicationEventTarget(), Self.eventHandler, 1, &event,
-      Unmanaged.passUnretained(self).toOpaque(), &handler) == noErr
-  }
-
-  private func removeHandler() {
-    if let handler { _ = RemoveEventHandler(handler) }
-    handler = nil
-  }
-
-  private static let eventHandler: EventHandlerUPP = { _, event, userData in
-    guard let event, let userData else { return OSStatus(eventNotHandledErr) }
-    var incoming = EventHotKeyID()
-    let status = GetEventParameter(
-      event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
-      MemoryLayout<EventHotKeyID>.size, nil, &incoming)
-    guard status == noErr, incoming.signature == GlobalHotKeyRegistry.signature else {
-      return status
+    backend.installHandler { [weak self] registrationID in
+      self?.dispatch(registrationID)
     }
-    let registry = Unmanaged<GlobalHotKeyRegistry>.fromOpaque(userData).takeUnretainedValue()
-    let registrationID = incoming.id
-    if Thread.isMainThread {
-      MainActor.assumeIsolated {
-        registry.dispatch(registrationID)
-      }
-    } else {
-      Task { @MainActor [weak registry] in
-        registry?.dispatch(registrationID)
-      }
-    }
-    return noErr
   }
 
   private func dispatch(_ registrationID: UInt32) {
-    guard let registration = registrations.values.first(where: { $0.id == registrationID }) else {
+    guard !isRecordingSuspended,
+      let registration = registrations.values.first(where: { $0.id == registrationID })
+    else {
       return
     }
     registration.callback()
@@ -289,8 +539,11 @@ private final class GlobalClipboardHotKeyAdapter: ClipboardHotKeyRegistering {
 @MainActor
 private final class GlobalSmartBreakHotKeyAdapter: SmartBreakHotKeyControlling {
   weak var registry: GlobalHotKeyRegistry?
-  private(set) var isRegistered = false
-  private(set) var registrationError: String?
+  var isRegistered: Bool { registry?.isRegistered(owner: .smartBreak) ?? false }
+  private var lastExplicitError: String?
+  var registrationError: String? {
+    registry?.restorationError(for: .smartBreak) ?? lastExplicitError
+  }
 
   init(registry: GlobalHotKeyRegistry) { self.registry = registry }
 
@@ -298,15 +551,13 @@ private final class GlobalSmartBreakHotKeyAdapter: SmartBreakHotKeyControlling {
     let result =
       registry?.registerSmartBreak(shortcut: shortcut, onTrigger: onTrigger)
       ?? (false, "全局快捷键注册器不可用。")
-    isRegistered = result.registered
-    registrationError = result.error
+    lastExplicitError = result.error
     return result.registered
   }
 
   func unregister() {
     registry?.unregisterSmartBreak()
-    isRegistered = false
-    registrationError = nil
+    lastExplicitError = nil
   }
 }
 
@@ -315,7 +566,10 @@ private final class GlobalCommandHotKeyAdapter: SmartBreakHotKeyControlling {
   weak var registry: GlobalHotKeyRegistry?
   private let owner: GlobalHotKeyRegistry.Owner
   var isRegistered: Bool { registry?.isRegistered(owner: owner) ?? false }
-  private(set) var registrationError: String?
+  private var lastExplicitError: String?
+  var registrationError: String? {
+    registry?.restorationError(for: owner) ?? lastExplicitError
+  }
 
   init(registry: GlobalHotKeyRegistry, owner: GlobalHotKeyRegistry.Owner) {
     self.registry = registry
@@ -326,12 +580,49 @@ private final class GlobalCommandHotKeyAdapter: SmartBreakHotKeyControlling {
     let result =
       registry?.registerCommand(owner: owner, shortcut: shortcut, onTrigger: onTrigger)
       ?? (false, "全局快捷键注册器不可用。")
-    registrationError = result.error
+    lastExplicitError = result.error
     return result.registered
   }
 
   func unregister() {
     registry?.unregister(owner: owner)
-    registrationError = nil
+    lastExplicitError = nil
+  }
+}
+
+@MainActor
+private final class GlobalWindowLayoutHotKeyAdapter: WindowLayoutHotKeyControlling {
+  weak var registry: GlobalHotKeyRegistry?
+
+  init(registry: GlobalHotKeyRegistry) { self.registry = registry }
+
+  func registerPicker(
+    shortcut: WindowLayoutShortcut,
+    onTrigger: @escaping @MainActor () -> Void
+  ) -> (registered: Bool, error: String?) {
+    registry?.registerWindowLayout(owner: .windowPicker, shortcut: shortcut, onTrigger: onTrigger)
+      ?? (false, "全局快捷键注册器不可用。")
+  }
+
+  func registerAction(
+    _ action: WindowLayoutAction,
+    shortcut: WindowLayoutShortcut,
+    onTrigger: @escaping @MainActor () -> Void
+  ) -> (registered: Bool, error: String?) {
+    registry?.registerWindowLayout(
+      owner: .windowLayout(action), shortcut: shortcut, onTrigger: onTrigger)
+      ?? (false, "全局快捷键注册器不可用。")
+  }
+
+  func unregisterPicker() {
+    registry?.unregister(owner: .windowPicker)
+  }
+
+  func unregisterAction(_ action: WindowLayoutAction) {
+    registry?.unregister(owner: .windowLayout(action))
+  }
+
+  func unregisterAllWindowLayout() {
+    registry?.unregisterAllWindowLayout()
   }
 }

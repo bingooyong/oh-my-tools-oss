@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "MacDevPilot native package overview, Swift 6 strict flags, Settings/Shortcut recorder invariants, and verification rules"}
+{"file": ".trellis/spec/mac-devpilot/native/alfred-assistant.md", "reason": "QuickCommandPanel focus preservation, GlobalHotKeyRegistry conflict arbitration, inline routing, and Settings DI conventions"}
+{"file": ".trellis/spec/mac-devpilot/native/lifecycle-settings.md", "reason": "SettingsWindowController retention, MenuBarExtra interaction rules, and preference recovery conventions"}
+{"file": ".trellis/spec/mac-devpilot/native/smart-break.md", "reason": "Carbon hotkey registration/suspension, fail-closed schema v1 UserDefaults envelopes, recovery backup verification, and Reduce Motion patterns"}
+{"file": ".trellis/spec/mac-devpilot/native/desktop-pet.md", "reason": "Default-off lifecycle invariants and 0-TCC static scan boundary separating Pet*.swift/DevPilotPetKit from AX code"}

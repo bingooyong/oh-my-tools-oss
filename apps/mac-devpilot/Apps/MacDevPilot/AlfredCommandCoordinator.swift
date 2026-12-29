@@ -132,6 +132,12 @@ final class AlfredCommandCoordinator: ObservableObject {
   @Published private(set) var workflowHotKeyErrors: [String] = []
   var onShowWorkflow: (@MainActor (String) -> Bool)?
   var postWorkflowNotification: (@MainActor () async throws -> Bool)?
+  var onHotKeyRecordingChange: (@MainActor (String, Bool) -> Void)?
+  var windowLayoutStatusProvider: (@MainActor () -> (enabled: Bool, requiresRecovery: Bool, trusted: Bool))?
+  var windowLayoutTargetProvider: (@MainActor () -> (any Sendable)?)?
+  var onExecuteWindowLayout: (@MainActor (WindowLayoutTargetSpec, (any Sendable)?) -> String?)?
+  var onOpenWindowLayoutSettings: (@MainActor () -> Void)?
+  private var pendingWindowLayoutSpecs: [String: WindowLayoutTargetSpec] = [:]
   private let workflowDocumentStore: WorkflowDocumentStore
   private let commandPasteboard: () -> NSPasteboard
   private let gatewayConnection: GatewayConnection?
@@ -487,6 +493,9 @@ final class AlfredCommandCoordinator: ObservableObject {
     isTerminated = true
     syncWorkflowHotKeys()
     isRecordingHotKey = false
+    onHotKeyRecordingChange?("quickCommand", false)
+    onHotKeyRecordingChange?("fileSearch", false)
+    pendingWindowLayoutSpecs.removeAll()
     hotKeyController?.unregister()
     isHotKeyRegistered = false
     hotKeyErrorMessage = nil
@@ -501,6 +510,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   func setHotKeyRecording(_ recording: Bool) {
     guard !isTerminated, isRecordingHotKey != recording else { return }
     isRecordingHotKey = recording
+    onHotKeyRecordingChange?("quickCommand", recording)
     syncPanelHotKeys()
     syncWorkflowHotKeys()
   }
@@ -508,6 +518,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   func setFileSearchHotKeyRecording(_ recording: Bool) {
     guard !isTerminated, isFileSearchHotKeyRecording != recording else { return }
     isFileSearchHotKeyRecording = recording
+    onHotKeyRecordingChange?("fileSearch", recording)
     syncPanelHotKeys()
     syncWorkflowHotKeys()
   }
@@ -643,6 +654,31 @@ final class AlfredCommandCoordinator: ObservableObject {
     fileSearchHotKeyErrorMessage = ok ? nil : hotKeyController.registrationError
   }
 
+  /// Refreshes cached UI registration flags/errors after shared recording-lease restoration.
+  func refreshHotKeyRegistrationState() {
+    if let hotKeyController {
+      isHotKeyRegistered = hotKeyController.isRegistered
+      if !hotKeyStore.requiresRecovery {
+        hotKeyErrorMessage = hotKeyController.registrationError
+      }
+    }
+    if let fileSearchHotKeyController {
+      isFileSearchHotKeyRegistered = fileSearchHotKeyController.isRegistered
+      if !fileSearchHotKeyStore.requiresRecovery {
+        fileSearchHotKeyErrorMessage = fileSearchHotKeyController.registrationError
+      }
+    }
+    var errors: [String] = []
+    for (id, controller) in workflowHotKeys where !controller.isRegistered {
+      if let entry = workflowEntries[id] {
+        let chord = entry.trigger.hotKey?.shortcut?.displayTitle ?? ""
+        let issue = controller.registrationError ?? "录制结束后未能恢复快捷键。"
+        errors.append("\(entry.trigger.keyword) · \(chord) · \(issue)")
+      }
+    }
+    workflowHotKeyErrors = errors
+  }
+
   private var shouldRegisterQuickCommandHotKey: Bool {
     !isTerminated && !hotKeyStore.requiresRecovery && !isRecordingHotKey
       && !isFileSearchHotKeyRecording && hotKeySettings.enabled && hotKeyController != nil
@@ -661,6 +697,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     clearWorkflowPanelResult()
     invalidateSearch()
     fileQuery = nil
+    pendingWindowLayoutSpecs.removeAll()
     if mode != .fileSearch { navigationRootID = nil }
     statusBanner = nil
 
@@ -686,6 +723,10 @@ final class AlfredCommandCoordinator: ObservableObject {
         let query =
           trimmed.count > 4 ? String(trimmed.dropFirst(4)).trimmingCharacters(in: .whitespaces) : ""
         updatePetCandidates(query: query)
+        return
+      }
+      if WindowLayoutCommandParser.isCommand(trimmed) {
+        updateWindowLayoutCandidates(rawInput: trimmed)
         return
       }
       if let match = BuiltInToolsEngine.evaluate(text) {
@@ -877,6 +918,20 @@ final class AlfredCommandCoordinator: ObservableObject {
       onDismissPanel?()
       return nil
     }
+    if item.id == "win.openSettings" {
+      onOpenWindowLayoutSettings?()
+      onDismissPanel?()
+      return nil
+    }
+    if item.id.hasPrefix("win."), let spec = pendingWindowLayoutSpecs[item.id] {
+      let target = windowLayoutTargetProvider?()
+      if let error = onExecuteWindowLayout?(spec, target) {
+        statusBanner = error
+        return nil
+      }
+      onDismissPanel?()
+      return nil
+    }
     if item.id.hasPrefix("pet.select.") {
       let packID = String(item.id.dropFirst("pet.select.".count))
       statusBanner = "已切换桌宠：\(item.title)"
@@ -1022,6 +1077,65 @@ final class AlfredCommandCoordinator: ObservableObject {
       )
     )
     candidates = items
+    selectedIndex = 0
+  }
+
+  private func updateWindowLayoutCandidates(rawInput: String) {
+    let status = windowLayoutStatusProvider?() ?? (enabled: false, requiresRecovery: false, trusted: false)
+    if !status.enabled || status.requiresRecovery || !status.trusted {
+      let title: String
+      let subtitle: String
+      if status.requiresRecovery {
+        title = "窗口布局配置异常，请先恢复"
+        subtitle = "按 ↩ 前往「设置 → 窗口布局」备份并恢复默认配置"
+      } else if !status.enabled {
+        title = "窗口布局未开启"
+        subtitle = "按 ↩ 前往「设置 → 窗口布局」启用并授权辅助功能（默认关闭、零后台开销）"
+      } else {
+        title = "尚未授予辅助功能权限"
+        subtitle = "按 ↩ 前往「设置 → 窗口布局」查看状态并打开系统设置授权"
+      }
+      candidates = [
+        CommandCandidateItem(
+          id: "win.openSettings",
+          title: title,
+          subtitle: subtitle,
+          badge: "需设置",
+          icon: "macwindow.on.rectangle"
+        )
+      ]
+      selectedIndex = 0
+      return
+    }
+
+    let parsed = WindowLayoutCommandParser.candidates(for: rawInput)
+    if parsed.isEmpty {
+      candidates = [
+        CommandCandidateItem(
+          id: "win.invalid",
+          title: "未匹配到窗口布局命令",
+          subtitle: "示例：/win left 1/2、/win right 2/3、/win top-left、/win max、/win center 80%、/win next、/win undo",
+          badge: "提示",
+          icon: "macwindow.on.rectangle"
+        )
+      ]
+      selectedIndex = 0
+      return
+    }
+
+    var map: [String: WindowLayoutTargetSpec] = [:]
+    candidates = parsed.map { candidate in
+      let id = "win.\(candidate.id)"
+      map[id] = candidate.spec
+      return CommandCandidateItem(
+        id: id,
+        title: candidate.title,
+        subtitle: candidate.subtitle,
+        badge: candidate.badge,
+        icon: candidate.symbolName
+      )
+    }
+    pendingWindowLayoutSpecs = map
     selectedIndex = 0
   }
 

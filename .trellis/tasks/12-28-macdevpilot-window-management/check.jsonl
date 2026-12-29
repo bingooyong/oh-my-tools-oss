@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Verify Swift 6 warnings-as-errors, Settings shortcut recorder accessibility/overlay rules, and contrast checks"}
+{"file": ".trellis/spec/mac-devpilot/native/alfred-assistant.md", "reason": "Verify QuickCommand nonactivatingPanel focus target handoff, IME marked-text guard, and Settings sidebar click target invariants"}
+{"file": ".trellis/spec/mac-devpilot/native/smart-break.md", "reason": "Verify fail-closed schema v1 preferences, binary plist backup verification, and Carbon hotkey teardown/suspension"}
+{"file": ".trellis/spec/mac-devpilot/native/desktop-pet.md", "reason": "Verify zero regression to DevPilotPetKit and Pet*.swift 0-TCC static scan gate"}

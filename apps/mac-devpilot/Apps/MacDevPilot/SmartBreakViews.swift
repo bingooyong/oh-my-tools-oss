@@ -1552,6 +1552,8 @@ enum SmartBreakTime {
 struct ShortcutRecorderRow: View {
   let controller: SmartBreakController
   let isVisible: Bool
+  var onRecordingChange: (@MainActor (Bool) -> Void)? = nil
+  @Environment(\.hotKeyRecordingLease) private var recordingLease
   @StateObject private var recorder = ShortcutRecorderMonitor()
 
   var body: some View {
@@ -1568,7 +1570,9 @@ struct ShortcutRecorderRow: View {
           if controller.isRecordingShortcut {
             recorder.stop()
           } else {
-            recorder.start(controller: controller)
+            recorder.start(
+              controller: controller, recordingLease: recordingLease,
+              onRecordingChange: onRecordingChange)
           }
         }
         .buttonStyle(.bordered)
@@ -1633,6 +1637,10 @@ private final class ShortcutRecorderMonitor: ObservableObject {
   @Published var validationError: String?
   weak var hostView: NSView?
   private weak var controller: SmartBreakController?
+  private var recordingLease: HotKeyRecordingLeaseCoordinator?
+  private var leaseToken: UUID?
+  private var onRecordingChange: (@MainActor (Bool) -> Void)?
+  private var isLeaseActive = false
   private var resignObserver: AnyCancellable?
   private nonisolated(unsafe) var monitor: Any?
 
@@ -1642,12 +1650,21 @@ private final class ShortcutRecorderMonitor: ObservableObject {
     }
   }
 
-  func start(controller: SmartBreakController) {
+  func start(
+    controller: SmartBreakController,
+    recordingLease: HotKeyRecordingLeaseCoordinator? = nil,
+    onRecordingChange: (@MainActor (Bool) -> Void)? = nil
+  ) {
     stop()
     guard let window = hostView?.window else { return }
     let windowNumber = window.windowNumber
     self.controller = controller
+    self.recordingLease = recordingLease
+    self.onRecordingChange = onRecordingChange
     validationError = nil
+    isLeaseActive = true
+    leaseToken = recordingLease?.begin(owner: "smartBreak")
+    onRecordingChange?(true)
     controller.setShortcutRecording(true)
     resignObserver = NotificationCenter.default.publisher(
       for: NSWindow.didResignKeyNotification, object: window
@@ -1671,6 +1688,16 @@ private final class ShortcutRecorderMonitor: ObservableObject {
     }
     controller?.setShortcutRecording(false)
     controller = nil
+    let wasActive = isLeaseActive
+    isLeaseActive = false
+    if let token = leaseToken {
+      leaseToken = nil
+      recordingLease?.end(token)
+    }
+    recordingLease = nil
+    let callback = onRecordingChange
+    onRecordingChange = nil
+    if wasActive { callback?(false) }
   }
 
   private func handle(keyCode: UInt16, modifierFlagsRaw: UInt) -> Bool {
@@ -1705,9 +1732,9 @@ private final class ShortcutRecorderMonitor: ObservableObject {
     }
     var next = controller.settings
     next.shortcut = candidate
-    controller.save(next)
     validationError = nil
     stop()
+    controller.save(next)
     return true
   }
 }

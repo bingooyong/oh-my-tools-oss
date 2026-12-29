@@ -163,6 +163,17 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   var onExecuteSecondary: (@MainActor (Int) -> Void)?
   var onCopySelected: (@MainActor (Int) -> Void)?
   var onCancelStream: (@MainActor () -> Void)?
+  /// Optional gate preventing capture callbacks from being invoked at all when disabled/recovering.
+  var canCaptureBeforePresent: (@MainActor () -> Bool)?
+  /// Non-blocking pre-present target capture invoked before `orderFront`.
+  var onBeforePresentAsync: (@MainActor () async -> (any Sendable)?)?
+  /// Synchronous window-target capture fallback for isolated tests/harnesses.
+  var onBeforePresent: (@MainActor () -> (any Sendable)?)?
+  var onReleaseCapturedTarget: (@MainActor (any Sendable) -> Void)?
+  private(set) var capturedWindowTarget: (any Sendable)?
+  private var pendingPresentGeneration: UInt64 = 0
+  private var pendingInitialInput: String?
+  private var pendingNotifyLiveQuery = false
 
   let hudState = QuickCommandHUDState()
 
@@ -238,8 +249,12 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
 
   func show(returningTo target: PanelFocusTarget? = nil) {
     guard hudState.clipboardAction == nil else { return }
+    pendingNotifyLiveQuery = true
     presentPanel(returningTo: target)
-    notifyLiveQuery()
+    if window != nil {
+      pendingNotifyLiveQuery = false
+      notifyLiveQuery()
+    }
   }
 
   func showClipboardAction(
@@ -257,9 +272,15 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     guard featureFlags.workflowEnabled, !isChoosingDirectory(),
       editor?.hasMarkedText() != true, hudState.clipboardAction == nil
     else { return false }
+    let command = "/wf " + keyword + " "
+    pendingInitialInput = command
     presentPanel(returningTo: target)
-    applyInputText("/wf " + keyword + " ")
-    return mode == .workflow
+    if editor != nil {
+      pendingInitialInput = nil
+      applyInputText(command)
+      return mode == .workflow
+    }
+    return true
   }
 
   func toggleFileSearch(returningTo target: PanelFocusTarget? = nil) {
@@ -272,24 +293,95 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
       return
     }
     if isPanelVisible { onClose?() }
+    pendingInitialInput = "/find "
     presentPanel(returningTo: target)
-    applyInputText("/find ")
+    if editor != nil {
+      pendingInitialInput = nil
+      applyInputText("/find ")
+    }
   }
 
   private func presentPanel(returningTo target: PanelFocusTarget?) {
-    if window == nil { previousFocus = target ?? PanelFocusTarget() }
+    if window == nil {
+      previousFocus = target ?? PanelFocusTarget()
+      let shouldCapture =
+        canCaptureBeforePresent?() ?? (onBeforePresentAsync != nil || onBeforePresent != nil)
+      if shouldCapture {
+        if let stale = capturedWindowTarget {
+          capturedWindowTarget = nil
+          onReleaseCapturedTarget?(stale)
+        }
+        if let onBeforePresentAsync {
+          pendingPresentGeneration &+= 1
+          let gen = pendingPresentGeneration
+          let release = onReleaseCapturedTarget
+          let expectedFrontPID = previousFocus?.application?.processIdentifier
+          Task { @MainActor [weak self] in
+            let captured = await onBeforePresentAsync()
+            guard let self, self.pendingPresentGeneration == gen else {
+              if let captured { release?(captured) }
+              return
+            }
+            // R2-M2: Abort stale async present if the foreground app changed during capture.
+            let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            if let expectedFrontPID, let currentFrontPID, currentFrontPID != expectedFrontPID,
+              currentFrontPID != NSRunningApplication.current.processIdentifier
+            {
+              if let captured { release?(captured) }
+              self.pendingInitialInput = nil
+              self.pendingNotifyLiveQuery = false
+              return
+            }
+            self.capturedWindowTarget = captured
+            self.finishPresentPanel()
+          }
+          return
+        }
+        if let onBeforePresent {
+          capturedWindowTarget = onBeforePresent()
+        }
+      }
+    }
+    finishPresentPanel()
+  }
+
+  private func finishPresentPanel() {
     if let window {
       orderFront(window)
+      applyPendingPostPresentState()
       return
     }
     let panel = makePanel()
     window = panel
     positionPanel(panel)
     orderFront(panel)
+    applyPendingPostPresentState()
+  }
+
+  private func applyPendingPostPresentState() {
+    if let input = pendingInitialInput {
+      pendingInitialInput = nil
+      pendingNotifyLiveQuery = false
+      applyInputText(input)
+    } else if pendingNotifyLiveQuery {
+      pendingNotifyLiveQuery = false
+      notifyLiveQuery()
+    }
   }
 
   func closeForPanelSwitch() -> PanelFocusTarget? {
-    guard let panel = window else { return nil }
+    // R2-M2: Always cancel any in-flight async pre-capture even when `window == nil` so a
+    // pending QuickCommand cannot open over Clipboard after a panel switch.
+    pendingPresentGeneration &+= 1
+    pendingInitialInput = nil
+    pendingNotifyLiveQuery = false
+    guard let panel = window else {
+      if let captured = capturedWindowTarget {
+        capturedWindowTarget = nil
+        onReleaseCapturedTarget?(captured)
+      }
+      return nil
+    }
     let target = PanelFocusTarget.canRestore(from: panel) ? previousFocus : nil
     close()
     return target
@@ -302,7 +394,16 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
   override func close() { dismiss(restoringFocus: false) }
 
   private func dismiss(restoringFocus: Bool) {
-    guard let panel = window else { return }
+    pendingPresentGeneration &+= 1
+    pendingInitialInput = nil
+    pendingNotifyLiveQuery = false
+    guard let panel = window else {
+      if let captured = capturedWindowTarget {
+        capturedWindowTarget = nil
+        onReleaseCapturedTarget?(captured)
+      }
+      return
+    }
     panel.delegate = nil
     let clipboardAction = hudState.clipboardAction
     if let clipboardAction {
@@ -312,6 +413,10 @@ final class QuickCommandPanelController: NSWindowController, NSWindowDelegate, N
     }
     let target = restoringFocus && PanelFocusTarget.canRestore(from: panel) ? previousFocus : nil
     previousFocus = nil
+    if let captured = capturedWindowTarget {
+      capturedWindowTarget = nil
+      onReleaseCapturedTarget?(captured)
+    }
     if let target {
       target.dismiss(panel)
     } else {

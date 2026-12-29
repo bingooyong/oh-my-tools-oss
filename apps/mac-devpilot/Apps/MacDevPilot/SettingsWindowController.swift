@@ -86,6 +86,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private let fileSearchSettingsBuilder: (() -> AnyView)?
   private let workflowSettingsBuilder: (() -> AnyView)?
   private let gatewaySettingsBuilder: (() -> AnyView)?
+  private let windowLayoutSettingsBuilder: (() -> AnyView)?
+  private let hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator?
   private let toolbox: BundledToolbox?
   private var needsWorkflowExpansion = false
   private var isTransitioningFullScreen = false
@@ -107,7 +109,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     petSettingsBuilder: (() -> AnyView)? = nil,
     fileSearchSettingsBuilder: (() -> AnyView)? = nil,
     workflowSettingsBuilder: (() -> AnyView)? = nil,
-    gatewaySettingsBuilder: (() -> AnyView)? = nil, toolbox: BundledToolbox? = nil
+    gatewaySettingsBuilder: (() -> AnyView)? = nil,
+    windowLayoutSettingsBuilder: (() -> AnyView)? = nil,
+    hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator? = nil,
+    toolbox: BundledToolbox? = nil
   ) {
     self.preferences = preferences
     self.login = login
@@ -121,6 +126,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     self.fileSearchSettingsBuilder = fileSearchSettingsBuilder
     self.workflowSettingsBuilder = workflowSettingsBuilder
     self.gatewaySettingsBuilder = gatewaySettingsBuilder
+    self.windowLayoutSettingsBuilder = windowLayoutSettingsBuilder
+    self.hotKeyRecordingLease = hotKeyRecordingLease
     self.toolbox = toolbox
     portsDraft = PortsSettingsDraft(store: portsPreferences, confirmationStore: confirmationStore)
     super.init(window: nil)
@@ -144,6 +151,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   /// real pet settings builder.
   func showPet() {
     navigation.pane = .pet
+    showSettings()
+  }
+
+  /// Opens the window-layout pane when the host injected a window layout settings builder.
+  func showWindowLayout() {
+    navigation.pane = .windowLayout
     showSettings()
   }
 
@@ -254,7 +267,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
           portsDraft: portsDraft, petSettingsBuilder: petSettingsBuilder,
           fileSearchSettingsBuilder: fileSearchSettingsBuilder,
           workflowSettingsBuilder: workflowSettingsBuilder,
-          gatewaySettingsBuilder: gatewaySettingsBuilder, portsModel: portsModel,
+          gatewaySettingsBuilder: gatewaySettingsBuilder,
+          windowLayoutSettingsBuilder: windowLayoutSettingsBuilder,
+          hotKeyRecordingLease: hotKeyRecordingLease, portsModel: portsModel,
           shortcutSettingsBuilder: shortcutSettingsBuilder, toolbox: toolbox))
       // AppKit owns the window frame through pane changes and fullscreen transitions.
       hostingView.sizingOptions = []
@@ -310,6 +325,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
   case smartBreak = "智能休息"
   case clipboard = "剪贴板"
   case pet = "桌宠"
+  case windowLayout = "窗口布局"
   case fileSearch = "文件"
   case workflow = "工作流"
   case gateway = "AI 网关"
@@ -326,6 +342,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .smartBreak: "leaf"
     case .clipboard: "list.clipboard"
     case .pet: "pawprint"
+    case .windowLayout: "macwindow.on.rectangle"
     case .fileSearch: "doc.text.magnifyingglass"
     case .workflow: "flowchart"
     case .gateway: "sparkles"
@@ -390,6 +407,8 @@ struct SettingsView: View {
   let fileSearchSettingsBuilder: (() -> AnyView)?
   let workflowSettingsBuilder: (() -> AnyView)?
   let gatewaySettingsBuilder: (() -> AnyView)?
+  let windowLayoutSettingsBuilder: (() -> AnyView)?
+  let hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator?
   let portsModel: PortsViewModel?
   let shortcutSettingsBuilder: ((Bool) -> AnyView)?
   let toolbox: BundledToolbox?
@@ -406,7 +425,10 @@ struct SettingsView: View {
     petSettingsBuilder: (() -> AnyView)? = nil,
     fileSearchSettingsBuilder: (() -> AnyView)? = nil,
     workflowSettingsBuilder: (() -> AnyView)? = nil,
-    gatewaySettingsBuilder: (() -> AnyView)? = nil, portsModel: PortsViewModel? = nil,
+    gatewaySettingsBuilder: (() -> AnyView)? = nil,
+    windowLayoutSettingsBuilder: (() -> AnyView)? = nil,
+    hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator? = nil,
+    portsModel: PortsViewModel? = nil,
     shortcutSettingsBuilder: ((Bool) -> AnyView)? = nil, toolbox: BundledToolbox? = nil
   ) {
     self.login = login
@@ -420,6 +442,8 @@ struct SettingsView: View {
     self.fileSearchSettingsBuilder = fileSearchSettingsBuilder
     self.workflowSettingsBuilder = workflowSettingsBuilder
     self.gatewaySettingsBuilder = gatewaySettingsBuilder
+    self.windowLayoutSettingsBuilder = windowLayoutSettingsBuilder
+    self.hotKeyRecordingLease = hotKeyRecordingLease
     self.portsModel = portsModel
     self.shortcutSettingsBuilder = shortcutSettingsBuilder
     self.toolbox = toolbox
@@ -436,10 +460,13 @@ struct SettingsView: View {
       confirmationStore: confirmationStore, petSettingsBuilder: petSettingsBuilder,
       fileSearchSettingsBuilder: fileSearchSettingsBuilder,
       workflowSettingsBuilder: workflowSettingsBuilder,
-      gatewaySettingsBuilder: gatewaySettingsBuilder, portsDraft: portsDraft,
+      gatewaySettingsBuilder: gatewaySettingsBuilder,
+      windowLayoutSettingsBuilder: windowLayoutSettingsBuilder,
+      portsDraft: portsDraft,
       navigation: navigation, portsModel: portsModel,
       shortcutSettingsBuilder: shortcutSettingsBuilder, toolbox: toolbox
     )
+    .environment(\.hotKeyRecordingLease, hotKeyRecordingLease)
     .devPilotAppearance()
   }
 }
@@ -474,6 +501,7 @@ private struct SettingsContent: View {
   let fileSearchSettingsBuilder: (() -> AnyView)?
   let workflowSettingsBuilder: (() -> AnyView)?
   let gatewaySettingsBuilder: (() -> AnyView)?
+  let windowLayoutSettingsBuilder: (() -> AnyView)?
   @ObservedObject var portsDraft: PortsSettingsDraft
   @ObservedObject var navigation: SettingsNavigation
   let portsModel: PortsViewModel?
@@ -485,7 +513,7 @@ private struct SettingsContent: View {
   private var navGroups: [[SettingsPane]] {
     [
       [.services, .toolbox, .ports, .workflow, .gateway],
-      [.clipboard, .fileSearch, .smartBreak, .pet],
+      [.clipboard, .fileSearch, .smartBreak, .windowLayout, .pet],
       [.appearance, .shortcuts, .general],
     ]
   }
@@ -494,6 +522,7 @@ private struct SettingsContent: View {
     switch pane {
     case .toolbox: toolbox != nil
     case .pet: petSettingsBuilder != nil
+    case .windowLayout: windowLayoutSettingsBuilder != nil
     case .fileSearch: fileSearchSettingsBuilder != nil
     case .workflow: workflowSettingsBuilder != nil
     case .gateway: gatewaySettingsBuilder != nil
@@ -774,6 +803,12 @@ private struct SettingsContent: View {
       } else {
         ContentUnavailableView("桌宠设置暂不可用", systemImage: "pawprint")
       }
+    case .windowLayout:
+      if let windowLayoutSettingsBuilder {
+        windowLayoutSettingsBuilder()
+      } else {
+        ContentUnavailableView("窗口布局设置暂不可用", systemImage: "macwindow.on.rectangle")
+      }
     case .fileSearch:
       if let fileSearchSettingsBuilder {
         fileSearchSettingsBuilder()
@@ -985,6 +1020,7 @@ private struct SettingsContent: View {
     case .smartBreak: "设置即时保存，仅保存在本机。退出 DevPilot 后停止提醒。"
     case .clipboard: "剪贴板历史保存在当前 Mac。"
     case .pet: "桌宠偏好保存在本机；关闭后不留窗口、不留定时器。"
+    case .windowLayout: "默认关闭；关闭时零快捷键注册、零辅助功能调用、零后台轮询。"
     case .fileSearch: "仅索引已授权目录的文件名与元数据，退出 DevPilot 后自动清除。"
     case .workflow: "确定性微工具零出网；工作流运行记录仅保留元数据。"
     case .gateway: "网关与有道各自管理凭据。"
@@ -1269,6 +1305,34 @@ private struct PortsSettingsPane: View {
       content()
     }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
       .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+  }
+}
+
+@MainActor
+final class HotKeyRecordingLeaseCoordinator {
+  private let onBegin: @MainActor (String) -> UUID
+  private let onEnd: @MainActor (UUID) -> Void
+
+  init(
+    onBegin: @escaping @MainActor (String) -> UUID,
+    onEnd: @escaping @MainActor (UUID) -> Void
+  ) {
+    self.onBegin = onBegin
+    self.onEnd = onEnd
+  }
+
+  func begin(owner: String) -> UUID { onBegin(owner) }
+  func end(_ token: UUID) { onEnd(token) }
+}
+
+private struct HotKeyRecordingLeaseKey: EnvironmentKey {
+  static let defaultValue: HotKeyRecordingLeaseCoordinator? = nil
+}
+
+extension EnvironmentValues {
+  var hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator? {
+    get { self[HotKeyRecordingLeaseKey.self] }
+    set { self[HotKeyRecordingLeaseKey.self] = newValue }
   }
 }
 
