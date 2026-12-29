@@ -38,6 +38,8 @@ Architecture and release notes live in `docs/`. Repository automation lives in `
 
 Use TypeScript and Vue single-file components for web changes and idiomatic Rust for Tauri code. Web formatting uses two spaces, single quotes, semicolons, trailing commas, and a 120-column limit. Run Prettier and ESLint before submitting. Use kebab-case for tool directories and Vue feature files, PascalCase for reusable components, and descriptive camelCase for functions. Reuse local helpers, such as `src/composable/copy.ts`, instead of bypassing established abstractions.
 
+For **Mac DevPilot native macOS UI** work (SwiftUI/AppKit and UI swarms), follow [apps/mac-devpilot/AGENTS.md](apps/mac-devpilot/AGENTS.md) and [.trellis/spec/mac-devpilot/native/ui-design-system.md](.trellis/spec/mac-devpilot/native/ui-design-system.md): use shared `DevPilotAppearance.swift` primitives, cite `ui-design-system.md` in every UI worker brief, and run a dedicated UI audit/verifier pass before posting `[done]`.
+
 ## Testing Guidelines
 
 Vitest unit tests are colocated as `*.test.ts`; Playwright tests use `*.e2e.spec.ts`. Add focused regression coverage for behavior changes in utilities, stores, plugin protocols, or tools. Run the narrowest relevant test first, then `pnpm test:all` for cross-workspace changes. Use `pnpm coverage` when changing shared web logic.

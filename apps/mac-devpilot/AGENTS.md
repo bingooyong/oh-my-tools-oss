@@ -19,6 +19,27 @@ the feature you are changing in the [native Trellis index](../../.trellis/spec/m
   See the [process contracts](../../.trellis/spec/mac-devpilot/native/processes.md) and
   [Runner authorization contracts](../../.trellis/spec/mac-devpilot/native/tmux-authorization.md).
 
+## UI Design System & Swarm Workflow Constraints
+
+- **Required reading before any SwiftUI edit**: Read
+  [ui-design-system.md](../../.trellis/spec/mac-devpilot/native/ui-design-system.md) and
+  `Apps/MacDevPilot/DevPilotAppearance.swift` before creating or modifying any Settings pane, card,
+  row, badge, picker, toggle, or modal.
+- **Shared primitives only**: Reuse `DevPilotAppearance.swift` primitives — `DevPilotTypography`,
+  `DevPilotMetrics`, `DevPilotSettingsCardBox`, `DevPilotSettingsRow`, `DevPilotSettingsDivider`,
+  `DevPilotStatusBadge`, and `DevPilotButtonStyle`. Do not duplicate `SettingsWindowController`'s
+  `maxWidth: 996` / `42pt`/`24pt` outer gutters in child panes, do not create 0px cards, do not use
+  ad-hoc `.font(.caption)` or `.font(.headline)` inside Settings cards, use switches (not
+  checkboxes) for Settings boolean rows, and never expose internal Swift type/store identifiers in
+  user-facing copy.
+- **Swarm coordinator & worker workflow gates**:
+  - Every UI worker brief MUST explicitly cite `.trellis/spec/mac-devpilot/native/ui-design-system.md`.
+  - Every UI swarm MUST run a dedicated UI audit/verifier pass before posting `[done]` that checks:
+    margins/card insets, `DevPilotTypography` usage, unique sidebar-matched icons & `DevPilotStatusBadge`
+    glyph+label pairs, switch-vs-checkbox rules, copy hygiene, contrast/accessibility across all 4
+    themes (`midnight`, `daylight`, `pine`, `dusk`), preserved `accessibilityIdentifier`s, and visual
+    verification evidence.
+
 ## Verification
 
 Run the narrowest relevant check first. These commands start from the repository root.

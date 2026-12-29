@@ -6,6 +6,7 @@ Root: `apps/mac-devpilot/`. Swift 6, macOS 14+, SwiftUI/AppKit, a local SPM Core
 
 1. Read the active DP task's prd/design/implement and curated JSONL context.
 2. Read [native contracts](contracts.md), `docs/mac-devpilot/planning/SECURITY.md` and applicable ADRs.
+   For any SwiftUI or AppKit UI change, read [UI design system](ui-design-system.md) and `Apps/MacDevPilot/DevPilotAppearance.swift` first.
    Core consumers also read [domain/configuration contracts](domain.md), [process/diagnostic contracts](processes.md), [Colima adapter contracts](colima.md), [authorization/tmux contracts](tmux-authorization.md), [maintenance cards](maintenance.md) and [known-service controls/settings](lifecycle-settings.md).
 3. For Ports work, read [Ports inventory contracts](ports.md). For configuration-driven Services, migration or managed tmux work, read [service catalog contracts](service-catalog.md) — including its **idle publication contract**, which governs what the two-second watcher may publish. Read `docs/mac-devpilot/planning/baseline.md` before using CLI fixtures or resolving local tool paths.
 4. Freeze shared interfaces before parallel changes. One owner edits the Xcode project and Package.swift.
@@ -79,3 +80,5 @@ For the Alfred-style Quick Command Workbench (`⇧⌘Space` default Carbon hotke
 For native Window Management (default-off zero-TCC invariants, `WindowLayoutAXExecutor` isolation & deadlines, owner-token `AXEnhancedUserInterface` leases, public CG window matching, shared hotkey recording leases, `WindowLayoutCycleMode` & 7-key minimal preset, `replaceWindowLayoutGroup` transactions, Loop picker/preview, `/win` pre-present capture, Menu Bar live vs snapshot targeting, fail-closed JSON pre-validation, and undo reconciliation), read [Window Management contracts](window-management.md).
 
 For Pack A Quick Tools (public-IOKit Keep Awake with event-driven low-battery protection & strict UTF-8 prefs, Clipboard auto-clear & TOCTOU boundary, on-demand raw-slice `URLCleanerEngine` with secret scanner guards, and unified `DevPilotShortcutSettings` live overview), read [Keep Awake & Quick Tools contracts](keep-awake-and-quick-tools.md).
+
+For native UI design tokens, Settings layout/margin ownership, `DevPilotTypography`, `DevPilotMetrics`, iconography/badges, switch-vs-checkbox rules, copy hygiene, contrast across all 4 themes (`midnight`, `daylight`, `pine`, `dusk`), and the UI audit checklist, read [UI design system](ui-design-system.md).
