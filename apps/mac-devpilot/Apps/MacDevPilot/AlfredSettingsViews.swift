@@ -603,7 +603,7 @@ struct GatewaySettingsView: View {
       HStack {
         AlfredSettingsTitle(
           title: "AI 网关", subtitle: "管理 @bot 与 AI 翻译使用的连接。",
-          symbol: "cpu",
+          symbol: "sparkles",
           colors: [
             Color(red: 0.678, green: 0.510, blue: 1), Color(red: 0.396, green: 0.263, blue: 0.871),
           ])

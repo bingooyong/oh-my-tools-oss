@@ -165,7 +165,7 @@ struct KeepAwakeSettingsView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 26) {
+    VStack(alignment: .leading, spacing: DevPilotMetrics.sectionSpacing) {
       DevPilotSettingsTitle(
         title: "防休眠",
         subtitle: "使用公开 IOKit 电源断言在长任务期间防止 Mac 休眠。+0 TCC、零轮询、不含合盖防休眠与鼠标微动。",
@@ -181,7 +181,7 @@ struct KeepAwakeSettingsView: View {
 
       if let message = controller.statusMessage, !message.isEmpty {
         Label(message, systemImage: "info.circle")
-          .font(.caption)
+          .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(palette.sub)
       }
     }
@@ -199,164 +199,186 @@ struct KeepAwakeSettingsView: View {
 
   private var recoveryCard: some View {
     DevPilotSettingsSection(title: "配置需要恢复") {
-      VStack(alignment: .leading, spacing: 10) {
-        Label(
-          store.recoveryReason ?? "检测到异常防休眠配置，已保留原始字节。",
-          systemImage: "exclamationmark.triangle.fill"
-        )
-        .font(.system(size: 13))
-        .foregroundStyle(palette.warning)
-        Button("备份并恢复默认…") { showingResetConfirmation = true }
-          .buttonStyle(DevPilotButtonStyle())
+      DevPilotSettingsCardBox(
+        horizontalPadding: DevPilotMetrics.cardFreeformPadding,
+        verticalPadding: DevPilotMetrics.cardFreeformPadding
+      ) {
+        VStack(alignment: .leading, spacing: 10) {
+          Label(
+            store.recoveryReason ?? "检测到异常防休眠配置，已保留原始字节。",
+            systemImage: "exclamationmark.triangle.fill"
+          )
+          .font(DevPilotTypography.body)
+          .foregroundStyle(palette.warning)
+          Button("备份并恢复默认…") { showingResetConfirmation = true }
+            .buttonStyle(DevPilotButtonStyle())
+        }
       }
-      .padding(18)
-      .modifier(DevPilotSettingsCard())
     }
   }
 
   private var statusCard: some View {
     DevPilotSettingsSection(title: "当前状态与快速启动") {
-      VStack(alignment: .leading, spacing: 14) {
-        HStack {
-          Label(
-            controller.isActive
-              ? "防休眠运行中：\(controller.activePreset?.shortLabel ?? "开启")"
-              : "未激活（零断言、零定时器、零电源监听）",
-            systemImage: controller.isActive ? "cup.and.saucer.fill" : "moon.zzz"
-          )
-          .font(.system(size: 14, weight: .semibold))
-          .foregroundStyle(controller.isActive ? palette.accent : palette.text)
-          Spacer()
-          if controller.isActive {
-            Button("立即停止") { controller.stop(reason: .userStopped) }
-              .buttonStyle(.bordered)
-          }
-        }
-        if let summary = controller.remainingSummary() {
-          Text(summary)
-            .font(.caption)
-            .foregroundStyle(palette.sub)
-        }
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-          ForEach(KeepAwakePreset.builtInPills) { preset in
-            let selected = controller.isActive && controller.activePreset == preset
-            Button {
-              controller.togglePreset(preset)
-            } label: {
-              Text(preset.shortLabel)
-                .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? .white : palette.text)
-                .frame(maxWidth: .infinity, minHeight: 32)
-                .background(
-                  selected
-                    ? palette.primary
-                    : palette.primary.opacity(palette.isLight ? 0.10 : 0.18),
-                  in: RoundedRectangle(cornerRadius: 8)
-                )
-                .overlay {
-                  RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(
-                      selected
-                        ? palette.accent
-                        : palette.primary.opacity(palette.isLight ? 0.28 : 0.40),
-                      lineWidth: 1
-                    )
-                }
+      DevPilotSettingsCardBox(
+        horizontalPadding: DevPilotMetrics.cardFreeformPadding,
+        verticalPadding: DevPilotMetrics.cardFreeformPadding
+      ) {
+        VStack(alignment: .leading, spacing: 14) {
+          HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
+            DevPilotStatusBadge(
+              text: controller.isActive
+                ? "运行中 · \(controller.activePreset?.shortLabel ?? "开启")"
+                : "未激活",
+              systemImage: controller.isActive ? "cup.and.saucer.fill" : "moon.zzz",
+              color: controller.isActive ? palette.accent : palette.muted
+            )
+            Text(
+              controller.isActive
+                ? "防休眠运行中"
+                : "零断言、零定时器、零电源监听"
+            )
+            .font(DevPilotTypography.rowTitle)
+            .foregroundStyle(controller.isActive ? palette.text : palette.sub)
+            Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+            if controller.isActive {
+              Button("立即停止") { controller.stop(reason: .userStopped) }
+                .buttonStyle(DevPilotButtonStyle())
             }
-            .buttonStyle(.plain)
+          }
+          if let summary = controller.remainingSummary() {
+            Text(summary)
+              .font(DevPilotTypography.rowSubtitle)
+              .foregroundStyle(palette.sub)
+          }
+          LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+            ForEach(KeepAwakePreset.builtInPills) { preset in
+              let selected = controller.isActive && controller.activePreset == preset
+              Button {
+                controller.togglePreset(preset)
+              } label: {
+                Text(preset.shortLabel)
+                  .font(DevPilotTypography.body.weight(selected ? .semibold : .medium))
+                  .foregroundStyle(selected ? .white : palette.text)
+                  .frame(maxWidth: .infinity, minHeight: 33)
+                  .background(
+                    selected
+                      ? palette.primary
+                      : palette.primary.opacity(palette.isLight ? 0.10 : 0.18),
+                    in: RoundedRectangle(cornerRadius: 8)
+                  )
+                  .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                      .strokeBorder(
+                        selected
+                          ? palette.accent
+                          : palette.primary.opacity(palette.isLight ? 0.28 : 0.40),
+                        lineWidth: 1
+                      )
+                  }
+              }
+              .buttonStyle(.plain)
+            }
           }
         }
       }
-      .padding(18)
-      .modifier(DevPilotSettingsCard())
     }
   }
 
   private var optionsCard: some View {
     DevPilotSettingsSection(title: "选项与安全边界") {
-      VStack(spacing: 0) {
-        settingRow("允许显示器休眠", subtitle: "关闭时同时阻止系统与显示器休眠；开启后仅保持系统运行。") {
-          Toggle(
-            "允许显示器休眠",
-            isOn: Binding(
-              get: { store.preferences.allowDisplaySleep },
-              set: { val in _ = controller.updatePreferences { $0.allowDisplaySleep = val } })
-          )
-          .labelsHidden()
-          .toggleStyle(.switch)
-          .disabled(store.requiresRecovery)
-        }
-        Divider()
-        settingRow("低电量自动停止", subtitle: "仅在激活且电池供电时监听电量变化，无电池桌面 Mac 自动跳过。") {
-          Toggle(
-            "低电量自动停止",
-            isOn: Binding(
-              get: { store.preferences.batteryPolicy.stopOnLowBattery },
-              set: { val in
-                _ = controller.updatePreferences { $0.batteryPolicy.stopOnLowBattery = val }
-              })
-          )
-          .labelsHidden()
-          .toggleStyle(.switch)
-          .disabled(store.requiresRecovery)
-        }
-        Divider()
-        settingRow("低电量阈值", subtitle: "当电池供电且电量低于或等于此百分比时自动释放断言。") {
-          Picker(
-            "低电量阈值",
-            selection: Binding(
-              get: { store.preferences.batteryPolicy.thresholdPercent },
-              set: { val in
-                _ = controller.updatePreferences { $0.batteryPolicy.thresholdPercent = val }
-              })
+      DevPilotSettingsCardBox {
+        VStack(spacing: 0) {
+          DevPilotSettingsRow(
+            title: "允许显示器休眠",
+            subtitle: "关闭时同时阻止系统与显示器休眠；开启后仅保持系统运行。",
+            symbol: "display"
           ) {
-            ForEach(KeepAwakeBatteryPolicy.supportedThresholds, id: \.self) { pct in
-              Text("\(pct)%").tag(pct)
-            }
+            Toggle(
+              "允许显示器休眠",
+              isOn: Binding(
+                get: { store.preferences.allowDisplaySleep },
+                set: { val in _ = controller.updatePreferences { $0.allowDisplaySleep = val } })
+            )
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .tint(palette.primary)
+            .disabled(store.requiresRecovery)
           }
-          .labelsHidden()
-          .pickerStyle(.menu)
-          .frame(width: 96)
-          .disabled(store.requiresRecovery || !store.preferences.batteryPolicy.stopOnLowBattery)
+          DevPilotSettingsDivider()
+          DevPilotSettingsRow(
+            title: "低电量自动停止",
+            subtitle: "仅在激活且电池供电时监听电量变化，无电池桌面 Mac 自动跳过。",
+            symbol: "battery.25"
+          ) {
+            Toggle(
+              "低电量自动停止",
+              isOn: Binding(
+                get: { store.preferences.batteryPolicy.stopOnLowBattery },
+                set: { val in
+                  _ = controller.updatePreferences { $0.batteryPolicy.stopOnLowBattery = val }
+                })
+            )
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .tint(palette.primary)
+            .disabled(store.requiresRecovery)
+          }
+          DevPilotSettingsDivider()
+          DevPilotSettingsRow(
+            title: "低电量阈值",
+            subtitle: "当电池供电且电量低于或等于此百分比时自动释放断言。",
+            symbol: "slider.horizontal.3"
+          ) {
+            Picker(
+              "低电量阈值",
+              selection: Binding(
+                get: { store.preferences.batteryPolicy.thresholdPercent },
+                set: { val in
+                  _ = controller.updatePreferences { $0.batteryPolicy.thresholdPercent = val }
+                })
+            ) {
+              ForEach(KeepAwakeBatteryPolicy.supportedThresholds, id: \.self) { pct in
+                Text("\(pct)%").tag(pct)
+              }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(width: 180)
+            .disabled(store.requiresRecovery || !store.preferences.batteryPolicy.stopOnLowBattery)
+          }
+          DevPilotSettingsDivider()
+          DevPilotSettingsRow(
+            title: "状态栏激活徽章",
+            subtitle: "激活时在菜单栏图标显示静态徽章（不跑每秒计时器）。",
+            symbol: "menubar.rectangle"
+          ) {
+            Toggle(
+              "状态栏激活徽章",
+              isOn: Binding(
+                get: { store.preferences.showMenuBarBadge },
+                set: { val in _ = controller.updatePreferences { $0.showMenuBarBadge = val } })
+            )
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .tint(palette.primary)
+            .disabled(store.requiresRecovery)
+          }
+          DevPilotSettingsDivider()
+          HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
+            Image(systemName: "checkmark.shield")
+              .font(.system(size: 15, weight: .medium))
+              .foregroundStyle(palette.success)
+              .frame(width: 20)
+              .accessibilityHidden(true)
+            Text("不包含 sudoers / pmset disablesleep 合盖防休眠与鼠标微动，不持久化激活状态，退出 DevPilot 后同步释放。")
+              .font(DevPilotTypography.rowSubtitle)
+              .foregroundStyle(palette.sub)
+            Spacer(minLength: 0)
+          }
+          .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+          .frame(minHeight: DevPilotMetrics.rowMinHeight)
         }
-        Divider()
-        settingRow("状态栏激活徽章", subtitle: "激活时在菜单栏图标显示静态徽章（不跑每秒计时器）。") {
-          Toggle(
-            "状态栏激活徽章",
-            isOn: Binding(
-              get: { store.preferences.showMenuBarBadge },
-              set: { val in _ = controller.updatePreferences { $0.showMenuBarBadge = val } })
-          )
-          .labelsHidden()
-          .toggleStyle(.switch)
-          .disabled(store.requiresRecovery)
-        }
-        Divider()
-        HStack(spacing: 8) {
-          Image(systemName: "checkmark.shield").foregroundStyle(palette.success)
-          Text("不包含 sudoers / pmset disablesleep 合盖防休眠与鼠标微动，不持久化激活状态，退出 DevPilot 后同步释放。")
-            .font(.caption)
-            .foregroundStyle(palette.sub)
-          Spacer()
-        }
-        .padding(.vertical, 12)
       }
-      .padding(.horizontal, 18)
-      .modifier(DevPilotSettingsCard())
     }
-  }
-
-  private func settingRow<Control: View>(
-    _ title: String, subtitle: String, @ViewBuilder control: () -> Control
-  ) -> some View {
-    HStack(spacing: 12) {
-      VStack(alignment: .leading, spacing: 3) {
-        Text(title).font(.system(size: 13.5, weight: .semibold))
-        Text(subtitle).font(.caption).foregroundStyle(palette.sub)
-      }
-      Spacer()
-      control()
-    }
-    .padding(.vertical, 12)
   }
 }
