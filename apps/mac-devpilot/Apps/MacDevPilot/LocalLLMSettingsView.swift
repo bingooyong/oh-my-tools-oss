@@ -595,13 +595,12 @@ struct LocalLLMSettingsView: View {
   @State private var customSHA256Input: String = ""
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 28) {
+    VStack(alignment: .leading, spacing: DevPilotMetrics.sectionSpacing) {
       headerRow
       backendAndLifecycleSection
       installedModelsSection
       recommendedCatalogSection
     }
-    .frame(maxWidth: 996, alignment: .leading)
     .frame(maxWidth: .infinity, alignment: .leading)
     .task { await controller.refreshAll() }
     .accessibilityIdentifier("devpilot.settings.localLLM")
@@ -634,277 +633,274 @@ struct LocalLLMSettingsView: View {
       }
     }()
 
-    return Label(label, systemImage: icon)
-      .font(.system(size: 12, weight: .medium))
-      .foregroundStyle(color)
-      .padding(.horizontal, 12)
-      .padding(.vertical, 6)
-      .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+    return DevPilotStatusBadge(text: label, systemImage: icon, color: color)
       .accessibilityIdentifier("devpilot.localLLM.runtimeBadge")
   }
 
   private var backendAndLifecycleSection: some View {
     DevPilotSettingsSection(title: "推理后端与生命周期") {
-      VStack(alignment: .leading, spacing: 0) {
-        HStack {
-          VStack(alignment: .leading, spacing: 3) {
-            Text("后端模式").font(.system(size: 14, weight: .medium))
-            Text("仅允许本机进程或 127.0.0.1 回环接口，不转发到公网。")
-              .font(.system(size: 12)).foregroundStyle(palette.sub)
-          }
-          Spacer()
-          Picker(
-            "后端模式",
-            selection: Binding(
-              get: { controller.preferences.backendMode },
-              set: { mode in Task { await controller.setBackendMode(mode) } }
-            )
+      DevPilotSettingsCardBox {
+        VStack(alignment: .leading, spacing: 0) {
+          DevPilotSettingsRow(
+            title: "后端模式",
+            subtitle: "仅允许本机进程或 127.0.0.1 回环接口，不转发到公网。",
+            symbol: "server.rack"
           ) {
-            ForEach(LocalLLMPreferences.BackendMode.allCases, id: \.self) { mode in
-              Text(mode.title).tag(mode)
+            Picker(
+              "后端模式",
+              selection: Binding(
+                get: { controller.preferences.backendMode },
+                set: { mode in Task { await controller.setBackendMode(mode) } }
+              )
+            ) {
+              ForEach(LocalLLMPreferences.BackendMode.allCases, id: \.self) { mode in
+                Text(mode.title).tag(mode)
+              }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .frame(width: 220)
+            .accessibilityIdentifier("devpilot.localLLM.backendMode")
+          }
+
+          DevPilotSettingsDivider()
+
+          if controller.preferences.backendMode == .managedLlamaServer {
+            managedBinaryRow
+            DevPilotSettingsDivider()
+            DevPilotSettingsRow(
+              title: "Ollama 回环回退",
+              subtitle: "当托管 llama-server 或模型不可用时，尝试连接 127.0.0.1:11434。",
+              symbol: "arrow.triangle.branch"
+            ) {
+              Toggle(
+                "Ollama 回环回退",
+                isOn: Binding(
+                  get: { controller.preferences.enableOllamaFallback },
+                  set: { enabled in Task { await controller.setEnableOllamaFallback(enabled) } }
+                )
+              )
+              .toggleStyle(.switch)
+              .labelsHidden()
+              .tint(palette.primary)
+            }
+            DevPilotSettingsDivider()
+          }
+
+          if controller.preferences.backendMode == .externalOllama
+            || controller.preferences.enableOllamaFallback
+          {
+            ollamaRow
+            DevPilotSettingsDivider()
+          }
+
+          DevPilotSettingsRow(
+            title: "空闲自动卸载",
+            subtitle: "无请求超过该时长后自动向 llama-server 发送 SIGTERM 释放内存。",
+            symbol: "timer"
+          ) {
+            HStack(spacing: 10) {
+              Picker(
+                "空闲自动卸载",
+                selection: Binding(
+                  get: { controller.preferences.idleTimeoutSeconds },
+                  set: { seconds in Task { await controller.setIdleTimeoutSeconds(seconds) } }
+                )
+              ) {
+                ForEach(LocalLLMPreferences.idleTimeoutOptions, id: \.seconds) { option in
+                  Text(option.label).tag(option.seconds)
+                }
+              }
+              .pickerStyle(.menu)
+              .labelsHidden()
+              .frame(width: DevPilotMetrics.pickerWidth)
+              .accessibilityIdentifier("devpilot.localLLM.idleTimeout")
+
+              Button("卸载模型") {
+                Task { await controller.unloadModel() }
+              }
+              .buttonStyle(DevPilotButtonStyle())
+              .disabled(
+                controller.runtimeState == .unloaded || controller.runtimeState == .stopping
+                  || controller.isWorking
+              )
+              .accessibilityIdentifier("devpilot.localLLM.unload")
             }
           }
-          .labelsHidden()
-          .frame(width: 260)
-          .accessibilityIdentifier("devpilot.localLLM.backendMode")
-        }
-        .padding(.vertical, 14)
 
-        Divider()
+          DevPilotSettingsDivider()
 
-        if controller.preferences.backendMode == .managedLlamaServer {
-          managedBinaryRow
-          Divider()
-          HStack {
-            VStack(alignment: .leading, spacing: 3) {
-              Text("Ollama 回环回退").font(.system(size: 14, weight: .medium))
-              Text("当托管 llama-server 或模型不可用时，尝试连接 127.0.0.1:11434。")
-                .font(.system(size: 12)).foregroundStyle(palette.sub)
-            }
-            Spacer()
+          DevPilotSettingsRow(
+            title: "@bot 优先使用本机大模型",
+            subtitle: "未配置远程 AI 网关时默认使用本机模型；开启后即使已配置网关也优先走本机推理。",
+            symbol: "sparkles"
+          ) {
             Toggle(
-              "Ollama 回环回退",
+              "@bot 优先使用本机大模型",
               isOn: Binding(
-                get: { controller.preferences.enableOllamaFallback },
-                set: { enabled in Task { await controller.setEnableOllamaFallback(enabled) } }
+                get: { controller.preferences.preferLocalBot },
+                set: { controller.preferences.preferLocalBot = $0 }
               )
             )
+            .toggleStyle(.switch)
             .labelsHidden()
+            .tint(palette.primary)
           }
-          .padding(.vertical, 14)
-          Divider()
-        }
 
-        if controller.preferences.backendMode == .externalOllama
-          || controller.preferences.enableOllamaFallback
-        {
-          ollamaRow
-          Divider()
-        }
-
-        HStack {
-          VStack(alignment: .leading, spacing: 3) {
-            Text("空闲自动卸载").font(.system(size: 14, weight: .medium))
-            Text("无请求超过该时长后自动向 llama-server 发送 SIGTERM 释放内存。")
-              .font(.system(size: 12)).foregroundStyle(palette.sub)
+          if let status = controller.statusMessage {
+            DevPilotSettingsDivider()
+            Label(status, systemImage: "checkmark.circle")
+              .font(DevPilotTypography.rowSubtitle)
+              .foregroundStyle(palette.success)
+              .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
           }
-          Spacer()
-          Picker(
-            "空闲自动卸载",
-            selection: Binding(
-              get: { controller.preferences.idleTimeoutSeconds },
-              set: { seconds in Task { await controller.setIdleTimeoutSeconds(seconds) } }
-            )
-          ) {
-            ForEach(LocalLLMPreferences.idleTimeoutOptions, id: \.seconds) { option in
-              Text(option.label).tag(option.seconds)
-            }
+          if let error = controller.errorMessage {
+            DevPilotSettingsDivider()
+            Label(error, systemImage: "exclamationmark.triangle")
+              .font(DevPilotTypography.rowSubtitle)
+              .foregroundStyle(palette.warning)
+              .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
           }
-          .labelsHidden()
-          .frame(width: 220)
-          .accessibilityIdentifier("devpilot.localLLM.idleTimeout")
-
-          Button("卸载模型") {
-            Task { await controller.unloadModel() }
-          }
-          .buttonStyle(DevPilotButtonStyle())
-          .disabled(
-            controller.runtimeState == .unloaded || controller.runtimeState == .stopping
-              || controller.isWorking
-          )
-          .accessibilityIdentifier("devpilot.localLLM.unload")
-        }
-        .padding(.vertical, 14)
-
-        Divider()
-
-        HStack {
-          VStack(alignment: .leading, spacing: 3) {
-            Text("@bot 优先使用本机大模型").font(.system(size: 14, weight: .medium))
-            Text("未配置远程 AI 网关时默认使用本机模型；开启后即使已配置网关也优先走本机推理。")
-              .font(.system(size: 12)).foregroundStyle(palette.sub)
-          }
-          Spacer()
-          Toggle(
-            "@bot 优先使用本机大模型",
-            isOn: Binding(
-              get: { controller.preferences.preferLocalBot },
-              set: { controller.preferences.preferLocalBot = $0 }
-            )
-          )
-          .labelsHidden()
-        }
-        .padding(.vertical, 14)
-
-        if let status = controller.statusMessage {
-          Divider()
-          Label(status, systemImage: "checkmark.circle")
-            .font(.system(size: 12))
-            .foregroundStyle(palette.success)
-            .padding(.vertical, 10)
-        }
-        if let error = controller.errorMessage {
-          Divider()
-          Label(error, systemImage: "exclamationmark.triangle")
-            .font(.system(size: 12))
-            .foregroundStyle(palette.warning)
-            .padding(.vertical, 10)
         }
       }
-      .modifier(DevPilotSettingsCard())
     }
   }
 
   private var managedBinaryRow: some View {
-    HStack(spacing: 12) {
-      VStack(alignment: .leading, spacing: 3) {
-        Text("llama-server 运行时").font(.system(size: 14, weight: .medium))
-        if let info = controller.binaryInfo {
-          let sourceText =
-            info.source == .managedUserData ? "托管目录 (userData/runtime)" : "系统 / Homebrew 检测"
-          Text("\(sourceText)：\(info.executableURL.path)")
-            .font(.system(size: 12, design: .monospaced))
-            .foregroundStyle(palette.sub)
-            .lineLimit(2)
-            .textSelection(.enabled)
-        } else {
-          Text("未检测到 llama-server。可导入二进制文件，或执行 brew install llama.cpp。")
-            .font(.system(size: 12)).foregroundStyle(palette.warning)
+    VStack(alignment: .leading, spacing: 0) {
+      DevPilotSettingsRow(
+        title: "llama-server 运行时",
+        subtitle: controller.binaryInfo.map {
+          $0.source == .managedUserData ? "应用托管目录" : "系统 / Homebrew 检测"
+        } ?? "未检测到 llama-server。可导入二进制文件，或执行 brew install llama.cpp。",
+        symbol: "terminal",
+        badge: controller.binaryInfo == nil
+          ? DevPilotStatusBadge(
+            text: "未检测到", systemImage: "exclamationmark.triangle", color: palette.warning)
+          : nil
+      ) {
+        HStack(spacing: 8) {
+          Button("重新检测") {
+            Task { await controller.refreshAll() }
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(controller.isWorking)
+
+          Button("导入 llama-server…") {
+            controller.chooseAndImportLlamaServerBinary()
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(controller.isWorking)
+          .accessibilityIdentifier("devpilot.localLLM.importBinary")
         }
       }
-      Spacer()
-      Button("重新检测") {
-        Task { await controller.refreshAll() }
-      }
-      .buttonStyle(DevPilotButtonStyle())
-      .disabled(controller.isWorking)
 
-      Button("导入 llama-server…") {
-        controller.chooseAndImportLlamaServerBinary()
+      if let info = controller.binaryInfo {
+        Text(info.executableURL.path)
+          .font(DevPilotTypography.mono)
+          .foregroundStyle(palette.sub)
+          .lineLimit(2)
+          .textSelection(.enabled)
+          .padding(.leading, 20 + DevPilotMetrics.rowHorizontalSpacing)
+          .padding(.top, -4)
+          .padding(.bottom, DevPilotMetrics.rowVerticalPadding)
       }
-      .buttonStyle(DevPilotButtonStyle())
-      .disabled(controller.isWorking)
-      .accessibilityIdentifier("devpilot.localLLM.importBinary")
     }
-    .padding(.vertical, 14)
   }
 
   private var ollamaRow: some View {
-    HStack(spacing: 12) {
-      VStack(alignment: .leading, spacing: 3) {
-        HStack(spacing: 8) {
-          Text("Ollama 回环 (127.0.0.1:11434)").font(.system(size: 14, weight: .medium))
-          Text(controller.ollamaHealthy ? "已连接" : "未检测到")
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(controller.ollamaHealthy ? palette.success : palette.muted)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(
-              (controller.ollamaHealthy ? palette.success : palette.muted).opacity(0.12),
-              in: RoundedRectangle(cornerRadius: 5)
-            )
-        }
-        Text("仅允许本机 127.0.0.1:11434，不发起外部网络请求。")
-          .font(.system(size: 12)).foregroundStyle(palette.sub)
-      }
-      Spacer()
-      TextField(
-        "Ollama 模型名",
-        text: Binding(
-          get: { controller.preferences.ollamaModelName },
-          set: { controller.preferences.ollamaModelName = $0 }
-        )
+    DevPilotSettingsRow(
+      title: "Ollama 回环 (127.0.0.1:11434)",
+      subtitle: "仅允许本机 127.0.0.1:11434，不发起外部网络请求。",
+      symbol: "network",
+      badge: DevPilotStatusBadge(
+        text: controller.ollamaHealthy ? "已连接" : "未检测到",
+        systemImage: controller.ollamaHealthy ? "checkmark.circle.fill" : "exclamationmark.circle",
+        color: controller.ollamaHealthy ? palette.success : palette.muted
       )
-      .textFieldStyle(.roundedBorder)
-      .frame(width: 160)
-      Button("检测连接") {
-        Task { await controller.refreshAll() }
+    ) {
+      HStack(spacing: 10) {
+        TextField(
+          "Ollama 模型名",
+          text: Binding(
+            get: { controller.preferences.ollamaModelName },
+            set: { controller.preferences.ollamaModelName = $0 }
+          )
+        )
+        .textFieldStyle(.roundedBorder)
+        .font(DevPilotTypography.mono)
+        .frame(width: 160)
+        Button("检测连接") {
+          Task { await controller.refreshAll() }
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .disabled(controller.isWorking)
       }
-      .buttonStyle(DevPilotButtonStyle())
-      .disabled(controller.isWorking)
     }
-    .padding(.vertical, 14)
   }
 
   private var installedModelsSection: some View {
-    DevPilotSettingsSection(title: "已安装模型 (LocalLLMModelStore)") {
-      VStack(alignment: .leading, spacing: 0) {
-        if controller.installedModels.isEmpty {
-          HStack {
-            Text("尚未导入任何 .gguf 模型。")
-              .font(.system(size: 13))
-              .foregroundStyle(palette.sub)
-            Spacer()
+    DevPilotSettingsSection(title: "已安装模型") {
+      DevPilotSettingsCardBox {
+        VStack(alignment: .leading, spacing: 0) {
+          if controller.installedModels.isEmpty {
+            HStack {
+              Text("尚未导入任何 .gguf 模型。")
+                .font(DevPilotTypography.body)
+                .foregroundStyle(palette.sub)
+              Spacer()
+            }
+            .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+            .frame(minHeight: DevPilotMetrics.rowMinHeight)
+          } else {
+            ForEach(Array(controller.installedModels.enumerated()), id: \.element.id) {
+              index, model in
+              if index > 0 { DevPilotSettingsDivider() }
+              installedModelRow(model)
+            }
           }
-          .padding(.vertical, 14)
-        } else {
-          ForEach(Array(controller.installedModels.enumerated()), id: \.element.id) { index, model in
-            if index > 0 { Divider() }
-            installedModelRow(model)
-          }
-        }
 
-        Divider()
+          DevPilotSettingsDivider()
 
-        HStack(spacing: 10) {
-          TextField("可选：期望 SHA-256（64 位十六进制）", text: $customSHA256Input)
-            .textFieldStyle(.roundedBorder)
-            .font(.system(size: 12, design: .monospaced))
-          Button("导入本地 .gguf…") {
-            controller.chooseAndImportCustomGGUF(expectedSHA256: customSHA256Input)
+          HStack(spacing: 10) {
+            TextField("可选：期望 SHA-256（64 位十六进制）", text: $customSHA256Input)
+              .textFieldStyle(.roundedBorder)
+              .font(DevPilotTypography.mono)
+            Button("导入本地 .gguf…") {
+              controller.chooseAndImportCustomGGUF(expectedSHA256: customSHA256Input)
+            }
+            .buttonStyle(DevPilotButtonStyle(prominent: true))
+            .disabled(controller.isWorking)
+            .accessibilityIdentifier("devpilot.localLLM.importGGUF")
           }
-          .buttonStyle(DevPilotButtonStyle(prominent: true))
-          .disabled(controller.isWorking)
-          .accessibilityIdentifier("devpilot.localLLM.importGGUF")
+          .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+          .frame(minHeight: DevPilotMetrics.rowMinHeight)
         }
-        .padding(.vertical, 14)
       }
-      .modifier(DevPilotSettingsCard())
     }
   }
 
   private func installedModelRow(_ model: LocalLLMInstalledModel) -> some View {
     let isActive = controller.activeInstalledModel?.id == model.id
-    return HStack(spacing: 12) {
+    return HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
       Button {
         Task { await controller.selectActiveModel(id: model.id) }
       } label: {
         Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
           .foregroundStyle(isActive ? palette.accent : palette.muted)
-          .font(.system(size: 16))
+          .font(.system(size: 16, weight: .medium))
+          .frame(width: 20)
       }
       .buttonStyle(.plain)
       .help(isActive ? "当前活动模型" : "设为活动模型")
+      .accessibilityLabel(isActive ? "当前活动模型" : "设为活动模型")
 
-      VStack(alignment: .leading, spacing: 3) {
+      VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 8) {
-          Text(model.manifest.displayName).font(.system(size: 14, weight: .medium))
+          Text(model.manifest.displayName).font(DevPilotTypography.rowTitle)
           if isActive {
-            Text("活动")
-              .font(.system(size: 11, weight: .medium))
-              .foregroundStyle(palette.accent)
-              .padding(.horizontal, 6).padding(.vertical, 2)
-              .background(palette.selection, in: RoundedRectangle(cornerRadius: 4))
+            DevPilotStatusBadge(
+              text: "活动", systemImage: "checkmark.circle.fill", color: palette.accent)
           }
         }
         let sizeText = ByteCountFormatter.string(
@@ -912,37 +908,41 @@ struct LocalLLMSettingsView: View {
         Text(
           "\(model.manifest.quantization) · \(sizeText) · 上下文 \(model.manifest.contextLength) · SHA-256: \(String(model.manifest.sha256.prefix(12)))…"
         )
-        .font(.system(size: 12, design: .monospaced))
+        .font(DevPilotTypography.mono)
         .foregroundStyle(palette.sub)
       }
 
-      Spacer()
+      Spacer(minLength: DevPilotMetrics.controlTrailingGap)
 
-      Button("校验 SHA-256") {
-        Task { await controller.verifyModel(id: model.id) }
-      }
-      .buttonStyle(DevPilotButtonStyle())
-      .disabled(controller.isWorking)
+      HStack(spacing: 8) {
+        Button("校验 SHA-256") {
+          Task { await controller.verifyModel(id: model.id) }
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .disabled(controller.isWorking)
 
-      Button("删除", role: .destructive) {
-        Task { await controller.deleteModel(id: model.id) }
+        Button("删除", role: .destructive) {
+          Task { await controller.deleteModel(id: model.id) }
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .disabled(controller.isWorking)
       }
-      .buttonStyle(DevPilotButtonStyle())
-      .disabled(controller.isWorking)
     }
-    .padding(.vertical, 12)
+    .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+    .frame(minHeight: DevPilotMetrics.rowMinHeight)
   }
 
   private var recommendedCatalogSection: some View {
-    DevPilotSettingsSection(title: "推荐本地模型目录 (1.5B–3B Q4_K_M)") {
-      VStack(alignment: .leading, spacing: 0) {
-        ForEach(Array(LocalLLMCatalogEntry.recommendedCatalog.enumerated()), id: \.element.id) {
-          index, entry in
-          if index > 0 { Divider() }
-          catalogEntryRow(entry)
+    DevPilotSettingsSection(title: "推荐端侧模型目录") {
+      DevPilotSettingsCardBox {
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(Array(LocalLLMCatalogEntry.recommendedCatalog.enumerated()), id: \.element.id) {
+            index, entry in
+            if index > 0 { DevPilotSettingsDivider() }
+            catalogEntryRow(entry)
+          }
         }
       }
-      .modifier(DevPilotSettingsCard())
     }
   }
 
@@ -950,36 +950,33 @@ struct LocalLLMSettingsView: View {
     let installed = controller.installedModels.contains(where: { $0.id == entry.id })
     let sizeText = ByteCountFormatter.string(
       fromByteCount: Int64(entry.expectedSizeBytes), countStyle: .file)
-    return HStack(alignment: .top, spacing: 12) {
-      VStack(alignment: .leading, spacing: 4) {
+    return HStack(alignment: .top, spacing: DevPilotMetrics.rowHorizontalSpacing) {
+      VStack(alignment: .leading, spacing: 5) {
         HStack(spacing: 8) {
-          Text(entry.displayName).font(.system(size: 14, weight: .medium))
-          Text("\(String(format: "%.1f", entry.parameterBillions))B · \(entry.quantization)")
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(palette.sub)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(palette.separator.opacity(0.4), in: RoundedRectangle(cornerRadius: 4))
+          Text(entry.displayName).font(DevPilotTypography.rowTitle)
+          DevPilotStatusBadge(
+            text: "\(String(format: "%.1f", entry.parameterBillions))B · \(entry.quantization)",
+            systemImage: "shippingbox",
+            color: palette.sub
+          )
           if installed {
-            Text("已安装")
-              .font(.system(size: 11, weight: .medium))
-              .foregroundStyle(palette.success)
-              .padding(.horizontal, 6).padding(.vertical, 2)
-              .background(palette.success.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+            DevPilotStatusBadge(
+              text: "已安装", systemImage: "checkmark.circle.fill", color: palette.success)
           }
         }
         Text(entry.summary)
-          .font(.system(size: 12))
+          .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(palette.sub)
         Text(
           "大小约 \(sizeText) · 建议内存 ≥ \(entry.minimumRAMGiB) GiB · SHA-256: \(String(entry.expectedSHA256.prefix(16)))…"
         )
-        .font(.system(size: 11, design: .monospaced))
+        .font(DevPilotTypography.monoSmall)
         .foregroundStyle(palette.muted)
       }
 
-      Spacer(minLength: 12)
+      Spacer(minLength: DevPilotMetrics.controlTrailingGap)
 
-      VStack(alignment: .trailing, spacing: 6) {
+      VStack(alignment: .trailing, spacing: 8) {
         Button(installed ? "重新导入并校验" : "选择 .gguf 导入") {
           controller.chooseAndImportCatalogModel(entry)
         }
@@ -992,12 +989,11 @@ struct LocalLLMSettingsView: View {
             NSPasteboard.general.setString(url.absoluteString, forType: .string)
             controller.statusMessage = "已复制 \(entry.filename) 下载链接。"
           }
-          .buttonStyle(.plain)
-          .font(.system(size: 11))
-          .foregroundStyle(palette.accent)
+          .buttonStyle(DevPilotButtonStyle())
         }
       }
     }
-    .padding(.vertical, 12)
+    .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+    .frame(minHeight: DevPilotMetrics.rowMinHeight)
   }
 }

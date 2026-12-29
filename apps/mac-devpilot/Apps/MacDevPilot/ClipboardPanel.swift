@@ -3467,28 +3467,67 @@ private struct ClipboardSmartOrganizeView: View {
   var body: some View {
     VStack(spacing: 0) {
       if isAnalyzing {
+        analyzingStateView
+      } else if let errorMessage {
+        errorStateView(errorMessage)
+      } else if let plan {
+        planReviewContent(plan)
+      }
+    }
+    .task {
+      await runAnalysis()
+    }
+    .accessibilityIdentifier("devpilot.clipboard.smartOrganizeView")
+  }
+
+  private var analyzingStateView: some View {
+    VStack {
+      DevPilotSettingsCardBox(
+        horizontalPadding: DevPilotMetrics.cardFreeformPadding,
+        verticalPadding: DevPilotMetrics.cardFreeformPadding
+      ) {
         VStack(spacing: 12) {
           ProgressView()
             .controlSize(.regular)
+          DevPilotStatusBadge(
+            text: "L0 安全检查已启用",
+            systemImage: "shield.lefthalf.filled",
+            color: palette.accent
+          )
           Text("正在通过 L0 安全检查与本机大模型整理最近条目…")
-            .font(.system(size: 13, weight: .medium))
+            .font(DevPilotTypography.rowTitle)
+            .multilineTextAlignment(.center)
           Text("敏感凭证将被 L0 规则拦截，绝不会发送给任何模型。")
-            .font(.system(size: 12))
-            .foregroundStyle(palette.sub)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else if let errorMessage {
-        VStack(spacing: 14) {
-          Image(systemName: "cpu")
-            .font(.system(size: 28))
-            .foregroundStyle(palette.warning)
-          Text("无法执行 AI 智能整理")
-            .font(.headline)
-          Text(errorMessage)
-            .font(.system(size: 13))
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(palette.sub)
             .multilineTextAlignment(.center)
-            .frame(maxWidth: 460)
+        }
+        .frame(maxWidth: .infinity)
+      }
+      .frame(maxWidth: 460)
+    }
+    .padding(20)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  private func errorStateView(_ message: String) -> some View {
+    VStack {
+      DevPilotSettingsCardBox(
+        horizontalPadding: DevPilotMetrics.cardFreeformPadding,
+        verticalPadding: DevPilotMetrics.cardFreeformPadding
+      ) {
+        VStack(spacing: 14) {
+          Image(systemName: "cpu")
+            .font(.system(size: 28, weight: .medium))
+            .foregroundStyle(palette.warning)
+            .accessibilityHidden(true)
+          Text("无法执行 AI 智能整理")
+            .font(DevPilotTypography.sectionTitle)
+            .accessibilityAddTraits(.isHeader)
+          Text(message)
+            .font(DevPilotTypography.body)
+            .foregroundStyle(palette.sub)
+            .multilineTextAlignment(.center)
           HStack(spacing: 10) {
             if let onOpenLocalLLMSettings {
               Button("前往本机大模型设置") {
@@ -3502,15 +3541,12 @@ private struct ClipboardSmartOrganizeView: View {
             .buttonStyle(DevPilotButtonStyle())
           }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else if let plan {
-        planReviewContent(plan)
+        .frame(maxWidth: .infinity)
       }
+      .frame(maxWidth: 480)
     }
-    .task {
-      await runAnalysis()
-    }
-    .accessibilityIdentifier("devpilot.clipboard.smartOrganizeView")
+    .padding(20)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   private func runAnalysis() async {
@@ -3562,8 +3598,36 @@ private struct ClipboardSmartOrganizeView: View {
 
   private func planReviewContent(_ plan: ClipboardOrganizePlan) -> some View {
     VStack(spacing: 0) {
+      HStack(spacing: 10) {
+        Text("整理建议预览")
+          .font(DevPilotTypography.sectionTitle)
+          .accessibilityAddTraits(.isHeader)
+        Spacer(minLength: 12)
+        if !plan.sensitiveItems.isEmpty {
+          DevPilotStatusBadge(
+            text: "敏感拦截 \(plan.sensitiveItems.count)",
+            systemImage: "shield.lefthalf.filled",
+            color: palette.warning
+          )
+        }
+        DevPilotStatusBadge(
+          text: "建议保留 \(plan.keepForeverItems.count)",
+          systemImage: "star.fill",
+          color: palette.accent
+        )
+        DevPilotStatusBadge(
+          text: "临时清理 \(plan.temporaryCleanupItems.count)",
+          systemImage: "trash",
+          color: palette.sub
+        )
+      }
+      .padding(.horizontal, 20)
+      .padding(.vertical, 12)
+
+      DevPilotSettingsDivider()
+
       ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: DevPilotMetrics.sectionSpacing) {
           if !plan.sensitiveItems.isEmpty {
             sensitiveSection(plan.sensitiveItems)
           }
@@ -3573,11 +3637,11 @@ private struct ClipboardSmartOrganizeView: View {
         .padding(20)
       }
 
-      Rectangle().fill(palette.separator).frame(height: 1)
+      DevPilotSettingsDivider()
 
       HStack(spacing: 12) {
         Text("将应用 \(selectedKeepIDs.count) 项整理标注，删除 \(selectedDeleteIDs.count) 项记录")
-          .font(.system(size: 12))
+          .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(palette.sub)
         Spacer()
         Button("取消", action: onClose)
@@ -3591,76 +3655,98 @@ private struct ClipboardSmartOrganizeView: View {
         .accessibilityIdentifier("devpilot.clipboard.smartOrganizeConfirm")
       }
       .padding(.horizontal, 20)
-      .frame(height: 58)
+      .frame(minHeight: DevPilotMetrics.rowMinHeight)
     }
   }
 
   private func sensitiveSection(_ items: [ClipboardOrganizeItem]) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: DevPilotMetrics.sectionHeaderSpacing) {
       HStack(spacing: 8) {
         Image(systemName: "shield.lefthalf.filled")
+          .font(.system(size: 15, weight: .medium))
           .foregroundStyle(palette.warning)
+          .accessibilityHidden(true)
         Text("L0 安全拦截 · 敏感临时项（\(items.count)）")
-          .font(.system(size: 14, weight: .semibold))
-        Text("从未发送给模型")
-          .font(.system(size: 11, weight: .medium))
-          .foregroundStyle(palette.warning)
-          .padding(.horizontal, 8)
-          .padding(.vertical, 2)
-          .background(palette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+          .font(DevPilotTypography.sectionTitle)
+          .accessibilityAddTraits(.isHeader)
+        DevPilotStatusBadge(
+          text: "从未发送给模型",
+          systemImage: "lock.shield",
+          color: palette.warning
+        )
+        Spacer()
       }
 
-      ForEach(items) { item in
-        let entry = targetEntriesByID[item.id]
-        let isChecked = selectedDeleteIDs.contains(item.id)
-        HStack(alignment: .top, spacing: 10) {
-          Toggle(
-            "删除敏感条目",
-            isOn: Binding(
-              get: { isChecked },
-              set: { checked in
-                if checked { selectedDeleteIDs.insert(item.id) } else { selectedDeleteIDs.remove(item.id) }
+      DevPilotSettingsCardBox {
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            if index > 0 { DevPilotSettingsDivider() }
+            let entry = targetEntriesByID[item.id]
+            let isChecked = selectedDeleteIDs.contains(item.id)
+            HStack(alignment: .top, spacing: DevPilotMetrics.rowHorizontalSpacing) {
+              Toggle(
+                "删除敏感条目",
+                isOn: Binding(
+                  get: { isChecked },
+                  set: { checked in
+                    if checked {
+                      selectedDeleteIDs.insert(item.id)
+                    } else {
+                      selectedDeleteIDs.remove(item.id)
+                    }
+                  }
+                )
+              )
+              .toggleStyle(.checkbox)
+              .labelsHidden()
+              .padding(.top, 2)
+
+              VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                  DevPilotStatusBadge(
+                    text: item.matchedSecretRule?.rawValue ?? "sensitive",
+                    systemImage: "exclamationmark.shield",
+                    color: palette.warning
+                  )
+                  Text(item.reason)
+                    .font(DevPilotTypography.rowSubtitle)
+                    .foregroundStyle(palette.sub)
+                }
+                if let entry {
+                  Text(redactedPreview(entry))
+                    .font(DevPilotTypography.mono)
+                    .foregroundStyle(palette.muted)
+                    .lineLimit(1)
+                }
               }
-            )
-          )
-          .labelsHidden()
-          VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-              Text(item.matchedSecretRule?.rawValue ?? "sensitive")
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .foregroundStyle(palette.warning)
-              Text(item.reason)
-                .font(.system(size: 12))
-                .foregroundStyle(palette.sub)
-            }
-            if let entry {
-              Text(redactedPreview(entry))
-                .font(.system(size: 12, design: .monospaced))
+              Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+              Text("勾选删除")
+                .font(DevPilotTypography.monoSmall)
                 .foregroundStyle(palette.muted)
-                .lineLimit(1)
             }
+            .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+            .frame(minHeight: DevPilotMetrics.rowMinHeight)
           }
-          Spacer()
-          Text("勾选删除")
-            .font(.system(size: 11))
-            .foregroundStyle(palette.muted)
         }
-        .padding(12)
-        .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
-        .overlay {
-          RoundedRectangle(cornerRadius: 10).strokeBorder(palette.warning.opacity(0.35), lineWidth: 1)
-        }
+      }
+      .overlay {
+        RoundedRectangle(cornerRadius: DevPilotMetrics.cardCornerRadius)
+          .strokeBorder(palette.warning.opacity(0.35), lineWidth: 1)
+          .allowsHitTesting(false)
       }
     }
   }
 
   private func keepSection(_ items: [ClipboardOrganizeItem]) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: DevPilotMetrics.sectionHeaderSpacing) {
       HStack(spacing: 8) {
         Image(systemName: "star.fill")
+          .font(.system(size: 15, weight: .medium))
           .foregroundStyle(palette.accent)
+          .accessibilityHidden(true)
         Text("建议保留 / 收藏（\(items.count)）")
-          .font(.system(size: 14, weight: .semibold))
+          .font(DevPilotTypography.sectionTitle)
+          .accessibilityAddTraits(.isHeader)
         Spacer()
         if !items.isEmpty {
           Button(selectedKeepIDs.count == items.count ? "取消全选" : "全选保留项") {
@@ -3670,76 +3756,90 @@ private struct ClipboardSmartOrganizeView: View {
               selectedKeepIDs = Set(items.map(\.id))
             }
           }
-          .buttonStyle(.plain)
-          .font(.system(size: 12))
-          .foregroundStyle(palette.accent)
+          .buttonStyle(DevPilotButtonStyle())
         }
       }
 
-      if items.isEmpty {
-        Text("本次没有建议标注为保留/收藏的条目。")
-          .font(.system(size: 12))
-          .foregroundStyle(palette.muted)
-      } else {
-        ForEach(items) { item in
-          let entry = targetEntriesByID[item.id]
-          let isChecked = selectedKeepIDs.contains(item.id)
-          HStack(alignment: .top, spacing: 10) {
-            Toggle(
-              "应用标注",
-              isOn: Binding(
-                get: { isChecked },
-                set: { checked in
-                  if checked { selectedKeepIDs.insert(item.id) } else { selectedKeepIDs.remove(item.id) }
-                }
-              )
-            )
-            .labelsHidden()
+      DevPilotSettingsCardBox {
+        VStack(alignment: .leading, spacing: 0) {
+          if items.isEmpty {
+            Text("本次没有建议标注为保留/收藏的条目。")
+              .font(DevPilotTypography.body)
+              .foregroundStyle(palette.sub)
+              .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+              .frame(maxWidth: .infinity, minHeight: DevPilotMetrics.rowMinHeight, alignment: .leading)
+          } else {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+              if index > 0 { DevPilotSettingsDivider() }
+              let entry = targetEntriesByID[item.id]
+              let isChecked = selectedKeepIDs.contains(item.id)
+              HStack(alignment: .top, spacing: DevPilotMetrics.rowHorizontalSpacing) {
+                Toggle(
+                  "应用标注",
+                  isOn: Binding(
+                    get: { isChecked },
+                    set: { checked in
+                      if checked {
+                        selectedKeepIDs.insert(item.id)
+                      } else {
+                        selectedKeepIDs.remove(item.id)
+                      }
+                    }
+                  )
+                )
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .padding(.top, 2)
 
-            VStack(alignment: .leading, spacing: 5) {
-              HStack(spacing: 6) {
-                Text(item.formatTag.rawValue)
-                  .font(.system(size: 11, weight: .medium, design: .monospaced))
-                  .padding(.horizontal, 6).padding(.vertical, 2)
-                  .background(palette.selection, in: RoundedRectangle(cornerRadius: 4))
-                if item.proposedAnnotation.isFavorite {
-                  Label("收藏", systemImage: "star.fill")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(palette.warning)
+                VStack(alignment: .leading, spacing: 6) {
+                  HStack(spacing: 8) {
+                    DevPilotStatusBadge(
+                      text: item.formatTag.rawValue,
+                      systemImage: "doc.text",
+                      color: palette.accent
+                    )
+                    if item.proposedAnnotation.isFavorite {
+                      DevPilotStatusBadge(
+                        text: "收藏",
+                        systemImage: "star.fill",
+                        color: palette.warning
+                      )
+                    }
+                    if !item.proposedAnnotation.group.isEmpty {
+                      DevPilotStatusBadge(
+                        text: "分组：\(item.proposedAnnotation.group)",
+                        systemImage: "folder",
+                        color: palette.accent
+                      )
+                    }
+                    ForEach(item.proposedAnnotation.tags, id: \.self) { tag in
+                      Text("#\(tag)")
+                        .font(DevPilotTypography.monoSmall)
+                        .foregroundStyle(palette.sub)
+                    }
+                  }
+                  if !item.proposedAnnotation.note.isEmpty {
+                    Text("备注：\(item.proposedAnnotation.note)")
+                      .font(DevPilotTypography.body)
+                      .foregroundStyle(palette.text)
+                  }
+                  if let entry {
+                    Text(snippetPreview(entry))
+                      .font(DevPilotTypography.mono)
+                      .foregroundStyle(palette.sub)
+                      .lineLimit(2)
+                  }
+                  if !item.reason.isEmpty {
+                    Text(item.reason)
+                      .font(DevPilotTypography.rowSubtitle)
+                      .foregroundStyle(palette.muted)
+                  }
                 }
-                if !item.proposedAnnotation.group.isEmpty {
-                  Text("分组：\(item.proposedAnnotation.group)")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(palette.accent)
-                }
-                ForEach(item.proposedAnnotation.tags, id: \.self) { tag in
-                  Text("#\(tag)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(palette.sub)
-                }
+                Spacer(minLength: 0)
               }
-              if !item.proposedAnnotation.note.isEmpty {
-                Text("备注：\(item.proposedAnnotation.note)")
-                  .font(.system(size: 12, weight: .medium))
-              }
-              if let entry {
-                Text(snippetPreview(entry))
-                  .font(.system(size: 12, design: .monospaced))
-                  .foregroundStyle(palette.sub)
-                  .lineLimit(2)
-              }
-              if !item.reason.isEmpty {
-                Text(item.reason)
-                  .font(.system(size: 11))
-                  .foregroundStyle(palette.muted)
-              }
+              .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+              .frame(minHeight: DevPilotMetrics.rowMinHeight)
             }
-            Spacer()
-          }
-          .padding(12)
-          .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
-          .overlay {
-            RoundedRectangle(cornerRadius: 10).strokeBorder(palette.separator, lineWidth: 1)
           }
         }
       }
@@ -3747,12 +3847,15 @@ private struct ClipboardSmartOrganizeView: View {
   }
 
   private func cleanupSection(_ items: [ClipboardOrganizeItem]) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: DevPilotMetrics.sectionHeaderSpacing) {
       HStack(spacing: 8) {
         Image(systemName: "trash")
+          .font(.system(size: 15, weight: .medium))
           .foregroundStyle(palette.muted)
+          .accessibilityHidden(true)
         Text("临时清理候选（\(items.count)）")
-          .font(.system(size: 14, weight: .semibold))
+          .font(DevPilotTypography.sectionTitle)
+          .accessibilityAddTraits(.isHeader)
         Spacer()
         if !items.isEmpty {
           let cleanupIDs = Set(items.map(\.id))
@@ -3764,55 +3867,64 @@ private struct ClipboardSmartOrganizeView: View {
               selectedDeleteIDs.formUnion(cleanupIDs)
             }
           }
-          .buttonStyle(.plain)
-          .font(.system(size: 12))
-          .foregroundStyle(palette.accent)
+          .buttonStyle(DevPilotButtonStyle())
         }
       }
 
-      if items.isEmpty {
-        Text("本次没有建议清理的临时条目。")
-          .font(.system(size: 12))
-          .foregroundStyle(palette.muted)
-      } else {
-        ForEach(items) { item in
-          let entry = targetEntriesByID[item.id]
-          let isChecked = selectedDeleteIDs.contains(item.id)
-          HStack(alignment: .top, spacing: 10) {
-            Toggle(
-              "勾选删除",
-              isOn: Binding(
-                get: { isChecked },
-                set: { checked in
-                  if checked { selectedDeleteIDs.insert(item.id) } else { selectedDeleteIDs.remove(item.id) }
-                }
-              )
-            )
-            .labelsHidden()
+      DevPilotSettingsCardBox {
+        VStack(alignment: .leading, spacing: 0) {
+          if items.isEmpty {
+            Text("本次没有建议清理的临时条目。")
+              .font(DevPilotTypography.body)
+              .foregroundStyle(palette.sub)
+              .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+              .frame(maxWidth: .infinity, minHeight: DevPilotMetrics.rowMinHeight, alignment: .leading)
+          } else {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+              if index > 0 { DevPilotSettingsDivider() }
+              let entry = targetEntriesByID[item.id]
+              let isChecked = selectedDeleteIDs.contains(item.id)
+              HStack(alignment: .top, spacing: DevPilotMetrics.rowHorizontalSpacing) {
+                Toggle(
+                  "勾选删除",
+                  isOn: Binding(
+                    get: { isChecked },
+                    set: { checked in
+                      if checked {
+                        selectedDeleteIDs.insert(item.id)
+                      } else {
+                        selectedDeleteIDs.remove(item.id)
+                      }
+                    }
+                  )
+                )
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .padding(.top, 2)
 
-            VStack(alignment: .leading, spacing: 4) {
-              HStack(spacing: 6) {
-                Text(item.formatTag.rawValue)
-                  .font(.system(size: 11, weight: .medium, design: .monospaced))
-                  .padding(.horizontal, 6).padding(.vertical, 2)
-                  .background(palette.separator.opacity(0.4), in: RoundedRectangle(cornerRadius: 4))
-                Text(item.reason)
-                  .font(.system(size: 12))
-                  .foregroundStyle(palette.sub)
+                VStack(alignment: .leading, spacing: 5) {
+                  HStack(spacing: 8) {
+                    DevPilotStatusBadge(
+                      text: item.formatTag.rawValue,
+                      systemImage: "doc.text",
+                      color: palette.sub
+                    )
+                    Text(item.reason)
+                      .font(DevPilotTypography.rowSubtitle)
+                      .foregroundStyle(palette.sub)
+                  }
+                  if let entry {
+                    Text(snippetPreview(entry))
+                      .font(DevPilotTypography.mono)
+                      .foregroundStyle(palette.muted)
+                      .lineLimit(2)
+                  }
+                }
+                Spacer(minLength: 0)
               }
-              if let entry {
-                Text(snippetPreview(entry))
-                  .font(.system(size: 12, design: .monospaced))
-                  .foregroundStyle(palette.muted)
-                  .lineLimit(2)
-              }
+              .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+              .frame(minHeight: DevPilotMetrics.rowMinHeight)
             }
-            Spacer()
-          }
-          .padding(12)
-          .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
-          .overlay {
-            RoundedRectangle(cornerRadius: 10).strokeBorder(palette.separator, lineWidth: 1)
           }
         }
       }
