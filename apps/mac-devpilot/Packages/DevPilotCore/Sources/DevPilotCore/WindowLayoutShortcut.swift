@@ -30,7 +30,7 @@ public struct WindowLayoutShortcut: Codable, Equatable, Hashable, Sendable {
     28: "8", 25: "9",
     27: "-", 24: "=", 33: "[", 30: "]", 42: "\\", 41: ";", 39: "'", 43: ",",
     47: ".", 44: "/", 50: "`",
-    36: "Return", 49: "Space",
+    36: "Return", 49: "Space", 51: "⌫",
     123: "←", 124: "→", 125: "↓", 126: "↑",
     122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6",
     98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12",
@@ -42,6 +42,19 @@ public struct WindowLayoutShortcut: Codable, Equatable, Hashable, Sendable {
   public static let defaultPicker = WindowLayoutShortcut(
     keyCode: 49, command: false, shift: false, option: true, control: true
   )
+
+  /// Minimal repeat-cycle picker trigger (`⌃⌥Space`).
+  public static let minimalCyclePicker: WindowLayoutShortcut = .defaultPicker
+
+  /// Minimal 6-action repeat-cycle bindings (+ `minimalCyclePicker` = 7 keys total).
+  public static let minimalCycleBindings: [WindowLayoutAction: WindowLayoutShortcut] = [
+    .leftHalf: WindowLayoutShortcut(keyCode: 123, option: true, control: true),
+    .rightHalf: WindowLayoutShortcut(keyCode: 124, option: true, control: true),
+    .topHalf: WindowLayoutShortcut(keyCode: 126, option: true, control: true),
+    .bottomHalf: WindowLayoutShortcut(keyCode: 125, option: true, control: true),
+    .maximize: WindowLayoutShortcut(keyCode: 36, option: true, control: true),
+    .restore: WindowLayoutShortcut(keyCode: 51, option: true, control: true),
+  ]
 
   /// Default 17 Magnet/Vorssaint-style global shortcuts (`⌃⌥` chords, no DevPilot conflict).
   public static let defaultBindings: [WindowLayoutAction: WindowLayoutShortcut] = [

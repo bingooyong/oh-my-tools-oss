@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Swift 6 warnings-as-errors, Settings/Shortcut recorder accessibility, contrast checks, and DI rules"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard.md", "reason": "ClipboardSettings v1 schema compatibility, ClipboardPasteboard transient/clear contracts, and history preservation"}
+{"file": ".trellis/spec/mac-devpilot/native/window-management.md", "reason": "WindowLayout cycle, strict UTF-8 duplicate-key validator, atomic hotkey replacement, and verification baseline"}
+{"file": ".trellis/spec/mac-devpilot/native/alfred-assistant.md", "reason": "Inline QuickCommand routing, Workflow hotkey summaries, and optional Settings DI builders"}
+{"file": ".trellis/spec/mac-devpilot/native/desktop-pet.md", "reason": "Default-off zero-overhead lifecycle and 0-TCC static scan boundary"}

@@ -1,6 +1,34 @@
 import DevPilotCore
 import Foundation
 
+enum ClipboardAutoClearDelay: String, Codable, CaseIterable, Sendable {
+  case off
+  case oneMinute
+  case fiveMinutes
+  case fifteenMinutes
+  case thirtyMinutes
+
+  var seconds: TimeInterval? {
+    switch self {
+    case .off: nil
+    case .oneMinute: 60
+    case .fiveMinutes: 300
+    case .fifteenMinutes: 900
+    case .thirtyMinutes: 1_800
+    }
+  }
+
+  var title: String {
+    switch self {
+    case .off: "关闭"
+    case .oneMinute: "1 分钟"
+    case .fiveMinutes: "5 分钟"
+    case .fifteenMinutes: "15 分钟"
+    case .thirtyMinutes: "30 分钟"
+    }
+  }
+}
+
 struct ClipboardSettings: Codable, Equatable {
   var diskLimitMiB = ClipboardHistoryRepository.defaultDiskLimitMiB
   var captureEnabled: Bool
@@ -10,6 +38,8 @@ struct ClipboardSettings: Codable, Equatable {
   var retention: ClipboardRetention
   var shortcut: ClipboardHotKey?
   var userExcludedBundleIDs: Set<String>
+  var autoClearDelay: ClipboardAutoClearDelay = .off
+  var autoClearOnSleepOrLock = false
 
   init(
     captureEnabled: Bool = true,
@@ -17,7 +47,9 @@ struct ClipboardSettings: Codable, Equatable {
     storageMode: ClipboardStorageMode = .disk,
     retention: ClipboardRetention = .month,
     shortcut: ClipboardHotKey? = ClipboardHotKey.defaultClipboard,
-    userExcludedBundleIDs: Set<String> = []
+    userExcludedBundleIDs: Set<String> = [],
+    autoClearDelay: ClipboardAutoClearDelay = .off,
+    autoClearOnSleepOrLock: Bool = false
   ) {
     self.captureEnabled = captureEnabled
     self.captureImages = captureImages
@@ -25,6 +57,8 @@ struct ClipboardSettings: Codable, Equatable {
     self.retention = retention
     self.shortcut = shortcut
     self.userExcludedBundleIDs = userExcludedBundleIDs
+    self.autoClearDelay = autoClearDelay
+    self.autoClearOnSleepOrLock = autoClearOnSleepOrLock
   }
 
   init(from decoder: any Decoder) throws {
@@ -42,6 +76,8 @@ struct ClipboardSettings: Codable, Equatable {
     storageMode = try value(.storageMode, default: storageMode)
     retention = try value(.retention, default: retention)
     userExcludedBundleIDs = try value(.userExcludedBundleIDs, default: userExcludedBundleIDs)
+    autoClearDelay = try value(.autoClearDelay, default: autoClearDelay)
+    autoClearOnSleepOrLock = try value(.autoClearOnSleepOrLock, default: autoClearOnSleepOrLock)
     // Older v1 encoders omit a removed shortcut, so absence must keep it disabled.
     shortcut = try container.decodeIfPresent(ClipboardHotKey.self, forKey: .shortcut)
   }

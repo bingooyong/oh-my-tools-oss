@@ -100,16 +100,22 @@ struct WindowLayoutSettingsView: View {
           .accessibilityIdentifier("devpilot.windowLayout.enabled")
         }
         Divider()
-        settingRow("同向连按循环三分宽", subtitle: "开启后连按左/右半屏依次切换 1/2 → 2/3 → 1/3，连按上半屏切换最大化。") {
-          Toggle(
-            "同向连按循环三分宽",
-            isOn: Binding(
-              get: { store.settings.sideRepeatCyclesThirds },
-              set: { value in _ = coordinator.updateSettings { $0.sideRepeatCyclesThirds = value } })
-          )
+        settingRow("同向连按循环模式", subtitle: "三分模式按 1/2→2/3→1/3 切换；四分模式增加 1/4、3/4 与居中多档。") {
+          Picker(
+            "同向连按循环模式",
+            selection: Binding(
+              get: { store.settings.cycleMode },
+              set: { value in _ = coordinator.updateSettings { $0.cycleMode = value } })
+          ) {
+            ForEach(WindowLayoutCycleMode.allCases, id: \.self) { mode in
+              Text(mode.displayNameZH).tag(mode)
+            }
+          }
           .labelsHidden()
-          .toggleStyle(.switch)
+          .pickerStyle(.menu)
+          .frame(width: 170)
           .disabled(store.requiresRecovery)
+          .accessibilityIdentifier("devpilot.windowLayout.cycleMode")
         }
         Divider()
         settingRow("预留台前调度条带", subtitle: "启用台前调度且未自动隐藏时，为左侧/右侧保留条带空间。") {
@@ -234,16 +240,38 @@ struct WindowLayoutSettingsView: View {
   private var shortcutsCard: some View {
     DevPilotSettingsSection(title: "全局布局快捷键") {
       VStack(alignment: .leading, spacing: 10) {
-        HStack {
+        HStack(spacing: 8) {
           Text("已绑定 \(store.settings.bindings.count) 项 · 与剪贴板 / 快捷命令 / 文件搜索 / 智能休息统一冲突仲裁")
             .font(.caption)
             .foregroundStyle(palette.sub)
           Spacer()
-          Button("全部恢复默认") { coordinator.resetAllShortcutsToDefault() }
-            .buttonStyle(.borderless)
-            .font(.caption)
-            .disabled(store.requiresRecovery)
+          Button("极简循环预设（仅 7 键）") {
+            _ = coordinator.applyMinimalCyclePreset()
+          }
+          .buttonStyle(.plain)
+          .font(.system(size: 11.5, weight: .medium))
+          .foregroundStyle(palette.text)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 4)
+          .background(palette.primary.opacity(palette.isLight ? 0.10 : 0.18), in: RoundedRectangle(cornerRadius: 6))
+          .overlay {
+            RoundedRectangle(cornerRadius: 6)
+              .strokeBorder(palette.primary.opacity(palette.isLight ? 0.28 : 0.40), lineWidth: 1)
+          }
+          .disabled(store.requiresRecovery)
+          .accessibilityIdentifier("devpilot.windowLayout.preset.minimal")
+          Button("完整 Magnet 预设（17 键）") {
+            _ = coordinator.applyFullMagnetPreset()
+          }
+          .buttonStyle(.borderless)
+          .font(.caption)
+          .foregroundStyle(palette.sub)
+          .disabled(store.requiresRecovery)
+          .accessibilityIdentifier("devpilot.windowLayout.preset.full")
         }
+        Text("极简预设使用 ⌃⌥Space、⌃⌥←/→/↑/↓、⌃⌥Return 与 ⌃⌥⌫ 并自动开启“四分+居中全循环”；可按需追加 ⌃⌥⌘→ 移到下一屏。")
+          .font(.caption2)
+          .foregroundStyle(palette.muted)
         Divider()
         ForEach(WindowLayoutAction.allCases, id: \.self) { action in
           let bound = store.settings.bindings[action]

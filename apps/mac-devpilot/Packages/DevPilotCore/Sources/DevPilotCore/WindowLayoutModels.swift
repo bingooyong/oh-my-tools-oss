@@ -282,6 +282,20 @@ public enum WindowLayoutTargetSpec: Equatable, Sendable {
   case custom(WindowLayoutCustomSpec)
 }
 
+public enum WindowLayoutCycleMode: String, CaseIterable, Codable, Sendable {
+  case off
+  case thirds
+  case quarters
+
+  public var displayNameZH: String {
+    switch self {
+    case .off: "关闭"
+    case .thirds: "三分循环"
+    case .quarters: "四分与居中循环"
+    }
+  }
+}
+
 public struct WindowLayoutSettings: Codable, Equatable, Sendable {
   public static let maxScreenGap: Double = 32
   public static let maxWindowGap: Double = 32
@@ -291,7 +305,23 @@ public struct WindowLayoutSettings: Codable, Equatable, Sendable {
   public var pickerEnabled: Bool
   public var pickerShortcut: WindowLayoutShortcut
   public var previewEnabled: Bool
-  public var sideRepeatCyclesThirds: Bool
+  public var sideRepeatCyclesThirds: Bool {
+    didSet {
+      if sideRepeatCyclesThirds && cycleMode == .off {
+        cycleMode = .thirds
+      } else if !sideRepeatCyclesThirds && cycleMode != .off {
+        cycleMode = .off
+      }
+    }
+  }
+  public var cycleMode: WindowLayoutCycleMode {
+    didSet {
+      let enabled = (cycleMode != .off)
+      if sideRepeatCyclesThirds != enabled {
+        sideRepeatCyclesThirds = enabled
+      }
+    }
+  }
   public var screenGap: Double
   public var windowGap: Double
   public var reserveStageManagerStrip: Bool
@@ -304,6 +334,7 @@ public struct WindowLayoutSettings: Codable, Equatable, Sendable {
     pickerShortcut: WindowLayoutShortcut = .defaultPicker,
     previewEnabled: Bool = true,
     sideRepeatCyclesThirds: Bool = false,
+    cycleMode: WindowLayoutCycleMode? = nil,
     screenGap: Double = 0,
     windowGap: Double = 0,
     reserveStageManagerStrip: Bool = false,
@@ -314,7 +345,13 @@ public struct WindowLayoutSettings: Codable, Equatable, Sendable {
     self.pickerEnabled = pickerEnabled
     self.pickerShortcut = pickerShortcut
     self.previewEnabled = previewEnabled
-    self.sideRepeatCyclesThirds = sideRepeatCyclesThirds
+    if let cycleMode {
+      self.cycleMode = cycleMode
+      self.sideRepeatCyclesThirds = (cycleMode != .off)
+    } else {
+      self.sideRepeatCyclesThirds = sideRepeatCyclesThirds
+      self.cycleMode = sideRepeatCyclesThirds ? .thirds : .off
+    }
     self.screenGap = screenGap
     self.windowGap = windowGap
     self.reserveStageManagerStrip = reserveStageManagerStrip
@@ -372,6 +409,7 @@ public struct WindowLayoutSettings: Codable, Equatable, Sendable {
     case pickerShortcut
     case previewEnabled
     case sideRepeatCyclesThirds
+    case cycleMode
     case screenGap
     case windowGap
     case reserveStageManagerStrip
@@ -407,6 +445,13 @@ public struct WindowLayoutSettings: Codable, Equatable, Sendable {
     pickerShortcut = try container.decode(WindowLayoutShortcut.self, forKey: .pickerShortcut)
     previewEnabled = try container.decode(Bool.self, forKey: .previewEnabled)
     sideRepeatCyclesThirds = try container.decode(Bool.self, forKey: .sideRepeatCyclesThirds)
+    if container.contains(.cycleMode) {
+      let decodedMode = try container.decode(WindowLayoutCycleMode.self, forKey: .cycleMode)
+      cycleMode = decodedMode
+      sideRepeatCyclesThirds = (decodedMode != .off)
+    } else {
+      cycleMode = sideRepeatCyclesThirds ? .thirds : .off
+    }
     screenGap = try container.decode(Double.self, forKey: .screenGap)
     windowGap = try container.decode(Double.self, forKey: .windowGap)
     reserveStageManagerStrip = try container.decode(Bool.self, forKey: .reserveStageManagerStrip)
@@ -431,7 +476,8 @@ public struct WindowLayoutSettings: Codable, Equatable, Sendable {
     try container.encode(pickerEnabled, forKey: .pickerEnabled)
     try container.encode(pickerShortcut, forKey: .pickerShortcut)
     try container.encode(previewEnabled, forKey: .previewEnabled)
-    try container.encode(sideRepeatCyclesThirds, forKey: .sideRepeatCyclesThirds)
+    try container.encode(cycleMode != .off, forKey: .sideRepeatCyclesThirds)
+    try container.encode(cycleMode, forKey: .cycleMode)
     try container.encode(screenGap, forKey: .screenGap)
     try container.encode(windowGap, forKey: .windowGap)
     try container.encode(reserveStageManagerStrip, forKey: .reserveStageManagerStrip)

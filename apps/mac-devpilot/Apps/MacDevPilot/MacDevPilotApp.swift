@@ -40,12 +40,21 @@ struct MacDevPilotApp: App {
               coordinator: delegate.coordinator.windowLayout,
               onOpenSettings: { delegate.coordinator.settings.showWindowLayout() }))
         },
+        keepAwakeQuickCard: {
+          AnyView(
+            KeepAwakeMenuCardView(
+              controller: delegate.coordinator.keepAwake,
+              onOpenSettings: { delegate.coordinator.settings.showKeepAwake() }))
+        },
         onOpenPortsPreferences: delegate.coordinator.settings.showPortsPreferences,
         onOpenToolbox: { delegate.coordinator.settings.showPane(.toolbox) }
       )
       .devPilotAppearance()
     } label: {
-      DevPilotStatusItemLabel(smartBreak: delegate.coordinator.smartBreak)
+      DevPilotStatusItemLabel(
+        smartBreak: delegate.coordinator.smartBreak,
+        keepAwake: delegate.coordinator.keepAwake
+      )
     }
     .menuBarExtraStyle(.window)
     .commands {
@@ -59,18 +68,29 @@ struct MacDevPilotApp: App {
 
 private struct DevPilotStatusItemLabel: View {
   let smartBreak: SmartBreakController
+  let keepAwake: KeepAwakeController
   @State private var paused = false
+  @State private var awakeBadge = false
 
-  init(smartBreak: SmartBreakController) {
+  init(smartBreak: SmartBreakController, keepAwake: KeepAwakeController) {
     self.smartBreak = smartBreak
+    self.keepAwake = keepAwake
     _paused = State(
       initialValue: smartBreak.snapshot.phase == .paused || smartBreak.snapshot.phase == .suppressed
     )
+    _awakeBadge = State(initialValue: keepAwake.showActiveMenuBarBadge)
   }
 
   var body: some View {
     Image("MenuBarIcon")
       .renderingMode(.template)
+      .overlay(alignment: .topTrailing) {
+        if awakeBadge {
+          Image(systemName: "cup.and.saucer.fill")
+            .font(.system(size: 7))
+            .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
+        }
+      }
       .overlay(alignment: .bottomTrailing) {
         if paused {
           Image(systemName: "pause.circle.fill")
@@ -78,12 +98,27 @@ private struct DevPilotStatusItemLabel: View {
             .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
         }
       }
-      .accessibilityLabel(paused ? "DevPilot，智能休息已暂停" : "DevPilot")
+      .accessibilityLabel(accessibilityTitle)
       .accessibilityIdentifier("devpilot.statusItem")
       .onReceive(
         smartBreak.$snapshot.map { $0.phase == .paused || $0.phase == .suppressed }
           .removeDuplicates()
       ) { paused = $0 }
+      .onReceive(
+        Publishers.CombineLatest(
+          keepAwake.$isActive,
+          keepAwake.store.$preferences.map(\.showMenuBarBadge)
+        )
+        .map { $0 && $1 }
+        .removeDuplicates()
+      ) { awakeBadge = $0 }
+  }
+
+  private var accessibilityTitle: String {
+    var parts = ["DevPilot"]
+    if awakeBadge { parts.append("防休眠已开启") }
+    if paused { parts.append("智能休息已暂停") }
+    return parts.joined(separator: "，")
   }
 }
 
@@ -128,6 +163,7 @@ final class MaintenanceApplicationCoordinator {
   let confirmationArbiter: ConfirmationArbiterStore
   let hotKeyRegistry: GlobalHotKeyRegistry
   let windowLayout: WindowLayoutCoordinator
+  let keepAwake: KeepAwakeController
   private let toolbox = BundledToolbox()
   private var recordingLeaseTokens: [String: UUID] = [:]
   /// Standalone desktop pet. Disabled by default: no panel, no task and no watcher.
@@ -203,6 +239,8 @@ final class MaintenanceApplicationCoordinator {
       recordingLease: recordingLease
     )
     self.windowLayout = windowLayout
+    let keepAwake = KeepAwakeController()
+    self.keepAwake = keepAwake
     let petStageBox = PetStageBox()
     self.petStageBox = petStageBox
     self.settings = SettingsWindowController(
@@ -225,6 +263,9 @@ final class MaintenanceApplicationCoordinator {
       },
       windowLayoutSettingsBuilder: {
         AnyView(WindowLayoutSettingsView(coordinator: windowLayout))
+      },
+      keepAwakeSettingsBuilder: {
+        AnyView(KeepAwakeSettingsView(controller: keepAwake))
       },
       hotKeyRecordingLease: recordingLease,
       toolbox: toolbox)
@@ -273,7 +314,10 @@ final class MaintenanceApplicationCoordinator {
           clipboard: clipboard, commands: commandCoordinator, smartBreak: smartBreak,
           isVisible: visible,
           openClipboard: { [weak self] in self?.showClipboard() },
-          openWorkbench: { [weak self] in self?.showQuickCommand() }))
+          openWorkbench: { [weak self] in self?.showQuickCommand() },
+          windowLayout: windowLayout,
+          onOpenWindowLayoutSettings: { [weak self] in self?.settings.showWindowLayout() },
+          onOpenWorkflowSettings: { [weak self] in self?.settings.showPane(.workflow) }))
     }
     commandCoordinator.$commandFlags.sink { [weak quickCommandPanel] in
       quickCommandPanel?.updateFeatureFlags($0)
@@ -349,6 +393,16 @@ final class MaintenanceApplicationCoordinator {
     }
     commandCoordinator.onOpenWindowLayoutSettings = { [weak self] in
       self?.settings.showWindowLayout()
+    }
+    commandCoordinator.keepAwakeStatusProvider = { [weak keepAwake] in
+      guard let keepAwake else { return (false, "防休眠不可用。") }
+      return (keepAwake.isActive, keepAwake.handleCommand(.status))
+    }
+    commandCoordinator.onKeepAwakeCommand = { [weak keepAwake] command in
+      keepAwake?.handleCommand(command) ?? "防休眠不可用。"
+    }
+    commandCoordinator.onOpenKeepAwakeSettings = { [weak self] in
+      self?.settings.showKeepAwake()
     }
     quickCommandPanel.hudState.onCopyStream = { [weak commandCoordinator] output in
       commandCoordinator?.copyStreamResult(output)
@@ -557,6 +611,7 @@ final class MaintenanceApplicationCoordinator {
     }
     recordingLeaseTokens.removeAll()
     windowLayout.shutdown()
+    keepAwake.shutdown()
     confirmationArbiter.reset()
     clipboard.shutdown()
     clipboardPresentationObservers.removeAll()

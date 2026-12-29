@@ -70,6 +70,8 @@ struct ClipboardOperationStatus: Equatable {
   private let frontmost: @MainActor () -> String?
   private let automaticMonitoring: Bool
   private let workspaceCenter: NotificationCenter
+  private let distributedCenter: NotificationCenter
+  private let autoClearSleep: @Sendable (TimeInterval) async throws -> Void
   private let retentionClock: @Sendable () -> Date
   private let maintenanceInterval: Duration
   private let clock = ContinuousClock()
@@ -78,7 +80,12 @@ struct ClipboardOperationStatus: Equatable {
   private var pauseTask: Task<Void, Never>?
   private var pauseDeadline: ContinuousClock.Instant?
   private var startupTask: Task<Void, Never>?
+  private var autoClearTask: Task<Void, Never>?
+  private var autoClearTargetChangeCount: Int?
+  private var autoClearLastSelfClearCount: Int?
+  private var autoClearGeneration: UInt64 = 0
   private var workspaceSubscriptions: [any NSObjectProtocol] = []
+  private var distributedSubscriptions: [any NSObjectProtocol] = []
   private var running = false
   private var generation: UInt64 = 0
   private var historyRevision: UInt64 = 0
@@ -107,6 +114,10 @@ struct ClipboardOperationStatus: Equatable {
     automaticMonitoring: Bool = true,
     pasteDelivery: ClipboardPasteDelivery = .system,
     workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+    distributedCenter: NotificationCenter = DistributedNotificationCenter.default(),
+    autoClearSleep: @escaping @Sendable (TimeInterval) async throws -> Void = { seconds in
+      try await Task.sleep(for: .seconds(seconds))
+    },
     retentionClock: @escaping @Sendable () -> Date = Date.init,
     maintenanceInterval: Duration = .seconds(5 * 60)
   ) {
@@ -118,6 +129,8 @@ struct ClipboardOperationStatus: Equatable {
     self.frontmost = frontmost
     self.automaticMonitoring = automaticMonitoring
     self.workspaceCenter = workspaceCenter
+    self.distributedCenter = distributedCenter
+    self.autoClearSleep = autoClearSleep
     self.retentionClock = retentionClock
     self.maintenanceInterval = maintenanceInterval
     let restored = preferences.load()
@@ -130,6 +143,7 @@ struct ClipboardOperationStatus: Equatable {
     guard !running else { return }
     running = true
     if automaticMonitoring { installWorkspaceObservers() }
+    reconcileLockScreenAutoClearObserver()
     updateHotKey(settings.shortcut)
     guard settings.storageMode != .session || settings.retention != .week else {
       reconcileCapture()
@@ -167,8 +181,12 @@ struct ClipboardOperationStatus: Equatable {
     stopRecognition()
     invalidateSampler()
     workspaceGeneration &+= 1
+    cancelAutoClearTimer()
+    autoClearLastSelfClearCount = nil
     for subscription in workspaceSubscriptions { workspaceCenter.removeObserver(subscription) }
     workspaceSubscriptions.removeAll()
+    for subscription in distributedSubscriptions { distributedCenter.removeObserver(subscription) }
+    distributedSubscriptions.removeAll()
     hotKey.stop()
     activeShortcut = nil
     pauseTask?.cancel()
@@ -266,6 +284,9 @@ struct ClipboardOperationStatus: Equatable {
     }
     settings = restored
     preferencesNeedReset = false
+    cancelAutoClearTimer()
+    autoClearLastSelfClearCount = nil
+    reconcileLockScreenAutoClearObserver()
     setOperation(ClipboardOperationStatus("已重置剪贴板设置，采集保持关闭。"))
     if running { updateHotKey(settings.shortcut) }
     reconcileCapture()
@@ -286,6 +307,90 @@ struct ClipboardOperationStatus: Equatable {
     var next = settings
     next.shortcut = shortcut
     _ = updateSettings(next)
+  }
+
+  func setAutoClearDelay(_ delay: ClipboardAutoClearDelay) {
+    guard !preferencesNeedReset else { return }
+    var next = settings
+    next.autoClearDelay = delay
+    guard updateSettings(next) else { return }
+    if delay == .off {
+      cancelAutoClearTimer()
+    } else if running {
+      armAutoClearTimer(targetChangeCount: pasteboard.changeCount)
+    }
+  }
+
+  func setAutoClearOnSleepOrLock(_ enabled: Bool) {
+    guard !preferencesNeedReset else { return }
+    var next = settings
+    next.autoClearOnSleepOrLock = enabled
+    guard updateSettings(next) else { return }
+    reconcileLockScreenAutoClearObserver()
+  }
+
+  private func armAutoClearTimer(targetChangeCount: Int) {
+    guard running, let delaySeconds = settings.autoClearDelay.seconds else {
+      cancelAutoClearTimer()
+      return
+    }
+    guard targetChangeCount != autoClearLastSelfClearCount else { return }
+    autoClearTask?.cancel()
+    autoClearGeneration &+= 1
+    let gen = autoClearGeneration
+    autoClearTargetChangeCount = targetChangeCount
+    let sleep = autoClearSleep
+    autoClearTask = Task { [weak self] in
+      do {
+        try await sleep(delaySeconds)
+      } catch {
+        return
+      }
+      guard let self, self.running, self.autoClearGeneration == gen,
+        self.settings.autoClearDelay != .off,
+        let expected = self.autoClearTargetChangeCount
+      else { return }
+      self.autoClearTask = nil
+      self.autoClearTargetChangeCount = nil
+      // Best-effort compare-and-clear: macOS NSPasteboard lacks atomic cross-process
+      // compare-and-clear, so a narrow TOCTOU window remains. Never deletes saved history.
+      guard self.pasteboard.changeCount == expected else { return }
+      self.performSystemPasteboardAutoClear()
+    }
+  }
+
+  private func cancelAutoClearTimer() {
+    autoClearGeneration &+= 1
+    autoClearTask?.cancel()
+    autoClearTask = nil
+    autoClearTargetChangeCount = nil
+  }
+
+  private func performSystemPasteboardAutoClear() {
+    let clearedCount = pasteboard.clearContents()
+    autoClearLastSelfClearCount = clearedCount
+    if baseline != nil { baseline = clearedCount }
+    cancelAutoClearTimer()
+  }
+
+  private func reconcileLockScreenAutoClearObserver() {
+    for subscription in distributedSubscriptions { distributedCenter.removeObserver(subscription) }
+    distributedSubscriptions.removeAll()
+    guard running, settings.autoClearOnSleepOrLock else { return }
+    let observationGeneration = workspaceGeneration
+    let token = distributedCenter.addObserver(
+      forName: Notification.Name("com.apple.screenIsLocked"),
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, self.running, self.workspaceGeneration == observationGeneration,
+          self.settings.autoClearOnSleepOrLock
+        else { return }
+        self.performSystemPasteboardAutoClear()
+      }
+    }
+    distributedSubscriptions.append(token)
   }
 
   private func updateHotKey(_ shortcut: ClipboardHotKey?) {
@@ -788,6 +893,9 @@ struct ClipboardOperationStatus: Equatable {
     }
 
     self.baseline = count
+    if settings.autoClearDelay != .off, count != autoClearLastSelfClearCount {
+      armAutoClearTimer(targetChangeCount: count)
+    }
     let previousCandidates = observedApps
     let wasUnstable = changedApp || sourceOverflow
     let overflowed = sourceOverflow
@@ -1037,9 +1145,15 @@ struct ClipboardOperationStatus: Equatable {
     case .activation:
       if baseline != nil { recordSourceChange(to: activatedApp ?? currentSource()) }
       return
-    case .systemSleep(let sleeping): isSleeping = sleeping
-    case .screenSleep(let sleeping): areScreensSleeping = sleeping
-    case .activeSession(let active): isSessionActive = active
+    case .systemSleep(let sleeping):
+      isSleeping = sleeping
+      if sleeping && settings.autoClearOnSleepOrLock { performSystemPasteboardAutoClear() }
+    case .screenSleep(let sleeping):
+      areScreensSleeping = sleeping
+      if sleeping && settings.autoClearOnSleepOrLock { performSystemPasteboardAutoClear() }
+    case .activeSession(let active):
+      isSessionActive = active
+      if !active && settings.autoClearOnSleepOrLock { performSystemPasteboardAutoClear() }
     }
     if !sessionAvailable {
       clearPasteQueue()

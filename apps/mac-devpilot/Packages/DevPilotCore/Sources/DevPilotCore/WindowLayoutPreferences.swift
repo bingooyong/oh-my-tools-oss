@@ -239,7 +239,7 @@ public final class WindowLayoutPreferencesStore: ObservableObject {
 enum WindowLayoutStrictJSONValidator {
   private static let maxDepth = 8
   private static let rootKeys: Set<String> = ["schemaVersion", "settings"]
-  private static let settingsKeys: Set<String> = [
+  private static let requiredSettingsKeys: Set<String> = [
     "enabled",
     "pickerEnabled",
     "pickerShortcut",
@@ -251,6 +251,7 @@ enum WindowLayoutStrictJSONValidator {
     "bindings",
     "ignoredBundleIdentifiers",
   ]
+  private static let optionalSettingsKeys: Set<String> = ["cycleMode"]
   private static let shortcutKeys: Set<String> = [
     "keyCode", "command", "shift", "option", "control",
   ]
@@ -295,12 +296,24 @@ enum WindowLayoutStrictJSONValidator {
   }
 
   private static func validateSettings(_ value: JSONValue) throws {
-    let fields = try requireExactObject(value, expectedKeys: settingsKeys, context: "settings")
+    let fields = try requireObject(
+      value,
+      requiredKeys: requiredSettingsKeys,
+      optionalKeys: optionalSettingsKeys,
+      context: "settings"
+    )
     try requireBool(fields["enabled"]!, context: "settings.enabled")
     try requireBool(fields["pickerEnabled"]!, context: "settings.pickerEnabled")
     try validateShortcut(fields["pickerShortcut"]!, context: "settings.pickerShortcut")
     try requireBool(fields["previewEnabled"]!, context: "settings.previewEnabled")
     try requireBool(fields["sideRepeatCyclesThirds"]!, context: "settings.sideRepeatCyclesThirds")
+    if let rawCycleMode = fields["cycleMode"] {
+      guard case .string(let modeString) = rawCycleMode,
+        WindowLayoutCycleMode(rawValue: modeString) != nil
+      else {
+        throw WindowLayoutPreferencesError.invalidSettings("settings.cycleMode 值无效")
+      }
+    }
     let screenGap = try requireFiniteNumber(fields["screenGap"]!, context: "settings.screenGap")
     guard (0...WindowLayoutSettings.maxScreenGap).contains(screenGap) else {
       throw WindowLayoutPreferencesError.invalidSettings("screenGap 超出有效范围 (0...32)")
@@ -351,15 +364,25 @@ enum WindowLayoutStrictJSONValidator {
     expectedKeys: Set<String>,
     context: String
   ) throws -> [String: JSONValue] {
+    try requireObject(value, requiredKeys: expectedKeys, optionalKeys: [], context: context)
+  }
+
+  private static func requireObject(
+    _ value: JSONValue,
+    requiredKeys: Set<String>,
+    optionalKeys: Set<String>,
+    context: String
+  ) throws -> [String: JSONValue] {
     guard case .object(let fields) = value else {
       throw WindowLayoutPreferencesError.invalidSettings("\(context) 必须是 JSON 对象")
     }
     let actualKeys = Set(fields.keys)
-    let unknown = actualKeys.subtracting(expectedKeys)
+    let allowedKeys = requiredKeys.union(optionalKeys)
+    let unknown = actualKeys.subtracting(allowedKeys)
     if let first = unknown.sorted().first {
       throw WindowLayoutPreferencesError.invalidSettings("\(context) 包含未知字段: \(first)")
     }
-    let missing = expectedKeys.subtracting(actualKeys)
+    let missing = requiredKeys.subtracting(actualKeys)
     if let first = missing.sorted().first {
       throw WindowLayoutPreferencesError.invalidSettings("\(context) 缺少必需字段: \(first)")
     }

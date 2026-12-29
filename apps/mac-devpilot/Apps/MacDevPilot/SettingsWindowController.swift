@@ -87,6 +87,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private let workflowSettingsBuilder: (() -> AnyView)?
   private let gatewaySettingsBuilder: (() -> AnyView)?
   private let windowLayoutSettingsBuilder: (() -> AnyView)?
+  private let keepAwakeSettingsBuilder: (() -> AnyView)?
   private let hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator?
   private let toolbox: BundledToolbox?
   private var needsWorkflowExpansion = false
@@ -111,6 +112,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     workflowSettingsBuilder: (() -> AnyView)? = nil,
     gatewaySettingsBuilder: (() -> AnyView)? = nil,
     windowLayoutSettingsBuilder: (() -> AnyView)? = nil,
+    keepAwakeSettingsBuilder: (() -> AnyView)? = nil,
     hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator? = nil,
     toolbox: BundledToolbox? = nil
   ) {
@@ -127,6 +129,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     self.workflowSettingsBuilder = workflowSettingsBuilder
     self.gatewaySettingsBuilder = gatewaySettingsBuilder
     self.windowLayoutSettingsBuilder = windowLayoutSettingsBuilder
+    self.keepAwakeSettingsBuilder = keepAwakeSettingsBuilder
     self.hotKeyRecordingLease = hotKeyRecordingLease
     self.toolbox = toolbox
     portsDraft = PortsSettingsDraft(store: portsPreferences, confirmationStore: confirmationStore)
@@ -157,6 +160,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   /// Opens the window-layout pane when the host injected a window layout settings builder.
   func showWindowLayout() {
     navigation.pane = .windowLayout
+    showSettings()
+  }
+
+  /// Opens the Keep Awake pane when the host injected a keep-awake settings builder.
+  func showKeepAwake() {
+    navigation.pane = .keepAwake
     showSettings()
   }
 
@@ -269,6 +278,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
           workflowSettingsBuilder: workflowSettingsBuilder,
           gatewaySettingsBuilder: gatewaySettingsBuilder,
           windowLayoutSettingsBuilder: windowLayoutSettingsBuilder,
+          keepAwakeSettingsBuilder: keepAwakeSettingsBuilder,
           hotKeyRecordingLease: hotKeyRecordingLease, portsModel: portsModel,
           shortcutSettingsBuilder: shortcutSettingsBuilder, toolbox: toolbox))
       // AppKit owns the window frame through pane changes and fullscreen transitions.
@@ -325,6 +335,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
   case smartBreak = "智能休息"
   case clipboard = "剪贴板"
   case pet = "桌宠"
+  case keepAwake = "防休眠"
   case windowLayout = "窗口布局"
   case fileSearch = "文件"
   case workflow = "工作流"
@@ -342,6 +353,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .smartBreak: "leaf"
     case .clipboard: "list.clipboard"
     case .pet: "pawprint"
+    case .keepAwake: "cup.and.saucer"
     case .windowLayout: "macwindow.on.rectangle"
     case .fileSearch: "doc.text.magnifyingglass"
     case .workflow: "flowchart"
@@ -408,6 +420,7 @@ struct SettingsView: View {
   let workflowSettingsBuilder: (() -> AnyView)?
   let gatewaySettingsBuilder: (() -> AnyView)?
   let windowLayoutSettingsBuilder: (() -> AnyView)?
+  let keepAwakeSettingsBuilder: (() -> AnyView)?
   let hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator?
   let portsModel: PortsViewModel?
   let shortcutSettingsBuilder: ((Bool) -> AnyView)?
@@ -427,6 +440,7 @@ struct SettingsView: View {
     workflowSettingsBuilder: (() -> AnyView)? = nil,
     gatewaySettingsBuilder: (() -> AnyView)? = nil,
     windowLayoutSettingsBuilder: (() -> AnyView)? = nil,
+    keepAwakeSettingsBuilder: (() -> AnyView)? = nil,
     hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator? = nil,
     portsModel: PortsViewModel? = nil,
     shortcutSettingsBuilder: ((Bool) -> AnyView)? = nil, toolbox: BundledToolbox? = nil
@@ -443,6 +457,7 @@ struct SettingsView: View {
     self.workflowSettingsBuilder = workflowSettingsBuilder
     self.gatewaySettingsBuilder = gatewaySettingsBuilder
     self.windowLayoutSettingsBuilder = windowLayoutSettingsBuilder
+    self.keepAwakeSettingsBuilder = keepAwakeSettingsBuilder
     self.hotKeyRecordingLease = hotKeyRecordingLease
     self.portsModel = portsModel
     self.shortcutSettingsBuilder = shortcutSettingsBuilder
@@ -462,6 +477,7 @@ struct SettingsView: View {
       workflowSettingsBuilder: workflowSettingsBuilder,
       gatewaySettingsBuilder: gatewaySettingsBuilder,
       windowLayoutSettingsBuilder: windowLayoutSettingsBuilder,
+      keepAwakeSettingsBuilder: keepAwakeSettingsBuilder,
       portsDraft: portsDraft,
       navigation: navigation, portsModel: portsModel,
       shortcutSettingsBuilder: shortcutSettingsBuilder, toolbox: toolbox
@@ -502,6 +518,7 @@ private struct SettingsContent: View {
   let workflowSettingsBuilder: (() -> AnyView)?
   let gatewaySettingsBuilder: (() -> AnyView)?
   let windowLayoutSettingsBuilder: (() -> AnyView)?
+  let keepAwakeSettingsBuilder: (() -> AnyView)?
   @ObservedObject var portsDraft: PortsSettingsDraft
   @ObservedObject var navigation: SettingsNavigation
   let portsModel: PortsViewModel?
@@ -513,7 +530,7 @@ private struct SettingsContent: View {
   private var navGroups: [[SettingsPane]] {
     [
       [.services, .toolbox, .ports, .workflow, .gateway],
-      [.clipboard, .fileSearch, .smartBreak, .windowLayout, .pet],
+      [.clipboard, .fileSearch, .smartBreak, .keepAwake, .windowLayout, .pet],
       [.appearance, .shortcuts, .general],
     ]
   }
@@ -522,6 +539,7 @@ private struct SettingsContent: View {
     switch pane {
     case .toolbox: toolbox != nil
     case .pet: petSettingsBuilder != nil
+    case .keepAwake: keepAwakeSettingsBuilder != nil
     case .windowLayout: windowLayoutSettingsBuilder != nil
     case .fileSearch: fileSearchSettingsBuilder != nil
     case .workflow: workflowSettingsBuilder != nil
@@ -803,6 +821,12 @@ private struct SettingsContent: View {
       } else {
         ContentUnavailableView("桌宠设置暂不可用", systemImage: "pawprint")
       }
+    case .keepAwake:
+      if let keepAwakeSettingsBuilder {
+        keepAwakeSettingsBuilder()
+      } else {
+        ContentUnavailableView("防休眠设置暂不可用", systemImage: "cup.and.saucer")
+      }
     case .windowLayout:
       if let windowLayoutSettingsBuilder {
         windowLayoutSettingsBuilder()
@@ -1020,6 +1044,7 @@ private struct SettingsContent: View {
     case .smartBreak: "设置即时保存，仅保存在本机。退出 DevPilot 后停止提醒。"
     case .clipboard: "剪贴板历史保存在当前 Mac。"
     case .pet: "桌宠偏好保存在本机；关闭后不留窗口、不留定时器。"
+    case .keepAwake: "使用公开 IOKit 电源断言（+0 TCC、零轮询、不含合盖防休眠）；退出后同步释放。"
     case .windowLayout: "默认关闭；关闭时零快捷键注册、零辅助功能调用、零后台轮询。"
     case .fileSearch: "仅索引已授权目录的文件名与元数据，退出 DevPilot 后自动清除。"
     case .workflow: "确定性微工具零出网；工作流运行记录仅保留元数据。"

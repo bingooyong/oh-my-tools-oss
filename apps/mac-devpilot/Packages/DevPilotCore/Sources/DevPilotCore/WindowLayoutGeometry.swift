@@ -1,5 +1,27 @@
 import Foundation
 
+public struct WindowLayoutCycleState: Equatable, Sendable {
+  public let triggerAction: WindowLayoutAction
+  public let attemptedStepIndex: Int
+  public let targetSpec: WindowLayoutTargetSpec
+  public let settledRect: WindowLayoutRect?
+  public let requestedRect: WindowLayoutRect
+
+  public init(
+    triggerAction: WindowLayoutAction,
+    attemptedStepIndex: Int,
+    targetSpec: WindowLayoutTargetSpec,
+    settledRect: WindowLayoutRect?,
+    requestedRect: WindowLayoutRect
+  ) {
+    self.triggerAction = triggerAction
+    self.attemptedStepIndex = attemptedStepIndex
+    self.targetSpec = targetSpec
+    self.settledRect = settledRect
+    self.requestedRect = requestedRect
+  }
+}
+
 public enum WindowLayoutGeometry {
   public static let minimumDimension: Double = 80
   public static let frameTolerance: Double = 8
@@ -288,18 +310,25 @@ public enum WindowLayoutGeometry {
       }
       let minW = min(minimumDimension, usable.width)
       let minH = min(minimumDimension, usable.height)
+      let rawGap = (custom.axis == .center || custom.fraction >= 1.0) ? 0 : windowGap
+      let gFloor = floor(rawGap / 2.0)
+      let gCeil = ceil(rawGap / 2.0)
       switch custom.axis {
       case .left:
-        let width = clamp(round(usable.width * custom.fraction), min: minW, max: usable.width)
+        let splitX = floor(usable.x + usable.width * custom.fraction)
+        let width = clamp((splitX - gFloor) - usable.x, min: minW, max: usable.width)
         return WindowLayoutRect(x: usable.x, y: usable.y, width: width, height: usable.height)
       case .right:
-        let width = clamp(round(usable.width * custom.fraction), min: minW, max: usable.width)
-        return WindowLayoutRect(x: usable.maxX - width, y: usable.y, width: width, height: usable.height)
+        let splitX = floor(usable.x + usable.width * (1.0 - custom.fraction))
+        let left = clamp(splitX + gCeil, min: usable.x, max: usable.maxX - minW)
+        return WindowLayoutRect(x: left, y: usable.y, width: usable.maxX - left, height: usable.height)
       case .top:
-        let height = clamp(round(usable.height * custom.fraction), min: minH, max: usable.height)
-        return WindowLayoutRect(x: usable.x, y: usable.maxY - height, width: usable.width, height: height)
+        let splitY = floor(usable.y + usable.height * (1.0 - custom.fraction))
+        let bottom = clamp(splitY + gCeil, min: usable.y, max: usable.maxY - minH)
+        return WindowLayoutRect(x: usable.x, y: bottom, width: usable.width, height: usable.maxY - bottom)
       case .bottom:
-        let height = clamp(round(usable.height * custom.fraction), min: minH, max: usable.height)
+        let splitY = floor(usable.y + usable.height * custom.fraction)
+        let height = clamp((splitY - gFloor) - usable.y, min: minH, max: usable.height)
         return WindowLayoutRect(x: usable.x, y: usable.y, width: usable.width, height: height)
       case .center:
         let width = clamp(round(usable.width * custom.fraction), min: minW, max: usable.width)
@@ -354,6 +383,91 @@ public enum WindowLayoutGeometry {
     default:
       return requested
     }
+  }
+
+  public static func cycleSteps(
+    for requested: WindowLayoutAction,
+    cycleMode: WindowLayoutCycleMode
+  ) -> [WindowLayoutTargetSpec] {
+    switch cycleMode {
+    case .off:
+      return [.action(requested)]
+    case .thirds:
+      switch requested {
+      case .leftHalf:
+        return [.action(.leftHalf), .action(.leftTwoThirds), .action(.leftThird)]
+      case .rightHalf:
+        return [.action(.rightHalf), .action(.rightTwoThirds), .action(.rightThird)]
+      case .topHalf:
+        return [.action(.topHalf), .action(.maximize)]
+      default:
+        return [.action(requested)]
+      }
+    case .quarters:
+      switch requested {
+      case .leftHalf:
+        return [
+          .action(.leftHalf),
+          .action(.leftTwoThirds),
+          .action(.leftThird),
+          .custom(WindowLayoutCustomSpec(axis: .left, fraction: 0.25)),
+          .custom(WindowLayoutCustomSpec(axis: .left, fraction: 0.75)),
+        ]
+      case .rightHalf:
+        return [
+          .action(.rightHalf),
+          .action(.rightTwoThirds),
+          .action(.rightThird),
+          .custom(WindowLayoutCustomSpec(axis: .right, fraction: 0.25)),
+          .custom(WindowLayoutCustomSpec(axis: .right, fraction: 0.75)),
+        ]
+      case .topHalf:
+        return [
+          .action(.topHalf),
+          .custom(WindowLayoutCustomSpec(axis: .top, fraction: 1.0 / 3.0)),
+          .custom(WindowLayoutCustomSpec(axis: .top, fraction: 2.0 / 3.0)),
+          .custom(WindowLayoutCustomSpec(axis: .top, fraction: 0.25)),
+        ]
+      case .bottomHalf:
+        return [
+          .action(.bottomHalf),
+          .custom(WindowLayoutCustomSpec(axis: .bottom, fraction: 1.0 / 3.0)),
+          .custom(WindowLayoutCustomSpec(axis: .bottom, fraction: 2.0 / 3.0)),
+          .custom(WindowLayoutCustomSpec(axis: .bottom, fraction: 0.25)),
+        ]
+      case .maximize:
+        return [
+          .action(.maximize),
+          .custom(WindowLayoutCustomSpec(axis: .center, fraction: 0.80)),
+          .custom(WindowLayoutCustomSpec(axis: .center, fraction: 0.60)),
+        ]
+      default:
+        return [.action(requested)]
+      }
+    }
+  }
+
+  public static func effectiveTargetSpec(
+    requested: WindowLayoutAction,
+    previous: WindowLayoutCycleState?,
+    currentRect: WindowLayoutRect,
+    cycleMode: WindowLayoutCycleMode
+  ) -> (spec: WindowLayoutTargetSpec, stepIndex: Int) {
+    let steps = cycleSteps(for: requested, cycleMode: cycleMode)
+    guard cycleMode != .off,
+      steps.count > 1,
+      let previous,
+      previous.triggerAction == requested,
+      currentRect.isFinite
+    else {
+      return (steps[0], 0)
+    }
+    let reference = previous.settledRect ?? previous.requestedRect
+    guard isApproxEqual(currentRect, reference, tolerance: frameTolerance) else {
+      return (steps[0], 0)
+    }
+    let nextIndex = (previous.attemptedStepIndex + 1) % steps.count
+    return (steps[nextIndex], nextIndex)
   }
 
   public static func accepts(

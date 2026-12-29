@@ -2,6 +2,13 @@ import AppKit
 import Carbon.HIToolbox
 import DevPilotCore
 
+struct WindowLayoutGroupReplaceResult: Equatable, Sendable {
+  let succeeded: Bool
+  let error: String?
+  let registeredPicker: Bool
+  let registeredActions: Set<WindowLayoutAction>
+}
+
 protocol WindowLayoutHotKeyControlling: AnyObject {
   @MainActor func registerPicker(
     shortcut: WindowLayoutShortcut,
@@ -12,9 +19,60 @@ protocol WindowLayoutHotKeyControlling: AnyObject {
     shortcut: WindowLayoutShortcut,
     onTrigger: @escaping @MainActor () -> Void
   ) -> (registered: Bool, error: String?)
+  @MainActor func replaceWindowLayoutGroup(
+    picker: (shortcut: WindowLayoutShortcut, onTrigger: @MainActor () -> Void)?,
+    bindings: [WindowLayoutAction: (
+      shortcut: WindowLayoutShortcut, onTrigger: @MainActor () -> Void
+    )],
+    suspended: Bool,
+    persist: @escaping @MainActor () -> Bool
+  ) -> WindowLayoutGroupReplaceResult
   @MainActor func unregisterPicker()
   @MainActor func unregisterAction(_ action: WindowLayoutAction)
   @MainActor func unregisterAllWindowLayout()
+}
+
+extension WindowLayoutHotKeyControlling {
+  @MainActor func replaceWindowLayoutGroup(
+    picker: (shortcut: WindowLayoutShortcut, onTrigger: @MainActor () -> Void)?,
+    bindings: [WindowLayoutAction: (
+      shortcut: WindowLayoutShortcut, onTrigger: @MainActor () -> Void
+    )],
+    suspended: Bool,
+    persist: @escaping @MainActor () -> Bool
+  ) -> WindowLayoutGroupReplaceResult {
+    guard persist() else {
+      return WindowLayoutGroupReplaceResult(
+        succeeded: false, error: "配置保存失败。", registeredPicker: false, registeredActions: [])
+    }
+    if suspended {
+      unregisterAllWindowLayout()
+      return WindowLayoutGroupReplaceResult(
+        succeeded: true, error: nil, registeredPicker: false, registeredActions: [])
+    }
+    unregisterAllWindowLayout()
+    var pickerOK = false
+    if let picker {
+      let r = registerPicker(shortcut: picker.shortcut, onTrigger: picker.onTrigger)
+      if !r.registered {
+        return WindowLayoutGroupReplaceResult(
+          succeeded: false, error: r.error, registeredPicker: false, registeredActions: [])
+      }
+      pickerOK = true
+    }
+    var actionsOK = Set<WindowLayoutAction>()
+    for (action, entry) in bindings.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+      let r = registerAction(action, shortcut: entry.shortcut, onTrigger: entry.onTrigger)
+      if !r.registered {
+        return WindowLayoutGroupReplaceResult(
+          succeeded: false, error: r.error, registeredPicker: pickerOK,
+          registeredActions: actionsOK)
+      }
+      actionsOK.insert(action)
+    }
+    return WindowLayoutGroupReplaceResult(
+      succeeded: true, error: nil, registeredPicker: pickerOK, registeredActions: actionsOK)
+  }
 }
 
 struct GlobalHotKeyChord: Hashable, Sendable {
@@ -357,6 +415,191 @@ final class GlobalHotKeyRegistry {
     }
   }
 
+  fileprivate func replaceWindowLayoutGroup(
+    picker: (shortcut: WindowLayoutShortcut, onTrigger: @MainActor () -> Void)?,
+    bindings: [WindowLayoutAction: (
+      shortcut: WindowLayoutShortcut, onTrigger: @MainActor () -> Void
+    )],
+    suspended: Bool,
+    persist: @escaping @MainActor () -> Bool
+  ) -> WindowLayoutGroupReplaceResult {
+    // 1. Validate every candidate chord and check internal uniqueness + non-WL collisions.
+    var desired: [Owner: (shortcut: Shortcut, callback: @MainActor () -> Void, label: String)] = [:]
+    var seenChords: [Shortcut: String] = [:]
+
+    if let picker {
+      guard (try? picker.shortcut.validate()) != nil else {
+        return currentGroupResult(
+          succeeded: false, error: "呼出面板快捷键 \(picker.shortcut.displayTitle) 无效。")
+      }
+      let chord = Shortcut(picker.shortcut)
+      if let conflict = nonWindowLayoutConflict(chord) {
+        return currentGroupResult(
+          succeeded: false, error: "快捷键 \(picker.shortcut.displayTitle) 已被 \(conflict) 使用。")
+      }
+      seenChords[chord] = "呼出面板"
+      desired[.windowPicker] = (chord, picker.onTrigger, picker.shortcut.displayTitle)
+    }
+
+    for action in bindings.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
+      guard let entry = bindings[action] else { continue }
+      guard (try? entry.shortcut.validate()) != nil else {
+        return currentGroupResult(
+          succeeded: false,
+          error: "\(action.displayNameZH) 快捷键 \(entry.shortcut.displayTitle) 无效。")
+      }
+      let chord = Shortcut(entry.shortcut)
+      if let existingLabel = seenChords[chord] {
+        return currentGroupResult(
+          succeeded: false,
+          error: "预设存在重复快捷键 \(entry.shortcut.displayTitle)（\(existingLabel) 与 \(action.displayNameZH)）。")
+      }
+      if let conflict = nonWindowLayoutConflict(chord) {
+        return currentGroupResult(
+          succeeded: false, error: "快捷键 \(entry.shortcut.displayTitle) 已被 \(conflict) 使用。")
+      }
+      seenChords[chord] = action.displayNameZH
+      desired[.windowLayout(action)] = (chord, entry.onTrigger, entry.shortcut.displayTitle)
+    }
+
+    // 2. When paused for ignored app or recording suspension, persist first without registering.
+    if suspended || isRecordingSuspended {
+      guard persist() else {
+        return currentGroupResult(succeeded: false, error: "保存预设失败，未修改快捷键。")
+      }
+      if suspended {
+        unregisterAllWindowLayout()
+        return WindowLayoutGroupReplaceResult(
+          succeeded: true, error: nil, registeredPicker: false, registeredActions: [])
+      }
+      // Recording suspended: update suspended desired table so lease end restores new preset.
+      for owner in Set(suspendedRegistrations.keys).union(reservedShortcuts.keys)
+      where owner.isWindowLayout && desired[owner] == nil {
+        suspendedRegistrations.removeValue(forKey: owner)
+        reservedShortcuts.removeValue(forKey: owner)
+      }
+      for (owner, entry) in desired {
+        reservedShortcuts[owner] = entry.shortcut
+        suspendedRegistrations[owner] = SuspendedRegistration(
+          shortcut: entry.shortcut, callback: entry.callback)
+        restorationErrors.removeValue(forKey: owner)
+      }
+      return WindowLayoutGroupReplaceResult(
+        succeeded: true, error: nil, registeredPicker: false, registeredActions: [])
+    }
+
+    // 3. PA04: Index existing window-group registrations BY CHORD so intra-group swaps
+    // (e.g. `leftHalf ↔ rightHalf`) reuse existing Carbon tokens without colliding with themselves.
+    let oldWLRegistrations = registrations.filter { $0.key.isWindowLayout }
+    let oldWLReserved = reservedShortcuts.filter { $0.key.isWindowLayout }
+    var oldByChord: [Shortcut: Registration] = [:]
+    for reg in oldWLRegistrations.values {
+      oldByChord[reg.shortcut] = reg
+    }
+    var newlyCreated: [Registration] = []
+    var reusedTokens = Set<UInt64>()
+    var finalRegistrations: [Owner: Registration] = [:]
+
+    func rollbackNewRegistrations() {
+      for reg in newlyCreated {
+        backend.unregister(token: reg.token)
+      }
+      if registrations.isEmpty { backend.removeHandler() }
+    }
+
+    if !desired.isEmpty && !installHandler() {
+      return currentGroupResult(succeeded: false, error: "快捷键处理器安装失败，已保留原预设。")
+    }
+
+    for owner in desired.keys.sorted(by: { ownerSortKey($0) < ownerSortKey($1) }) {
+      guard let entry = desired[owner] else { continue }
+      if let reusable = oldByChord[entry.shortcut], !reusedTokens.contains(reusable.token) {
+        reusedTokens.insert(reusable.token)
+        finalRegistrations[owner] = Registration(
+          owner: owner,
+          shortcut: reusable.shortcut,
+          id: reusable.id,
+          token: reusable.token,
+          callback: entry.callback
+        )
+        continue
+      }
+      switch register(entry.shortcut, for: owner, callback: entry.callback) {
+      case .registered(let replacement):
+        newlyCreated.append(replacement)
+        finalRegistrations[owner] = replacement
+      case .failed(let status):
+        rollbackNewRegistrations()
+        let reason =
+          status == eventHotKeyExistsErr
+          ? "全局快捷键 \(entry.label) 已被其他应用占用，已保留原预设。"
+          : "全局快捷键 \(entry.label) 注册失败（OSStatus \(status)），已保留原预设。"
+        return currentGroupResult(succeeded: false, error: reason)
+      }
+    }
+
+    // 4. Persist atomically BEFORE releasing removed/old Carbon registrations.
+    guard persist() else {
+      rollbackNewRegistrations()
+      return currentGroupResult(succeeded: false, error: "保存预设失败，已回滚全部快捷键。")
+    }
+
+    // 5. Commit succeeded: release only old tokens that were not reused, then swap live maps.
+    for oldReg in oldWLRegistrations.values where !reusedTokens.contains(oldReg.token) {
+      backend.unregister(token: oldReg.token)
+    }
+    for owner in oldWLRegistrations.keys {
+      registrations.removeValue(forKey: owner)
+    }
+    for owner in oldWLReserved.keys where desired[owner] == nil {
+      reservedShortcuts.removeValue(forKey: owner)
+      restorationErrors.removeValue(forKey: owner)
+      suspendedRegistrations.removeValue(forKey: owner)
+    }
+    for (owner, finalReg) in finalRegistrations {
+      registrations[owner] = finalReg
+      reservedShortcuts[owner] = finalReg.shortcut
+      restorationErrors.removeValue(forKey: owner)
+    }
+    if registrations.isEmpty { backend.removeHandler() }
+    return currentGroupResult(succeeded: true, error: nil)
+  }
+
+  private func nonWindowLayoutConflict(_ candidate: Shortcut) -> String? {
+    for (owner, shortcut) in reservedShortcuts where !owner.isWindowLayout && shortcut == candidate {
+      switch owner {
+      case .clipboard: return "剪贴板历史"
+      case .smartBreak: return "智能休息"
+      case .quickCommand: return "快捷命令"
+      case .fileSearch: return "文件搜索"
+      case .workflow: return "工作流"
+      case .windowPicker, .windowLayout: break
+      }
+    }
+    return nil
+  }
+
+  private func currentGroupResult(succeeded: Bool, error: String?) -> WindowLayoutGroupReplaceResult
+  {
+    let pickerOK = registrations[.windowPicker] != nil
+    var actions = Set<WindowLayoutAction>()
+    for owner in registrations.keys {
+      if case .windowLayout(let action) = owner {
+        actions.insert(action)
+      }
+    }
+    return WindowLayoutGroupReplaceResult(
+      succeeded: succeeded, error: error, registeredPicker: pickerOK, registeredActions: actions)
+  }
+
+  private func ownerSortKey(_ owner: Owner) -> String {
+    switch owner {
+    case .windowPicker: "0:picker"
+    case .windowLayout(let action): "1:\(action.rawValue)"
+    default: "2"
+    }
+  }
+
   fileprivate func unregisterAllWindowLayout() {
     let owners = Set(registrations.keys)
       .union(suspendedRegistrations.keys)
@@ -612,6 +855,20 @@ private final class GlobalWindowLayoutHotKeyAdapter: WindowLayoutHotKeyControlli
     registry?.registerWindowLayout(
       owner: .windowLayout(action), shortcut: shortcut, onTrigger: onTrigger)
       ?? (false, "全局快捷键注册器不可用。")
+  }
+
+  func replaceWindowLayoutGroup(
+    picker: (shortcut: WindowLayoutShortcut, onTrigger: @MainActor () -> Void)?,
+    bindings: [WindowLayoutAction: (
+      shortcut: WindowLayoutShortcut, onTrigger: @MainActor () -> Void
+    )],
+    suspended: Bool,
+    persist: @escaping @MainActor () -> Bool
+  ) -> WindowLayoutGroupReplaceResult {
+    registry?.replaceWindowLayoutGroup(
+      picker: picker, bindings: bindings, suspended: suspended, persist: persist)
+      ?? WindowLayoutGroupReplaceResult(
+        succeeded: false, error: "全局快捷键注册器不可用。", registeredPicker: false, registeredActions: [])
   }
 
   func unregisterPicker() {

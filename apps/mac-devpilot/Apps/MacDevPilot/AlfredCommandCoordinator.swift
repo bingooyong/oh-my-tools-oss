@@ -130,6 +130,15 @@ final class AlfredCommandCoordinator: ObservableObject {
   private let workflowHotKeyFactory: (@MainActor (UUID) -> any SmartBreakHotKeyControlling)?
   private var workflowHotKeys: [UUID: any SmartBreakHotKeyControlling] = [:]
   @Published private(set) var workflowHotKeyErrors: [String] = []
+  struct WorkflowShortcutSummary: Equatable, Identifiable, Sendable {
+    let id: UUID
+    let title: String
+    let keyword: String
+    let shortcutTitle: String
+    let isRegistered: Bool
+    let errorMessage: String?
+  }
+
   var onShowWorkflow: (@MainActor (String) -> Bool)?
   var postWorkflowNotification: (@MainActor () async throws -> Bool)?
   var onHotKeyRecordingChange: (@MainActor (String, Bool) -> Void)?
@@ -137,7 +146,12 @@ final class AlfredCommandCoordinator: ObservableObject {
   var windowLayoutTargetProvider: (@MainActor () -> (any Sendable)?)?
   var onExecuteWindowLayout: (@MainActor (WindowLayoutTargetSpec, (any Sendable)?) -> String?)?
   var onOpenWindowLayoutSettings: (@MainActor () -> Void)?
+  var keepAwakeStatusProvider: (@MainActor () -> (isActive: Bool, summary: String))?
+  var onKeepAwakeCommand: (@MainActor (KeepAwakeCommandParser.Command) -> String)?
+  var onOpenKeepAwakeSettings: (@MainActor () -> Void)?
   private var pendingWindowLayoutSpecs: [String: WindowLayoutTargetSpec] = [:]
+  private var pendingKeepAwakeCommands: [String: KeepAwakeCommandParser.Command] = [:]
+  private var pendingCleanedURLs: [String: String] = [:]
   private let workflowDocumentStore: WorkflowDocumentStore
   private let commandPasteboard: () -> NSPasteboard
   private let gatewayConnection: GatewayConnection?
@@ -496,6 +510,8 @@ final class AlfredCommandCoordinator: ObservableObject {
     onHotKeyRecordingChange?("quickCommand", false)
     onHotKeyRecordingChange?("fileSearch", false)
     pendingWindowLayoutSpecs.removeAll()
+    pendingKeepAwakeCommands.removeAll()
+    pendingCleanedURLs.removeAll()
     hotKeyController?.unregister()
     isHotKeyRegistered = false
     hotKeyErrorMessage = nil
@@ -679,6 +695,33 @@ final class AlfredCommandCoordinator: ObservableObject {
     workflowHotKeyErrors = errors
   }
 
+  /// Read-only summary of approved workflow global hotkeys for the unified Shortcuts overview.
+  func workflowShortcutSummaries() -> [WorkflowShortcutSummary] {
+    var summaries: [WorkflowShortcutSummary] = []
+    for entry in workflowEntries.values.sorted(by: { $0.id.uuidString < $1.id.uuidString }) {
+      guard approvedDocumentEntries.contains(entry.behaviorSignature),
+        let shortcut = entry.trigger.hotKey?.shortcut
+      else { continue }
+      let controller = workflowHotKeys[entry.id]
+      let registered = controller?.isRegistered == true
+      let error =
+        registered
+        ? nil
+        : (controller?.registrationError
+          ?? (commandFlags.workflowEnabled ? "快捷键未注册或已冲突。" : "工作流功能未启用。"))
+      summaries.append(
+        WorkflowShortcutSummary(
+          id: entry.id,
+          title: entry.trigger.title.isEmpty ? entry.trigger.keyword : entry.trigger.title,
+          keyword: entry.trigger.keyword,
+          shortcutTitle: shortcut.displayTitle,
+          isRegistered: registered,
+          errorMessage: error
+        ))
+    }
+    return summaries
+  }
+
   private var shouldRegisterQuickCommandHotKey: Bool {
     !isTerminated && !hotKeyStore.requiresRecovery && !isRecordingHotKey
       && !isFileSearchHotKeyRecording && hotKeySettings.enabled && hotKeyController != nil
@@ -698,6 +741,8 @@ final class AlfredCommandCoordinator: ObservableObject {
     invalidateSearch()
     fileQuery = nil
     pendingWindowLayoutSpecs.removeAll()
+    pendingKeepAwakeCommands.removeAll()
+    pendingCleanedURLs.removeAll()
     if mode != .fileSearch { navigationRootID = nil }
     statusBanner = nil
 
@@ -727,6 +772,14 @@ final class AlfredCommandCoordinator: ObservableObject {
       }
       if WindowLayoutCommandParser.isCommand(trimmed) {
         updateWindowLayoutCandidates(rawInput: trimmed)
+        return
+      }
+      if KeepAwakeCommandParser.isCommand(trimmed) {
+        updateKeepAwakeCandidates(rawInput: trimmed)
+        return
+      }
+      if URLCleanerEngine.isCommand(trimmed) {
+        updateURLCleanerCandidates(rawInput: trimmed)
         return
       }
       if let match = BuiltInToolsEngine.evaluate(text) {
@@ -932,6 +985,24 @@ final class AlfredCommandCoordinator: ObservableObject {
       onDismissPanel?()
       return nil
     }
+    if item.id == "awake.openSettings" {
+      onOpenKeepAwakeSettings?()
+      onDismissPanel?()
+      return nil
+    }
+    if item.id.hasPrefix("awake."), let command = pendingKeepAwakeCommands[item.id] {
+      let message = onKeepAwakeCommand?(command) ?? "防休眠不可用。"
+      statusBanner = message
+      if case .status = command {
+        return nil
+      }
+      onDismissPanel?()
+      return nil
+    }
+    if item.id == "urlclean.copy", let cleaned = pendingCleanedURLs[item.id] {
+      copyCleanedURLIfSafe(cleaned)
+      return nil
+    }
     if item.id.hasPrefix("pet.select.") {
       let packID = String(item.id.dropFirst("pet.select.".count))
       statusBanner = "已切换桌宠：\(item.title)"
@@ -1021,12 +1092,24 @@ final class AlfredCommandCoordinator: ObservableObject {
         performFileAction(.copyPath, result: fileDTO)
         return
       }
+      if item.id == "urlclean.copy", let cleaned = pendingCleanedURLs[item.id] {
+        copyCleanedURLIfSafe(cleaned)
+        return
+      }
       if let value = item.copyValue {
         copyToPasteboard(value, secretTransient: item.isSecretTransient)
         return
       }
     }
     copyStreamResult(streamOutput)
+  }
+
+  private func copyCleanedURLIfSafe(_ cleaned: String) {
+    if let match = ClipboardSecretScanner.shared.firstMatch(in: cleaned) {
+      statusBanner = "检测到可能的敏感信息（\(match.rule.rawValue)），已拒绝复制。"
+      return
+    }
+    copyToPasteboard(cleaned, secretTransient: true)
   }
 
   func copyStreamResult(_ displayedOutput: String) {
@@ -1136,6 +1219,117 @@ final class AlfredCommandCoordinator: ObservableObject {
       )
     }
     pendingWindowLayoutSpecs = map
+    selectedIndex = 0
+  }
+
+  private func updateKeepAwakeCandidates(rawInput: String) {
+    let status = keepAwakeStatusProvider?() ?? (isActive: false, summary: "防休眠未接入")
+    var commandMap: [String: KeepAwakeCommandParser.Command] = [:]
+    var items: [CommandCandidateItem] = []
+
+    if let parsed = KeepAwakeCommandParser.parse(rawInput) {
+      let id = "awake.direct"
+      commandMap[id] = parsed
+      let title: String
+      let badge: String
+      switch parsed {
+      case .status:
+        title = status.summary
+        badge = status.isActive ? "运行中" : "未开启"
+      case .activate(let preset):
+        title = "开启防休眠：\(preset.shortLabel)"
+        badge = "开启"
+      case .stop:
+        title = "停止防休眠"
+        badge = "停止"
+      }
+      items.append(
+        CommandCandidateItem(
+          id: id,
+          title: title,
+          subtitle: "公开 IOKit 电源断言（+0 TCC、不含合盖防休眠）",
+          badge: badge,
+          icon: "cup.and.saucer.fill"
+        ))
+    }
+
+    for candidate in KeepAwakeCommandParser.candidates(for: rawInput) {
+      guard !items.contains(where: { $0.id == candidate.id }) else { continue }
+      if let parsed = KeepAwakeCommandParser.parse(
+        candidate.insertCommandText ?? candidate.id.replacingOccurrences(of: "awake.", with: "/awake ")
+      ) {
+        commandMap[candidate.id] = parsed
+      } else {
+        commandMap[candidate.id] = .status
+      }
+      items.append(candidate)
+    }
+
+    items.append(
+      CommandCandidateItem(
+        id: "awake.openSettings",
+        title: "打开防休眠设置",
+        subtitle: "配置允许显示器休眠、低电量阈值与状态栏徽章",
+        badge: "设置",
+        icon: "cup.and.saucer"
+      ))
+    pendingKeepAwakeCommands = commandMap
+    candidates = items
+    selectedIndex = 0
+  }
+
+  private func updateURLCleanerCandidates(rawInput: String) {
+    guard let arg = URLCleanerEngine.extractArgument(rawInput), !arg.isEmpty else {
+      candidates = [
+        CommandCandidateItem(
+          id: "urlclean.hint",
+          title: "输入链接以移除跟踪参数",
+          subtitle: "示例：cleanurl https://example.com/?utm_source=x&fbclid=1",
+          badge: "提示",
+          icon: "link"
+        )
+      ]
+      selectedIndex = 0
+      return
+    }
+    guard let result = URLCleanerEngine.clean(arg) else {
+      candidates = [
+        CommandCandidateItem(
+          id: "urlclean.invalid",
+          title: "链接格式不支持或超出安全限制",
+          subtitle: "仅支持合法 http/https 链接（不含 userinfo 与控制字符，上限 8 KiB）",
+          badge: "无效",
+          icon: "exclamationmark.triangle"
+        )
+      ]
+      selectedIndex = 0
+      return
+    }
+    guard result.didChange else {
+      candidates = [
+        CommandCandidateItem(
+          id: "urlclean.unchanged",
+          title: "未发现可移除的跟踪参数",
+          subtitle: result.cleaned,
+          badge: "干净",
+          icon: "checkmark.circle"
+        )
+      ]
+      selectedIndex = 0
+      return
+    }
+    pendingCleanedURLs = ["urlclean.copy": result.cleaned]
+    candidates = [
+      CommandCandidateItem(
+        id: "urlclean.copy",
+        title: result.cleaned,
+        subtitle: "已移除 \(result.removedParameters.count) 个参数：\(result.removedParameters.joined(separator: ", ")) · 按 ↩ 安全复制",
+        badge: "净化",
+        icon: "link.badge.plus",
+        copyValue: result.cleaned,
+        isSecretTransient: true
+      )
+    ]
     selectedIndex = 0
   }
 

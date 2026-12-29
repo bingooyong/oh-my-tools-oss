@@ -267,6 +267,34 @@ struct ClipboardSettingsView: View {
         separator
         diskLimitRow
         separator
+        settingsRow("自动清空系统剪贴板", detail: "仅清空系统剪贴板，绝不删除已保存历史；延时自动重设仅在采集活跃时生效（受 macOS 限制，校验与清空之间存在极窄竞态窗口）。", icon: "timer") {
+          Picker(
+            "自动清空延时",
+            selection: Binding(
+              get: { model.settings.autoClearDelay },
+              set: { model.setAutoClearDelay($0) })
+          ) {
+            ForEach(ClipboardAutoClearDelay.allCases, id: \.self) { delay in
+              Text(delay.title).tag(delay)
+            }
+          }
+          .labelsHidden()
+          .pickerStyle(.menu)
+          .frame(width: 110)
+          .accessibilityIdentifier("devpilot.clipboard.autoClearDelay")
+        }
+        separator
+        settingsRow("休眠或锁屏时清空", detail: "在睡眠、息屏、锁屏或会话失活时清空系统剪贴板。", icon: "lock.fill") {
+          Toggle(
+            "休眠或锁屏时清空系统剪贴板",
+            isOn: Binding(
+              get: { model.settings.autoClearOnSleepOrLock },
+              set: { model.setAutoClearOnSleepOrLock($0) })
+          )
+          .toggleStyle(ClipboardSettingsSwitch(showsLabel: false))
+          .accessibilityIdentifier("devpilot.clipboard.autoClearOnSleepOrLock")
+        }
+        separator
         settingsRow("清理历史", detail: "清理前可以检查影响范围。", icon: "trash") {
           Menu("清理选项…") {
             Button("清空普通历史…") {

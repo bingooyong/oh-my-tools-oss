@@ -23,6 +23,8 @@ struct ServiceMenuView: View {
   let petQuickBar: (() -> AnyView)?
   /// Optional compact window-layout action bar rendered above the pet bar / footer.
   let windowLayoutQuickBar: (() -> AnyView)?
+  /// Optional compact Keep Awake pill card rendered above the window-layout bar / footer.
+  let keepAwakeQuickCard: (() -> AnyView)?
   @StateObject private var browser: ServiceBrowserController
   @State private var isMenuVisible = false
   @State private var stopOwner = UUID()
@@ -42,6 +44,7 @@ struct ServiceMenuView: View {
     onOpenQuickCommand: (@MainActor () -> Void)? = nil,
     confirmationStore: ConfirmationArbiterStore? = nil, petQuickBar: (() -> AnyView)? = nil,
     windowLayoutQuickBar: (() -> AnyView)? = nil,
+    keepAwakeQuickCard: (() -> AnyView)? = nil,
     onOpenPortsPreferences: (@MainActor () -> Void)? = nil, initialTab: MenuTab = .services,
     initialServiceID: String? = nil, initialPortRoute: MenuPortRoute? = nil,
     onOpenToolbox: (@MainActor () -> Void)? = nil
@@ -63,6 +66,7 @@ struct ServiceMenuView: View {
     self.onOpenQuickCommand = onOpenQuickCommand
     self.petQuickBar = petQuickBar
     self.windowLayoutQuickBar = windowLayoutQuickBar
+    self.keepAwakeQuickCard = keepAwakeQuickCard
     _browser = StateObject(wrappedValue: browser ?? ServiceBrowserController())
   }
 
@@ -76,6 +80,7 @@ struct ServiceMenuView: View {
       .frame(height: design.menu.headerAndTabs, alignment: .top)
       menuContent
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      keepAwakeQuickCardRow
       windowLayoutQuickBarRow
       petQuickBarRow
       footer
@@ -669,6 +674,13 @@ struct ServiceMenuView: View {
     Text(message).font(.system(size: 12)).foregroundStyle(palette.sub)
       .accessibilityIdentifier("devpilot.service.\(service.id).browserMessage")
       .fixedSize(horizontal: false, vertical: true)
+  }
+
+  @ViewBuilder private var keepAwakeQuickCardRow: some View {
+    if let keepAwakeQuickCard {
+      Divider()
+      keepAwakeQuickCard().padding(.horizontal, 18).padding(.vertical, 6)
+    }
   }
 
   @ViewBuilder private var windowLayoutQuickBarRow: some View {

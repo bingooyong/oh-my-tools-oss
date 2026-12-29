@@ -833,4 +833,224 @@ struct WindowLayoutTests {
       #expect(defaults.data(forKey: WindowLayoutPreferencesStore.backupKey) == hugePreviousBackup)
     }
   }
+
+  // MARK: - Pack A CycleMode, Minimal Preset & Custom Edge Gaps
+
+  @Test func minimalCyclePresetIncludesDeleteAndHasSevenDistinctChords() throws {
+    #expect(WindowLayoutShortcut.supportedKeyNames[51] == "⌫")
+    let picker = WindowLayoutShortcut.minimalCyclePicker
+    let bindings = WindowLayoutShortcut.minimalCycleBindings
+    #expect(bindings.count == 6)
+    #expect(bindings[.restore]?.keyCode == 51)
+    #expect(bindings[.restore]?.displayTitle == "⌃⌥⌫")
+
+    var chords = Set<WindowLayoutShortcut>([picker])
+    try picker.validate()
+    for (_, shortcut) in bindings {
+      try shortcut.validate()
+      #expect(chords.insert(shortcut).inserted)
+    }
+    #expect(chords.count == 7)
+  }
+
+  @Test func customEdgeAxesApplyWindowGapConsistentlyWhileCenterRemainsExempt() {
+    let display = WindowLayoutDisplay(
+      id: 1,
+      frame: WindowLayoutRect(x: 0, y: 0, width: 1000, height: 800),
+      visibleFrame: WindowLayoutRect(x: 0, y: 0, width: 1000, height: 800)
+    )
+    let current = WindowLayoutRect(x: 100, y: 100, width: 500, height: 400)
+
+    let leftQuarter = WindowLayoutGeometry.targetRect(
+      for: .custom(WindowLayoutCustomSpec(axis: .left, fraction: 0.25)),
+      currentRect: current,
+      displays: [display],
+      screenGap: 0,
+      windowGap: 10
+    )
+    let rightThreeQuarters = WindowLayoutGeometry.targetRect(
+      for: .custom(WindowLayoutCustomSpec(axis: .right, fraction: 0.75)),
+      currentRect: current,
+      displays: [display],
+      screenGap: 0,
+      windowGap: 10
+    )
+    #expect(leftQuarter != nil && rightThreeQuarters != nil)
+    if let l = leftQuarter, let r = rightThreeQuarters {
+      #expect(r.minX - l.maxX == 10)
+    }
+
+    let bottomThird = WindowLayoutGeometry.targetRect(
+      for: .custom(WindowLayoutCustomSpec(axis: .bottom, fraction: 1.0 / 3.0)),
+      currentRect: current,
+      displays: [display],
+      screenGap: 0,
+      windowGap: 9
+    )
+    let topTwoThirds = WindowLayoutGeometry.targetRect(
+      for: .custom(WindowLayoutCustomSpec(axis: .top, fraction: 2.0 / 3.0)),
+      currentRect: current,
+      displays: [display],
+      screenGap: 0,
+      windowGap: 9
+    )
+    #expect(bottomThird != nil && topTwoThirds != nil)
+    if let b = bottomThird, let t = topTwoThirds {
+      #expect(t.minY - b.maxY == 9)
+    }
+
+    // Center stays exempt from windowGap
+    let centerWithGap = WindowLayoutGeometry.targetRect(
+      for: .custom(WindowLayoutCustomSpec(axis: .center, fraction: 0.60)),
+      currentRect: current,
+      displays: [display],
+      screenGap: 0,
+      windowGap: 24
+    )
+    let centerNoGap = WindowLayoutGeometry.targetRect(
+      for: .custom(WindowLayoutCustomSpec(axis: .center, fraction: 0.60)),
+      currentRect: current,
+      displays: [display],
+      screenGap: 0,
+      windowGap: 0
+    )
+    #expect(centerWithGap == centerNoGap)
+  }
+
+  @Test func effectiveTargetSpecCyclesQuartersAndAdvancesPastRefusedQuarter() {
+    let rect0 = WindowLayoutRect(x: 0, y: 0, width: 720, height: 875)
+    let expectedLeftSteps: [WindowLayoutTargetSpec] = [
+      .action(.leftHalf),
+      .action(.leftTwoThirds),
+      .action(.leftThird),
+      .custom(WindowLayoutCustomSpec(axis: .left, fraction: 0.25)),
+      .custom(WindowLayoutCustomSpec(axis: .left, fraction: 0.75)),
+    ]
+
+    var previous: WindowLayoutCycleState?
+    for expectedIndex in 0..<6 {
+      let step = WindowLayoutGeometry.effectiveTargetSpec(
+        requested: .leftHalf,
+        previous: previous,
+        currentRect: previous?.settledRect ?? rect0,
+        cycleMode: .quarters
+      )
+      let wrapped = expectedIndex % expectedLeftSteps.count
+      #expect(step.stepIndex == wrapped)
+      #expect(step.spec == expectedLeftSteps[wrapped])
+      // Simulate refused 1/4 write (settledRect stays at previous rect) -> next press MUST advance to 3/4!
+      let nextSettled = (wrapped == 3) ? (previous?.settledRect ?? rect0) : WindowLayoutRect(
+        x: Double(wrapped * 100), y: 0, width: 600, height: 875
+      )
+      previous = WindowLayoutCycleState(
+        triggerAction: .leftHalf,
+        attemptedStepIndex: step.stepIndex,
+        targetSpec: step.spec,
+        settledRect: nextSettled,
+        requestedRect: rect0
+      )
+    }
+
+    // Dragging > 8pt resets to step 0
+    let dragged = WindowLayoutRect(x: 200, y: 200, width: 600, height: 875)
+    let reset = WindowLayoutGeometry.effectiveTargetSpec(
+      requested: .leftHalf,
+      previous: previous,
+      currentRect: dragged,
+      cycleMode: .quarters
+    )
+    #expect(reset.stepIndex == 0)
+    #expect(reset.spec == .action(.leftHalf))
+
+    // Maximize cycle: maximize -> center 80% -> center 60% -> maximize
+    let maxStep0 = WindowLayoutGeometry.effectiveTargetSpec(
+      requested: .maximize, previous: nil, currentRect: rect0, cycleMode: .quarters
+    )
+    #expect(maxStep0.spec == .action(.maximize))
+    let maxState0 = WindowLayoutCycleState(
+      triggerAction: .maximize, attemptedStepIndex: 0, targetSpec: maxStep0.spec,
+      settledRect: rect0, requestedRect: rect0
+    )
+    let maxStep1 = WindowLayoutGeometry.effectiveTargetSpec(
+      requested: .maximize, previous: maxState0, currentRect: rect0, cycleMode: .quarters
+    )
+    #expect(maxStep1.spec == .custom(WindowLayoutCustomSpec(axis: .center, fraction: 0.80)))
+    let maxState1 = WindowLayoutCycleState(
+      triggerAction: .maximize, attemptedStepIndex: 1, targetSpec: maxStep1.spec,
+      settledRect: rect0, requestedRect: rect0
+    )
+    let maxStep2 = WindowLayoutGeometry.effectiveTargetSpec(
+      requested: .maximize, previous: maxState1, currentRect: rect0, cycleMode: .quarters
+    )
+    #expect(maxStep2.spec == .custom(WindowLayoutCustomSpec(axis: .center, fraction: 0.60)))
+  }
+
+  @MainActor
+  @Test func cycleModeForwardUpgradeCompatAndStrictRejection() throws {
+    // Legacy JSON without cycleMode, sideRepeatCyclesThirds = true -> .thirds
+    try withDefaults { defaults in
+      let legacyTrue = goldenJSONString().replacingOccurrences(
+        of: #""sideRepeatCyclesThirds": false"#,
+        with: #""sideRepeatCyclesThirds": true"#
+      )
+      defaults.set(Data(legacyTrue.utf8), forKey: WindowLayoutPreferencesStore.storageKey)
+      let store = WindowLayoutPreferencesStore(defaults: defaults)
+      #expect(!store.requiresRecovery)
+      #expect(store.settings.cycleMode == .thirds)
+      #expect(store.settings.sideRepeatCyclesThirds)
+    }
+
+    // Legacy JSON without cycleMode, sideRepeatCyclesThirds = false -> .off
+    try withDefaults { defaults in
+      defaults.set(Data(goldenJSONString().utf8), forKey: WindowLayoutPreferencesStore.storageKey)
+      let store = WindowLayoutPreferencesStore(defaults: defaults)
+      #expect(!store.requiresRecovery)
+      #expect(store.settings.cycleMode == .off)
+    }
+
+    // Saving cycleMode = .quarters writes both cycleMode and synced sideRepeatCyclesThirds = true
+    try withDefaults { defaults in
+      let store = WindowLayoutPreferencesStore(defaults: defaults)
+      var next = store.settings
+      next.cycleMode = .quarters
+      try store.save(next)
+      let raw = try #require(defaults.data(forKey: WindowLayoutPreferencesStore.storageKey))
+      let text = try #require(String(data: raw, encoding: .utf8))
+      #expect(text.contains(#""cycleMode":"quarters""#))
+      #expect(text.contains(#""sideRepeatCyclesThirds":true"#))
+
+      // Changing back to .off encodes sideRepeatCyclesThirds = false
+      next.cycleMode = .off
+      try store.save(next)
+      let rawOff = try #require(defaults.data(forKey: WindowLayoutPreferencesStore.storageKey))
+      let textOff = try #require(String(data: rawOff, encoding: .utf8))
+      #expect(textOff.contains(#""cycleMode":"off""#))
+      #expect(textOff.contains(#""sideRepeatCyclesThirds":false"#))
+    }
+
+    // Explicit null, unknown enum, and \uXXXX duplicate key for cycleMode rejected
+    let badCases = [
+      goldenJSONString().replacingOccurrences(
+        of: #""sideRepeatCyclesThirds": false,"#,
+        with: #""cycleMode": null, "sideRepeatCyclesThirds": false,"#
+      ),
+      goldenJSONString().replacingOccurrences(
+        of: #""sideRepeatCyclesThirds": false,"#,
+        with: #""cycleMode": "fifths", "sideRepeatCyclesThirds": false,"#
+      ),
+      goldenJSONString().replacingOccurrences(
+        of: #""sideRepeatCyclesThirds": false,"#,
+        with: #""cycleMode": "thirds", "\u0063ycleMode": "quarters", "sideRepeatCyclesThirds": false,"#
+      ),
+    ]
+    for bad in badCases {
+      let data = Data(bad.utf8)
+      try withDefaults { defaults in
+        defaults.set(data, forKey: WindowLayoutPreferencesStore.storageKey)
+        let store = WindowLayoutPreferencesStore(defaults: defaults)
+        #expect(store.requiresRecovery)
+        #expect(defaults.data(forKey: WindowLayoutPreferencesStore.storageKey) == data)
+      }
+    }
+  }
 }

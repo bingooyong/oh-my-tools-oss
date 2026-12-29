@@ -673,6 +673,10 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
         return
       }
       guard Self.isActionText(result) else { return }
+      if let match = ClipboardSecretScanner.shared.firstMatch(in: result) {
+        selection.actionMessage = "检测到可能的敏感信息（\(match.rule.rawValue)），已拒绝写入系统剪贴板。"
+        return
+      }
       deliver(
         entry, text: result, image: nil, queued: false, copyOnly: copyOnly,
         target: previousFocus?.application)
@@ -2392,6 +2396,7 @@ private struct ClipboardPanelActionView: View {
   private func transform(_ entry: ClipboardEntry, text: String) -> some View {
     let result = Result { try transformation.apply(text) }
     let usableResult = try? result.get()
+    let cleanedURL = URLCleanerEngine.clean(text).flatMap { $0.didChange ? $0 : nil }
     return VStack(spacing: 0) {
       HStack {
         Picker("转换", selection: $transformation) {
@@ -2406,6 +2411,39 @@ private struct ClipboardPanelActionView: View {
           .foregroundStyle(palette.muted)
       }
       .padding(20)
+      if let cleanedURL {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack {
+            Label(
+              "检测到 \(cleanedURL.removedParameters.count) 个跟踪参数",
+              systemImage: "link.badge.plus"
+            )
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(palette.accent)
+            Spacer()
+            Button("复制净化链接（移除 \(cleanedURL.removedParameters.count) 个参数）") {
+              onAction(.applyTransform(cleanedURL.cleaned, copyOnly: true))
+            }
+            .buttonStyle(DevPilotButtonStyle())
+            .controlSize(.small)
+            .disabled(model.isHistoryBusy)
+            .accessibilityIdentifier("devpilot.clipboard.cleanURLTransform")
+          }
+          Text(cleanedURL.cleaned)
+            .font(.system(size: 11, design: .monospaced))
+            .foregroundStyle(palette.sub)
+            .lineLimit(2)
+            .truncationMode(.middle)
+          Text("移除：\(cleanedURL.removedParameters.joined(separator: ", ")) · 常规复制（非 transient），复制前已复检敏感信息。")
+            .font(.system(size: 10))
+            .foregroundStyle(palette.muted)
+            .lineLimit(2)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.raised.opacity(0.85), in: RoundedRectangle(cornerRadius: 8))
+        .padding([.horizontal, .bottom], 12)
+      }
       Group {
         if let usableResult {
           ClipboardRawText(text: usableResult, monospaced: true)

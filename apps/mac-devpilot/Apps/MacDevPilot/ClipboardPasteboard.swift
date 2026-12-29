@@ -46,10 +46,15 @@ enum ClipboardImagePayload: Sendable {
   func snapshot() -> ClipboardBoardSnapshot?
   func restore(text: String, marker: Data) -> Int?
   func restore(image: ClipboardImage, marker: Data) -> Int?
+  /// Clears the system pasteboard and returns its new `changeCount`.
+  @discardableResult
+  func clearContents() -> Int
 }
 
 extension ClipboardPasteboard {
   func restore(image: ClipboardImage, marker: Data) -> Int? { nil }
+  @discardableResult
+  func clearContents() -> Int { changeCount }
 }
 
 @MainActor struct SystemClipboardPasteboard: ClipboardPasteboard {
@@ -136,6 +141,13 @@ extension ClipboardPasteboard {
     let count = board.prepareForNewContents(with: .currentHostOnly)
     guard board.writeObjects([item]), board.changeCount == count else { return nil }
     return count
+  }
+
+  @discardableResult
+  func clearContents() -> Int {
+    let board = pasteboard()
+    board.clearContents()
+    return board.changeCount
   }
 
   private static func selectImageType(from types: [NSPasteboard.PasteboardType])

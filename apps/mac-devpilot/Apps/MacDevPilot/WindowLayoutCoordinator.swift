@@ -32,12 +32,6 @@ final class WindowLayoutCoordinator: ObservableObject {
     }
   }
 
-  private struct CycleMemory: Sendable {
-    let action: WindowLayoutAction
-    let settledRect: WindowLayoutRect
-    let requestedRect: WindowLayoutRect
-  }
-
   let store: WindowLayoutPreferencesStore
   let picker: WindowLayoutPickerController
   private let hotKey: any WindowLayoutHotKeyControlling
@@ -61,7 +55,7 @@ final class WindowLayoutCoordinator: ObservableObject {
 
   private var history = WindowLayoutHistory()
   private var knownHistoryKeys = Set<WindowLayoutWindowKey>()
-  private var cycleByWindow: [WindowLayoutWindowKey: CycleMemory] = [:]
+  private var cycleByWindow: [WindowLayoutWindowKey: WindowLayoutCycleState] = [:]
   private var lastExternalApp: WindowLayoutAppInfo?
   private var lastExternalSnapshot: WindowLayoutCapturedTarget?
   private var deactivationSnapshotGeneration: UInt64 = 0
@@ -313,11 +307,108 @@ final class WindowLayoutCoordinator: ObservableObject {
   }
 
   func resetAllShortcutsToDefault() {
+    _ = applyFullMagnetPreset()
+  }
+
+  @discardableResult
+  func applyMinimalCyclePreset() -> Bool {
+    applyPresetGroup(
+      pickerShortcut: .minimalCyclePicker,
+      bindings: WindowLayoutShortcut.minimalCycleBindings,
+      cycleMode: .quarters,
+      successMessage: "已切换至极简循环预设（7 键，四分+居中全循环）。"
+    )
+  }
+
+  @discardableResult
+  func applyFullMagnetPreset() -> Bool {
+    applyPresetGroup(
+      pickerShortcut: .defaultPicker,
+      bindings: WindowLayoutShortcut.defaultBindings,
+      cycleMode: store.settings.cycleMode,
+      successMessage: "已恢复完整 Magnet 预设（17 键）。"
+    )
+  }
+
+  private func applyPresetGroup(
+    pickerShortcut: WindowLayoutShortcut,
+    bindings: [WindowLayoutAction: WindowLayoutShortcut],
+    cycleMode: WindowLayoutCycleMode,
+    successMessage: String
+  ) -> Bool {
     endShortcutRecording()
-    _ = updateSettings {
-      $0.pickerShortcut = .defaultPicker
-      $0.bindings = WindowLayoutShortcut.defaultBindings
+    guard !isTerminated else { return false }
+    guard !store.requiresRecovery else {
+      settingsError = "请先恢复异常配置后再切换预设。"
+      return false
     }
+
+    var next = store.settings
+    next.pickerShortcut = pickerShortcut
+    next.bindings = bindings
+    next.cycleMode = cycleMode
+    next.sideRepeatCyclesThirds = (cycleMode != .off)
+
+    // When disabled, persist immediately with zero hotkey registration.
+    guard isEffectivelyActive else {
+      do {
+        try store.save(next)
+        settingsError = nil
+        lastStatusMessage = successMessage
+        return true
+      } catch {
+        settingsError = error.localizedDescription
+        return false
+      }
+    }
+
+    var pickerEntry: (shortcut: WindowLayoutShortcut, onTrigger: @MainActor () -> Void)? = nil
+    if next.pickerEnabled {
+      pickerEntry = (shortcut: pickerShortcut, onTrigger: { [weak self] in self?.togglePicker() })
+    }
+    var bindingEntries:
+      [WindowLayoutAction: (shortcut: WindowLayoutShortcut, onTrigger: @MainActor () -> Void)] =
+      [:]
+    for (action, shortcut) in bindings {
+      bindingEntries[action] = (
+        shortcut: shortcut, onTrigger: { [weak self] in self?.handleActionHotKey(action) })
+    }
+
+    var saveError: String?
+    // Suppress re-entrant reconcileHotKeys() inside persist — transaction owns commit.
+    // PA05: Pass ONLY `isPausedForIgnoredApp` as `suspended` so recording suspension preserves
+    // `reservedShortcuts` and `suspendedRegistrations` inside `GlobalHotKeyRegistry`.
+    let result = hotKey.replaceWindowLayoutGroup(
+      picker: pickerEntry,
+      bindings: bindingEntries,
+      suspended: isPausedForIgnoredApp,
+      persist: { [weak self] in
+        guard let self else { return false }
+        let prevHandler = self.store.onStateDidChange
+        self.store.onStateDidChange = nil
+        defer { self.store.onStateDidChange = prevHandler }
+        do {
+          try self.store.save(next)
+          return true
+        } catch {
+          saveError = error.localizedDescription
+          return false
+        }
+      }
+    )
+
+    isPickerRegistered = result.registeredPicker
+    registeredActions = result.registeredActions
+    if result.succeeded {
+      pickerError = nil
+      bindingErrors.removeAll()
+      settingsError = nil
+      lastStatusMessage = successMessage
+      return true
+    }
+    settingsError = saveError ?? result.error ?? "切换预设失败，已保留原设置与快捷键。"
+    lastStatusMessage = settingsError
+    return false
   }
 
   // MARK: - Trigger Entry 1: Global Action HotKey
@@ -612,6 +703,8 @@ final class WindowLayoutCoordinator: ObservableObject {
     }
     let effectiveSpec: WindowLayoutTargetSpec
     var restoreReference: WindowLayoutRect?
+    var cycleTriggerAction: WindowLayoutAction?
+    var cycleStepIndex: Int?
     let historyKey = target.historyKey
 
     switch spec {
@@ -624,16 +717,16 @@ final class WindowLayoutCoordinator: ObservableObject {
       effectiveSpec = .action(.restore)
       restoreReference = saved
     case .action(let requested):
-      let memory = historyKey.flatMap { cycleByWindow[$0] }
-      let resolved = WindowLayoutGeometry.effectiveAction(
+      let previousState = historyKey.flatMap { cycleByWindow[$0] }
+      let resolved = WindowLayoutGeometry.effectiveTargetSpec(
         requested: requested,
-        previousAction: memory?.action,
+        previous: previousState,
         currentRect: target.preCaptureFrame,
-        lastSettledRect: memory?.settledRect,
-        lastRequestedRect: memory?.requestedRect,
-        sideRepeatCyclesThirds: store.settings.sideRepeatCyclesThirds
+        cycleMode: store.settings.cycleMode
       )
-      effectiveSpec = .action(resolved)
+      effectiveSpec = resolved.spec
+      cycleTriggerAction = requested
+      cycleStepIndex = resolved.stepIndex
     case .custom:
       effectiveSpec = spec
     }
@@ -694,7 +787,9 @@ final class WindowLayoutCoordinator: ObservableObject {
         target: target,
         effectiveSpec: effectiveSpec,
         requestedRect: targetRect,
-        expectedRestoreTop: restoreReference
+        expectedRestoreTop: restoreReference,
+        cycleTriggerAction: cycleTriggerAction,
+        cycleStepIndex: cycleStepIndex
       )
       guard self.activeOperationID == operationID else { return }
       self.activeOperationID = nil
@@ -714,7 +809,9 @@ final class WindowLayoutCoordinator: ObservableObject {
     target: WindowLayoutCapturedTarget,
     effectiveSpec: WindowLayoutTargetSpec,
     requestedRect: WindowLayoutRect,
-    expectedRestoreTop: WindowLayoutRect?
+    expectedRestoreTop: WindowLayoutRect?,
+    cycleTriggerAction: WindowLayoutAction?,
+    cycleStepIndex: Int?
   ) -> String? {
     let historyKey = target.historyKey
 
@@ -737,9 +834,14 @@ final class WindowLayoutCoordinator: ObservableObject {
         if let historyKey {
           history.push(preOpRect, for: historyKey)
           knownHistoryKeys.insert(historyKey)
-          if case .action(let action) = effectiveSpec {
-            cycleByWindow[historyKey] = CycleMemory(
-              action: action, settledRect: actualRect, requestedRect: requestedRect)
+          if let trigger = cycleTriggerAction, let stepIndex = cycleStepIndex {
+            cycleByWindow[historyKey] = WindowLayoutCycleState(
+              triggerAction: trigger,
+              attemptedStepIndex: stepIndex,
+              targetSpec: effectiveSpec,
+              settledRect: actualRect,
+              requestedRect: requestedRect
+            )
           } else {
             cycleByWindow.removeValue(forKey: historyKey)
           }
@@ -748,18 +850,42 @@ final class WindowLayoutCoordinator: ObservableObject {
         return actionSummary(effectiveSpec)
       }
 
-    case .partiallyApplied(_, let preOpRect, let reason, let reverted, _):
+    case .partiallyApplied(let lastObservedRect, let preOpRect, let reason, let reverted, _):
       // On partial failure without verified revert, preserve `preOpRect` for undo recovery.
       if case .action(.restore) = effectiveSpec {
         // Restore failed: NEVER drop the saved history entry.
-      } else if !reverted, let historyKey {
-        history.push(preOpRect, for: historyKey)
-        knownHistoryKeys.insert(historyKey)
+      } else if let historyKey {
+        if !reverted {
+          history.push(preOpRect, for: historyKey)
+          knownHistoryKeys.insert(historyKey)
+        }
+        // F11: Advance attempted cycle step even when a narrow step (e.g. 1/4) is refused or
+        // reverted, comparing next press against `lastObservedRect` so cycling never gets stuck.
+        if let trigger = cycleTriggerAction, let stepIndex = cycleStepIndex {
+          cycleByWindow[historyKey] = WindowLayoutCycleState(
+            triggerAction: trigger,
+            attemptedStepIndex: stepIndex,
+            targetSpec: effectiveSpec,
+            settledRect: reverted ? preOpRect : lastObservedRect,
+            requestedRect: requestedRect
+          )
+        }
       }
       return reason
 
     case .failedUnchanged(let reason, _):
-      // Restore failure preserves history item automatically.
+      // F11: Advance attempted step against current unchanged frame so the next press progresses.
+      if case .action(.restore) = effectiveSpec {
+        // Restore failure preserves history item automatically.
+      } else if let historyKey, let trigger = cycleTriggerAction, let stepIndex = cycleStepIndex {
+        cycleByWindow[historyKey] = WindowLayoutCycleState(
+          triggerAction: trigger,
+          attemptedStepIndex: stepIndex,
+          targetSpec: effectiveSpec,
+          settledRect: target.preCaptureFrame,
+          requestedRect: requestedRect
+        )
+      }
       return reason
 
     case .cancelled:

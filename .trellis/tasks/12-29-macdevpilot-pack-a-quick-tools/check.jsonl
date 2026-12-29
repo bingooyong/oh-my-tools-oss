@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Verify Swift 6 strict concurrency, contrast ratios, and optional DI compatibility"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard.md", "reason": "Verify Clipboard auto-clear changeCount safety and zero deletion of saved history"}
+{"file": ".trellis/spec/mac-devpilot/native/window-management.md", "reason": "Verify cycleMode backward compat, duplicate-key validator incl. \\uXXXX, and minimal 7-key preset"}
+{"file": ".trellis/spec/mac-devpilot/native/desktop-pet.md", "reason": "Verify zero regression to DevPilotPetKit and Pet*.swift 0-TCC static scan"}
