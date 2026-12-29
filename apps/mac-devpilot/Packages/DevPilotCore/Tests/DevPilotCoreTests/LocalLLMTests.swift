@@ -157,11 +157,17 @@ struct LocalLLMTests {
   @Test func catalogContainsRecommended1_5BTo3BQ4KMModels() {
     let catalog = LocalLLMCatalogEntry.recommendedCatalog
     #expect(catalog.count >= 2)
+    let hexSet = CharacterSet(charactersIn: "0123456789abcdef")
     for entry in catalog {
       #expect(entry.parameterBillions >= 1.5 && entry.parameterBillions <= 3.0)
       #expect(entry.quantization == "Q4_K_M")
       #expect(entry.expectedSHA256.count == 64)
+      #expect(entry.expectedSHA256.unicodeScalars.allSatisfy { hexSet.contains($0) })
       #expect(entry.filename.hasSuffix(".gguf"))
+      #expect(entry.resolvedDownloadURL(useMirror: false)?.scheme == "https")
+      #expect(entry.resolvedDownloadURL(useMirror: false)?.host == "huggingface.co")
+      #expect(entry.resolvedDownloadURL(useMirror: true)?.scheme == "https")
+      #expect(entry.resolvedDownloadURL(useMirror: true)?.host == "hf-mirror.com")
     }
   }
 

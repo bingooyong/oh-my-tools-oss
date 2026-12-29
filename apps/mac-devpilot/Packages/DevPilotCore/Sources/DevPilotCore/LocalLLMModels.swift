@@ -90,8 +90,8 @@ public struct LocalLLMCatalogEntry: Codable, Equatable, Hashable, Sendable, Iden
       parameterBillions: 3.0,
       quantization: "Q4_K_M",
       filename: "qwen2.5-3b-instruct-q4_k_m.gguf",
-      expectedSHA256: "626b4a6678b86442240e33df819e00132d3ba7dddfe1bdc41f6a0a5571285873",
-      expectedSizeBytes: 2_104_920_000,
+      expectedSHA256: "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+      expectedSizeBytes: 2_104_932_768,
       contextLength: 32_768,
       minimumRAMGiB: 8,
       downloadURL: URL(
@@ -107,7 +107,7 @@ public struct LocalLLMCatalogEntry: Codable, Equatable, Hashable, Sendable, Iden
       parameterBillions: 3.0,
       quantization: "Q4_K_M",
       filename: "llama-3.2-3b-instruct-q4_k_m.gguf",
-      expectedSHA256: "6c1a2b41161032677be168d354123594c0e6e97d2622238492c0d2a5c32d77b6",
+      expectedSHA256: "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
       expectedSizeBytes: 2_019_377_696,
       contextLength: 8_192,
       minimumRAMGiB: 8,
@@ -118,6 +118,18 @@ public struct LocalLLMCatalogEntry: Codable, Equatable, Hashable, Sendable, Iden
       summary: "Compact 3B English-strong alternative in Q4_K_M quantization."
     ),
   ]
+
+  public func resolvedDownloadURL(useMirror: Bool) -> URL? {
+    guard let downloadURL else { return nil }
+    guard useMirror,
+      downloadURL.host?.lowercased() == "huggingface.co",
+      var components = URLComponents(url: downloadURL, resolvingAgainstBaseURL: false)
+    else {
+      return downloadURL
+    }
+    components.host = "hf-mirror.com"
+    return components.url ?? downloadURL
+  }
 
   public static func catalogEntry(id: String) -> LocalLLMCatalogEntry? {
     recommendedCatalog.first { $0.id == id }
