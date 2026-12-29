@@ -2,6 +2,15 @@
 
 English | [简体中文](README.zh-CN.md)
 
+[![CI](https://github.com/bingooyong/oh-my-tools-oss/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bingooyong/oh-my-tools-oss/actions/workflows/ci.yml)
+[![Mac DevPilot CI](https://github.com/bingooyong/oh-my-tools-oss/actions/workflows/mac-devpilot.yml/badge.svg?branch=main)](https://github.com/bingooyong/oh-my-tools-oss/actions/workflows/mac-devpilot.yml)
+[![Latest Tag](https://img.shields.io/github/v/tag/bingooyong/oh-my-tools-oss?label=tag&color=2563eb)](https://github.com/bingooyong/oh-my-tools-oss/tags)
+[![macOS 14+](https://img.shields.io/badge/macOS-14%2B%20(arm64%20%7C%20x86__64)-0f172a?logo=apple)](#mac-devpilot-swiftui)
+[![Swift 6](https://img.shields.io/badge/Swift-6-f05138?logo=swift&logoColor=white)](#mac-devpilot-swiftui)
+[![Vue 3 + Tauri](https://img.shields.io/badge/Vue%203%20%2B%20Tauri-v2-24c8db?logo=tauri&logoColor=white)](#tooldock-tauri)
+[![License: GPL-3.0](https://img.shields.io/github/license/bingooyong/oh-my-tools-oss?color=16a34a)](LICENSE)
+[![GitHub Stars](https://img.shields.io/github/stars/bingooyong/oh-my-tools-oss?style=social)](https://github.com/bingooyong/oh-my-tools-oss/stargazers)
+
 `oh-my-tools` is a monorepo containing a browser-based developer toolbox and two standalone macOS menu bar applications. Run all commands below from the repository root.
 
 ## Web Toolbox
