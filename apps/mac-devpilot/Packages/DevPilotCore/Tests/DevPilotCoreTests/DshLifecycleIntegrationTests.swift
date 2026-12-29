@@ -41,7 +41,17 @@ struct IntegrationTools: Sendable {
   let lsof: URL
 
   static func find() throws -> Self? {
-    let locator = try ToolLocator()
+    let defaultDirs = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+    let pathDirs = (ProcessInfo.processInfo.environment["PATH"] ?? "")
+      .split(separator: ":")
+      .map(String.init)
+      .filter { $0.hasPrefix("/") && !$0.contains(":") }
+    var unique: [URL] = []
+    var seen = Set<String>()
+    for dir in (defaultDirs + pathDirs).prefix(32) where seen.insert(dir).inserted {
+      unique.append(URL(fileURLWithPath: dir, isDirectory: true))
+    }
+    let locator = try ToolLocator(searchDirectories: unique)
     guard let tmux = try? locator.locate("tmux"), let node = try? locator.locate("node") else {
       return nil
     }

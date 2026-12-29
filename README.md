@@ -45,7 +45,7 @@ Tauri automatically starts the Vite dev server on `http://localhost:5174`. The r
 
 ## Mac DevPilot (SwiftUI)
 
-A standalone native macOS menu bar application (currently version `0.1.8`) for managing Colima environments, local development services, and listening TCP ports. It also includes:
+A standalone native macOS menu bar application (currently version `0.1.9`) for managing Colima environments, local development services, and listening TCP ports. It also includes:
 
 - **Clipboard History**: Automatically records newly copied text and images locally (30-day default retention for normal items), with collection pause, retention/capacity controls, local OCR, encrypted backups, and opt-in auto-clear (delay or sleep/lock) plus on-demand URL tracking-parameter cleaning.
 - **Quick Command Workbench (`⇧⌘Space`)**: Spotlight/Alfred-style panel with authorized-directory file search (`/find`), built-in zero-network micro-tools (`b64`, `url`, `pwd`, `json`, `ts`, `uuid`, `hash`, `jwt`, `=`, `cleanurl`), 3-tier translation (`tr`, `yd`), deterministic workflows (`/wf`), and OpenAI-compatible gateway (`@bot`).
@@ -67,7 +67,7 @@ See the app README for local launch details and the installation guide after dow
 
 ## Releases & Verification
 
-Mac DevPilot is currently at version `0.1.8` in source. Tags `mac-devpilot-v0.1.0` through `mac-devpilot-v0.1.8` and ToolDock tags `v0.1.0` / `v0.1.1` do not yet have published GitHub Release binaries attached in this repository: [GitHub Releases](https://github.com/bingooyong/oh-my-tools-oss/releases).
+Mac DevPilot is currently at version `0.1.9` in source. Tags `mac-devpilot-v0.1.0` through `mac-devpilot-v0.1.8` and ToolDock tags `v0.1.0` / `v0.1.1` do not yet have published GitHub Release binaries attached in this repository: [GitHub Releases](https://github.com/bingooyong/oh-my-tools-oss/releases).
 
 - **Web & ToolDock**: CI runs web unit tests, plugin SDK tests, and desktop Rust library tests (run locally with `pnpm test:all`). [CI Workflow](.github/workflows/ci.yml)
 - **Mac DevPilot**: Dedicated CI runs Core tests, universal (`arm64` + `x86_64`) builds, and bundle verification. [Mac DevPilot CI Workflow](.github/workflows/mac-devpilot.yml)

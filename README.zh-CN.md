@@ -45,7 +45,7 @@ Tauri 会自动启动 `http://localhost:5174` 上的 Vite 开发服务。发布�
 
 ## Mac DevPilot（SwiftUI）
 
-独立的 macOS 原生菜单栏应用（当前源码版本 `0.1.8`），用于管理 Colima 环境、本机开发服务与 TCP 监听端口，并集成以下桌面效率能力：
+独立的 macOS 原生菜单栏应用（当前源码版本 `0.1.9`），用于管理 Colima 环境、本机开发服务与 TCP 监听端口，并集成以下桌面效率能力：
 
 - **剪贴板资料库**：默认本机记录新复制的文本与图片（普通记录默认保留 30 天），支持暂停采集、容量与保留策略、本地 OCR、加密备份、可选定时/休眠锁屏自动清空系统剪贴板，以及按需链接追踪参数净化。
 - **快捷命令工作台（`⇧⌘Space`）**：Spotlight/Alfred 风格浮窗，支持授权目录文件搜索（`/find`）、零网络内置微工具（`b64`、`url`、`pwd`、`json`、`ts`、`uuid`、`hash`、`jwt`、`=`、`cleanurl`）、三层翻译（`tr`、`yd`）、确定性工作流（`/wf`）与 OpenAI 兼容网关（`@bot`）。
@@ -67,7 +67,7 @@ apps/mac-devpilot/scripts/build-app.sh --configuration Debug --local
 
 ## 发布与验证
 
-Mac DevPilot 源码当前版本为 `0.1.8`。本仓库的 `mac-devpilot-v0.1.0` 至 `mac-devpilot-v0.1.8` 以及 ToolDock 的 `v0.1.0`、`v0.1.1` 标签目前尚未附带已发布的 GitHub Release 安装包：[GitHub Releases](https://github.com/bingooyong/oh-my-tools-oss/releases)。
+Mac DevPilot 源码当前版本为 `0.1.9`。本仓库的 `mac-devpilot-v0.1.0` 至 `mac-devpilot-v0.1.8` 以及 ToolDock 的 `v0.1.0`、`v0.1.1` 标签目前尚未附带已发布的 GitHub Release 安装包：[GitHub Releases](https://github.com/bingooyong/oh-my-tools-oss/releases)。
 
 - **Web 与 ToolDock**：CI 运行 Web 单元测试、插件 SDK 测试与桌面 Rust 库测试（本地可执行 `pnpm test:all`）。[CI 工作流](.github/workflows/ci.yml)
 - **Mac DevPilot**：独立 CI 运行 Core 测试、双架构（`arm64` + `x86_64`）构建与包校验。[Mac DevPilot CI 工作流](.github/workflows/mac-devpilot.yml)

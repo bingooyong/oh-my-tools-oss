@@ -22,11 +22,8 @@ env:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: self-hosted
     timeout-minutes: 45
-    env:
-      # Xcode 16.4's Swift frontend crashes during optimized dual-architecture builds.
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     outputs:
       commit: ${{ steps.source.outputs.commit }}
       version: ${{ steps.source.outputs.version }}
