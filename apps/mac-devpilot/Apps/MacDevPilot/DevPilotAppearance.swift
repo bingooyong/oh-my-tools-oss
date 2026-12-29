@@ -339,6 +339,31 @@ struct DevPilotButtonStyle: ButtonStyle {
   }
 }
 
+enum DevPilotTypography {
+  static let pageTitle = Font.system(size: 26, weight: .semibold)
+  static let pageSubtitle = Font.system(size: 13, weight: .regular)
+  static let sectionTitle = Font.system(size: 15, weight: .semibold)
+  static let rowTitle = Font.system(size: 14, weight: .medium)
+  static let rowSubtitle = Font.system(size: 12, weight: .regular)
+  static let body = Font.system(size: 13, weight: .regular)
+  static let badge = Font.system(size: 11.5, weight: .medium)
+  static let mono = Font.system(size: 12, weight: .regular, design: .monospaced)
+  static let monoSmall = Font.system(size: 11, weight: .regular, design: .monospaced)
+}
+
+enum DevPilotMetrics {
+  static let sectionSpacing: CGFloat = 26
+  static let sectionHeaderSpacing: CGFloat = 14
+  static let cardCornerRadius: CGFloat = 13
+  static let cardHorizontalPadding: CGFloat = 18
+  static let cardFreeformPadding: CGFloat = 18
+  static let rowMinHeight: CGFloat = 58
+  static let rowVerticalPadding: CGFloat = 12
+  static let rowHorizontalSpacing: CGFloat = 12
+  static let controlTrailingGap: CGFloat = 16
+  static let pickerWidth: CGFloat = 210
+}
+
 struct DevPilotSettingsTitle: View {
   @Environment(\.devPilotPalette) private var palette
   let title: String
@@ -352,11 +377,14 @@ struct DevPilotSettingsTitle: View {
         .font(.system(size: 22, weight: .medium))
         .foregroundStyle(.white)
         .frame(width: 52, height: 52)
-        .background((color ?? palette.primary).gradient, in: RoundedRectangle(cornerRadius: 13))
+        .background(
+          (color ?? palette.primary).gradient,
+          in: RoundedRectangle(cornerRadius: DevPilotMetrics.cardCornerRadius)
+        )
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 5) {
-        Text(title).font(.system(size: 26, weight: .semibold)).accessibilityAddTraits(.isHeader)
-        Text(subtitle).font(.system(size: 13)).foregroundStyle(palette.sub)
+        Text(title).font(DevPilotTypography.pageTitle).accessibilityAddTraits(.isHeader)
+        Text(subtitle).font(DevPilotTypography.pageSubtitle).foregroundStyle(palette.sub)
       }
     }
   }
@@ -367,8 +395,8 @@ struct DevPilotSettingsSection<Content: View>: View {
   @ViewBuilder let content: () -> Content
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 21) {
-      Text(title).font(.system(size: 16, weight: .semibold)).accessibilityAddTraits(.isHeader)
+    VStack(alignment: .leading, spacing: DevPilotMetrics.sectionHeaderSpacing) {
+      Text(title).font(DevPilotTypography.sectionTitle).accessibilityAddTraits(.isHeader)
       content()
     }
   }
@@ -379,11 +407,135 @@ struct DevPilotSettingsCard: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+      .background(
+        palette.panel, in: RoundedRectangle(cornerRadius: DevPilotMetrics.cardCornerRadius)
+      )
       .overlay {
-        RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator, lineWidth: 1)
+        RoundedRectangle(cornerRadius: DevPilotMetrics.cardCornerRadius)
+          .strokeBorder(palette.separator, lineWidth: 1)
           .allowsHitTesting(false)
       }
+  }
+}
+
+struct DevPilotSettingsCardBox<Content: View>: View {
+  let horizontalPadding: CGFloat
+  let verticalPadding: CGFloat
+  private let content: Content
+
+  init(
+    horizontalPadding: CGFloat = DevPilotMetrics.cardHorizontalPadding,
+    verticalPadding: CGFloat = 0,
+    @ViewBuilder content: () -> Content
+  ) {
+    self.horizontalPadding = horizontalPadding
+    self.verticalPadding = verticalPadding
+    self.content = content()
+  }
+
+  var body: some View {
+    content
+      .padding(.horizontal, horizontalPadding)
+      .padding(.vertical, verticalPadding)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .modifier(DevPilotSettingsCard())
+  }
+}
+
+struct DevPilotSettingsDivider: View {
+  @Environment(\.devPilotPalette) private var palette
+
+  var body: some View {
+    Rectangle().fill(palette.separator).frame(height: 1)
+  }
+}
+
+struct DevPilotStatusBadge: View {
+  let text: String
+  let systemImage: String
+  let color: Color
+
+  var body: some View {
+    Label(text, systemImage: systemImage)
+      .font(DevPilotTypography.badge)
+      .foregroundStyle(color)
+      .padding(.horizontal, 10)
+      .padding(.vertical, 5)
+      .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+      .overlay {
+        RoundedRectangle(cornerRadius: 7)
+          .strokeBorder(color.opacity(0.22), lineWidth: 1)
+          .allowsHitTesting(false)
+      }
+      .lineLimit(1)
+  }
+}
+
+struct DevPilotSettingsRow<Control: View>: View {
+  @Environment(\.devPilotPalette) private var palette
+  let title: String
+  let subtitle: String?
+  let symbol: String?
+  let badge: DevPilotStatusBadge?
+  private let control: Control
+
+  init(
+    title: String,
+    subtitle: String? = nil,
+    symbol: String? = nil,
+    badge: DevPilotStatusBadge? = nil,
+    @ViewBuilder control: () -> Control
+  ) {
+    self.title = title
+    self.subtitle = subtitle
+    self.symbol = symbol
+    self.badge = badge
+    self.control = control()
+  }
+
+  var body: some View {
+    HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
+      if let symbol {
+        Image(systemName: symbol)
+          .font(.system(size: 15, weight: .medium))
+          .foregroundStyle(palette.muted)
+          .frame(width: 20)
+          .accessibilityHidden(true)
+      }
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 8) {
+          Text(title)
+            .font(DevPilotTypography.rowTitle)
+          if let badge {
+            badge
+          }
+        }
+        if let subtitle {
+          Text(subtitle)
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(palette.sub)
+        }
+      }
+      Spacer(minLength: Control.self == EmptyView.self ? 0 : DevPilotMetrics.controlTrailingGap)
+      if Control.self != EmptyView.self {
+        control
+      }
+    }
+    .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+    .frame(minHeight: DevPilotMetrics.rowMinHeight)
+  }
+}
+
+extension DevPilotSettingsRow where Control == EmptyView {
+  init(
+    title: String,
+    subtitle: String? = nil,
+    symbol: String? = nil,
+    badge: DevPilotStatusBadge? = nil
+  ) {
+    self.init(title: title, subtitle: subtitle, symbol: symbol, badge: badge) {
+      EmptyView()
+    }
   }
 }
 
