@@ -116,10 +116,13 @@ struct DshLifecycleIntegrationTests {
     let port = try availableFixturePort()
     try JSONSerialization.data(withJSONObject: ["port": port]).write(
       to: directory.appendingPathComponent("fixture.json"))
-    let searchPaths = [
-      tools.node.deletingLastPathComponent(), URL(fileURLWithPath: "/usr/bin"),
+    var searchPaths = [
+      tools.node.deletingLastPathComponent(), tools.tmux.deletingLastPathComponent(),
+      tools.lsof.deletingLastPathComponent(), URL(fileURLWithPath: "/usr/bin"),
       URL(fileURLWithPath: "/bin"),
     ]
+    var seenSearchPaths = Set<String>()
+    searchPaths = searchPaths.filter { seenSearchPaths.insert($0.path).inserted }
     var environment = try ControlledEnvironment.make(
       homeDirectory: root, temporaryDirectory: root, userName: "fixture",
       searchDirectories: searchPaths)

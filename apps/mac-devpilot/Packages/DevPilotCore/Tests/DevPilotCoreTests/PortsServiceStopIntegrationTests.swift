@@ -210,10 +210,13 @@ struct PortsServiceStopIntegrationTests {
     let port = try availableFixturePort()
     try JSONSerialization.data(withJSONObject: ["port": port]).write(
       to: directory.appendingPathComponent("fixture.json"))
-    let searchPaths = [
-      tools.node.deletingLastPathComponent(), URL(fileURLWithPath: "/usr/bin"),
+    var searchPaths = [
+      tools.node.deletingLastPathComponent(), tools.tmux.deletingLastPathComponent(),
+      tools.lsof.deletingLastPathComponent(), URL(fileURLWithPath: "/usr/bin"),
       URL(fileURLWithPath: "/bin"),
     ]
+    var seenSearchPaths = Set<String>()
+    searchPaths = searchPaths.filter { seenSearchPaths.insert($0.path).inserted }
     var environment = try ControlledEnvironment.make(
       homeDirectory: root, temporaryDirectory: root, userName: "fixture",
       searchDirectories: searchPaths)
@@ -267,7 +270,8 @@ struct PortsServiceStopIntegrationTests {
         executor: executor, locator: locator, environment: environment,
         inspector: NativeProcessInspector(), options: options, inventory: inventory)
       let configuration = try DshLaunchConfiguration(workingDirectory: directory.path)
-      try #require(await controller.start(configuration: configuration) == .succeeded)
+      let startResult = await controller.start(configuration: configuration)
+      try #require(startResult == .succeeded, "controller.start failed with \(startResult)")
       let listenerReady = try await waitForFixtureRecord(
         directory.appendingPathComponent("listener-ready.json"))
       let association = try await controller.verifyAssociation(configuration: configuration)
