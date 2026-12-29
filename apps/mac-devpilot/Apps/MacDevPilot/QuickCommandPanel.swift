@@ -1297,6 +1297,7 @@ private struct ClipboardActionDraftView: View {
             set: { coordinator.selectClipboardBotTarget(id: draft.id, target: $0) })
         ) {
           Text("Apple 本机模型").tag(AlfredCommandCoordinator.ClipboardBotTarget.appleModel)
+          Text("本机大模型").tag(AlfredCommandCoordinator.ClipboardBotTarget.managedLocalLLM)
           Text("已配置的网关").tag(AlfredCommandCoordinator.ClipboardBotTarget.gateway)
         }
       }
@@ -1304,6 +1305,12 @@ private struct ClipboardActionDraftView: View {
         LabeledContent("处理位置", value: "此 Mac")
         LabeledContent("模型", value: "Apple 本机模型")
         if let unavailable = coordinator.clipboardLocalModelUnavailableMessage {
+          Text(unavailable).foregroundStyle(.secondary)
+        }
+      } else if draft.botTarget == .managedLocalLLM {
+        LabeledContent("处理位置", value: "此 Mac（127.0.0.1 回环）")
+        LabeledContent("模型", value: coordinator.localLLM.activeModelDisplayName)
+        if let unavailable = coordinator.localLLM.unavailableReason {
           Text(unavailable).foregroundStyle(.secondary)
         }
       } else {
@@ -1323,7 +1330,7 @@ private struct ClipboardActionDraftView: View {
         preview(draft.text)
         HStack {
           Button("返回编辑") { coordinator.returnToClipboardBotEditing(id: draft.id) }
-          Button(draft.botTarget == .appleModel ? "确认在本机处理" : "确认发送到网关") {
+          Button(draft.botTarget == .gateway ? "确认发送到网关" : "确认在本机处理") {
             if canConfirm() { coordinator.sendClipboardBot(id: draft.id) }
           }
           .buttonStyle(.borderedProminent)

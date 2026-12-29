@@ -27,7 +27,7 @@ func startPanelControllers(clipboard: ClipboardController, commands: AlfredComma
 @MainActor
 final class AlfredCommandCoordinator: ObservableObject {
   enum ClipboardBotTarget: Hashable {
-    case appleModel, gateway
+    case appleModel, managedLocalLLM, gateway
   }
 
   struct ClipboardLocalModel {
@@ -156,6 +156,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   private let commandPasteboard: () -> NSPasteboard
   private let gatewayConnection: GatewayConnection?
   private let clipboardLocalModel: ClipboardLocalModel
+  let localLLM: LocalLLMController
   @Published private(set) var runningWorkflowID: UUID?
   private var workflowTask: Task<Void, Never>?
   private var workflowInPanel = false
@@ -210,7 +211,8 @@ final class AlfredCommandCoordinator: ObservableObject {
     workflowHotKeyFactory: (@MainActor (UUID) -> any SmartBreakHotKeyControlling)? = nil,
     commandPasteboard: @escaping () -> NSPasteboard = { .general },
     gatewayConnection: GatewayConnection? = nil,
-    clipboardLocalModel: ClipboardLocalModel? = nil
+    clipboardLocalModel: ClipboardLocalModel? = nil,
+    localLLM: LocalLLMController? = nil
   ) {
     self.commandFlags = fileSearchStore.commandFlags
     self.fileSearchStore = fileSearchStore
@@ -230,6 +232,7 @@ final class AlfredCommandCoordinator: ObservableObject {
       clipboardLocalModel
       ?? ClipboardLocalModel(
         unavailableMessage: Self.appleModelUnavailableMessage, respond: Self.respondWithAppleModel)
+    self.localLLM = localLLM ?? LocalLLMController()
     do {
       workflowDocuments = try workflowDocumentStore.load()
       rebuildWorkflowEntries()
@@ -378,6 +381,16 @@ final class AlfredCommandCoordinator: ObservableObject {
     switch request {
     case .appleModel:
       runClipboardLocalModel(draft.text)
+    case .managedLocalLLM(let text):
+      if let message = try? OpenAIChatMessage(
+        role: "user", content: text, origins: [.clipboardFiltered])
+      {
+        runManagedLocalLLMChat(
+          title: "@bot · \(localLLM.activeModelDisplayName)",
+          messages: [message],
+          origin: .clipboardFiltered
+        )
+      }
     case .gateway(let profile, let message):
       runGatewayChat(
         title: "@bot · \(profile.modelID)", messages: [message], origin: .clipboardFiltered)
@@ -386,6 +399,7 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   private enum ClipboardBotRequest {
     case appleModel
+    case managedLocalLLM(String)
     case gateway(GatewayProfile, OpenAIChatMessage)
   }
 
@@ -417,6 +431,21 @@ final class AlfredCommandCoordinator: ObservableObject {
         return nil
       }
       return .appleModel
+    }
+    if draft.botTarget == .managedLocalLLM {
+      if let unavailable = localLLM.unavailableReason {
+        statusBanner = unavailable
+        return nil
+      }
+      do {
+        _ = try LocalInferenceGuard.validateInput(
+          LocalInferenceInput(userPrompt: draft.text, origins: [.clipboardFiltered]),
+          targetTrustClass: .onDevice)
+        return .managedLocalLLM(draft.text)
+      } catch {
+        statusBanner = LocalLLMController.runtimeErrorMessage(error)
+        return nil
+      }
     }
     if let unavailable = clipboardGatewayUnavailableMessage(profile: profile) {
       statusBanner = unavailable
@@ -837,14 +866,24 @@ final class AlfredCommandCoordinator: ObservableObject {
 
     case .bot:
       let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !gatewaySettings.isConfigured || !hasStoredGatewayKey {
+      if shouldRouteBotToManagedLocalLLM {
+        candidates = [
+          CommandCandidateItem(
+            id: "bot.local.send",
+            title: trimmed.isEmpty
+              ? "输入问题后按 ↩ 询问 @bot（本机大模型）"
+              : "发送给本机模型 (\(localLLM.activeModelDisplayName))：\(trimmed)",
+            subtitle: "本机离线推理 · L0 安全检查 · Esc 取消",
+            badge: "本机推理", icon: "cpu")
+        ]
+      } else if !gatewaySettings.isConfigured || !hasStoredGatewayKey {
         candidates = [
           CommandCandidateItem(
             id: "bot.unconfigured",
-            title: "尚未配置 OpenAI 兼容网关",
-            subtitle: "按 ↩ 前往「设置 → 网关」配置接口地址、模型与 会话密钥",
+            title: "尚未配置 AI 网关或本机大模型",
+            subtitle: "按 ↩ 前往「设置」配置远端网关或本机 llama-server / Ollama",
             badge: "需配置", icon: "network.badge.shield.half.filled",
-            secondaryAction: .openSettings("gateway"))
+            secondaryAction: .openSettings(localLLM.preferences.preferLocalBot ? "localLLM" : "gateway"))
         ]
       } else {
         candidates = [
@@ -927,8 +966,15 @@ final class AlfredCommandCoordinator: ObservableObject {
 
     // Direct submission for @bot or translation when triggered by Return
     if case .bot = mode {
+      if shouldRouteBotToManagedLocalLLM {
+        let prompt = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !prompt.isEmpty {
+          askBot(prompt)
+        }
+        return nil
+      }
       if !gatewaySettings.isConfigured || !hasStoredGatewayKey {
-        onOpenSettingsPane?(.gateway)
+        onOpenSettingsPane?(localLLM.preferences.preferLocalBot ? .localLLM : .gateway)
         onDismissPanel?()
         return nil
       }
@@ -1336,6 +1382,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   private func openSettingsByName(_ name: String) {
     switch name {
     case "gateway": onOpenSettingsPane?(.gateway)
+    case "localLLM": onOpenSettingsPane?(.localLLM)
     case "fileSearch": onOpenSettingsPane?(.fileSearch)
     case "workflow": onOpenSettingsPane?(.workflow)
     case "services": onOpenServices?()
@@ -2719,6 +2766,17 @@ final class AlfredCommandCoordinator: ObservableObject {
     }
   }
 
+  private var shouldRouteBotToManagedLocalLLM: Bool {
+    let gatewayReady = gatewaySettings.isConfigured && hasStoredGatewayKey
+    if localLLM.preferences.preferLocalBot && localLLM.isAvailableForInference {
+      return true
+    }
+    if !gatewayReady && localLLM.isAvailableForInference {
+      return true
+    }
+    return false
+  }
+
   func askBot(_ prompt: String) {
     let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
@@ -2728,6 +2786,25 @@ final class AlfredCommandCoordinator: ObservableObject {
       streamError = "检测到疑似密钥/口令，EgressGate 已阻止出站发送。"
       return
     }
+    if shouldRouteBotToManagedLocalLLM {
+      do {
+        _ = try LocalInferenceGuard.validateInput(
+          LocalInferenceInput(userPrompt: trimmed, origins: [.userLiteral]),
+          targetTrustClass: .onDevice)
+        let turn = try Self.pendingBotTurn(history: conversation, prompt: trimmed)
+        runManagedLocalLLMChat(
+          title: "@bot · \(localLLM.activeModelDisplayName)",
+          messages: turn.messages,
+          pendingHistory: turn,
+          origin: .userLiteral
+        )
+      } catch {
+        streamTitle = "@bot 安全拦截"
+        streamOutput = ""
+        streamError = LocalLLMController.runtimeErrorMessage(error)
+      }
+      return
+    }
     do {
       let turn = try Self.pendingBotTurn(history: conversation, prompt: trimmed)
       runGatewayChat(
@@ -2735,6 +2812,64 @@ final class AlfredCommandCoordinator: ObservableObject {
     } catch {
       streamError = "请求构造失败（长度超限或非法字符）。"
     }
+  }
+
+  private func runManagedLocalLLMChat(
+    title: String,
+    messages: [OpenAIChatMessage],
+    pendingHistory: GatewayConversation? = nil,
+    origin: ActionOrigin = .userLiteral
+  ) {
+    guard workflowTask == nil, !isStreaming else {
+      statusBanner = "请等待当前任务完成。"
+      return
+    }
+    clearStreamDrawer()
+    streamTitle = title
+    let requestID = beginStream()
+    streamTask = Task { [weak self] in
+      guard let self, self.activeStreamID == requestID else { return }
+      defer { self.finishStream(requestID) }
+      do {
+        let lease = try await self.localLLM.acquireLease()
+        defer {
+          Task { @MainActor [weak self] in
+            await self?.localLLM.releaseLease(lease)
+          }
+        }
+        guard !Task.isCancelled, self.activeStreamID == requestID else { return }
+        let transport = LoopbackLocalGatewayTransport(evidence: lease.evidence)
+        let client = OpenAICompatibleGateway(
+          transport: transport,
+          credentials: LocalLoopbackCredentials()
+        )
+        let chunks = try await client.stream(
+          profile: lease.profile,
+          messages: messages,
+          origin: origin,
+          endpointEvidence: lease.evidence
+        ) { [weak self] delta in
+          await self?.appendSanitizedDelta(delta, requestID: requestID)
+        }
+        guard !Task.isCancelled, self.activeStreamID == requestID else { return }
+        let finalText = LocalInferenceGuard.sanitizeOutput(chunks.joined())
+        self.streamOutput = finalText
+        if var pendingHistory,
+          let reply = try? OpenAIChatMessage(role: "assistant", content: finalText)
+        {
+          pendingHistory.append(reply)
+          self.conversation = pendingHistory
+        }
+      } catch {
+        guard !Task.isCancelled, self.activeStreamID == requestID else { return }
+        self.streamError = LocalLLMController.runtimeErrorMessage(error)
+      }
+    }
+  }
+
+  private func appendSanitizedDelta(_ delta: String, requestID: UUID) {
+    guard !Task.isCancelled, activeStreamID == requestID else { return }
+    streamOutput += LocalInferenceGuard.sanitizeOutput(delta)
   }
 
   static func pendingBotTurn(history: GatewayConversation, prompt: String) throws

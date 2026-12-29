@@ -86,6 +86,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private let fileSearchSettingsBuilder: (() -> AnyView)?
   private let workflowSettingsBuilder: (() -> AnyView)?
   private let gatewaySettingsBuilder: (() -> AnyView)?
+  private let localLLMSettingsBuilder: (() -> AnyView)?
   private let windowLayoutSettingsBuilder: (() -> AnyView)?
   private let keepAwakeSettingsBuilder: (() -> AnyView)?
   private let hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator?
@@ -111,6 +112,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     fileSearchSettingsBuilder: (() -> AnyView)? = nil,
     workflowSettingsBuilder: (() -> AnyView)? = nil,
     gatewaySettingsBuilder: (() -> AnyView)? = nil,
+    localLLMSettingsBuilder: (() -> AnyView)? = nil,
     windowLayoutSettingsBuilder: (() -> AnyView)? = nil,
     keepAwakeSettingsBuilder: (() -> AnyView)? = nil,
     hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator? = nil,
@@ -128,6 +130,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     self.fileSearchSettingsBuilder = fileSearchSettingsBuilder
     self.workflowSettingsBuilder = workflowSettingsBuilder
     self.gatewaySettingsBuilder = gatewaySettingsBuilder
+    self.localLLMSettingsBuilder = localLLMSettingsBuilder
     self.windowLayoutSettingsBuilder = windowLayoutSettingsBuilder
     self.keepAwakeSettingsBuilder = keepAwakeSettingsBuilder
     self.hotKeyRecordingLease = hotKeyRecordingLease
@@ -277,6 +280,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
           fileSearchSettingsBuilder: fileSearchSettingsBuilder,
           workflowSettingsBuilder: workflowSettingsBuilder,
           gatewaySettingsBuilder: gatewaySettingsBuilder,
+          localLLMSettingsBuilder: localLLMSettingsBuilder,
           windowLayoutSettingsBuilder: windowLayoutSettingsBuilder,
           keepAwakeSettingsBuilder: keepAwakeSettingsBuilder,
           hotKeyRecordingLease: hotKeyRecordingLease, portsModel: portsModel,
@@ -340,6 +344,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
   case fileSearch = "文件"
   case workflow = "工作流"
   case gateway = "AI 网关"
+  case localLLM = "本机大模型"
   case appearance = "外观"
   case shortcuts = "快捷键"
   var id: Self { self }
@@ -358,6 +363,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .fileSearch: "doc.text.magnifyingglass"
     case .workflow: "flowchart"
     case .gateway: "sparkles"
+    case .localLLM: "cpu"
     case .appearance: "paintpalette"
     case .shortcuts: "keyboard"
     }
@@ -419,6 +425,7 @@ struct SettingsView: View {
   let fileSearchSettingsBuilder: (() -> AnyView)?
   let workflowSettingsBuilder: (() -> AnyView)?
   let gatewaySettingsBuilder: (() -> AnyView)?
+  let localLLMSettingsBuilder: (() -> AnyView)?
   let windowLayoutSettingsBuilder: (() -> AnyView)?
   let keepAwakeSettingsBuilder: (() -> AnyView)?
   let hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator?
@@ -439,6 +446,7 @@ struct SettingsView: View {
     fileSearchSettingsBuilder: (() -> AnyView)? = nil,
     workflowSettingsBuilder: (() -> AnyView)? = nil,
     gatewaySettingsBuilder: (() -> AnyView)? = nil,
+    localLLMSettingsBuilder: (() -> AnyView)? = nil,
     windowLayoutSettingsBuilder: (() -> AnyView)? = nil,
     keepAwakeSettingsBuilder: (() -> AnyView)? = nil,
     hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator? = nil,
@@ -456,6 +464,7 @@ struct SettingsView: View {
     self.fileSearchSettingsBuilder = fileSearchSettingsBuilder
     self.workflowSettingsBuilder = workflowSettingsBuilder
     self.gatewaySettingsBuilder = gatewaySettingsBuilder
+    self.localLLMSettingsBuilder = localLLMSettingsBuilder
     self.windowLayoutSettingsBuilder = windowLayoutSettingsBuilder
     self.keepAwakeSettingsBuilder = keepAwakeSettingsBuilder
     self.hotKeyRecordingLease = hotKeyRecordingLease
@@ -476,6 +485,7 @@ struct SettingsView: View {
       fileSearchSettingsBuilder: fileSearchSettingsBuilder,
       workflowSettingsBuilder: workflowSettingsBuilder,
       gatewaySettingsBuilder: gatewaySettingsBuilder,
+      localLLMSettingsBuilder: localLLMSettingsBuilder,
       windowLayoutSettingsBuilder: windowLayoutSettingsBuilder,
       keepAwakeSettingsBuilder: keepAwakeSettingsBuilder,
       portsDraft: portsDraft,
@@ -517,6 +527,7 @@ private struct SettingsContent: View {
   let fileSearchSettingsBuilder: (() -> AnyView)?
   let workflowSettingsBuilder: (() -> AnyView)?
   let gatewaySettingsBuilder: (() -> AnyView)?
+  let localLLMSettingsBuilder: (() -> AnyView)?
   let windowLayoutSettingsBuilder: (() -> AnyView)?
   let keepAwakeSettingsBuilder: (() -> AnyView)?
   @ObservedObject var portsDraft: PortsSettingsDraft
@@ -529,7 +540,7 @@ private struct SettingsContent: View {
 
   private var navGroups: [[SettingsPane]] {
     [
-      [.services, .toolbox, .ports, .workflow, .gateway],
+      [.services, .toolbox, .ports, .workflow, .gateway, .localLLM],
       [.clipboard, .fileSearch, .smartBreak, .keepAwake, .windowLayout, .pet],
       [.appearance, .shortcuts, .general],
     ]
@@ -544,6 +555,7 @@ private struct SettingsContent: View {
     case .fileSearch: fileSearchSettingsBuilder != nil
     case .workflow: workflowSettingsBuilder != nil
     case .gateway: gatewaySettingsBuilder != nil
+    case .localLLM: localLLMSettingsBuilder != nil
     case .shortcuts: shortcutSettingsBuilder != nil
     default: true
     }
@@ -845,6 +857,12 @@ private struct SettingsContent: View {
       } else {
         ContentUnavailableView("网关设置暂不可用", systemImage: "sparkles")
       }
+    case .localLLM:
+      if let localLLMSettingsBuilder {
+        localLLMSettingsBuilder()
+      } else {
+        ContentUnavailableView("本机大模型设置暂不可用", systemImage: "cpu")
+      }
     case .appearance:
       DevPilotAppearanceSettings(
         onOpenToolbox: toolbox.map { _ in
@@ -1049,6 +1067,7 @@ private struct SettingsContent: View {
     case .fileSearch: "仅索引已授权目录的文件名与元数据，退出 DevPilot 后自动清除。"
     case .workflow: "确定性微工具零出网；工作流运行记录仅保留元数据。"
     case .gateway: "网关与有道各自管理凭据。"
+    case .localLLM: "模型文件与运行时保存在 ~/Library/Application Support/MacDevPilot/userData/，仅本机回环通信。"
     case .appearance: "外观设置仅影响显示。"
     case .shortcuts: "全局快捷键和面板内按键的作用范围各自独立。"
     }

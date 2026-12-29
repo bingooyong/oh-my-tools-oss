@@ -261,6 +261,9 @@ final class MaintenanceApplicationCoordinator {
       gatewaySettingsBuilder: {
         AnyView(GatewaySettingsView(coordinator: commandCoordinator))
       },
+      localLLMSettingsBuilder: {
+        AnyView(LocalLLMSettingsView(controller: commandCoordinator.localLLM))
+      },
       windowLayoutSettingsBuilder: {
         AnyView(WindowLayoutSettingsView(coordinator: windowLayout))
       },
@@ -308,6 +311,10 @@ final class MaintenanceApplicationCoordinator {
     }
     settings.portsModel = self.ports
     settings.navigation.onOpenClipboardHistory = { [weak self] in self?.showClipboard() }
+    clipboardPanel.localLLM = commandCoordinator.localLLM
+    clipboardPanel.onOpenLocalLLMSettings = { [weak self] in
+      self?.settings.showPane(.localLLM)
+    }
     settings.shortcutSettingsBuilder = { [weak self] visible in
       AnyView(
         DevPilotShortcutSettings(
@@ -604,6 +611,7 @@ final class MaintenanceApplicationCoordinator {
     pet.shutdown()
     toolbox.stop()
     commandCoordinator.shutdown()
+    commandCoordinator.localLLM.shutdown()
     clipboardPanel.close()
     quickCommandPanel.close()
     for token in recordingLeaseTokens.values {

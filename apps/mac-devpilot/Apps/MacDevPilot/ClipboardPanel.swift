@@ -93,8 +93,10 @@ struct PanelFocusTarget {
 @MainActor
 final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
   var onOpenSettings: @MainActor () -> Void = {}
+  var onOpenLocalLLMSettings: (@MainActor () -> Void)?
   var onOpenQuickCommand: (@MainActor () -> Void)?
   var onOpenClipboardAction: (@MainActor (String, Bool) -> Void)?
+  var localLLM: LocalLLMController?
 
   private let model: ClipboardController
   private let selection = ClipboardPanelSelection()
@@ -302,7 +304,14 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
         onAction: { [weak self] in self?.handleAction($0, expectedEntry: $1) },
         onCloseActionPage: { [weak self] in self?.closeActionPage() },
         onOpenSettings: { [weak self] in self?.openSettings() },
+        onOpenLocalLLMSettings: onOpenLocalLLMSettings.map { open in
+          { [weak self] in
+            self?.dismiss(restoringFocus: false)
+            open()
+          }
+        },
         onOpenQuickCommand: onOpenQuickCommand,
+        localLLM: localLLM,
         canHandoff: onOpenClipboardAction != nil
       )
       .background {
@@ -649,6 +658,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     switch action {
     case .showQueue:
       showQueue()
+    case .smartOrganize:
+      openActionPage(.smartOrganize)
     case .pasteNext, .copyNext:
       if model.pendingPasteID != nil {
         showQueue()
@@ -837,6 +848,7 @@ private struct ClipboardPanelEditor: Identifiable {
 private enum ClipboardPanelActionPage {
   case queue
   case transform(ClipboardEntry, String)
+  case smartOrganize
 
   var isQueue: Bool {
     if case .queue = self { return true }
@@ -860,6 +872,7 @@ private enum ClipboardHistoryAction: Equatable {
   case applyTransform(String, copyOnly: Bool)
   case workflow
   case bot
+  case smartOrganize
 
   private static let optionKeys: [(String, Self)] = [
     ("a", .toggleQueue), ("q", .showQueue), ("v", .pasteNext), ("c", .copyNext),
@@ -1516,7 +1529,9 @@ private struct ClipboardHistoryView: View {
   let onAction: (ClipboardHistoryAction, ClipboardEntry?) -> Void
   let onCloseActionPage: () -> Void
   let onOpenSettings: () -> Void
+  let onOpenLocalLLMSettings: (() -> Void)?
   let onOpenQuickCommand: (() -> Void)?
+  let localLLM: LocalLLMController?
   let canHandoff: Bool
 
   @Environment(\.devPilotPalette) private var palette
@@ -1532,7 +1547,9 @@ private struct ClipboardHistoryView: View {
         .id(editor.id)
       } else if let page = selection.actionPage {
         ClipboardPanelActionView(
-          page: page, model: model, selection: selection, onAction: { onAction($0, nil) },
+          page: page, model: model, selection: selection, localLLM: localLLM,
+          onOpenLocalLLMSettings: onOpenLocalLLMSettings,
+          onAction: { onAction($0, nil) },
           onBack: onCloseActionPage)
       } else {
         history
@@ -1623,6 +1640,16 @@ private struct ClipboardHistoryView: View {
         .padding(.horizontal, 12).padding(.vertical, 4)
         .background(palette.selection, in: RoundedRectangle(cornerRadius: 6))
       Spacer(minLength: 4)
+      Button {
+        onAction(.smartOrganize, nil)
+      } label: {
+        Label("AI 智能整理", systemImage: "sparkles")
+          .frame(minWidth: compact ? 0 : 114)
+      }
+      .buttonStyle(DevPilotButtonStyle())
+      .disabled(model.isHistoryBusy || model.storageFault || model.entries.isEmpty)
+      .help("使用本机大模型对最近或未整理的剪贴板条目进行安全分类、标注与清理建议")
+      .accessibilityIdentifier("devpilot.clipboard.smartOrganize")
       if let onOpenQuickCommand {
         Button(action: onOpenQuickCommand) {
           Label("快捷命令", systemImage: "command")
@@ -2235,18 +2262,36 @@ private struct ClipboardPanelActionView: View {
   let page: ClipboardPanelActionPage
   @ObservedObject var model: ClipboardController
   @ObservedObject var selection: ClipboardPanelSelection
+  let localLLM: LocalLLMController?
+  let onOpenLocalLLMSettings: (() -> Void)?
   let onAction: (ClipboardHistoryAction) -> Void
   let onBack: () -> Void
 
   @Environment(\.devPilotPalette) private var palette
   @State private var transformation = ClipboardTextTransform.trim
 
+  private var pageIcon: String {
+    switch page {
+    case .queue: "list.number"
+    case .transform: "textformat"
+    case .smartOrganize: "sparkles"
+    }
+  }
+
+  private var pageTitle: String {
+    switch page {
+    case .queue: "连续粘贴队列"
+    case .transform: "文本转换预览"
+    case .smartOrganize: "AI 智能整理"
+    }
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 10) {
-        Image(systemName: page.isQueue ? "list.number" : "textformat")
+        Image(systemName: pageIcon)
           .foregroundStyle(palette.accent)
-        Text(page.isQueue ? "连续粘贴队列" : "文本转换预览")
+        Text(pageTitle)
           .accessibilityAddTraits(.isHeader)
         Spacer()
         Button(action: onBack) {
@@ -2269,6 +2314,13 @@ private struct ClipboardPanelActionView: View {
         queue
       case .transform(let entry, let text):
         transform(entry, text: text)
+      case .smartOrganize:
+        ClipboardSmartOrganizeView(
+          model: model,
+          localLLM: localLLM,
+          onOpenLocalLLMSettings: onOpenLocalLLMSettings,
+          onClose: onBack
+        )
       }
     }
   }
@@ -3390,9 +3442,408 @@ struct ClipboardSettingsSwitch: ToggleStyle {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityRepresentation {
+      .accessibilityRepresentation {
       Toggle(isOn: configuration.$isOn) { configuration.label }
         .toggleStyle(.switch)
     }
+  }
+}
+
+private struct ClipboardSmartOrganizeView: View {
+  @ObservedObject var model: ClipboardController
+  let localLLM: LocalLLMController?
+  let onOpenLocalLLMSettings: (() -> Void)?
+  let onClose: () -> Void
+
+  @Environment(\.devPilotPalette) private var palette
+  @State private var isAnalyzing = true
+  @State private var isApplying = false
+  @State private var errorMessage: String?
+  @State private var plan: ClipboardOrganizePlan?
+  @State private var targetEntriesByID: [UUID: ClipboardEntry] = [:]
+  @State private var selectedKeepIDs: Set<UUID> = []
+  @State private var selectedDeleteIDs: Set<UUID> = []
+
+  var body: some View {
+    VStack(spacing: 0) {
+      if isAnalyzing {
+        VStack(spacing: 12) {
+          ProgressView()
+            .controlSize(.regular)
+          Text("正在通过 L0 安全检查与本机大模型整理最近条目…")
+            .font(.system(size: 13, weight: .medium))
+          Text("敏感凭证将被 L0 规则拦截，绝不会发送给任何模型。")
+            .font(.system(size: 12))
+            .foregroundStyle(palette.sub)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if let errorMessage {
+        VStack(spacing: 14) {
+          Image(systemName: "cpu")
+            .font(.system(size: 28))
+            .foregroundStyle(palette.warning)
+          Text("无法执行 AI 智能整理")
+            .font(.headline)
+          Text(errorMessage)
+            .font(.system(size: 13))
+            .foregroundStyle(palette.sub)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 460)
+          HStack(spacing: 10) {
+            if let onOpenLocalLLMSettings {
+              Button("前往本机大模型设置") {
+                onOpenLocalLLMSettings()
+              }
+              .buttonStyle(DevPilotButtonStyle(prominent: true))
+            }
+            Button("重新分析") {
+              Task { await runAnalysis() }
+            }
+            .buttonStyle(DevPilotButtonStyle())
+          }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if let plan {
+        planReviewContent(plan)
+      }
+    }
+    .task {
+      await runAnalysis()
+    }
+    .accessibilityIdentifier("devpilot.clipboard.smartOrganizeView")
+  }
+
+  private func runAnalysis() async {
+    isAnalyzing = true
+    errorMessage = nil
+    plan = nil
+    selectedKeepIDs = []
+    selectedDeleteIDs = []
+
+    let candidates = selectCandidateEntries()
+    targetEntriesByID = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0) })
+
+    guard !candidates.isEmpty else {
+      errorMessage = "当前没有可整理的剪贴板条目。"
+      isAnalyzing = false
+      return
+    }
+    guard let localLLM else {
+      errorMessage = "本机大模型控制器不可用。"
+      isAnalyzing = false
+      return
+    }
+    if let unavailable = localLLM.unavailableReason {
+      errorMessage = unavailable
+      isAnalyzing = false
+      return
+    }
+
+    do {
+      let engine = ClipboardOrganizerEngine(inference: localLLM.makeClipboardOrganizingInference())
+      let result = try await engine.organize(candidates)
+      plan = result
+      selectedKeepIDs = Set(result.keepForeverItems.map(\.id))
+      selectedDeleteIDs = []
+      isAnalyzing = false
+    } catch {
+      errorMessage = LocalLLMController.runtimeErrorMessage(error)
+      isAnalyzing = false
+    }
+  }
+
+  private func selectCandidateEntries() -> [ClipboardEntry] {
+    let unannotated = model.entries.filter {
+      $0.annotation.group.isEmpty && $0.annotation.tags.isEmpty && $0.annotation.note.isEmpty
+    }
+    let source = unannotated.isEmpty ? model.entries : unannotated
+    return Array(source.prefix(15))
+  }
+
+  private func planReviewContent(_ plan: ClipboardOrganizePlan) -> some View {
+    VStack(spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 20) {
+          if !plan.sensitiveItems.isEmpty {
+            sensitiveSection(plan.sensitiveItems)
+          }
+          keepSection(plan.keepForeverItems)
+          cleanupSection(plan.temporaryCleanupItems)
+        }
+        .padding(20)
+      }
+
+      Rectangle().fill(palette.separator).frame(height: 1)
+
+      HStack(spacing: 12) {
+        Text("将应用 \(selectedKeepIDs.count) 项整理标注，删除 \(selectedDeleteIDs.count) 项记录")
+          .font(.system(size: 12))
+          .foregroundStyle(palette.sub)
+        Spacer()
+        Button("取消", action: onClose)
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(isApplying)
+        Button(isApplying ? "正在应用…" : "确认应用所选更改") {
+          Task { await applyConfirmedChanges(plan) }
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: true))
+        .disabled(isApplying || (selectedKeepIDs.isEmpty && selectedDeleteIDs.isEmpty))
+        .accessibilityIdentifier("devpilot.clipboard.smartOrganizeConfirm")
+      }
+      .padding(.horizontal, 20)
+      .frame(height: 58)
+    }
+  }
+
+  private func sensitiveSection(_ items: [ClipboardOrganizeItem]) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Image(systemName: "shield.lefthalf.filled")
+          .foregroundStyle(palette.warning)
+        Text("L0 安全拦截 · 敏感临时项（\(items.count)）")
+          .font(.system(size: 14, weight: .semibold))
+        Text("从未发送给模型")
+          .font(.system(size: 11, weight: .medium))
+          .foregroundStyle(palette.warning)
+          .padding(.horizontal, 8)
+          .padding(.vertical, 2)
+          .background(palette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+      }
+
+      ForEach(items) { item in
+        let entry = targetEntriesByID[item.id]
+        let isChecked = selectedDeleteIDs.contains(item.id)
+        HStack(alignment: .top, spacing: 10) {
+          Toggle(
+            "删除敏感条目",
+            isOn: Binding(
+              get: { isChecked },
+              set: { checked in
+                if checked { selectedDeleteIDs.insert(item.id) } else { selectedDeleteIDs.remove(item.id) }
+              }
+            )
+          )
+          .labelsHidden()
+          VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+              Text(item.matchedSecretRule?.rawValue ?? "sensitive")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(palette.warning)
+              Text(item.reason)
+                .font(.system(size: 12))
+                .foregroundStyle(palette.sub)
+            }
+            if let entry {
+              Text(redactedPreview(entry))
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(palette.muted)
+                .lineLimit(1)
+            }
+          }
+          Spacer()
+          Text("勾选删除")
+            .font(.system(size: 11))
+            .foregroundStyle(palette.muted)
+        }
+        .padding(12)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+          RoundedRectangle(cornerRadius: 10).strokeBorder(palette.warning.opacity(0.35), lineWidth: 1)
+        }
+      }
+    }
+  }
+
+  private func keepSection(_ items: [ClipboardOrganizeItem]) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Image(systemName: "star.fill")
+          .foregroundStyle(palette.accent)
+        Text("建议保留 / 收藏（\(items.count)）")
+          .font(.system(size: 14, weight: .semibold))
+        Spacer()
+        if !items.isEmpty {
+          Button(selectedKeepIDs.count == items.count ? "取消全选" : "全选保留项") {
+            if selectedKeepIDs.count == items.count {
+              selectedKeepIDs.removeAll()
+            } else {
+              selectedKeepIDs = Set(items.map(\.id))
+            }
+          }
+          .buttonStyle(.plain)
+          .font(.system(size: 12))
+          .foregroundStyle(palette.accent)
+        }
+      }
+
+      if items.isEmpty {
+        Text("本次没有建议标注为保留/收藏的条目。")
+          .font(.system(size: 12))
+          .foregroundStyle(palette.muted)
+      } else {
+        ForEach(items) { item in
+          let entry = targetEntriesByID[item.id]
+          let isChecked = selectedKeepIDs.contains(item.id)
+          HStack(alignment: .top, spacing: 10) {
+            Toggle(
+              "应用标注",
+              isOn: Binding(
+                get: { isChecked },
+                set: { checked in
+                  if checked { selectedKeepIDs.insert(item.id) } else { selectedKeepIDs.remove(item.id) }
+                }
+              )
+            )
+            .labelsHidden()
+
+            VStack(alignment: .leading, spacing: 5) {
+              HStack(spacing: 6) {
+                Text(item.formatTag.rawValue)
+                  .font(.system(size: 11, weight: .medium, design: .monospaced))
+                  .padding(.horizontal, 6).padding(.vertical, 2)
+                  .background(palette.selection, in: RoundedRectangle(cornerRadius: 4))
+                if item.proposedAnnotation.isFavorite {
+                  Label("收藏", systemImage: "star.fill")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(palette.warning)
+                }
+                if !item.proposedAnnotation.group.isEmpty {
+                  Text("分组：\(item.proposedAnnotation.group)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(palette.accent)
+                }
+                ForEach(item.proposedAnnotation.tags, id: \.self) { tag in
+                  Text("#\(tag)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.sub)
+                }
+              }
+              if !item.proposedAnnotation.note.isEmpty {
+                Text("备注：\(item.proposedAnnotation.note)")
+                  .font(.system(size: 12, weight: .medium))
+              }
+              if let entry {
+                Text(snippetPreview(entry))
+                  .font(.system(size: 12, design: .monospaced))
+                  .foregroundStyle(palette.sub)
+                  .lineLimit(2)
+              }
+              if !item.reason.isEmpty {
+                Text(item.reason)
+                  .font(.system(size: 11))
+                  .foregroundStyle(palette.muted)
+              }
+            }
+            Spacer()
+          }
+          .padding(12)
+          .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
+          .overlay {
+            RoundedRectangle(cornerRadius: 10).strokeBorder(palette.separator, lineWidth: 1)
+          }
+        }
+      }
+    }
+  }
+
+  private func cleanupSection(_ items: [ClipboardOrganizeItem]) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Image(systemName: "trash")
+          .foregroundStyle(palette.muted)
+        Text("临时清理候选（\(items.count)）")
+          .font(.system(size: 14, weight: .semibold))
+        Spacer()
+        if !items.isEmpty {
+          let cleanupIDs = Set(items.map(\.id))
+          let allSelected = cleanupIDs.isSubset(of: selectedDeleteIDs)
+          Button(allSelected ? "取消全选" : "全选临时项") {
+            if allSelected {
+              selectedDeleteIDs.subtract(cleanupIDs)
+            } else {
+              selectedDeleteIDs.formUnion(cleanupIDs)
+            }
+          }
+          .buttonStyle(.plain)
+          .font(.system(size: 12))
+          .foregroundStyle(palette.accent)
+        }
+      }
+
+      if items.isEmpty {
+        Text("本次没有建议清理的临时条目。")
+          .font(.system(size: 12))
+          .foregroundStyle(palette.muted)
+      } else {
+        ForEach(items) { item in
+          let entry = targetEntriesByID[item.id]
+          let isChecked = selectedDeleteIDs.contains(item.id)
+          HStack(alignment: .top, spacing: 10) {
+            Toggle(
+              "勾选删除",
+              isOn: Binding(
+                get: { isChecked },
+                set: { checked in
+                  if checked { selectedDeleteIDs.insert(item.id) } else { selectedDeleteIDs.remove(item.id) }
+                }
+              )
+            )
+            .labelsHidden()
+
+            VStack(alignment: .leading, spacing: 4) {
+              HStack(spacing: 6) {
+                Text(item.formatTag.rawValue)
+                  .font(.system(size: 11, weight: .medium, design: .monospaced))
+                  .padding(.horizontal, 6).padding(.vertical, 2)
+                  .background(palette.separator.opacity(0.4), in: RoundedRectangle(cornerRadius: 4))
+                Text(item.reason)
+                  .font(.system(size: 12))
+                  .foregroundStyle(palette.sub)
+              }
+              if let entry {
+                Text(snippetPreview(entry))
+                  .font(.system(size: 12, design: .monospaced))
+                  .foregroundStyle(palette.muted)
+                  .lineLimit(2)
+              }
+            }
+            Spacer()
+          }
+          .padding(12)
+          .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
+          .overlay {
+            RoundedRectangle(cornerRadius: 10).strokeBorder(palette.separator, lineWidth: 1)
+          }
+        }
+      }
+    }
+  }
+
+  private func applyConfirmedChanges(_ plan: ClipboardOrganizePlan) async {
+    isApplying = true
+    defer { isApplying = false }
+
+    for item in plan.keepForeverItems where selectedKeepIDs.contains(item.id) {
+      if let entry = targetEntriesByID[item.id] {
+        _ = await model.updateAnnotation(item.proposedAnnotation, for: entry)
+      }
+    }
+    for id in selectedDeleteIDs {
+      await model.delete(id: id)
+    }
+    onClose()
+  }
+
+  private func snippetPreview(_ entry: ClipboardEntry) -> String {
+    if entry.kind == .image {
+      return entry.annotation.ocrText.isEmpty ? "[图片条目]" : "[图片 OCR] \(entry.annotation.ocrText)"
+    }
+    return entry.text.replacingOccurrences(of: "\n", with: " ")
+  }
+
+  private func redactedPreview(_ entry: ClipboardEntry) -> String {
+    let raw = snippetPreview(entry)
+    let prefix = String(raw.prefix(8))
+    return "\(prefix)••••••（已脱敏）"
   }
 }
