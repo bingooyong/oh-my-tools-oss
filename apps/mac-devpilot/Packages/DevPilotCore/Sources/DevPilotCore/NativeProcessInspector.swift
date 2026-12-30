@@ -16,10 +16,30 @@ struct DshProcessRecord: Hashable, Sendable {
   let workingDirectory: URL
 }
 
+/// A single-process native read observed a same-birth state transition (for example,
+/// execve or terminal/process-group setup) between its before and after checks.
+/// Strict paths (such as Stop) fail closed as `.identityChanged`; startup readiness
+/// may retry or reacquire a complete consistent snapshot within its deadline.
+struct DshTransientProcessTransition: Error, Equatable, Sendable {
+  let pid: Int32
+  let parentPID: Int32
+  let uid: UInt32
+  let startSeconds: UInt64
+  let startMicroseconds: UInt64
+  let reason: String
+}
+
 protocol DshProcessInspecting: Sendable {
   func record(for pid: Int32) throws -> DshProcessRecord
+  func recordForStart(for pid: Int32) throws -> DshProcessRecord
   func members(of processGroup: Int32) throws -> [Int32]
   func hasExited(_ record: DshProcessRecord) -> Bool
+}
+
+extension DshProcessInspecting {
+  func recordForStart(for pid: Int32) throws -> DshProcessRecord {
+    try record(for: pid)
+  }
 }
 
 /// Classifies native read failure without treating missing visibility as proof of exit.
@@ -40,6 +60,15 @@ struct DshNativeInspectionFailure: Error, Equatable, Sendable {
 /// This inspector does not signal processes. A missing or changing identity fails closed.
 struct NativeProcessInspector: DshProcessInspecting {
   func record(for pid: Int32) throws -> DshProcessRecord {
+    try readRecord(for: pid, allowTransientTransition: false)
+  }
+
+  func recordForStart(for pid: Int32) throws -> DshProcessRecord {
+    try readRecord(for: pid, allowTransientTransition: true)
+  }
+
+  private func readRecord(for pid: Int32, allowTransientTransition: Bool) throws -> DshProcessRecord
+  {
     guard pid > 1 else { throw DshLifecycleError.unsafeSession }
     do {
       let before = try NativeProcessReader.bsdInfo(pid)
@@ -52,7 +81,32 @@ struct NativeProcessInspector: DshProcessInspecting {
         DshLaunchConfiguration.safeOperand(directory.path)
       else { throw DshLifecycleError.unsafeSession }
       let after = try NativeProcessReader.bsdInfo(pid)
-      guard before == after, try NativeProcessReader.executableURL(pid) == executable else {
+      let afterExecutable = try NativeProcessReader.executableURL(pid)
+      guard before == after, afterExecutable == executable else {
+        if allowTransientTransition,
+          before.parent == after.parent,
+          before.uid == after.uid,
+          before.realUID == after.realUID,
+          before.seconds == after.seconds,
+          before.microseconds == after.microseconds
+        {
+          let reason: String
+          if afterExecutable != executable {
+            reason = "executableChanged"
+          } else if before.terminal != after.terminal {
+            reason = "terminalChanged"
+          } else if before.foreground != after.foreground {
+            reason = "foregroundGroupChanged"
+          } else if before.group != after.group {
+            reason = "processGroupChanged"
+          } else {
+            reason = "bsdStateChanged"
+          }
+          throw DshTransientProcessTransition(
+            pid: pid, parentPID: before.parent, uid: before.uid,
+            startSeconds: before.seconds, startMicroseconds: before.microseconds,
+            reason: reason)
+        }
         throw DshLifecycleError.identityChanged
       }
       return DshProcessRecord(
@@ -61,6 +115,8 @@ struct NativeProcessInspector: DshProcessInspecting {
         processGroup: before.group, foregroundGroup: before.foreground, terminal: before.terminal,
         executable: executable, workingDirectory: directory)
     } catch let error as DshLifecycleError {
+      throw error
+    } catch let error as DshTransientProcessTransition {
       throw error
     } catch {
       throw DshNativeInspectionFailure(error)
