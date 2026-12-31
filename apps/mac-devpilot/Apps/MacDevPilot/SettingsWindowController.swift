@@ -916,77 +916,80 @@ private struct SettingsContent: View {
 
   private var menuBarPreview: some View {
     DevPilotSettingsSection(title: "菜单栏预览") {
-      VStack(spacing: 22) {
-        ZStack {
-          LinearGradient(
-            colors: [palette.window, palette.raised], startPoint: .top, endPoint: .bottom)
-          if design.usesDecoration {
-            sidebarDecoration.frame(height: 110)
-              .frame(maxHeight: .infinity, alignment: .bottom)
+      DevPilotSettingsCardBox(
+        horizontalPadding: DevPilotMetrics.cardFreeformPadding,
+        verticalPadding: DevPilotMetrics.cardFreeformPadding
+      ) {
+        VStack(spacing: 22) {
+          ZStack {
+            LinearGradient(
+              colors: [palette.window, palette.raised], startPoint: .top, endPoint: .bottom)
+            if design.usesDecoration {
+              sidebarDecoration.frame(height: 110)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            DevPilotGlider().frame(width: 190, height: 125)
           }
-          DevPilotGlider().frame(width: 190, height: 125)
-        }
-        .frame(height: 232)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        VStack(spacing: 12) {
-          Text("DevPilot").font(.system(size: 19, weight: .semibold))
-          Text("常驻菜单栏，不占用 Dock")
-            .font(.system(size: 13)).foregroundStyle(palette.sub)
-          if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
-            as? String
-          {
-            Text("版本 \(version)").font(.caption).foregroundStyle(palette.muted)
+          .frame(height: 232)
+          .clipShape(RoundedRectangle(cornerRadius: 10))
+          VStack(spacing: 12) {
+            Text("DevPilot").font(.system(size: 19, weight: .semibold))
+            Text("常驻菜单栏，不占用 Dock")
+              .font(DevPilotTypography.body).foregroundStyle(palette.sub)
+            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+              as? String
+            {
+              Text("版本 \(version)").font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
+            }
           }
         }
+        .frame(maxWidth: .infinity, minHeight: 455, alignment: .top)
       }
-      .padding(22)
-      .frame(maxWidth: .infinity, minHeight: 455, alignment: .top)
-      .modifier(DevPilotSettingsCard())
       .accessibilityElement(children: .combine)
     }
   }
 
   private var generalActions: some View {
     DevPilotSettingsSection(title: "启动与窗口") {
-      VStack(alignment: .leading, spacing: 0) {
-        HStack {
-          generalRow("登录时启动", subtitle: loginStatusText, symbol: "power")
-          Spacer()
-          Toggle("登录时启动 DevPilot", isOn: loginEnabled)
-            .toggleStyle(.switch)
-            .labelsHidden()
-            .tint(palette.primary)
-            .disabled(login.isUpdating || login.status == .requiresApproval)
-            .accessibilityIdentifier("devpilot.settings.launchAtLogin")
-        }
-        .frame(minHeight: 90)
-        loginFeedback
-        generalDivider
-        generalLink("管理服务", subtitle: "管理菜单显示、收藏与各服务的自动启动。", symbol: "square.stack.3d.up") {
-          navigation.pane = .services
-        }
-        .accessibilityIdentifier("devpilot.settings.manageServices")
-        #if DEV_PILOT_UI_FIXTURES
-          .background(SettingsRouteTestAnchor(id: "devpilot.settings.manageServices"))
-        #endif
-        generalDivider
-        generalLink("端口刷新设置", subtitle: "设置监听端口的刷新与显示范围。", symbol: "network") {
-          navigation.showsPortsPreferences = true
-          navigation.pane = .ports
-        }
-        if shortcutSettingsBuilder != nil {
+      DevPilotSettingsCardBox {
+        VStack(alignment: .leading, spacing: 0) {
+          HStack {
+            generalRow("登录时启动", subtitle: loginStatusText, symbol: "power")
+            Spacer()
+            Toggle("登录时启动 DevPilot", isOn: loginEnabled)
+              .toggleStyle(.switch)
+              .labelsHidden()
+              .tint(palette.primary)
+              .disabled(login.isUpdating || login.status == .requiresApproval)
+              .accessibilityIdentifier("devpilot.settings.launchAtLogin")
+          }
+          .frame(minHeight: 90)
+          loginFeedback
           generalDivider
-          generalLink("快捷键", subtitle: "设置唤起键并查看操作说明。", symbol: "keyboard") {
-            navigation.pane = .shortcuts
+          generalLink("管理服务", subtitle: "管理菜单显示、收藏与各服务的自动启动。", symbol: "square.stack.3d.up") {
+            navigation.pane = .services
+          }
+          .accessibilityIdentifier("devpilot.settings.manageServices")
+          #if DEV_PILOT_UI_FIXTURES
+            .background(SettingsRouteTestAnchor(id: "devpilot.settings.manageServices"))
+          #endif
+          generalDivider
+          generalLink("端口刷新设置", subtitle: "设置监听端口的刷新与显示范围。", symbol: "network") {
+            navigation.showsPortsPreferences = true
+            navigation.pane = .ports
+          }
+          if shortcutSettingsBuilder != nil {
+            generalDivider
+            generalLink("快捷键", subtitle: "设置唤起键并查看操作说明。", symbol: "keyboard") {
+              navigation.pane = .shortcuts
+            }
+          }
+          generalDivider
+          generalLink("外观", subtitle: "更改皮肤、密度与菜单窗口宽度。", symbol: "paintpalette") {
+            navigation.pane = .appearance
           }
         }
-        generalDivider
-        generalLink("外观", subtitle: "更改皮肤、密度与菜单窗口宽度。", symbol: "paintpalette") {
-          navigation.pane = .appearance
-        }
       }
-      .padding(.horizontal, 22)
-      .modifier(DevPilotSettingsCard())
     }
   }
 
@@ -998,21 +1001,21 @@ private struct SettingsContent: View {
       VStack(alignment: .leading, spacing: 8) {
         if login.status == .requiresApproval {
           Button("取消登录启动") { Task { await login.setEnabled(false) } }
-            .font(.caption).disabled(login.isUpdating)
+            .font(DevPilotTypography.rowSubtitle).disabled(login.isUpdating)
             .accessibilityIdentifier("devpilot.settings.cancelPendingLogin")
         }
         if login.isUpdating {
           ProgressView().controlSize(.small).accessibilityLabel("正在更新登录项")
         }
         if let message = login.errorMessage {
-          Text(message).font(.caption).foregroundStyle(palette.warning)
+          Text(message).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
             .accessibilityIdentifier("devpilot.settings.loginError")
         }
         if login.status == .requiresApproval || login.status == .notFound
           || login.errorMessage != nil
         {
           Button("打开系统登录项设置") { login.openSystemSettings() }
-            .font(.caption)
+            .font(DevPilotTypography.rowSubtitle)
             .accessibilityIdentifier("devpilot.settings.systemLoginItems")
         }
       }
@@ -1021,7 +1024,7 @@ private struct SettingsContent: View {
   }
 
   private var generalDivider: some View {
-    Rectangle().fill(palette.separator).frame(height: 1)
+    DevPilotSettingsDivider()
   }
 
   private func generalRow(_ title: String, subtitle: String, symbol: String) -> some View {
@@ -1232,6 +1235,7 @@ final class PortsSettingsDraft: ObservableObject {
 }
 
 private struct PortsSettingsPane: View {
+  @Environment(\.devPilotPalette) private var palette
   @ObservedObject var store: PortsPreferencesStore
   @ObservedObject var draft: PortsSettingsDraft
 
@@ -1239,30 +1243,36 @@ private struct PortsSettingsPane: View {
     VStack(alignment: .leading, spacing: 16) {
       if let message = store.errorMessage {
         Label(message, systemImage: "exclamationmark.triangle")
-          .font(.caption).foregroundStyle(.orange)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
           .accessibilityIdentifier("devpilot.settings.ports.error")
       }
       controls.disabled(store.requiresRecovery)
       if let message = draft.message {
-        Text(message).font(.caption).foregroundStyle(
-          draft.hasConflict ? Color.orange : Color.secondary
+        Text(message).font(DevPilotTypography.rowSubtitle).foregroundStyle(
+          draft.hasConflict ? palette.warning : palette.sub
         )
         .accessibilityIdentifier("devpilot.settings.ports.result")
       }
       HStack {
-        Button("重新载入", action: draft.reload).accessibilityIdentifier(
-          "devpilot.settings.ports.reload")
+        Button("重新载入", action: draft.reload)
+          .buttonStyle(DevPilotButtonStyle())
+          .accessibilityIdentifier("devpilot.settings.ports.reload")
         Spacer()
         Button("保存端口设置", action: draft.save)
-          .buttonStyle(.borderedProminent)
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
           .disabled(store.requiresRecovery || draft.hasConflict || !draft.hasChanges)
           .accessibilityIdentifier("devpilot.settings.savePorts")
-      }.controlSize(.small)
+      }
       section("恢复设置", symbol: "arrow.counterclockwise") {
-        if store.hasRecoveryBackup { Text("已保留原始配置备份。").font(.caption).foregroundStyle(.secondary) }
+        if store.hasRecoveryBackup {
+          Text("已保留原始配置备份。")
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(palette.sub)
+        }
         Text("恢复将关闭普通进程结束，并保留当前端口配置原值。不会清理进程、服务或日志。")
-          .font(.caption).foregroundStyle(.secondary)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
         Button("恢复端口默认设置", action: draft.prepareRecovery)
+          .buttonStyle(DevPilotButtonStyle())
           .accessibilityIdentifier("devpilot.settings.ports.recover")
       }
     }
@@ -1271,10 +1281,8 @@ private struct PortsSettingsPane: View {
   private var controls: some View {
     Group {
       section("端口扫描", symbol: "dot.radiowaves.left.and.right") {
-        Toggle("开启端口页", isOn: $draft.values.enabled).accessibilityIdentifier(
-          "devpilot.settings.ports.enabled")
-        Toggle("打开时刷新", isOn: $draft.values.refreshOnOpen).accessibilityIdentifier(
-          "devpilot.settings.ports.refreshOnOpen")
+        portsToggleRow("开启端口页", isOn: $draft.values.enabled, identifier: "devpilot.settings.ports.enabled")
+        portsToggleRow("打开时刷新", isOn: $draft.values.refreshOnOpen, identifier: "devpilot.settings.ports.refreshOnOpen")
         Stepper(
           "可见时每 \(String(draft.values.refreshIntervalSeconds)) 秒刷新",
           value: $draft.values.refreshIntervalSeconds, in: 5...60
@@ -1287,35 +1295,39 @@ private struct PortsSettingsPane: View {
         )
         .accessibilityIdentifier("devpilot.settings.ports.timeout")
         Text("只扫描当前权限可见的 TCP LISTEN。关闭菜单或切换到服务页后停止定时刷新。")
-          .font(.caption).foregroundStyle(.secondary)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
       }
       section("展示与排序", symbol: "line.3.horizontal.decrease.circle") {
-        Toggle("显示系统进程", isOn: $draft.values.showSystemProcesses)
-        Toggle("显示 IPv6", isOn: $draft.values.showIPv6)
-        Toggle("显示回环地址", isOn: $draft.values.showLoopback)
-        Toggle("关联服务优先", isOn: $draft.values.showAssociatedFirst)
+        portsToggleRow("显示系统进程", isOn: $draft.values.showSystemProcesses)
+        portsToggleRow("显示 IPv6", isOn: $draft.values.showIPv6)
+        portsToggleRow("显示回环地址", isOn: $draft.values.showLoopback)
+        portsToggleRow("关联服务优先", isOn: $draft.values.showAssociatedFirst)
         Picker("默认筛选", selection: $draft.values.defaultFilter) {
           Text("全部").tag(PortListFilter.all)
           Text("我的进程").tag(PortListFilter.currentUser)
           Text("关联服务").tag(PortListFilter.associated)
           Text("收藏").tag(PortListFilter.favorites)
-        }.accessibilityIdentifier("devpilot.settings.ports.defaultFilter")
+        }
+        .pickerStyle(.menu)
+        .frame(maxWidth: DevPilotMetrics.pickerWidth, alignment: .leading)
+        .accessibilityIdentifier("devpilot.settings.ports.defaultFilter")
         TextField("收藏端口，如 3000, 8080", text: $draft.favoritePorts)
           .textFieldStyle(.roundedBorder).accessibilityLabel("收藏端口")
           .accessibilityIdentifier("devpilot.settings.ports.favorites")
         Text("以逗号分隔，最多 128 项。未监听收藏仍显示；收藏不代表服务归属。")
-          .font(.caption).foregroundStyle(.secondary)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
       }
       section("操作权限", symbol: "hand.raised") {
-        Toggle("允许逐次确认结束普通进程", isOn: $draft.values.enableTermination)
-          .accessibilityIdentifier("devpilot.settings.ports.termination")
+        portsToggleRow(
+          "允许逐次确认结束普通进程", isOn: $draft.values.enableTermination,
+          identifier: "devpilot.settings.ports.termination")
         TextField("保护端口，如 5432, 6379", text: $draft.protectedPorts)
           .textFieldStyle(.roundedBorder).accessibilityLabel("保护端口")
           .accessibilityIdentifier("devpilot.settings.ports.protectedPorts")
         Text("默认只读。开启后仍需逐个确认；受保护进程、其他用户及身份不明对象不能结束。现有服务卡片启停独立。")
-          .font(.caption).foregroundStyle(.secondary)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
         Text("强制结束暂不可用：尚未具备已验证的身份绑定能力。")
-          .font(.caption).foregroundStyle(.orange)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
       }
       section("本地操作记录", symbol: "list.bullet.rectangle") {
         Stepper(
@@ -1330,7 +1342,25 @@ private struct PortsSettingsPane: View {
         )
         .accessibilityIdentifier("devpilot.settings.ports.auditCapacity")
         Text("只保留操作、身份摘要和结果；不记录原始命令参数或环境。只清理 DevPilot 自有记录文件。")
-          .font(.caption).foregroundStyle(.secondary)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
+      }
+    }
+  }
+
+  private func portsToggleRow(
+    _ title: String, isOn: Binding<Bool>, identifier: String? = nil
+  ) -> some View {
+    HStack {
+      Text(title).font(DevPilotTypography.body)
+      Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+      let toggle = Toggle(title, isOn: isOn)
+        .toggleStyle(.switch)
+        .labelsHidden()
+        .tint(palette.primary)
+      if let identifier {
+        toggle.accessibilityIdentifier(identifier)
+      } else {
+        toggle
       }
     }
   }
@@ -1344,11 +1374,15 @@ private struct PortsSettingsPane: View {
   private func section<Content: View>(
     _ title: String, symbol: String, @ViewBuilder content: () -> Content
   ) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Label(title, systemImage: symbol).font(.system(size: 12, weight: .semibold))
-      content()
-    }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-      .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+    DevPilotSettingsCardBox(
+      horizontalPadding: DevPilotMetrics.cardFreeformPadding,
+      verticalPadding: DevPilotMetrics.cardFreeformPadding
+    ) {
+      VStack(alignment: .leading, spacing: 10) {
+        Label(title, systemImage: symbol).font(DevPilotTypography.sectionTitle)
+        content()
+      }
+    }
   }
 }
 
@@ -1401,9 +1435,9 @@ private struct PortsRecoveryOverlay: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text("恢复端口默认设置？").font(.headline)
+      Text("恢复端口默认设置？").font(DevPilotTypography.sectionTitle)
       Text("普通进程结束将关闭；当前原值会完整保留在备份中。若无法保存备份，本次恢复不会覆盖数据。")
-        .font(.caption).fixedSize(horizontal: false, vertical: true)
+        .font(DevPilotTypography.rowSubtitle).fixedSize(horizontal: false, vertical: true)
       HStack {
         Spacer()
         ConfirmationButton(

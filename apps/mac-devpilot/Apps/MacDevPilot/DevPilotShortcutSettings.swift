@@ -22,7 +22,6 @@ struct DevPilotShortcutSettings: View {
     let presentation = recordingPresentation
     ScrollView {
       contents
-        .frame(maxWidth: 996, alignment: .leading)
         .padding(.horizontal, gutter)
         .padding(.top, 33)
         .padding(.bottom, 32)
@@ -80,7 +79,7 @@ struct DevPilotShortcutSettings: View {
         if !searchQuery.isEmpty {
           Button("清空") { searchQuery = "" }
             .buttonStyle(.borderless)
-            .font(.caption)
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(palette.sub)
         }
       }
@@ -141,59 +140,64 @@ struct DevPilotShortcutSettings: View {
     }
     if !all.isEmpty && !filtered.isEmpty {
       DevPilotSettingsSection(title: "工作流快捷键") {
-        VStack(spacing: 0) {
-          HStack {
-            Text("已批准的自定义工作流全局触发键")
-              .font(.caption)
-              .foregroundStyle(palette.sub)
-            Spacer()
-            if let onOpenWorkflowSettings {
-              Button("管理工作流", action: onOpenWorkflowSettings)
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .foregroundStyle(palette.accent)
-            }
-          }
-          .padding(.vertical, 10)
-          ForEach(filtered) { item in
-            divider
-            HStack(spacing: 12) {
-              Image(systemName: "flowchart")
-                .foregroundStyle(palette.accent)
-                .frame(width: 20)
-              VStack(alignment: .leading, spacing: 2) {
-                Text("\(item.title)（/wf \(item.keyword)）")
-                  .font(.system(size: 13.5, weight: .medium))
-                if let error = item.errorMessage {
-                  Text(error).font(.caption2).foregroundStyle(palette.warning)
-                } else {
-                  Text(item.isRegistered ? "已注册" : "未注册")
-                    .font(.caption2)
-                    .foregroundStyle(item.isRegistered ? palette.success : palette.muted)
-                }
-              }
+        DevPilotSettingsCardBox(
+          horizontalPadding: DevPilotMetrics.cardHorizontalPadding,
+          verticalPadding: 8
+        ) {
+          VStack(spacing: 0) {
+            HStack {
+              Text("已批准的自定义工作流全局触发键")
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.sub)
               Spacer()
-              Text(item.shortcutTitle)
-                .font(.system(.caption, design: .monospaced).weight(.medium))
-                .foregroundStyle(palette.text)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(
-                  palette.primary.opacity(palette.isLight ? 0.10 : 0.18),
-                  in: RoundedRectangle(cornerRadius: 6)
-                )
-                .overlay {
-                  RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(
-                      palette.primary.opacity(palette.isLight ? 0.28 : 0.40), lineWidth: 1)
-                }
+              if let onOpenWorkflowSettings {
+                Button("管理工作流", action: onOpenWorkflowSettings)
+                  .buttonStyle(.borderless)
+                  .font(DevPilotTypography.rowSubtitle)
+                  .foregroundStyle(palette.accent)
+              }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
+            ForEach(filtered) { item in
+              divider
+              HStack(spacing: 12) {
+                Image(systemName: "flowchart")
+                  .foregroundStyle(palette.accent)
+                  .frame(width: 20)
+                  .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                  Text("\(item.title)（/wf \(item.keyword)）")
+                    .font(DevPilotTypography.rowTitle)
+                  if let error = item.errorMessage {
+                    Text(error).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
+                  } else {
+                    DevPilotStatusBadge(
+                      text: item.isRegistered ? "已注册" : "未注册",
+                      systemImage: item.isRegistered ? "checkmark.circle" : "circle",
+                      color: item.isRegistered ? palette.success : palette.muted
+                    )
+                  }
+                }
+                Spacer()
+                Text(item.shortcutTitle)
+                  .font(DevPilotTypography.mono.weight(.medium))
+                  .foregroundStyle(palette.text)
+                  .padding(.horizontal, 10)
+                  .padding(.vertical, 4)
+                  .background(
+                    palette.primary.opacity(palette.isLight ? 0.10 : 0.18),
+                    in: RoundedRectangle(cornerRadius: 6)
+                  )
+                  .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                      .strokeBorder(
+                        palette.primary.opacity(palette.isLight ? 0.28 : 0.40), lineWidth: 1)
+                  }
+              }
+              .padding(.vertical, 8)
+            }
           }
         }
-        .padding(.horizontal, 21)
-        .padding(.bottom, 8)
-        .modifier(DevPilotSettingsCard())
       }
       .accessibilityIdentifier("devpilot.shortcuts.workflows")
     }
@@ -212,51 +216,51 @@ struct DevPilotShortcutSettings: View {
     return VStack(alignment: .leading, spacing: 18) {
       if showClipboard || showWorkbench || showFileSearch || showSmartBreak {
         DevPilotSettingsSection(title: "唤起方式") {
-          VStack(spacing: 0) {
-            if showClipboard {
-              shortcutGroup("剪贴板历史", symbol: "list.clipboard", color: palette.primary) {
-                ClipboardShortcutSettingsRow(model: clipboard)
+          DevPilotSettingsCardBox {
+            VStack(spacing: 0) {
+              if showClipboard {
+                shortcutGroup("剪贴板历史", symbol: "list.clipboard", color: palette.primary) {
+                  ClipboardShortcutSettingsRow(model: clipboard)
+                }
               }
-            }
-            if showWorkbench {
-              if showClipboard { divider }
-              shortcutGroup(
-                "快捷命令", symbol: "terminal", color: palette.primary,
-                error: commands.hotKeyErrorMessage, registered: commands.isHotKeyRegistered,
-                enabled: commands.hotKeySettings.enabled
-              ) {
-                QuickCommandShortcutRecorderRow(
-                  coordinator: commands, cancelRecording: cancelRecording,
-                  onValidationChanged: { validationMessage = $0 })
+              if showWorkbench {
+                if showClipboard { divider }
+                shortcutGroup(
+                  "快捷命令", symbol: "terminal", color: palette.primary,
+                  error: commands.hotKeyErrorMessage, registered: commands.isHotKeyRegistered,
+                  enabled: commands.hotKeySettings.enabled
+                ) {
+                  QuickCommandShortcutRecorderRow(
+                    coordinator: commands, cancelRecording: cancelRecording,
+                    onValidationChanged: { validationMessage = $0 })
+                }
               }
-            }
-            if showFileSearch {
-              if showClipboard || showWorkbench { divider }
-              shortcutGroup(
-                "文件搜索", symbol: "doc.text.magnifyingglass", color: palette.accent,
-                error: commands.fileSearchHotKeyErrorMessage,
-                registered: commands.isFileSearchHotKeyRegistered,
-                enabled: commands.commandFlags.fileSearchEnabled
-                  && commands.fileSearchHotKeySettings.enabled
-              ) {
-                FileSearchShortcutRecorderRow(
-                  coordinator: commands, cancelRecording: cancelRecording,
-                  onValidationChanged: { validationMessage = $0 })
+              if showFileSearch {
+                if showClipboard || showWorkbench { divider }
+                shortcutGroup(
+                  "文件搜索", symbol: "doc.text.magnifyingglass", color: palette.accent,
+                  error: commands.fileSearchHotKeyErrorMessage,
+                  registered: commands.isFileSearchHotKeyRegistered,
+                  enabled: commands.commandFlags.fileSearchEnabled
+                    && commands.fileSearchHotKeySettings.enabled
+                ) {
+                  FileSearchShortcutRecorderRow(
+                    coordinator: commands, cancelRecording: cancelRecording,
+                    onValidationChanged: { validationMessage = $0 })
+                }
               }
-            }
-            if showSmartBreak {
-              if showClipboard || showWorkbench || showFileSearch { divider }
-              shortcutGroup(
-                "前台屏保", symbol: "display", color: palette.success,
-                error: smartBreak.hotKeyErrorMessage, registered: smartBreak.isHotKeyRegistered,
-                enabled: smartBreak.settings.shortcutEnabled
-              ) {
-                ShortcutRecorderRow(controller: smartBreak, isVisible: isVisible)
+              if showSmartBreak {
+                if showClipboard || showWorkbench || showFileSearch { divider }
+                shortcutGroup(
+                  "前台屏保", symbol: "display", color: palette.success,
+                  error: smartBreak.hotKeyErrorMessage, registered: smartBreak.isHotKeyRegistered,
+                  enabled: smartBreak.settings.shortcutEnabled
+                ) {
+                  ShortcutRecorderRow(controller: smartBreak, isVisible: isVisible)
+                }
               }
             }
           }
-          .padding(.horizontal, 21)
-          .modifier(DevPilotSettingsCard())
         }
       }
       DevPilotSettingsSection(title: "打开面板") {
@@ -280,18 +284,18 @@ struct DevPilotShortcutSettings: View {
       shortcutIcon(symbol, color: color)
       VStack(alignment: .leading, spacing: 3) {
         HStack(spacing: 9) {
-          Text(title).font(.system(size: 15, weight: .semibold))
-          Text("全局").font(.caption).foregroundStyle(palette.sub)
+          Text(title).font(DevPilotTypography.sectionTitle)
+          Text("全局").font(DevPilotTypography.badge).foregroundStyle(palette.sub)
           if let registered, error == nil {
             registration(registered: registered, enabled: enabled)
           }
         }
         content()
-          .font(.system(size: 13))
+          .font(DevPilotTypography.body)
           .controlSize(.small)
         if let error {
           Label(error, systemImage: "exclamationmark.triangle")
-            .font(.caption)
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(palette.warning)
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -315,34 +319,34 @@ struct DevPilotShortcutSettings: View {
     _ title: String, detail: String, symbol: String, color: Color, action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
-      VStack(alignment: .leading, spacing: 27) {
-        HStack(spacing: 15) {
-          shortcutIcon(symbol, color: color)
-          Text(title).font(.system(size: 15, weight: .semibold))
-          Spacer(minLength: 2)
-          Image(systemName: "arrow.up.right")
-            .font(.system(size: 13)).foregroundStyle(palette.accent)
-            .accessibilityHidden(true)
+      DevPilotSettingsCardBox(
+        horizontalPadding: DevPilotMetrics.cardFreeformPadding,
+        verticalPadding: DevPilotMetrics.cardFreeformPadding
+      ) {
+        VStack(alignment: .leading, spacing: 27) {
+          HStack(spacing: 15) {
+            shortcutIcon(symbol, color: color)
+            Text(title).font(DevPilotTypography.sectionTitle)
+            Spacer(minLength: 2)
+            Image(systemName: "arrow.up.right")
+              .font(.system(size: 13)).foregroundStyle(palette.accent)
+              .accessibilityHidden(true)
+          }
+          Text(detail).font(DevPilotTypography.body).foregroundStyle(palette.sub)
         }
-        Text(detail).font(.system(size: 13)).foregroundStyle(palette.sub)
+        .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
       }
-      .padding(.horizontal, 21)
-      .padding(.top, 21)
-      .padding(.bottom, 20)
-      .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
-      .modifier(DevPilotSettingsCard())
-      .contentShape(RoundedRectangle(cornerRadius: 13))
+      .contentShape(RoundedRectangle(cornerRadius: DevPilotMetrics.cardCornerRadius))
     }
     .buttonStyle(.plain)
   }
 
   private func registration(registered: Bool, enabled: Bool) -> some View {
-    Label(
-      registered ? "已注册" : enabled ? "未注册" : "未启用",
-      systemImage: registered ? "checkmark.circle" : "circle"
+    DevPilotStatusBadge(
+      text: registered ? "已注册" : enabled ? "未注册" : "未启用",
+      systemImage: registered ? "checkmark.circle" : "circle",
+      color: registered ? palette.success : palette.muted
     )
-    .font(.caption)
-    .foregroundStyle(registered ? palette.success : palette.muted)
   }
 
   @ViewBuilder
@@ -359,22 +363,23 @@ struct DevPilotShortcutSettings: View {
     let filtered = entries.filter { matchesQuery("面板内快捷键", $0.0, $0.1) }
     if !filtered.isEmpty {
       DevPilotSettingsSection(title: "面板内快捷键") {
-        VStack(spacing: 0) {
-          ForEach(Array(filtered.enumerated()), id: \.offset) { idx, entry in
-            if idx > 0 { divider }
-            key(entry.0, entry.1)
+        DevPilotSettingsCardBox(
+          horizontalPadding: DevPilotMetrics.cardHorizontalPadding,
+          verticalPadding: 8
+        ) {
+          VStack(spacing: 0) {
+            ForEach(Array(filtered.enumerated()), id: \.offset) { idx, entry in
+              if idx > 0 { divider }
+              key(entry.0, entry.1)
+            }
           }
         }
-        .padding(.horizontal, 21)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
-        .modifier(DevPilotSettingsCard())
       }
     }
   }
 
   private var divider: some View {
-    Rectangle().fill(palette.separator).frame(height: 1)
+    DevPilotSettingsDivider()
   }
 
   private func key(_ title: String, _ shortcut: String) -> some View {
@@ -523,13 +528,13 @@ private struct ShortcutsConflictSummaryBanner: View {
         if wlErrors > 0, let onOpenWindowLayout {
           Button("查看窗口布局", action: onOpenWindowLayout)
             .buttonStyle(.borderless)
-            .font(.caption)
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(palette.accent)
         }
         if wfErrors > 0, let onOpenWorkflow {
           Button("查看工作流", action: onOpenWorkflow)
             .buttonStyle(.borderless)
-            .font(.caption)
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(palette.accent)
         }
       }
@@ -569,53 +574,55 @@ private struct WindowLayoutShortcutsOverviewSection: View {
 
     if pickerMatches || !boundActions.isEmpty {
       DevPilotSettingsSection(title: "窗口布局快捷键") {
-        VStack(spacing: 0) {
-          HStack(spacing: 8) {
-            Text(
-              store.settings.enabled
-                ? "循环模式：\(store.settings.cycleMode.displayNameZH) · 已绑定 \(store.settings.bindings.count) 项"
-                : "窗口布局当前已关闭（未注册任何热键）"
-            )
-            .font(.caption)
-            .foregroundStyle(palette.sub)
-            Spacer()
-            if let onOpenSettings {
-              Button("管理窗口布局", action: onOpenSettings)
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .foregroundStyle(palette.accent)
-                .accessibilityIdentifier("devpilot.shortcuts.openWindowLayout")
+        DevPilotSettingsCardBox(
+          horizontalPadding: DevPilotMetrics.cardHorizontalPadding,
+          verticalPadding: 8
+        ) {
+          VStack(spacing: 0) {
+            HStack(spacing: 8) {
+              Text(
+                store.settings.enabled
+                  ? "循环模式：\(store.settings.cycleMode.displayNameZH) · 已绑定 \(store.settings.bindings.count) 项"
+                  : "窗口布局当前已关闭（未注册任何热键）"
+              )
+              .font(DevPilotTypography.rowSubtitle)
+              .foregroundStyle(palette.sub)
+              Spacer()
+              if let onOpenSettings {
+                Button("管理窗口布局", action: onOpenSettings)
+                  .buttonStyle(.borderless)
+                  .font(DevPilotTypography.rowSubtitle)
+                  .foregroundStyle(palette.accent)
+                  .accessibilityIdentifier("devpilot.shortcuts.openWindowLayout")
+              }
+            }
+            .padding(.vertical, 10)
+
+            if pickerMatches {
+              DevPilotSettingsDivider()
+              row(
+                title: "呼出快速布局面板",
+                symbol: "macwindow.on.rectangle",
+                chord: store.settings.pickerShortcut.displayTitle,
+                registered: coordinator.isPickerRegistered,
+                error: coordinator.pickerError,
+                enabled: store.settings.enabled && store.settings.pickerEnabled
+              )
+            }
+
+            ForEach(boundActions, id: \.0) { action, shortcut in
+              DevPilotSettingsDivider()
+              row(
+                title: action.displayNameZH,
+                symbol: action.symbolName,
+                chord: shortcut.displayTitle,
+                registered: coordinator.registeredActions.contains(action),
+                error: coordinator.bindingErrors[action],
+                enabled: store.settings.enabled
+              )
             }
           }
-          .padding(.vertical, 10)
-
-          if pickerMatches {
-            Rectangle().fill(palette.separator).frame(height: 1)
-            row(
-              title: "呼出快速布局面板",
-              symbol: "macwindow.on.rectangle",
-              chord: store.settings.pickerShortcut.displayTitle,
-              registered: coordinator.isPickerRegistered,
-              error: coordinator.pickerError,
-              enabled: store.settings.enabled && store.settings.pickerEnabled
-            )
-          }
-
-          ForEach(boundActions, id: \.0) { action, shortcut in
-            Rectangle().fill(palette.separator).frame(height: 1)
-            row(
-              title: action.displayNameZH,
-              symbol: action.symbolName,
-              chord: shortcut.displayTitle,
-              registered: coordinator.registeredActions.contains(action),
-              error: coordinator.bindingErrors[action],
-              enabled: store.settings.enabled
-            )
-          }
         }
-        .padding(.horizontal, 21)
-        .padding(.bottom, 8)
-        .modifier(DevPilotSettingsCard())
       }
       .accessibilityIdentifier("devpilot.shortcuts.windowLayout")
     }
@@ -628,25 +635,26 @@ private struct WindowLayoutShortcutsOverviewSection: View {
       Image(systemName: symbol)
         .foregroundStyle(palette.accent)
         .frame(width: 20)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.system(size: 13.5, weight: .medium))
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title).font(DevPilotTypography.rowTitle)
         if let error {
-          Text(error).font(.caption2).foregroundStyle(palette.warning)
+          Text(error).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
         } else {
-          Text(
-            !enabled
+          DevPilotStatusBadge(
+            text: !enabled
               ? "未启用"
               : (registered
                 ? "已注册"
-                : (coordinator.isPausedForIgnoredApp ? "忽略应用已暂停" : "未注册"))
+                : (coordinator.isPausedForIgnoredApp ? "忽略应用已暂停" : "未注册")),
+            systemImage: enabled && registered ? "checkmark.circle" : "circle",
+            color: enabled && registered ? palette.success : palette.muted
           )
-          .font(.caption2)
-          .foregroundStyle(enabled && registered ? palette.success : palette.muted)
         }
       }
       Spacer()
       Text(chord)
-        .font(.system(.caption, design: .monospaced).weight(.medium))
+        .font(DevPilotTypography.mono.weight(.medium))
         .foregroundStyle(palette.text)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)

@@ -328,7 +328,7 @@ private struct WindowLayoutPickerView: View {
         Spacer()
         Button("Esc 取消", action: onCancel)
           .buttonStyle(.borderless)
-          .font(.caption)
+          .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(palette.muted)
       }
 
@@ -346,7 +346,7 @@ private struct WindowLayoutPickerView: View {
                 .buttonStyle(DevPilotButtonStyle())
             }
             Button("窗口布局设置", action: onOpenSettings)
-              .buttonStyle(.bordered)
+              .buttonStyle(DevPilotButtonStyle())
           }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -385,7 +385,7 @@ private struct WindowLayoutPickerView: View {
 
         HStack {
           Text("方向键 / Tab 选择 · ↩ 应用 · Esc 取消")
-            .font(.caption)
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(palette.muted)
           Spacer()
           if let action = state.selectedAction {

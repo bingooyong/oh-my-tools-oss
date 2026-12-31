@@ -908,7 +908,7 @@ struct QuickCommandHUDContentView: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
         Label("剪贴板文本", systemImage: "doc.on.clipboard")
-          .font(.headline)
+          .font(DevPilotTypography.sectionTitle)
         Spacer()
         Button("关闭") { state.onCloseClipboardAction?() }
       }
@@ -1334,10 +1334,11 @@ private struct ClipboardActionDraftView: View {
         preview(draft.text)
         HStack {
           Button("返回编辑") { coordinator.returnToClipboardBotEditing(id: draft.id) }
+            .buttonStyle(DevPilotButtonStyle())
           Button(draft.botTarget == .gateway ? "确认发送到网关" : "确认在本机处理") {
             if canConfirm() { coordinator.sendClipboardBot(id: draft.id) }
           }
-          .buttonStyle(.borderedProminent)
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
           .accessibilityIdentifier("devpilot.quickCommand.confirmClipboardBot")
         }
       } else {

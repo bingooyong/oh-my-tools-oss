@@ -87,7 +87,7 @@ struct KeepAwakeMenuCardView: View {
               showUntilPicker = false
             }
           }
-          .buttonStyle(.borderedProminent)
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
           .controlSize(.small)
         }
         .padding(.top, 2)

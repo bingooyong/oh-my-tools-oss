@@ -334,6 +334,13 @@ struct DevPilotButtonStyle: ButtonStyle {
           .opacity(configuration.isPressed ? 0.78 : 1),
         in: RoundedRectangle(cornerRadius: 8)
       )
+      .overlay {
+        if !prominent {
+          RoundedRectangle(cornerRadius: 8)
+            .strokeBorder(palette.separator, lineWidth: 1)
+            .allowsHitTesting(false)
+        }
+      }
       .opacity(isEnabled ? 1 : 0.46)
       .contentShape(RoundedRectangle(cornerRadius: 8))
   }
@@ -615,7 +622,7 @@ struct DevPilotAppearanceSettings: View {
               }
             HStack(spacing: 8) {
               Text(candidate.title).font(.system(size: 14, weight: .semibold))
-              Text(candidate.name).font(.caption).foregroundStyle(palette.muted)
+              Text(candidate.name).font(DevPilotTypography.badge).foregroundStyle(palette.muted)
               Spacer()
               Image(systemName: theme == candidate ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(theme == candidate ? palette.accent : palette.muted)
@@ -634,39 +641,39 @@ struct DevPilotAppearanceSettings: View {
 
   private var layoutSettings: some View {
     DevPilotSettingsSection(title: "布局与材质") {
-      VStack(spacing: 0) {
-        appearanceRow("界面密度", detail: "调整列表和设置项的行高。", symbol: "list.bullet") {
-          Picker("界面密度", selection: $density) {
-            ForEach(DevPilotDensity.allCases) { Text($0.title).tag($0) }
+      DevPilotSettingsCardBox {
+        VStack(spacing: 0) {
+          appearanceRow("界面密度", detail: "调整列表和设置项的行高。", symbol: "list.bullet") {
+            Picker("界面密度", selection: $density) {
+              ForEach(DevPilotDensity.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).controlSize(.large)
+            .labelsHidden().frame(width: 193)
+            .accessibilityIdentifier("devpilot.appearance.density")
           }
-          .pickerStyle(.segmented).controlSize(.large)
-          .labelsHidden().frame(width: 193)
-          .accessibilityIdentifier("devpilot.appearance.density")
-        }
-        appearanceDivider
-        appearanceRow("菜单窗口宽度", detail: "打开菜单时按可用屏幕空间适配。", symbol: "sidebar.left") {
-          Picker("菜单窗口宽度", selection: $menu) {
-            ForEach(DevPilotMenuSize.allCases) { Text(String($0.rawValue)).tag($0) }
+          appearanceDivider
+          appearanceRow("菜单窗口宽度", detail: "打开菜单时按可用屏幕空间适配。", symbol: "sidebar.left") {
+            Picker("菜单窗口宽度", selection: $menu) {
+              ForEach(DevPilotMenuSize.allCases) { Text(String($0.rawValue)).tag($0) }
+            }
+            .pickerStyle(.segmented).controlSize(.large)
+            .labelsHidden().frame(width: 193)
+            .accessibilityIdentifier("devpilot.appearance.menuWidth")
           }
-          .pickerStyle(.segmented).controlSize(.large)
-          .labelsHidden().frame(width: 193)
-          .accessibilityIdentifier("devpilot.appearance.menuWidth")
-        }
-        appearanceDivider
-        appearanceRow("半透明侧栏", detail: "遵循系统的降低透明度设置。", symbol: "circle.lefthalf.filled") {
-          Toggle("半透明侧栏", isOn: $transparency)
-            .toggleStyle(.switch).labelsHidden().tint(palette.primary)
-            .accessibilityIdentifier("devpilot.appearance.transparency")
-        }
-        appearanceDivider
-        appearanceRow("装饰图形", detail: "在服务概览中显示飞行轨迹。", symbol: "sparkles") {
-          Toggle("装饰图形", isOn: $decoration)
-            .toggleStyle(.switch).labelsHidden().tint(palette.primary)
-            .accessibilityIdentifier("devpilot.appearance.decoration")
+          appearanceDivider
+          appearanceRow("半透明侧栏", detail: "遵循系统的降低透明度设置。", symbol: "circle.lefthalf.filled") {
+            Toggle("半透明侧栏", isOn: $transparency)
+              .toggleStyle(.switch).labelsHidden().tint(palette.primary)
+              .accessibilityIdentifier("devpilot.appearance.transparency")
+          }
+          appearanceDivider
+          appearanceRow("装饰图形", detail: "在服务概览中显示飞行轨迹。", symbol: "sparkles") {
+            Toggle("装饰图形", isOn: $decoration)
+              .toggleStyle(.switch).labelsHidden().tint(palette.primary)
+              .accessibilityIdentifier("devpilot.appearance.decoration")
+          }
         }
       }
-      .padding(.horizontal, 18)
-      .modifier(DevPilotSettingsCard())
     }
   }
 
@@ -693,45 +700,45 @@ struct DevPilotAppearanceSettings: View {
 
   private var themePreview: some View {
     DevPilotSettingsSection(title: "主题预览") {
-      VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 13) {
-          Image(systemName: "server.rack")
-            .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(.white)
-            .frame(width: 38, height: 38)
-            .background(palette.primary.gradient, in: RoundedRectangle(cornerRadius: 10))
-            .accessibilityHidden(true)
-          VStack(alignment: .leading, spacing: 4) {
-            Text("服务示例").font(.system(size: 16, weight: .semibold))
-            HStack(spacing: 5) {
-              Circle().fill(palette.success).frame(width: 6, height: 6)
-                .accessibilityHidden(true)
-              Text("运行中 · 样式示意").font(.system(size: 13)).foregroundStyle(palette.success)
+      DevPilotSettingsCardBox {
+        VStack(alignment: .leading, spacing: 0) {
+          HStack(spacing: 13) {
+            Image(systemName: "server.rack")
+              .font(.system(size: 17, weight: .medium))
+              .foregroundStyle(.white)
+              .frame(width: 38, height: 38)
+              .background(palette.primary.gradient, in: RoundedRectangle(cornerRadius: 10))
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+              Text("服务示例").font(.system(size: 16, weight: .semibold))
+              HStack(spacing: 5) {
+                Circle().fill(palette.success).frame(width: 6, height: 6)
+                  .accessibilityHidden(true)
+                Text("运行中 · 样式示意").font(.system(size: 13)).foregroundStyle(palette.success)
+              }
+            }
+            Spacer()
+            if decoration { DevPilotGlider().frame(width: 92, height: 54) }
+          }
+          .frame(minHeight: 86)
+          appearanceDivider
+          previewSetting("在菜单栏中显示", enabled: true)
+          appearanceDivider
+          previewSetting("自动启动", enabled: false)
+          appearanceDivider
+          HStack(spacing: 10) {
+            if let onOpenToolbox {
+              Button(action: onOpenToolbox) {
+                Label("打开内置工具箱设置", systemImage: "wrench.and.screwdriver")
+              }
+              .buttonStyle(DevPilotButtonStyle())
+              .accessibilityIdentifier("devpilot.appearance.openToolboxSettings")
             }
           }
-          Spacer()
-          if decoration { DevPilotGlider().frame(width: 92, height: 54) }
+          .frame(minHeight: 76)
         }
-        .frame(minHeight: 86)
-        appearanceDivider
-        previewSetting("在菜单栏中显示", enabled: true)
-        appearanceDivider
-        previewSetting("自动启动", enabled: false)
-        appearanceDivider
-        HStack(spacing: 10) {
-          if let onOpenToolbox {
-            Button(action: onOpenToolbox) {
-              Label("打开内置工具箱设置", systemImage: "wrench.and.screwdriver")
-            }
-            .buttonStyle(DevPilotButtonStyle())
-            .accessibilityIdentifier("devpilot.appearance.openToolboxSettings")
-          }
-        }
-        .frame(minHeight: 76)
+        .frame(maxWidth: .infinity, minHeight: 260, alignment: .leading)
       }
-      .padding(.horizontal, 20)
-      .frame(maxWidth: .infinity, minHeight: 260, alignment: .leading)
-      .modifier(DevPilotSettingsCard())
       .accessibilityElement(children: .contain)
     }
   }

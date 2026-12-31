@@ -118,45 +118,50 @@ struct BundledToolboxSettings: View {
   private var port: UInt16? { BundledToolbox.parsePort(draft) }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 24) {
+    VStack(alignment: .leading, spacing: DevPilotMetrics.sectionSpacing) {
       DevPilotSettingsTitle(
         title: "内置工具箱", subtitle: "在默认浏览器中使用随 DevPilot 安装的 ToolDock 网页工具。",
         symbol: "wrench.and.screwdriver", color: palette.primary)
 
       DevPilotSettingsSection(title: "本地服务") {
-        VStack(alignment: .leading, spacing: 16) {
-          HStack(spacing: 8) {
-            Circle()
-              .fill(toolbox.state == .stopped ? palette.muted : statusColor)
-              .frame(width: 8, height: 8)
-              .accessibilityHidden(true)
-            Text(status).font(.system(size: 14, weight: .semibold))
+        DevPilotSettingsCardBox(
+          horizontalPadding: DevPilotMetrics.cardFreeformPadding,
+          verticalPadding: DevPilotMetrics.cardFreeformPadding
+        ) {
+          VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+              DevPilotStatusBadge(
+                text: status,
+                systemImage: statusSymbol,
+                color: toolbox.state == .stopped ? palette.muted : statusColor
+              )
               .accessibilityIdentifier("devpilot.toolbox.status")
-            Spacer()
-          }
-          if toolbox.hasAssets {
-            portControls
-            Text(address.absoluteString)
-              .font(.system(.body, design: .monospaced))
-              .foregroundStyle(palette.sub)
-              .textSelection(.enabled)
-              .accessibilityLabel("工具箱地址 \(address.absoluteString)")
-            serviceActions
-          } else {
-            Text("当前 App 缺少网页资源。请使用包含 ToolDock 资源的构建。")
-              .foregroundStyle(palette.warning)
-          }
-          if let message = toolbox.message {
-            Label(message, systemImage: "exclamationmark.triangle")
-              .foregroundStyle(palette.warning)
-              .accessibilityIdentifier("devpilot.toolbox.error")
+              Spacer()
+            }
+            if toolbox.hasAssets {
+              portControls
+              Text(address.absoluteString)
+                .font(DevPilotTypography.mono)
+                .foregroundStyle(palette.sub)
+                .textSelection(.enabled)
+                .accessibilityLabel("工具箱地址 \(address.absoluteString)")
+              serviceActions
+            } else {
+              Text("当前 App 缺少网页资源。请使用包含 ToolDock 资源的构建。")
+                .font(DevPilotTypography.body)
+                .foregroundStyle(palette.warning)
+            }
+            if let message = toolbox.message {
+              Label(message, systemImage: "exclamationmark.triangle")
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.warning)
+                .accessibilityIdentifier("devpilot.toolbox.error")
+            }
           }
         }
-        .padding(18)
-        .modifier(DevPilotSettingsCard())
       }
       Text("服务仅监听本机，退出 DevPilot 时停止。浏览器按端口分别保存工具箱数据，切换端口后可切回原端口访问原数据。")
-        .font(.system(size: 12))
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(palette.sub)
     }
     .onChange(of: toolbox.port, initial: true) { _, value in draft = String(value) }
@@ -175,6 +180,14 @@ struct BundledToolboxSettings: View {
     }
   }
 
+  private var statusSymbol: String {
+    switch toolbox.state {
+    case .stopped: "stop.circle"
+    case .starting: "clock"
+    case .running: "checkmark.circle.fill"
+    }
+  }
+
   private var statusColor: Color {
     toolbox.state == .starting ? palette.accent : palette.success
   }
@@ -182,7 +195,7 @@ struct BundledToolboxSettings: View {
   private var portControls: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 12) {
-        Text("监听端口")
+        Text("监听端口").font(DevPilotTypography.rowTitle)
         TextField("1024–65535", text: $draft)
           .textFieldStyle(.roundedBorder)
           .frame(width: 100)
@@ -197,14 +210,20 @@ struct BundledToolboxSettings: View {
       }
       .disabled(toolbox.state != .stopped)
       if toolbox.state != .stopped {
-        Text("停止服务后可修改端口。").foregroundStyle(palette.sub)
+        Text("停止服务后可修改端口。")
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
       } else if port == nil {
         if let entered = UInt16(draft.trimmingCharacters(in: .whitespacesAndNewlines)),
           entered >= 1024
         {
-          Text("浏览器限制了端口 \(entered)，请选择其他端口。").foregroundStyle(palette.warning)
+          Text("浏览器限制了端口 \(entered)，请选择其他端口。")
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(palette.warning)
         } else {
-          Text("请输入 1024–65535 之间的整数。").foregroundStyle(palette.warning)
+          Text("请输入 1024–65535 之间的整数。")
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(palette.warning)
         }
       }
     }
