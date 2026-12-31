@@ -222,6 +222,158 @@ struct NativeLocalLLMHarness {
       into: &assertions
     )
 
+    // 1b. Zero-network LocalLLMDownloadPolicy assertions.
+    let validHTTPS = URL(string: "https://huggingface.co/model/test.gguf")!
+    let validMirrorHTTPS = URL(string: "https://hf-mirror.com/model/test.gguf")!
+    let insecureHTTP = URL(string: "http://huggingface.co/model/test.gguf")!
+    let insecureFile = URL(string: "file:///tmp/model.gguf")!
+    let emptyHostHTTPS = URL(string: "https:///model.gguf")!
+
+    try LocalLLMDownloadPolicy.validateDownloadURL(validHTTPS)
+    assertions.append("downloadPolicy.acceptsHTTPS")
+
+    var rejectedHTTP = false
+    do {
+      try LocalLLMDownloadPolicy.validateDownloadURL(insecureHTTP)
+    } catch let error as LocalLLMDownloadError {
+      if case .insecureURL = error { rejectedHTTP = true }
+    }
+    try require(rejectedHTTP, "downloadPolicy.rejectsInitialHTTP", into: &assertions)
+
+    var rejectedFile = false
+    do {
+      try LocalLLMDownloadPolicy.validateDownloadURL(insecureFile)
+    } catch let error as LocalLLMDownloadError {
+      if case .insecureURL = error { rejectedFile = true }
+    }
+    try require(rejectedFile, "downloadPolicy.rejectsFileScheme", into: &assertions)
+
+    var rejectedEmptyHost = false
+    do {
+      try LocalLLMDownloadPolicy.validateDownloadURL(emptyHostHTTPS)
+    } catch let error as LocalLLMDownloadError {
+      if case .insecureURL = error { rejectedEmptyHost = true }
+    }
+    try require(rejectedEmptyHost, "downloadPolicy.rejectsEmptyHost", into: &assertions)
+
+    try LocalLLMDownloadPolicy.validateRedirect(
+      from: validHTTPS,
+      to: validMirrorHTTPS,
+      hopCount: LocalLLMDownloadPolicy.maxRedirectHops
+    )
+    assertions.append("downloadPolicy.allowsRedirectUpToMaxHops")
+
+    var rejectedDowngrade = false
+    do {
+      try LocalLLMDownloadPolicy.validateRedirect(from: validHTTPS, to: insecureHTTP, hopCount: 1)
+    } catch let error as LocalLLMDownloadError {
+      if case .insecureURL = error { rejectedDowngrade = true }
+    }
+    try require(rejectedDowngrade, "downloadPolicy.rejectsHTTPRedirectDowngrade", into: &assertions)
+
+    var rejectedTooManyHops = false
+    do {
+      try LocalLLMDownloadPolicy.validateRedirect(
+        from: validHTTPS,
+        to: validMirrorHTTPS,
+        hopCount: LocalLLMDownloadPolicy.maxRedirectHops + 1
+      )
+    } catch let error as LocalLLMDownloadError {
+      if case .tooManyRedirects(let maxHops) = error, maxHops == 5 {
+        rejectedTooManyHops = true
+      }
+    }
+    try require(rejectedTooManyHops, "downloadPolicy.rejectsRedirectOverHopCap", into: &assertions)
+
+    let smallExpected: Int64 = 100 * 1024 * 1024
+    let smallCap = LocalLLMDownloadPolicy.maxAllowedBytes(expectedSizeBytes: smallExpected)
+    try require(
+      smallCap == smallExpected + 64 * 1024 * 1024,
+      "downloadPolicy.smallFileMinHeadroomCap",
+      into: &assertions
+    )
+    let largeExpected: Int64 = 2_000_000_000
+    let largeCap = LocalLLMDownloadPolicy.maxAllowedBytes(expectedSizeBytes: largeExpected)
+    try require(
+      largeCap == largeExpected + largeExpected / 10,
+      "downloadPolicy.largeFilePercentHeadroomCap",
+      into: &assertions
+    )
+    let unknownCap = LocalLLMDownloadPolicy.maxAllowedBytes(expectedSizeBytes: 0)
+    try require(
+      unknownCap == 16 * 1024 * 1024 * 1024,
+      "downloadPolicy.unknownSizeFallbackCap",
+      into: &assertions
+    )
+
+    try LocalLLMDownloadPolicy.validateByteCount(writtenBytes: smallCap, expectedSizeBytes: smallExpected)
+    assertions.append("downloadPolicy.allowsExactByteCap")
+
+    var rejectedOverCap = false
+    do {
+      try LocalLLMDownloadPolicy.validateByteCount(
+        writtenBytes: smallCap + 1,
+        expectedSizeBytes: smallExpected
+      )
+    } catch let error as LocalLLMDownloadError {
+      if case .sizeLimitExceeded = error { rejectedOverCap = true }
+    }
+    try require(rejectedOverCap, "downloadPolicy.rejectsOverByteCap", into: &assertions)
+
+    try require(
+      LocalLLMDownloadError.insecureURL("http://x").invalidatesResumeData
+        && LocalLLMDownloadError.tooManyRedirects(maxHops: 5).invalidatesResumeData
+        && LocalLLMDownloadError.sizeLimitExceeded(writtenBytes: 2, maxBytes: 1).invalidatesResumeData
+        && LocalLLMDownloadError.invalidHTTPStatus(403).invalidatesResumeData,
+      "downloadPolicy.securityErrorsInvalidateResumeData",
+      into: &assertions
+    )
+
+    // 1c. RuntimeLogCollector bounded multi-line retention & truncation cap assertions.
+    let lineCollector = RuntimeLogCollector()
+    for i in 1...250 {
+      lineCollector.append(Data("brew-line-\(i)\n".utf8))
+    }
+    lineCollector.finalize()
+    let lineLog = lineCollector.fullLog
+    let retainedLines = lineLog.split(separator: "\n")
+    try require(
+      retainedLines.count == RuntimeLogCollector.maxLines
+        && lineCollector.isTruncated
+        && lineCollector.latestLine == "brew-line-250"
+        && lineLog.hasPrefix("brew-line-51\n")
+        && lineLog.hasSuffix("brew-line-250"),
+      "logCollector.boundedLineCapAndLatestLine",
+      into: &assertions
+    )
+
+    let byteCollector = RuntimeLogCollector()
+    let chunk = String(repeating: "x", count: 1_000)
+    for i in 1...60 {
+      byteCollector.append(Data("L\(i):\(chunk)\n".utf8))
+    }
+    byteCollector.finalize()
+    let byteLog = byteCollector.fullLog
+    try require(
+      byteLog.utf8.count <= RuntimeLogCollector.maxBytes
+        && byteCollector.isTruncated
+        && (byteCollector.latestLine?.hasPrefix("L60:") ?? false)
+        && byteLog.contains("L60:")
+        && !byteLog.contains("L1:"),
+      "logCollector.boundedByteCapDropsOldest",
+      into: &assertions
+    )
+
+    let partialCollector = RuntimeLogCollector()
+    partialCollector.append(Data("partial-start-".utf8))
+    partialCollector.append(Data("end".utf8))
+    try require(
+      partialCollector.latestLine == "partial-start-end"
+        && partialCollector.fullLog == "partial-start-end",
+      "logCollector.flushesTrailingPartialLine",
+      into: &assertions
+    )
+
     // 2. Render LocalLLMSettingsView across all 4 themes at 760x640 without stealing focus.
     let size = NSSize(width: 760, height: 640)
     var renderedThemes: [ThemeRenderMetrics] = []
@@ -374,6 +526,9 @@ def main() -> None:
 
         sources = [
             root / "Apps/MacDevPilot/DevPilotAppearance.swift",
+            root / "Apps/MacDevPilot/LocalLLMPreferences.swift",
+            root / "Apps/MacDevPilot/LocalLLMDownloadService.swift",
+            root / "Apps/MacDevPilot/LocalLLMController.swift",
             root / "Apps/MacDevPilot/LocalLLMSettingsView.swift",
             harness_src,
         ]

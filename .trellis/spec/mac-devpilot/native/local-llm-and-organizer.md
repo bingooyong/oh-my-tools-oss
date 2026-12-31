@@ -4,7 +4,12 @@
 
 Applies to:
 - `DevPilotCore`: `LocalLLMModels.swift`, `LocalLLMModelStore.swift`, `LocalLLMRuntime.swift`, `LoopbackLocalGatewayTransport.swift`, `LocalInferenceGuard.swift`, `ClipboardOrganizerEngine.swift`, `Tests/DevPilotCoreTests/LocalLLMTests.swift`, and `Tests/DevPilotCoreTests/ClipboardOrganizerTests.swift`.
-- `Apps/MacDevPilot`: `LocalLLMSettingsView.swift` (`LocalLLMPreferences`, `LocalLLMPreferencesStore`, `LocalLLMController`, `LocalLLMClipboardOrganizingInference`, `LocalLLMSettingsView`) and `ClipboardSmartOrganizeView` inside `ClipboardPanel.swift`.
+- `Apps/MacDevPilot`:
+  - `LocalLLMPreferences.swift` (`LocalLLMPreferences`, `LocalLLMPreferencesStore`, `LocalLoopbackCredentials`)
+  - `LocalLLMDownloadService.swift` (`LocalLLMDownloadError`, `LocalLLMDownloadPolicy`, `LocalLLMDownloadDelegate`, `LocalLLMDownloadService`)
+  - `LocalLLMController.swift` (`RuntimeLogCollector`, `LocalLLMController`, `LocalLLMClipboardOrganizingInference`)
+  - `LocalLLMSettingsView.swift` (`LocalLLMSettingsView` — pure SwiftUI view)
+  - `ClipboardSmartOrganizeView` inside `ClipboardPanel.swift`.
 
 Read [UI design system](ui-design-system.md) and `Apps/MacDevPilot/DevPilotAppearance.swift` before changing either SwiftUI view, and [native clipboard history contract](clipboard.md) / [Alfred Assistant contracts](alfred-assistant.md) for host interactions.
 
@@ -29,7 +34,7 @@ Read [UI design system](ui-design-system.md) and `Apps/MacDevPilot/DevPilotAppea
   - `organize(_:secretTransientIDs:)` / `organize(_ candidates:)` returns `ClipboardOrganizePlan` with `.sensitiveTransient`, `.keepForever`, and `.temporaryCleanup` items.
   - Deterministic L0 helper: `detectFormatTag(for:)` (`.json`, `.url`, `.stackTrace`, `.shellCommand`, `.code`, `.plainText`, `.image`).
 - **UI surfaces**:
-  - `LocalLLMSettingsView` (SF Symbol `cpu`, migrates to shared `DevPilotTypography` / `DevPilotMetrics` / `DevPilotSettingsCardBox` / `DevPilotSettingsRow` / `DevPilotSettingsDivider` / `DevPilotStatusBadge` / `DevPilotButtonStyle` tokens).
+  - `LocalLLMSettingsView` (SF Symbol `cpu`, strictly uses shared `DevPilotTypography` / `DevPilotMetrics` / `DevPilotSettingsCardBox` / `DevPilotSettingsRow` / `DevPilotSettingsDivider` / `DevPilotStatusBadge` / `DevPilotButtonStyle` tokens; keeps `"导入二进制"` and `"空闲自动卸载"` non-truncated at 760px width; shows a collapsible `DisclosureGroup("查看安装日志")` with a copy-log button inside the runtime error area when `controller.runtimeInstallFullLog` is non-empty after a failed Homebrew install).
   - `ClipboardSmartOrganizeView` (in `ClipboardPanel.swift`, multi-select checkboxes allowed strictly for batch keep/delete checklists per `ui-design-system.md`).
 
 ## 3. Core Invariants & Security Contracts
@@ -46,7 +51,13 @@ Read [UI design system](ui-design-system.md) and `Apps/MacDevPilot/DevPilotAppea
 - `SystemLocalLLMProcessSpawner` launches `llama-server` with an argument array (no shell) and `FileHandle.nullDevice` stdio.
 - `llamaServerArguments` always binds `--host 127.0.0.1 --port <ephemeral> --no-webui -c <contextSize>`, appending `--ngl 99` only when `architecture.supportsMetalOffload` (`arm64`).
 - `SystemLocalLLMProcessHandle.sendSignal(_:)` guards `pid > 1`.
-- Homebrew runtime install in `LocalLLMController` executes literal `["install", "llama.cpp"]` against fixed `/opt/homebrew/bin/brew` or `/usr/local/bin/brew` with `HOMEBREW_NO_AUTO_UPDATE=1` and `NONINTERACTIVE=1` (shell install commands are copy-only).
+- Homebrew runtime install in `LocalLLMController` executes literal `["install", "llama.cpp"]` against fixed `/opt/homebrew/bin/brew` or `/usr/local/bin/brew` with `HOMEBREW_NO_AUTO_UPDATE=1` and `NONINTERACTIVE=1` (shell install commands are copy-only). Output is captured via `RuntimeLogCollector` with a bounded ring/cap (max `200` lines / `32 KiB`, UTF-8-boundary-safe tail clamping), exposing `latestLine` for live status and `fullLog` (`controller.runtimeInstallFullLog`) on failure; both are cleared on success or cancel.
+- Hardened model downloader (`LocalLLMDownloadService`):
+  - Uses `URLSessionConfiguration.ephemeral` (no cookies, no `URLCache`, no `URLCredentialStorage`; preserves system proxy for Hugging Face / mirror).
+  - Enforces HTTPS-only initial URLs and rejects non-HTTPS redirect downgrades or empty hosts via `LocalLLMDownloadPolicy.validateDownloadURL(_:)` and `validateRedirect(from:to:hopCount:)` (max `5` redirect hops).
+  - Requires HTTP status `200...299` and enforces a streaming byte ceiling (`expectedSizeBytes > 0 ? expectedSizeBytes + max(64 MiB, expectedSizeBytes / 10) : 16 GiB`) in both `didWriteData` and `didFinishDownloadingTo`, aborting immediately with `.sizeLimitExceeded`.
+  - Supports in-memory HTTP resume via `cancel(byProducingResumeData:)` keyed by `(entryID, resolvedURL.absoluteString)`; invalidated on success, URL/mirror switch, or security/size/HTTP-status error.
+  - Always removes staged temporary files on error, cancel, or completion.
 - Lazy-load & auto-unload: single-flight lease rejects concurrent `acquireLease` with `.busy`; watchdog ticks every `30s` (default) and unloads managed `llama-server` after `300s` idle using `SIGTERM` → `terminationGracePeriod` (`3s` default) → `SIGKILL`.
 - Memory pressure (`DispatchSource.makeMemoryPressureSource` for `.warning`/`.critical`) and `NSApplicationWillTerminateNotification` invoke `unload()`.
 
@@ -95,8 +106,11 @@ Read [UI design system](ui-design-system.md) and `Apps/MacDevPilot/DevPilotAppea
   ```bash
   swift test --package-path apps/mac-devpilot/Packages/DevPilotCore -Xswiftc -warnings-as-errors --filter "LocalLLMTests|ClipboardOrganizerTests"
   ```
+- Isolated UI/controller harness verification command:
+  ```bash
+  python3 apps/mac-devpilot/scripts/verify-local-llm.py
+  ```
+  Compiles `DevPilotAppearance.swift`, all 4 `LocalLLM*.swift` files, and the harness with Swift 6 `-strict-concurrency=complete -warnings-as-errors` (zero network). Verifies `LocalLLMPreferencesStore`, `LocalLLMDownloadPolicy` (HTTPS-only, HTTP redirect downgrade rejection, redirect hop cap > 5, streaming byte-cap calculation & rejection, resume invalidation), `RuntimeLogCollector` (bounded 200-line / 32 KiB cap, partial line flush, `latestLine` + `fullLog`), and 4-theme rendering + light/dark luminance separation at 760×640.
 - Covered regressions: loopback HTTP & proxy rejection, `NWListener` loopback exchange, Ollama `/api/tags` parsing, catalog HTTPS/SHA-256 invariants, GGUF import/verify/tamper detection, `lstat` symlink rejection (`.gguf`, `manifest.json`, and model directory), managed `llama-server` resolution, `arm64` Metal args, single-flight lease, idle watchdog `SIGTERM`→`SIGKILL`, memory pressure unload, healthy Ollama missing-model `.modelNotInstalled` rejection, `:latest` implicit tag equivalence, `LocalInferenceGuard` limits/origins/sanitization, and `ClipboardOrganizerEngine` L0 secret isolation (including annotation surfaces) + reason/note secret scrubbing.
 - Tracked follow-ups (separate tasks):
-  - Modularize `LocalLLMSettingsView.swift` (1,600 LOC) into preferences, download service, controller, and view files.
-  - Harden `downloadAndInstallCatalogModel` with explicit redirect-scheme delegate, streaming `expectedSizeBytes` cap, and HTTP resume support.
-  - Add isolated UI harness coverage for `LocalLLMSettingsView` and `ClipboardSmartOrganizeView` across all 4 `DevPilotTheme` palettes.
+  - Add isolated UI harness coverage for `ClipboardSmartOrganizeView` across all 4 `DevPilotTheme` palettes.
