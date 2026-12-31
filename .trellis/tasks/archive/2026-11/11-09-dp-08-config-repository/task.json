@@ -1,0 +1,36 @@
+{
+  "id": "dp-08-config-repository",
+  "name": "dp-08-config-repository",
+  "title": "DP-08 配置存储、备份与安全热加载",
+  "description": "在 UI 与真实服务接线前完成可回滚配置仓库，保证加载、导入和热更新不执行命令。",
+  "status": "completed",
+  "dev_type": "fullstack",
+  "scope": "mac-devpilot",
+  "package": null,
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-09",
+  "completedAt": "2026-12-31",
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-09-mac-devpilot",
+  "relatedFiles": [
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/Infrastructure/ConfigRepository.swift",
+    "apps/mac-devpilot/Tests/CoreTests/ConfigRepositoryTests.swift",
+    "apps/mac-devpilot/config/devpilot.example.yaml",
+    "apps/mac-devpilot/docs/CONFIG.md"
+  ],
+  "notes": "仅规划；未运行 task.py start。前置依赖需人工核验，Trellis 父子关系不负责 DAG 调度。",
+  "meta": {
+    "task_id": "DP-08",
+    "depends_on": "DP-02,DP-03",
+    "planning_only": "true",
+    "planned_root": "apps/mac-devpilot"
+  }
+}

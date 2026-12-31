@@ -1,0 +1,44 @@
+{
+  "id": "dp-06-ports-safety",
+  "name": "dp-06-ports-safety",
+  "title": "DP-06 TCP 监听识别与安全终止",
+  "description": "可靠显示 TCP listener 与进程身份，并将信号限制在再次核验且已确认的目标。",
+  "status": "completed",
+  "dev_type": "fullstack",
+  "scope": "mac-devpilot",
+  "package": "mac-devpilot",
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-09",
+  "completedAt": "2026-12-31",
+  "branch": "feat/devpilot-ports",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-10-ports-06-audit",
+    "11-10-ports-06-service-stop"
+  ],
+  "parent": "11-09-mac-devpilot",
+  "relatedFiles": [
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/ServiceContracts.swift",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/NativeProcessInspector.swift",
+    "apps/mac-devpilot/Packages/DevPilotCore/Sources/DevPilotCore/OperationJournal.swift",
+    ".trellis/tasks/archive/2026-11/11-10-devpilot-ports/design.md"
+  ],
+  "notes": "Ports贡献已完成：Core393 tests / 38 suites、G08真实private tmux整链、G03/G04/G16a实际菜单/键盘/视觉及PORT-10本地交付均有证据。G16b按用户2026-11-11明确决定DEFERRED-user，G09b N/A-unsupported且force禁用。原G-04/G-06/G-07完整聚合及TRACEABILITY签署未以Ports子集代替，本任务保持in_progress、不归档。",
+  "meta": {
+    "task_id": "DP-06",
+    "depends_on": "DP-03,PORT-03,PORT-04,PORT-05,PORT-08",
+    "planning_only": "false",
+    "planned_root": "apps/mac-devpilot",
+    "ports_plan": ".trellis/tasks/archive/2026-11/11-10-devpilot-ports",
+    "ports_stage": "PORT-06",
+    "verification": "apps/mac-devpilot/docs/evidence/Ports/final-core-tests.json",
+    "ports_verification": "apps/mac-devpilot/docs/evidence/Ports/verification.json",
+    "ports_delivery": "apps/mac-devpilot/docs/evidence/Ports/delivery.json"
+  }
+}

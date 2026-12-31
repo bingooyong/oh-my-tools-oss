@@ -17,7 +17,7 @@
 
 在浏览器里完成 JSON 格式化与转换、Base64 编解码、UUID 生成等日常操作。双因素验证码管理（`/2fa`）与 CPA ↔ sub2api 账号格式转换（`/cpa-sub2api-converter`）仅在浏览器本地处理。
 
-需要 **Node.js 22** 与 **pnpm 9**（至少 `9.11`），与 CI 工具链一致。
+需要 **Node.js 22** 与 **pnpm 12.30.1**（与 `apps/web/package.json` 及 CI 工具链一致）。
 
 ```sh
 pnpm install
@@ -51,6 +51,7 @@ Tauri 会自动启动 `http://localhost:5174` 上的 Vite 开发服务。发布�
 - **快捷命令工作台（`⇧⌘Space`）**：Spotlight/Alfred 风格浮窗，支持授权目录文件搜索（`/find`）、零网络内置微工具（`b64`、`url`、`pwd`、`json`、`ts`、`uuid`、`hash`、`jwt`、`=`、`cleanurl`）、三层翻译（`tr`、`yd`）、确定性工作流（`/wf`）与 OpenAI 兼容网关（`@bot`）。
 - **窗口管理**：Loop 风格快速呼出选择器（`⌃⌥Space`）与半透明实时预览浮层、`/win` 内联命令（`/win left 1/2`、`/win right 2/3`、`/win center 80%`、`/win next`、`/win undo`）、Magnet 全局快捷键及 **极简循环预设（仅 7 键，`1/2 → 1/4 → 3/4`）**。
 - **防休眠（Keep Awake）**：菜单栏定时胶囊（`15分钟`–`8小时`、`∞`、`直到…`），基于公开 IOKit 断言，支持允许显示器休眠与事件驱动低电量自动停止。
+- **本机大模型与剪贴板 AI 智能整理**：通过本机回环（`127.0.0.1`，禁用代理，0 TCC）接入 `llama-server` 或 Ollama 提供离线 `@bot` 推理，并在剪贴板历史中结合 L0 敏感信息分流与 L1 批量整理，敏感内容不送入模型推理。
 - **统一快捷键总览、智能休息与桌面桌宠**：支持搜索与冲突提示的快捷键汇总、全屏护眼休息提醒（`⌘⇧P`）、可选桌面桌宠与开源宠物市场，以及按需启动的随包 ToolDock（`http://127.0.0.1:17653/`）。
 
 从源码构建需要 **macOS 14 或更新版本**、**支持 Swift 6 的 Xcode** 以及 **Python 3**。

@@ -56,6 +56,30 @@ shasum -a 256 /Applications/MacDevPilot.app/Contents/MacOS/MacDevPilot
 
 本地验证输出与发布附件分别保留。历史结果集中在[阶段验收](ACCEPTANCE.md)和相应 Trellis 任务，构建、签名以及夹具通过的结论按各自的验证范围记录。
 
+## 当前源码状态（未打新标签）
+
+当前 [Info.plist](../Apps/MacDevPilot/Info.plist) 版本为 **`0.1.9`**（构建号 **`10`**），对应标签 `mac-devpilot-v0.1.9`（`a1c86e3`）。
+
+`main` 分支在此标签之上已合入并推送 `c3ebdbe..a4cd416` 共 10 个提交，引入以下未发布变更（**尚未打 `mac-devpilot-v0.1.10` 标签，也无对应发布包**）：
+
+- **剪贴板 AI 智能整理核心**：`ClipboardOrganizerEngine` 实现 L0 敏感信息分流与 L1 批量整理，并将推理结果中的敏感文本再次脱敏。
+- **本机大模型运行时与隔离传输**：新增 `LocalLLMRuntime`、`LocalLLMModelStore`、`LoopbackLocalGatewayTransport` 与 `LocalInferenceGuard`，仅允许 `127.0.0.1`/`::1` 回环 HTTP 且禁用代理。
+- **原生设置与 UX 改进**：新增本机大模型设置页（含 Homebrew 安装 `llama-server`、可复制命令、目录模型下载）、离线 `@bot` 路由与 Enter/分隔符优化、Ollama 空模型列表检测与错误映射，以及剪贴板智能整理界面。
+- **原生 UI 设计系统**：新增 `.trellis/spec/mac-devpilot/native/ui-design-system.md`、`DevPilotAppearance.swift` 共享 Token 与 Settings 基础组件，并完成 `LocalLLMSettingsView`、`ClipboardSmartOrganizeView`、`WindowLayoutSettingsView`、`KeepAwakeViews` 对齐。
+
+## 近期标签历史（基于仓库 Git 记录）
+
+以下摘要严格整理自仓库标签与提交记录；本仓库 GitHub Releases 当前尚未附带 `mac-devpilot-v0.1.2` 至 `mac-devpilot-v0.1.9` 的已核验发布产物说明。
+
+- **`mac-devpilot-v0.1.9`**（`a1c86e3`，2026-12-29）：新增窗口管理（Loop 布局选择器、`/win` 命令、Magnet 热键与 7 键 `1/2 → 1/4 → 3/4` 循环及最小尺寸边缘锚定修复）、防休眠（Keep Awake）、剪贴板自动清空、URL 净化、统一快捷键总览；将 `apps/web/package.json` 与发布工作流对齐至 `pnpm 12.30.1`，发布工作流使用 GitHub 托管 `macos-15` Runner，并同步双语 README 与徽章。
+- **`mac-devpilot-v0.1.8`**（`de85b44`，2026-12-17）：`/find` 支持别名、常用目录与文件类型配置，稳定设置窗口激活；支持已批准的 Python/Shell 工作流节点与关键词快捷触发、本地审批记忆及批量审阅；修复遗留 Alfred Base64 动作导入；优化剪贴板筛选对比度与单栏存储摘要并同步 Qoder RepoWiki。
+- **`mac-devpilot-v0.1.7`**（`4129e3f`，2026-12-15）：随包集成按需启动的本机 ToolDock 网页工具箱（`127.0.0.1:17653`）。
+- **`mac-devpilot-v0.1.6`**（`16ed2c0`，2026-12-15）：规避布尔绑定触发的编译器崩溃。
+- **`mac-devpilot-v0.1.5`**（`db3861c`，2026-12-15）：原生发布工作流选择 Xcode 26.3。
+- **`mac-devpilot-v0.1.4`**（`f1d78fb`，2026-12-15）：修复 Swift 6.1 下的剪贴板图片主线程渲染、原生视图编译、进程夹具同步及 SwiftPM 测试可执行文件定位。
+- **`mac-devpilot-v0.1.3`**（`ca7dc87`，2026-12-15）：恢复托管 Swift 6.1 发布构建。
+- **`mac-devpilot-v0.1.2`**（`6e7e269`，2026-12-15）：发布原生 V2.1 界面，支持 Alfred 工作流导入与编辑、设置侧栏全行可点击，并分离剪贴板历史与命令工作台快捷键。
+
 ## 0.1.1 版本记录
 
 - 服务卡片显示配置端口和网页入口，可显式使用 Google Chrome 打开健康检查地址对应的 HTTP(S) 根页面；额外 TCP 端口仅展示，不猜测其协议。

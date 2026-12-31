@@ -17,7 +17,7 @@ English | [简体中文](README.zh-CN.md)
 
 Run everyday developer utilities—JSON formatting and conversion, Base64 encoding/decoding, UUID generation, and more—directly in your browser. Sensitive workflows such as two-factor authenticator management (`/2fa`) and CPA ↔ sub2api account format conversion (`/cpa-sub2api-converter`) are processed strictly locally in the browser.
 
-Requires **Node.js 22** and **pnpm 9** (at least `9.11`), matching the CI toolchain.
+Requires **Node.js 22** and **pnpm 12.30.1** (matching `apps/web/package.json` and the CI toolchain).
 
 ```sh
 pnpm install
@@ -51,6 +51,7 @@ A standalone native macOS menu bar application (currently version `0.1.9`) for m
 - **Quick Command Workbench (`⇧⌘Space`)**: Spotlight/Alfred-style panel with authorized-directory file search (`/find`), built-in zero-network micro-tools (`b64`, `url`, `pwd`, `json`, `ts`, `uuid`, `hash`, `jwt`, `=`, `cleanurl`), 3-tier translation (`tr`, `yd`), deterministic workflows (`/wf`), and OpenAI-compatible gateway (`@bot`).
 - **Window Management**: Loop-style quick layout picker (`⌃⌥Space`) with live preview overlay, inline `/win` commands (`/win left 1/2`, `/win right 2/3`, `/win center 80%`, `/win next`, `/win undo`), Magnet-style global hotkeys, and a 7-key minimal repeat-cycle preset (`1/2 → 1/4 → 3/4`).
 - **Keep Awake**: Timed sleep-prevention pills (`15m`–`8h`, `∞`, `Until…`) powered by public IOKit assertions, optional display sleep, and event-driven low-battery auto-stop.
+- **On-Device Local LLM & Clipboard AI Smart Organize**: Loopback-only offline `@bot` inference via `llama-server` or local Ollama (`127.0.0.1`, no proxy, 0-TCC), plus L0 secret triage and L1 batch organization for clipboard history with sensitive items kept off-inference.
 - **Unified Shortcuts, Smart Break & Desktop Pet**: Searchable central shortcuts overview, fullscreen eye-care rest reminders (`⌘⇧P`), an optional desktop pet companion with open-source pet market, and an on-demand bundled ToolDock listener (`http://127.0.0.1:17653/`).
 
 Building from source requires **macOS 14+**, **Xcode with Swift 6 support**, and **Python 3**.

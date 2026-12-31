@@ -1,0 +1,29 @@
+{
+  "id": "v2-wp2-foundation",
+  "name": "v2-wp2-foundation",
+  "title": "WP2 共用底座与原生主窗口",
+  "description": "在现有执行器、配置、审计与服务目录上补齐模块注册、版本化查询/事件和主窗口。",
+  "status": "canceled",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-14-oh-my-tools-v2-plan",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "release": "V2.0",
+    "work_package": "WP2"
+  }
+}

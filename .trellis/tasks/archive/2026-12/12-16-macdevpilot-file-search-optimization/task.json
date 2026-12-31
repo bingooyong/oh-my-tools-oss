@@ -1,0 +1,28 @@
+{
+  "id": "macdevpilot-file-search-optimization",
+  "name": "macdevpilot-file-search-optimization",
+  "title": "MacDevPilot 文件搜索交互、默认目录与文档类型筛选优化",
+  "description": "优化 Alfred 风格文件搜索入口、默认授权目录和可配置文档类型筛选，保持安全作用域、旧配置兼容、可验证性能和原生交互质量。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": "native-file-search",
+  "package": "mac-devpilot",
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-12-16",
+  "completedAt": "2026-12-31",
+  "branch": "main",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "planningMode": "parallel-research-central-review"
+  }
+}

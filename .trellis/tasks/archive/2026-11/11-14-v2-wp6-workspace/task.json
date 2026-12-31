@@ -1,0 +1,29 @@
+{
+  "id": "v2-wp6-workspace",
+  "name": "v2-wp6-workspace",
+  "title": "WP6 Project Workspace 与服务 DAG",
+  "description": "以项目/Profile 编排受信任服务，不改变原有外部服务的控制权限。",
+  "status": "canceled",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-14-oh-my-tools-v2-plan",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "release": "V2.2",
+    "work_package": "WP6"
+  }
+}

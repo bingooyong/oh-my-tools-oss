@@ -1,0 +1,29 @@
+{
+  "id": "v2-wp13-acceptance",
+  "name": "v2-wp13-acceptance",
+  "title": "WP13 跨模块集成与全量验收",
+  "description": "最终 V2.4 汇总 G/RTM/Q/E2E 证据并独立审核，核对由 WP2/WP5/WP8/WP10 持有的前四阶段门禁报告。",
+  "status": "canceled",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-14-oh-my-tools-v2-plan",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "release": "V2.4 (final)",
+    "work_package": "WP13"
+  }
+}

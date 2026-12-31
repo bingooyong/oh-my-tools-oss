@@ -1,5 +1,25 @@
 # ToolDock Handoff
 
+## 2026-12-31 - Local LLM, Clipboard AI Smart Organize & Native UI Design System pushed (`a4cd416`); P0 hardening in progress
+
+- Pushed 10 commits on `main` (`c3ebdbe..a4cd416`, `HEAD == origin/main` at `a4cd416c106aa31022ee101a1e0e73ea3929837d`, fast-forward over `mac-devpilot-v0.1.9` @ `a1c86e3`; 26 files, `+6214/-441`). Current `Info.plist` remains `0.1.9` (build `10`); **no `mac-devpilot-v0.1.10` tag or release has been cut yet**.
+- **Delivered Scope (`c3ebdbe..a4cd416`)**:
+  - **Clipboard AI Smart Organize (`c3ebdbe`, `e2f06c2`)**: `ClipboardOrganizerEngine` (L0 secret triage + L1 bounded batching + model `reason` secret scrubbing) and `ClipboardSmartOrganizeView` inside `ClipboardPanel.swift`.
+  - **On-Device Local LLM Runtime (`4c527cd`, `e2f06c2`, `21a93e4`, `f1f0041`, `a4cd416`)**: `LocalLLMModels`, `LocalLLMModelStore` (GGUF magic + streaming SHA-256 + `0o700` dir checks), `LocalLLMRuntime` (`llama-server` array-arg spawn with `--host 127.0.0.1 --no-webui`, idle watchdog, Ollama fallback), `LoopbackLocalGatewayTransport` (IPv4/IPv6 loopback only, no proxy), `LocalInferenceGuard` (64 KiB scan / 16 KiB prompt / origin isolation), `LocalLLMSettingsView` (one-click Homebrew `llama.cpp` install, copyable commands, catalog downloads), empty Ollama model detection + `GatewayChatError` mapping, and `@bot` Enter/separator routing UX.
+  - **Native UI Design System (`bad62d4`, `5965e8d`, `0171ddd`, `79204f7`)**: Added `.trellis/spec/mac-devpilot/native/ui-design-system.md`, shared tokens/Settings primitives in `DevPilotAppearance.swift`, and migrated `LocalLLMSettingsView`, `ClipboardSmartOrganizeView`, `WindowLayoutSettingsView`, `KeepAwakeViews`, and Gateway pane icon.
+- **Pre-Push Verification (`origin/main..HEAD`)**:
+  - Pre-push security audit: **GO** (0 leaked secrets, 0 machine-specific private paths, loopback/no-proxy/process-spawn/secret-triage boundaries verified).
+  - `apps/mac-devpilot/scripts/verify.sh unit`: **PASS** (811 tests / 73 suites; first concurrent run hit a fixture timeout flake in `DshLifecycleIntegrationTests.swift:161`).
+  - `swift test --package-path apps/mac-devpilot/Packages/DevPilotPetKit -Xswiftc -warnings-as-errors`: **PASS** (18 tests / 2 suites).
+  - `apps/mac-devpilot/scripts/build-app.sh --configuration Debug --local`: **PASS** (Exit 0).
+  - `git diff --check origin/main..HEAD`: **PASS**.
+  - Installed `/Applications/MacDevPilot.app` and live services were untouched.
+- **Ongoing P0 Hardening (`macdevpilot-v0110-hardening-and-release`)**:
+  - Parallel pass in progress covering: removing `raw.prefix(8)` in `ClipboardPanel.swift` `redactedPreview`, strict POSIX `lstat` non-symlink checks in `LocalLLMModelStore.installedModel(id:)`, Ollama `/api/tags` model existence check in `LocalLLMRuntime.acquireLease(modelID:)`, new `.trellis/spec/mac-devpilot/native/local-llm-and-organizer.md` spec, CI `PetKit` tests + `pnpm 12.30.1` alignment, isolated `verify-local-llm.py` harness, docs/RepoWiki sync, and `.trellis/tasks/` archive cleanup.
+  - GitHub push reported Dependabot alerts on default branch (`116 vulnerabilities: 2 critical, 52 high, 51 moderate, 11 low`); tracked separately in P2 web/tooling modernization.
+
+---
+
 ## 2026-12-13 - MacDevPilot Idle CPU & Host Resource Optimization delivered and installed
 
 - Profiled live `/Applications/MacDevPilot.app` (PID `37507`, running `59m34s`) using `ps`, `top`, and `sample 37507 3` plus full codebase review, identifying 5 steady-state idle CPU / wakeup hotspots (`~0.85%` average idle CPU, `115–135 CSW/s`, `105M` footprint, `11/1923` active main-thread samples).
@@ -58,7 +78,7 @@
 
 - Built the Universal ad-hoc app from clean `main` commit `c1ae554aa01bc87f9916e255d62b2f1618a25e05`. The installed `/Applications/MacDevPilot.app` passed strict signature, executable digest and bundle smoke checks. LaunchServices reported one ready instance at verification time. Managed session count was zero before and after the swap.
 - `⌥Space` opens the workbench. Settings → 文件 enables `/find ` and directory selection. Settings → 工作流 enables `/wf ` and grants each preset separately. Settings → 网关 accepts an HTTPS endpoint, trust class, model and session key for `@bot `. Sleep, session deactivation and quit clear credentials. The six built-in workflows run locally after a manual trigger.
-- Core passed 652 tests across 60 suites in isolation. AppKit passed 41 workbench assertions plus settings, Smart Break, pet and ports checks. The file query p95 results were 88.50 ms for 20 items and 55.96 ms incremental. A single empty-index build took 18.06 s against the 15 s target. Hardware, real account, accessibility and scheduling gaps are tracked in the [file](.trellis/tasks/12-12-alfred-file-search/verification.md) and [workflow](.trellis/tasks/12-12-alfred-workflows-openai-gateway/verification.md) records. See the [planning audit](.trellis/tasks/12-12-alfred-audit/12-planning-decision.md) for the independent review history.
+- Core passed 652 tests across 60 suites in isolation. AppKit passed 41 workbench assertions plus settings, Smart Break, pet and ports checks. The file query p95 results were 88.50 ms for 20 items and 55.96 ms incremental. A single empty-index build took 18.06 s against the 15 s target. Hardware, real account, accessibility and scheduling gaps are tracked in the [file](.trellis/tasks/archive/2026-12/12-12-alfred-file-search/verification.md) and [workflow](.trellis/tasks/archive/2026-12/12-12-alfred-workflows-openai-gateway/verification.md) records. See the [planning audit](.trellis/tasks/12-12-alfred-audit/12-planning-decision.md) for the independent review history.
 - The local package is `apps/mac-devpilot/build/AlfredPhase1Release-20261213-final/MacDevPilot-0.1.1-macos-universal.dmg`. All seven checksum entries passed. The previous app is in `~/Library/Application Support/MacDevPilot/Rollback/MacDevPilot-pre-alfred-phase1-20261213T100939Z.app`.
 
 | Artifact | SHA-256 |

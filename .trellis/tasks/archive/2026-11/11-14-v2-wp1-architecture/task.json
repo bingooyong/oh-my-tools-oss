@@ -1,0 +1,29 @@
+{
+  "id": "v2-wp1-architecture",
+  "name": "v2-wp1-architecture",
+  "title": "WP1 增量架构与兼容性 ADR",
+  "description": "将源文档的 Proposed 方案与已验证 native 架构协调，冻结下一阶段共享契约。",
+  "status": "canceled",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P0",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-14-oh-my-tools-v2-plan",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "release": "V2.0",
+    "work_package": "WP1"
+  }
+}

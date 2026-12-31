@@ -1,0 +1,29 @@
+{
+  "id": "v2-wp7-containers",
+  "name": "v2-wp7-containers",
+  "title": "WP7 本地 Container Host 管理与项目接入",
+  "description": "连接用户登记的本地 Docker/Colima Host，提供容器查询和受限生命周期。",
+  "status": "canceled",
+  "dev_type": null,
+  "scope": null,
+  "package": "mac-devpilot",
+  "priority": "P1",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2026-11-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-14-oh-my-tools-v2-plan",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "release": "V2.2",
+    "work_package": "WP7"
+  }
+}
