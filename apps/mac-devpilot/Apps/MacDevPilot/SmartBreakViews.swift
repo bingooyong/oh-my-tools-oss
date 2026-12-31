@@ -65,21 +65,21 @@ struct SmartBreakSettingsView: View {
         settingsHeader()
         if let error = controller.errorMessage ?? controller.store.errorMessage {
           Label(error, systemImage: "exclamationmark.triangle")
-            .font(.caption).foregroundStyle(palette.warning)
+            .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
             .accessibilityIdentifier("devpilot.smartBreak.settings.error")
         }
         ViewThatFits(in: .horizontal) {
-          HStack(alignment: .top, spacing: 26) {
+          HStack(alignment: .top, spacing: DevPilotMetrics.sectionSpacing) {
             timingSection.frame(minWidth: 350, maxWidth: .infinity)
             cycleSection.frame(width: 356)
           }
-          VStack(alignment: .leading, spacing: 24) {
+          VStack(alignment: .leading, spacing: DevPilotMetrics.sectionSpacing) {
             timingSection
             cycleSection
           }
         }
         .padding(.top, 22)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: DevPilotMetrics.sectionSpacing) {
           screensaverSection
           rhythm
           presentation
@@ -91,7 +91,6 @@ struct SmartBreakSettingsView: View {
         recovery
       }
     }
-    .frame(maxWidth: 996, alignment: .leading)
     .frame(maxWidth: .infinity, alignment: .leading)
     .foregroundStyle(palette.text)
     .accessibilityIdentifier("devpilot.smartBreak.settings")
@@ -114,6 +113,7 @@ struct SmartBreakSettingsView: View {
       VStack(alignment: .trailing, spacing: 16) {
         history
         Button("完成") { showsHistory = false }
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
           .keyboardShortcut(.cancelAction)
       }
       .padding(22)
@@ -136,23 +136,11 @@ struct SmartBreakSettingsView: View {
   }
 
   private func heading(appearance: Bool) -> some View {
-    HStack(spacing: 16) {
-      Image(systemName: "leaf")
-        .font(.system(size: 28, weight: .medium))
-        .frame(width: 54, height: 54)
-        .foregroundStyle(.white)
-        .background(
-          LinearGradient(
-            colors: [.mint, .teal], startPoint: .topLeading, endPoint: .bottomTrailing),
-          in: RoundedRectangle(cornerRadius: 14)
-        )
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 5) {
-        Text("智能休息").font(.system(size: 28, weight: .semibold)).accessibilityAddTraits(.isHeader)
-        Text(appearance ? "预览静默画面，调整前台屏保和定时休息的显示内容。" : "设置休息时长和自动暂停条件。")
-          .font(.system(size: 13)).foregroundStyle(palette.muted)
-      }
-    }
+    DevPilotSettingsTitle(
+      title: "智能休息",
+      subtitle: appearance ? "预览静默画面，调整前台屏保和定时休息的显示内容。" : "设置休息时长和自动暂停条件。",
+      symbol: "leaf",
+      color: palette.isLight ? Color(red: 0.03, green: 0.49, blue: 0.44) : .teal)
   }
 
   private func headerActions(appearance: Bool) -> some View {
@@ -163,7 +151,7 @@ struct SmartBreakSettingsView: View {
         } label: {
           Label("计时设置", systemImage: "timer")
         }
-        .buttonStyle(SmartBreakControlStyle())
+        .buttonStyle(DevPilotButtonStyle())
       } else {
         Button {
           selectedScene = dimClock ? .dim : .screenRest
@@ -171,47 +159,47 @@ struct SmartBreakSettingsView: View {
         } label: {
           Label("静默画面", systemImage: "paintpalette")
         }
-        .buttonStyle(SmartBreakControlStyle())
+        .buttonStyle(DevPilotButtonStyle())
         .accessibilityIdentifier("devpilot.smartBreak.settings.restAppearance")
         Button {
           previewScene = dimClock ? .dim : .screenRest
         } label: {
           Label("前台屏保预览", systemImage: "display")
         }
-        .buttonStyle(SmartBreakControlStyle())
+        .buttonStyle(DevPilotButtonStyle())
         Button {
           previewScene = .timedBreak
         } label: {
           Label("定时休息预览", systemImage: "leaf")
         }
-        .buttonStyle(SmartBreakControlStyle())
+        .buttonStyle(DevPilotButtonStyle())
       }
     }
   }
 
   private var timingSection: some View {
-    paneGroup("计时与提醒") {
+    paneGroup("计时与提醒", verticalPadding: 0) {
       VStack(spacing: 0) {
         preferenceRow("启用定时休息", subtitle: "前台屏保可独立使用。", symbol: "stopwatch") {
           Toggle("启用定时休息", isOn: enabled)
-            .labelsHidden().toggleStyle(.switch)
+            .labelsHidden().toggleStyle(.switch).tint(palette.primary)
             .accessibilityIdentifier("devpilot.smartBreak.enabled")
         }
-        Divider()
+        DevPilotSettingsDivider()
         preferenceRow("工作时长", subtitle: "每轮工作结束后进入休息。", symbol: "clock") {
           durationPicker("工作时长", value: setting(\.workIntervalMinutes), range: 15...240)
         }
-        Divider()
+        DevPilotSettingsDivider()
         preferenceRow("休息时长", subtitle: "可在菜单栏中提前休息。", symbol: "cup.and.saucer") {
           durationPicker("休息时长", value: setting(\.breakDurationMinutes), range: 1...10)
         }
-        Divider()
+        DevPilotSettingsDivider()
         preferenceRow("摄像头使用时自动暂停", subtitle: "摄像头被其他应用使用时暂停提醒。", symbol: "video") {
           Toggle("摄像头使用时自动暂停", isOn: setting(\.suppressDuringCameraUse))
-            .labelsHidden().toggleStyle(.switch)
+            .labelsHidden().toggleStyle(.switch).tint(palette.primary)
             .accessibilityIdentifier("devpilot.smartBreak.camera")
         }
-        Divider()
+        DevPilotSettingsDivider()
         preferenceRow("所有显示器", subtitle: "在所有可用屏幕上显示定时休息。", symbol: "display") {
           Toggle(
             "所有显示器",
@@ -220,12 +208,10 @@ struct SmartBreakSettingsView: View {
               set: { setting(\.displayStrategy).wrappedValue = $0 ? .all : .primary }
             )
           )
-          .labelsHidden().toggleStyle(.switch)
+          .labelsHidden().toggleStyle(.switch).tint(palette.primary)
           .accessibilityIdentifier("devpilot.smartBreak.displayStrategy")
         }
       }
-      .padding(.horizontal, 22)
-      .padding(.vertical, 1)
       .disabled(controller.store.requiresRecovery)
     }
   }
@@ -235,7 +221,7 @@ struct SmartBreakSettingsView: View {
     let fraction = SmartBreakRestScreen.remainingFraction(
       remaining: snapshot.remainingWorkSeconds, elapsed: snapshot.elapsedWorkSeconds)
     let color = palette.success
-    return paneGroup("本轮计时") {
+    return paneGroup("本轮计时", verticalPadding: DevPilotMetrics.cardFreeformPadding) {
       VStack(spacing: 18) {
         ZStack {
           Circle().fill(palette.primary.opacity(0.10))
@@ -251,7 +237,7 @@ struct SmartBreakSettingsView: View {
             .font(.system(size: 34, weight: .semibold)).monospacedDigit()
             .minimumScaleFactor(0.65).lineLimit(1)
             Text("休息 \(controller.settings.breakDurationMinutes) 分钟")
-              .font(.system(size: 13)).foregroundStyle(palette.sub)
+              .font(DevPilotTypography.body).foregroundStyle(palette.sub)
           }
           .padding(18)
           .accessibilityElement(children: .combine)
@@ -266,14 +252,12 @@ struct SmartBreakSettingsView: View {
           Label("查看休息记录", systemImage: "arrow.up.right")
             .frame(width: 176)
         }
-        .buttonStyle(SmartBreakControlStyle(prominent: true, height: 38))
-        .padding(.top, 18)
+        .buttonStyle(DevPilotButtonStyle(prominent: true))
+        .padding(.top, 12)
       }
       .frame(maxWidth: .infinity)
-      .frame(minHeight: 362)
-      .padding(.horizontal, 24)
-      .padding(.top, 44)
-      .padding(.bottom, 49)
+      .frame(minHeight: 340)
+      .padding(.vertical, 18)
     }
   }
 
@@ -287,44 +271,49 @@ struct SmartBreakSettingsView: View {
       .accessibilityValue("\(value.wrappedValue) 分钟")
   }
 
-  private func paneGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content)
-    -> some View
-  {
-    VStack(alignment: .leading, spacing: 19) {
-      Text(title).font(.system(size: 16, weight: .semibold)).accessibilityAddTraits(.isHeader)
-      content()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
-        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.text.opacity(0.08)) }
+  private func paneGroup<Content: View>(
+    _ title: String,
+    verticalPadding: CGFloat = 0,
+    @ViewBuilder content: @escaping () -> Content
+  ) -> some View {
+    DevPilotSettingsSection(title: title) {
+      DevPilotSettingsCardBox(
+        horizontalPadding: DevPilotMetrics.cardHorizontalPadding,
+        verticalPadding: verticalPadding,
+        content: content)
     }
   }
 
   private func preferenceRow<Control: View>(
-    _ title: String, subtitle: String, symbol: String, height: CGFloat = 90,
+    _ title: String, subtitle: String, symbol: String,
+    height: CGFloat = DevPilotMetrics.rowMinHeight,
     @ViewBuilder control: () -> Control
   ) -> some View {
-    HStack(spacing: 16) {
-      Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(palette.accent)
-        .frame(width: 24)
+    HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
+      Image(systemName: symbol)
+        .font(.system(size: 15, weight: .medium))
+        .foregroundStyle(palette.muted)
+        .frame(width: 20)
         .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 5) {
-        Text(title).font(.system(size: 14, weight: .semibold))
-        Text(subtitle).font(.system(size: 12)).foregroundStyle(palette.muted)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title).font(DevPilotTypography.rowTitle)
+        Text(subtitle).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
           .fixedSize(horizontal: false, vertical: true)
       }
-      Spacer(minLength: 8)
+      Spacer(minLength: DevPilotMetrics.controlTrailingGap)
       control()
     }
+    .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
     .frame(minHeight: height)
   }
 
   private var restAppearance: some View {
-    VStack(alignment: .leading, spacing: 25) {
+    VStack(alignment: .leading, spacing: DevPilotMetrics.sectionSpacing) {
       settingsHeader(appearance: true)
       HStack {
-        Text("静默画面").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+        Text("静默画面").font(DevPilotTypography.sectionTitle).accessibilityAddTraits(.isHeader)
         Spacer()
-        Text("选择一种画面后可进入预览").font(.system(size: 13)).foregroundStyle(palette.muted)
+        Text("选择一种画面后可进入预览").font(DevPilotTypography.body).foregroundStyle(palette.sub)
       }
       ViewThatFits(in: .horizontal) {
         HStack(alignment: .top, spacing: 16) {
@@ -338,7 +327,7 @@ struct SmartBreakSettingsView: View {
           }
         }
       }
-      Text("显示内容").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
+      Text("显示内容").font(DevPilotTypography.sectionTitle).accessibilityAddTraits(.isHeader)
       ViewThatFits(in: .horizontal) {
         HStack(alignment: .top, spacing: 24) {
           appearanceOptions.frame(minWidth: 345)
@@ -363,49 +352,55 @@ struct SmartBreakSettingsView: View {
   }
 
   private var appearanceOptions: some View {
-    VStack(spacing: 0) {
-      preferenceRow("日期", subtitle: "前台屏保和低亮时钟", symbol: "calendar", height: 61) {
-        Toggle("日期", isOn: $showDate).labelsHidden().toggleStyle(.switch)
-          .accessibilityIdentifier("devpilot.smartBreak.appearance.date")
-      }
-      Divider()
-      preferenceRow("已静默时长", subtitle: "仅前台屏保", symbol: "clock", height: 61) {
-        Toggle("已静默时长", isOn: $showElapsed).labelsHidden().toggleStyle(.switch)
-          .accessibilityIdentifier("devpilot.smartBreak.appearance.elapsed")
-      }
-      Divider()
-      preferenceRow("底部提示", subtitle: "前台屏保和定时休息", symbol: "bubble.left", height: 61) {
-        Toggle("底部提示", isOn: $showFooter).labelsHidden().toggleStyle(.switch)
-          .accessibilityIdentifier("devpilot.smartBreak.appearance.footer")
+    DevPilotSettingsCardBox {
+      VStack(spacing: 0) {
+        preferenceRow("日期", subtitle: "前台屏保和低亮时钟", symbol: "calendar") {
+          Toggle("日期", isOn: $showDate).labelsHidden().toggleStyle(.switch).tint(palette.primary)
+            .accessibilityIdentifier("devpilot.smartBreak.appearance.date")
+        }
+        DevPilotSettingsDivider()
+        preferenceRow("已静默时长", subtitle: "仅前台屏保", symbol: "clock") {
+          Toggle("已静默时长", isOn: $showElapsed).labelsHidden().toggleStyle(.switch)
+            .tint(palette.primary)
+            .accessibilityIdentifier("devpilot.smartBreak.appearance.elapsed")
+        }
+        DevPilotSettingsDivider()
+        preferenceRow("底部提示", subtitle: "前台屏保和定时休息", symbol: "bubble.left") {
+          Toggle("底部提示", isOn: $showFooter).labelsHidden().toggleStyle(.switch)
+            .tint(palette.primary)
+            .accessibilityIdentifier("devpilot.smartBreak.appearance.footer")
+        }
       }
     }
-    .padding(.horizontal, 20)
-    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
-    .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator) }
   }
 
   private var previewPanel: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Label(selectedScene.title, systemImage: selectedScene.symbol)
-        .font(.system(size: 16, weight: .semibold))
-      Text("预览不会锁定屏幕或暂停后台任务。")
-        .font(.system(size: 13)).foregroundStyle(palette.sub)
-      Button {
-        previewScene = selectedScene
-      } label: {
-        Label("预览画面", systemImage: "arrow.up.left.and.arrow.down.right")
-          .frame(maxWidth: .infinity)
+    DevPilotSettingsCardBox(
+      horizontalPadding: DevPilotMetrics.cardFreeformPadding,
+      verticalPadding: DevPilotMetrics.cardFreeformPadding
+    ) {
+      VStack(alignment: .leading, spacing: 14) {
+        Label(selectedScene.title, systemImage: selectedScene.symbol)
+          .font(DevPilotTypography.sectionTitle)
+        Text("预览不会锁定屏幕或暂停后台任务。")
+          .font(DevPilotTypography.body).foregroundStyle(palette.sub)
+        Button {
+          previewScene = selectedScene
+        } label: {
+          Label("预览画面", systemImage: "arrow.up.left.and.arrow.down.right")
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: true))
+        .accessibilityIdentifier("devpilot.smartBreak.appearance.preview")
+        HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
+          Text("低亮时钟用作前台屏保").font(DevPilotTypography.rowTitle)
+          Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+          Toggle("低亮时钟用作前台屏保", isOn: $dimClock)
+            .toggleStyle(.switch).labelsHidden().tint(palette.primary)
+            .accessibilityIdentifier("devpilot.smartBreak.appearance.dim")
+        }
       }
-      .buttonStyle(SmartBreakControlStyle(prominent: true, height: 38))
-      .accessibilityIdentifier("devpilot.smartBreak.appearance.preview")
-      Toggle("低亮时钟用作前台屏保", isOn: $dimClock)
-        .toggleStyle(.switch)
-        .accessibilityIdentifier("devpilot.smartBreak.appearance.dim")
     }
-    .padding(20)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
-    .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator) }
   }
 
   private func sceneCard(_ scene: SmartBreakRestScene) -> some View {
@@ -418,17 +413,19 @@ struct SmartBreakSettingsView: View {
           .aspectRatio(16.0 / 9, contentMode: .fit)
           .clipShape(RoundedRectangle(cornerRadius: 10))
           .padding(4)
-          .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
+          .background(
+            palette.panel, in: RoundedRectangle(cornerRadius: DevPilotMetrics.cardCornerRadius)
+          )
           .overlay {
-            RoundedRectangle(cornerRadius: 13)
+            RoundedRectangle(cornerRadius: DevPilotMetrics.cardCornerRadius)
               .strokeBorder(
                 selected ? palette.accent : palette.text.opacity(0.14), lineWidth: selected ? 2 : 1)
           }
           .accessibilityHidden(true)
         HStack {
           VStack(alignment: .leading, spacing: 5) {
-            Text(scene.title).font(.system(size: 14, weight: .semibold))
-            Text(scene.subtitle).font(.system(size: 12)).foregroundStyle(palette.muted)
+            Text(scene.title).font(DevPilotTypography.rowTitle)
+            Text(scene.subtitle).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
           }
           Spacer()
           Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -459,9 +456,10 @@ struct SmartBreakSettingsView: View {
   private func previewSheet(_ scene: SmartBreakRestScene) -> some View {
     VStack(spacing: 0) {
       HStack {
-        Text(scene.title).font(.headline)
+        Text(scene.title).font(DevPilotTypography.sectionTitle)
         Spacer()
         Button("关闭预览") { previewScene = nil }
+          .buttonStyle(DevPilotButtonStyle())
           .keyboardShortcut(.cancelAction)
       }
       .padding(14)
@@ -473,18 +471,20 @@ struct SmartBreakSettingsView: View {
 
   private var screensaverSection: some View {
     section("前台屏保与快捷键", symbol: "display") {
-      Toggle("启用全局快捷键", isOn: setting(\.shortcutEnabled))
-        .accessibilityIdentifier("devpilot.smartBreak.shortcutEnabled")
+      compactSwitchRow(
+        "启用全局快捷键", isOn: setting(\.shortcutEnabled),
+        identifier: "devpilot.smartBreak.shortcutEnabled")
       ShortcutRecorderRow(controller: controller, isVisible: isVisible)
-      Toggle("手动屏保覆盖所有显示器", isOn: setting(\.screensaverCoversAllDisplays))
-        .accessibilityIdentifier("devpilot.smartBreak.screensaverAllDisplays")
+      compactSwitchRow(
+        "手动屏保覆盖所有显示器", isOn: setting(\.screensaverCoversAllDisplays),
+        identifier: "devpilot.smartBreak.screensaverAllDisplays")
       if let hotKeyError = controller.hotKeyErrorMessage {
         Label(hotKeyError, systemImage: "exclamationmark.triangle")
-          .font(.caption).foregroundStyle(.orange)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
           .accessibilityIdentifier("devpilot.smartBreak.hotKeyError")
       }
       Text("即使关闭定时休息提醒，全局快捷键与前台屏保仍可随时开启。手动唤起的屏保不会自动结束，仅支持手动退出。")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
     }
   }
 
@@ -494,20 +494,20 @@ struct SmartBreakSettingsView: View {
         durationControl(
           title: "连续工作", value: setting(\.workIntervalMinutes), presets: [30, 45, 60, 90],
           range: 15...240, identifier: "workMinutes")
-        Divider()
+        Rectangle().fill(palette.separator).frame(width: 1)
         durationControl(
           title: "每次休息", value: setting(\.breakDurationMinutes), presets: [3, 5, 10],
           range: 1...10, identifier: "breakMinutes")
       }
       Text("修改工作或休息时长后，从一个新的工作周期开始。")
-        .font(.caption).foregroundStyle(.secondary)
-      Divider()
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
+      DevPilotSettingsDivider()
       Stepper(
         "提前提醒：\(controller.settings.warningSeconds) 秒",
         value: setting(\.warningSeconds), in: 0...60
       ).accessibilityIdentifier("devpilot.smartBreak.warningSeconds")
       Text("设为 0 可关闭提前提醒。提醒为轻量提示，不打断当前输入。")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
     }
   }
 
@@ -515,8 +515,8 @@ struct SmartBreakSettingsView: View {
     section("休息界面", symbol: "rectangle.inset.filled") {
       VStack(alignment: .leading, spacing: 8) {
         Text("界面主题")
-          .font(.system(size: 12, weight: .medium))
-          .foregroundStyle(.secondary)
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
         LazyVGrid(
           columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
           spacing: 10
@@ -526,27 +526,31 @@ struct SmartBreakSettingsView: View {
           }
         }
         Button("使用静湖背景") { background = .lake }
+          .buttonStyle(DevPilotButtonStyle())
           .accessibilityIdentifier("devpilot.smartBreak.appearance.stillLake")
-        Toggle("启用界面柔和动效", isOn: setting(\.ambientAnimationEnabled))
-          .accessibilityIdentifier("devpilot.smartBreak.ambientAnimation")
+        compactSwitchRow(
+          "启用界面柔和动效", isOn: setting(\.ambientAnimationEnabled),
+          identifier: "devpilot.smartBreak.ambientAnimation")
         Text("主题应用于定时休息与前台屏保。关闭动效或开启系统「减弱动态效果」时使用静态主题。")
-          .font(.caption).foregroundStyle(.secondary)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
           .fixedSize(horizontal: false, vertical: true)
         if accessibilityReduceMotion {
           Label("当前系统已开启「减弱动态效果」，休息界面将以静态护眼画面呈现。", systemImage: "figure.walk.motion")
-            .font(.caption).foregroundStyle(.secondary)
+            .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
         }
       }
-      Divider()
-      Toggle("显示休息倒计时", isOn: setting(\.showCountdown))
-        .accessibilityIdentifier("devpilot.smartBreak.countdown")
-      Toggle("休息结束时播放提示音", isOn: setting(\.playCompletionSound))
-        .accessibilityIdentifier("devpilot.smartBreak.sound")
+      DevPilotSettingsDivider()
+      compactSwitchRow(
+        "显示休息倒计时", isOn: setting(\.showCountdown),
+        identifier: "devpilot.smartBreak.countdown")
+      compactSwitchRow(
+        "休息结束时播放提示音", isOn: setting(\.playCompletionSound),
+        identifier: "devpilot.smartBreak.sound")
       Text("休息界面为纯静默界面，无快捷跳过按钮；定时休息如需紧急退出，请在休息界面连按两次 Esc。")
-        .font(.caption).foregroundStyle(.secondary)
-      Divider()
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
+      DevPilotSettingsDivider()
       Text("镜像投屏时始终暂停；扩展显示器与投屏分别判断。")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
     }
   }
 
@@ -624,12 +628,15 @@ struct SmartBreakSettingsView: View {
 
   private var smartPause: some View {
     section("智能暂停", symbol: "pause.circle") {
-      Toggle("标准 macOS 全屏应用在前台时暂停", isOn: setting(\.suppressDuringFullScreen))
-        .accessibilityIdentifier("devpilot.smartBreak.fullScreen")
-      Toggle("连接外接显示器时暂停", isOn: setting(\.suppressWhenExternalDisplayConnected))
-        .accessibilityIdentifier("devpilot.smartBreak.externalDisplay")
-      Toggle("长时间无操作视为自然休息", isOn: setting(\.pauseWhenIdle))
-        .accessibilityIdentifier("devpilot.smartBreak.idle")
+      compactSwitchRow(
+        "标准 macOS 全屏应用在前台时暂停", isOn: setting(\.suppressDuringFullScreen),
+        identifier: "devpilot.smartBreak.fullScreen")
+      compactSwitchRow(
+        "连接外接显示器时暂停", isOn: setting(\.suppressWhenExternalDisplayConnected),
+        identifier: "devpilot.smartBreak.externalDisplay")
+      compactSwitchRow(
+        "长时间无操作视为自然休息", isOn: setting(\.pauseWhenIdle),
+        identifier: "devpilot.smartBreak.idle")
       if controller.settings.pauseWhenIdle {
         Stepper(
           "自然休息阈值：\(controller.settings.idleThresholdSeconds) 秒",
@@ -637,16 +644,17 @@ struct SmartBreakSettingsView: View {
         ).accessibilityIdentifier("devpilot.smartBreak.idleThreshold")
       }
       Label("镜像投屏时自动暂停", systemImage: "checkmark.shield")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
       Text("会议或暂停结束后保留剩余工作时间，并预留 2 分钟缓冲。长时间离开后重新开始工作周期。")
-        .font(.caption).foregroundStyle(.secondary)
-      Divider()
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
+      DevPilotSettingsDivider()
       SmartBreakPauseControls(controller: controller)
       Text("无法可靠识别所有第三方屏幕共享、自绘全屏或系统勿扰状态。演示前可手动开启会议模式，或添加应用规则。")
-        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
+        .fixedSize(horizontal: false, vertical: true)
       ForEach(controller.capabilityNotes, id: \.self) { note in
         Label(note, systemImage: "info.circle")
-          .font(.caption).foregroundStyle(.secondary)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
       }
     }
   }
@@ -654,12 +662,14 @@ struct SmartBreakSettingsView: View {
   private var applications: some View {
     section("应用排除规则", symbol: "app.badge.checkmark") {
       Text("默认只在会议应用位于前台时暂停。选择「运行期间」后，该应用在后台也会暂停提醒。")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
       ForEach(controller.settings.applicationRules) { rule in
         HStack(spacing: 10) {
           VStack(alignment: .leading, spacing: 2) {
-            Text(rule.name.isEmpty ? rule.bundleIdentifier : rule.name).font(.callout)
-            Text(rule.bundleIdentifier).font(.caption2).foregroundStyle(.secondary)
+            Text(rule.name.isEmpty ? rule.bundleIdentifier : rule.name)
+              .font(DevPilotTypography.rowTitle)
+            Text(rule.bundleIdentifier)
+              .font(DevPilotTypography.monoSmall).foregroundStyle(palette.muted)
               .textSelection(.enabled)
           }
           Spacer()
@@ -667,20 +677,21 @@ struct SmartBreakSettingsView: View {
             Text("仅前台").tag(SmartBreakApplicationScope.frontmost)
             Text("运行期间").tag(SmartBreakApplicationScope.running)
           }
-          .labelsHidden().frame(width: 112)
+          .pickerStyle(.segmented)
+          .labelsHidden().frame(width: 140)
           .accessibilityLabel("\(rule.name) 暂停范围")
           Button {
             var next = controller.settings
             next.applicationRules.removeAll { $0.bundleIdentifier == rule.bundleIdentifier }
             controller.save(next)
           } label: {
-            Image(systemName: "minus.circle").foregroundStyle(.secondary)
+            Image(systemName: "minus.circle").foregroundStyle(palette.muted)
           }
           .buttonStyle(.borderless).accessibilityLabel("移除 \(rule.name)")
           .accessibilityIdentifier("devpilot.smartBreak.removeRule.\(rule.bundleIdentifier)")
         }
       }
-      Divider()
+      DevPilotSettingsDivider()
       HStack(spacing: 8) {
         TextField("显示名称", text: $applicationName)
           .textFieldStyle(.roundedBorder).frame(width: 130)
@@ -691,13 +702,16 @@ struct SmartBreakSettingsView: View {
         Picker("新规则范围", selection: $applicationScope) {
           Text("仅前台").tag(SmartBreakApplicationScope.frontmost)
           Text("运行期间").tag(SmartBreakApplicationScope.running)
-        }.labelsHidden().frame(width: 100)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden().frame(width: 140)
         Button("添加", action: addRule)
+          .buttonStyle(DevPilotButtonStyle())
           .disabled(bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           .accessibilityIdentifier("devpilot.smartBreak.addRule")
       }
       Text("使用应用的 Bundle Identifier 精确匹配；不读取窗口标题或保存应用活动记录。")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
     }
   }
 
@@ -710,26 +724,26 @@ struct SmartBreakSettingsView: View {
           "累计休息", value: "\(Int(completed.reduce(0) { $0 + $1.durationSeconds } / 60)) 分钟")
         Spacer()
         Text("最近 30 天 · 最多 200 条")
-          .font(.caption).foregroundStyle(.secondary)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
       }
       if controller.store.history.isEmpty {
         Text("完成第一次休息后，会在这里留下记录。")
-          .font(.caption).foregroundStyle(.secondary)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
       } else {
-        Divider()
+        DevPilotSettingsDivider()
         ForEach(controller.store.history.sorted { $0.endedAt > $1.endedAt }.prefix(5)) { entry in
           HStack {
             Text(entry.endedAt, format: .dateTime.month().day().hour().minute())
-              .foregroundStyle(.secondary)
+              .foregroundStyle(palette.sub)
             Spacer()
             Text(outcomeTitle(entry.outcome))
             Text(SmartBreakTime.clock(entry.durationSeconds)).monospacedDigit()
-              .foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-          }.font(.caption)
+              .foregroundStyle(palette.sub).frame(width: 52, alignment: .trailing)
+          }.font(DevPilotTypography.rowSubtitle)
         }
       }
       Text("仅保存休息时间和结果。关闭提醒不会清空记录，不上传行为数据。")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
     }
   }
 
@@ -737,17 +751,21 @@ struct SmartBreakSettingsView: View {
     VStack(alignment: .leading, spacing: 10) {
       if confirmReset {
         Text("恢复默认设置并关闭提醒？现有配置会先保留备份，休息记录不清空。")
-          .font(.caption)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
         HStack {
           Button("取消") { confirmReset = false }
+            .buttonStyle(DevPilotButtonStyle())
           Button("保留备份并恢复") {
             controller.resetSettings()
             confirmReset = false
-          }.accessibilityIdentifier("devpilot.smartBreak.resetConfirm")
+          }
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
+          .accessibilityIdentifier("devpilot.smartBreak.resetConfirm")
         }
       } else {
         Button("恢复智能休息默认设置") { confirmReset = true }
-          .font(.caption).accessibilityIdentifier("devpilot.smartBreak.reset")
+          .buttonStyle(DevPilotButtonStyle())
+          .accessibilityIdentifier("devpilot.smartBreak.reset")
       }
     }
   }
@@ -800,47 +818,60 @@ struct SmartBreakSettingsView: View {
     }
   }
 
+  private func compactSwitchRow(_ title: String, isOn: Binding<Bool>, identifier: String) -> some View
+  {
+    HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
+      Text(title).font(DevPilotTypography.rowTitle)
+      Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+      Toggle(title, isOn: isOn)
+        .toggleStyle(.switch).labelsHidden().tint(palette.primary)
+        .accessibilityIdentifier(identifier)
+    }
+  }
+
   private func durationControl(
     title: String, value: Binding<Int>, presets: [Int], range: ClosedRange<Int>, identifier: String
   ) -> some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text(title).font(.caption).foregroundStyle(.secondary)
+      Text(title).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
       HStack(alignment: .firstTextBaseline, spacing: 5) {
         Text("\(value.wrappedValue)").font(.system(size: 32, weight: .light, design: .rounded))
           .monospacedDigit()
-        Text("分钟").font(.caption).foregroundStyle(.secondary)
+        Text("分钟").font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
       }
       HStack(spacing: 6) {
         ForEach(presets, id: \.self) { preset in
           Button("\(preset)") { value.wrappedValue = preset }
-            .buttonStyle(.bordered)
-            .tint(value.wrappedValue == preset ? .teal : .secondary)
+            .buttonStyle(DevPilotButtonStyle(prominent: value.wrappedValue == preset))
             .accessibilityLabel("\(title) \(preset) 分钟")
         }
       }
       Stepper("自定义分钟", value: value, in: range)
-        .font(.caption).accessibilityIdentifier("devpilot.smartBreak.\(identifier)")
+        .font(DevPilotTypography.rowSubtitle)
+        .accessibilityIdentifier("devpilot.smartBreak.\(identifier)")
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private func historyMetric(_ title: String, value: String) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(value).font(.system(size: 18, weight: .medium, design: .rounded))
-      Text(title).font(.caption).foregroundStyle(.secondary)
+      Text(title).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
     }
   }
 
   private func section<Content: View>(
     _ title: String, symbol: String, @ViewBuilder content: () -> Content
   ) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Label(title, systemImage: symbol).font(.system(size: 15, weight: .semibold))
-        .accessibilityAddTraits(.isHeader)
-      content()
+    DevPilotSettingsCardBox(
+      horizontalPadding: DevPilotMetrics.cardFreeformPadding,
+      verticalPadding: DevPilotMetrics.cardFreeformPadding
+    ) {
+      VStack(alignment: .leading, spacing: 12) {
+        Label(title, systemImage: symbol).font(DevPilotTypography.sectionTitle)
+          .accessibilityAddTraits(.isHeader)
+        content()
+      }
     }
-    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
-    .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(palette.text.opacity(0.08)) }
   }
 
   private func outcomeTitle(_ outcome: SmartBreakOutcome) -> String {
@@ -909,7 +940,7 @@ struct SmartBreakMenuView: View {
           Button("延后 5 分钟", action: controller.snooze)
             .accessibilityIdentifier("devpilot.smartBreak.menu.snooze")
         }
-        Divider().overlay(palette.text.opacity(0.06))
+        DevPilotSettingsDivider()
         screensaverCard
         statusDetails
       }
@@ -1109,19 +1140,19 @@ struct SmartBreakMenuView: View {
   @ViewBuilder private var statusDetails: some View {
     if !snapshot.reasons.isEmpty {
       Text(snapshot.reasons.map(\.title).joined(separator: " · "))
-        .font(.caption).foregroundStyle(palette.muted)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
         .accessibilityIdentifier("devpilot.smartBreak.menu.reasons")
     }
     if let until = snapshot.pause?.until {
       Text("暂停至 \(until.formatted(date: .abbreviated, time: .shortened))")
-        .font(.caption).foregroundStyle(palette.muted)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
     }
     if let hotKeyError = controller.hotKeyErrorMessage {
-      Text(hotKeyError).font(.caption).foregroundStyle(palette.warning)
+      Text(hotKeyError).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
         .fixedSize(horizontal: false, vertical: true)
     }
     if let message = controller.errorMessage ?? controller.store.errorMessage {
-      Text(message).font(.caption).foregroundStyle(palette.warning)
+      Text(message).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
@@ -1511,12 +1542,11 @@ private struct SmartBreakPauseList: View {
 }
 
 private struct SmartBreakStatus: View {
+  @Environment(\.devPilotPalette) private var palette
   let snapshot: SmartBreakSnapshot
 
   var body: some View {
-    Label(snapshot.statusText, systemImage: symbol)
-      .font(.system(size: 11, weight: .medium))
-      .foregroundStyle(color)
+    DevPilotStatusBadge(text: snapshot.statusText, systemImage: symbol, color: color)
       .accessibilityIdentifier("devpilot.smartBreak.status")
   }
 
@@ -1532,9 +1562,9 @@ private struct SmartBreakStatus: View {
 
   private var color: Color {
     switch snapshot.phase {
-    case .disabled, .terminated: .secondary
-    case .paused, .suppressed, .warning: .orange
-    case .breakActive, .completed, .monitoring: .teal
+    case .disabled, .terminated: palette.muted
+    case .paused, .suppressed, .warning: palette.warning
+    case .breakActive, .completed, .monitoring: palette.success
     }
   }
 }
@@ -1550,6 +1580,7 @@ enum SmartBreakTime {
 }
 
 struct ShortcutRecorderRow: View {
+  @Environment(\.devPilotPalette) private var palette
   let controller: SmartBreakController
   let isVisible: Bool
   var onRecordingChange: (@MainActor (Bool) -> Void)? = nil
@@ -1559,12 +1590,12 @@ struct ShortcutRecorderRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 10) {
-        Text("切换快捷键")
+        Text("切换快捷键").font(DevPilotTypography.rowTitle)
         Text(controller.settings.shortcut.displayTitle)
-          .font(.system(.callout, design: .monospaced))
+          .font(DevPilotTypography.mono)
           .padding(.horizontal, 10)
           .padding(.vertical, 4)
-          .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+          .background(palette.raised, in: RoundedRectangle(cornerRadius: 6))
           .accessibilityIdentifier("devpilot.smartBreak.shortcutBadge")
         Button(controller.isRecordingShortcut ? "按 Esc 取消" : "录制快捷键") {
           if controller.isRecordingShortcut {
@@ -1575,8 +1606,7 @@ struct ShortcutRecorderRow: View {
               onRecordingChange: onRecordingChange)
           }
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(DevPilotButtonStyle())
         .disabled(!controller.settings.shortcutEnabled)
         .accessibilityIdentifier("devpilot.smartBreak.recordShortcut")
         Button("恢复默认") {
@@ -1587,7 +1617,7 @@ struct ShortcutRecorderRow: View {
           controller.save(next)
         }
         .buttonStyle(.borderless)
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .disabled(
           !controller.settings.shortcutEnabled
             || controller.settings.shortcut == .defaultToggle
@@ -1598,14 +1628,13 @@ struct ShortcutRecorderRow: View {
           recorder.stop()
           controller.startManualScreensaver()
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(DevPilotButtonStyle())
         .accessibilityIdentifier("devpilot.smartBreak.startScreensaver")
       }
       if let validationError = recorder.validationError {
         Text(validationError)
-          .font(.caption)
-          .foregroundStyle(.orange)
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.warning)
           .accessibilityIdentifier("devpilot.smartBreak.shortcutValidationError")
       }
     }

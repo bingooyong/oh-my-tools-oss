@@ -32,7 +32,7 @@ struct ClipboardSettingsView: View {
       dashboard(wide: true)
       dashboard(wide: false)
     }
-    .frame(maxWidth: 996, alignment: .leading)
+    .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityIdentifier("devpilot.clipboard.settings")
     .background {
       MenuWindowVisibility { visible in
@@ -66,19 +66,13 @@ struct ClipboardSettingsView: View {
   private func dashboard(wide: Bool) -> some View {
     VStack(alignment: .leading, spacing: 26) {
       HStack(alignment: .center) {
-        DevPilotPageTitle(
+        DevPilotSettingsTitle(
           title: "剪贴板", subtitle: "管理复制记录、保留时间和排除应用。", symbol: "list.clipboard")
         Spacer(minLength: 8)
-        Label(
-          model.captureStatus == .monitoring ? "正在采集" : model.captureStatus.message,
-          systemImage: model.captureStatus == .monitoring ? "circle.inset.filled" : "info.circle"
-        )
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(model.captureStatus == .monitoring ? palette.success : palette.sub)
-        .padding(.horizontal, 12).padding(.vertical, 5)
-        .background(
-          (model.captureStatus == .monitoring ? palette.success : palette.muted).opacity(0.10),
-          in: RoundedRectangle(cornerRadius: 6)
+        DevPilotStatusBadge(
+          text: model.captureStatus == .monitoring ? "正在采集" : model.captureStatus.message,
+          systemImage: model.captureStatus == .monitoring ? "circle.inset.filled" : "info.circle",
+          color: model.captureStatus == .monitoring ? palette.success : palette.sub
         )
         .accessibilityIdentifier("devpilot.clipboard.settings.captureStatus")
       }
@@ -103,7 +97,7 @@ struct ClipboardSettingsView: View {
           status.message,
           systemImage: status.isError ? "exclamationmark.circle" : "checkmark.circle"
         )
-        .font(.system(size: 12))
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(status.isError ? palette.warning : palette.success)
         .accessibilityIdentifier("devpilot.clipboard.settings.status")
       }
@@ -123,7 +117,7 @@ struct ClipboardSettingsView: View {
   private var captureSection: some View {
     VStack(alignment: .leading, spacing: 9) {
       HStack {
-        Text("历史采集").font(.system(size: 15, weight: .semibold))
+        Text("历史采集").font(DevPilotTypography.sectionTitle).accessibilityAddTraits(.isHeader)
         Spacer(minLength: 4)
         if let onOpenHistory {
           Button(action: onOpenHistory) { Label("打开历史", systemImage: "clock.arrow.circlepath") }
@@ -199,8 +193,7 @@ struct ClipboardSettingsView: View {
   }
 
   private var storageSection: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text("保存与清理").font(.system(size: 15, weight: .semibold))
+    DevPilotSettingsSection(title: "保存与清理") {
       settingsGroup {
         settingsRow("保存方式", detail: storageDetail, icon: "externaldrive") {
           Picker(
@@ -323,7 +316,7 @@ struct ClipboardSettingsView: View {
               .buttonStyle(DevPilotButtonStyle())
               .accessibilityIdentifier("devpilot.clipboard.retryStoragePreferences")
           }
-          .padding(12)
+          .padding(.vertical, 12)
         }
         if model.storageFault, model.settings.storageMode == .disk {
           separator
@@ -334,7 +327,7 @@ struct ClipboardSettingsView: View {
               .accessibilityIdentifier("devpilot.clipboard.resetStorage")
           }
           .buttonStyle(DevPilotButtonStyle())
-          .padding(12)
+          .padding(.vertical, 12)
         }
       }
       .disabled(model.isHistoryBusy)
@@ -342,12 +335,11 @@ struct ClipboardSettingsView: View {
   }
 
   private var backupSection: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text("加密备份").font(.system(size: 15, weight: .semibold))
-      settingsGroup {
+    DevPilotSettingsSection(title: "加密备份") {
+      DevPilotSettingsCardBox(verticalPadding: DevPilotMetrics.cardFreeformPadding) {
         VStack(alignment: .leading, spacing: 10) {
           Text("用密码加密本机保存的历史，导出到新建的 .dpclip 文件。导入也需要该密码，仅写入本机库。")
-            .font(.system(size: 12)).foregroundStyle(palette.muted)
+            .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
             .fixedSize(horizontal: false, vertical: true)
           HStack(spacing: 8) {
             Button("导出备份…") { chooseBackupFile(.export) }
@@ -361,21 +353,21 @@ struct ClipboardSettingsView: View {
           .disabled(!canUseBackup)
           if model.storageFault {
             Text("请先在「保存与清理」中修复本机存储。")
-              .font(.caption).foregroundStyle(palette.warning)
+              .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
           } else if model.settings.storageMode == .session {
             Text("备份和恢复需要本机存储。仅在本次运行中保留的历史不包含在备份中。")
-              .font(.caption).foregroundStyle(palette.muted)
+              .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
             Button("启用本机存储…") { confirmation = .enableDisk }
               .buttonStyle(DevPilotButtonStyle())
               .disabled(model.isHistoryBusy)
               .accessibilityIdentifier("devpilot.clipboard.backup.enableDisk")
           }
           if let backupMessage {
-            Text(verbatim: backupMessage).font(.caption).foregroundStyle(palette.sub)
+            Text(verbatim: backupMessage).font(DevPilotTypography.rowSubtitle)
+              .foregroundStyle(palette.sub)
               .accessibilityIdentifier("devpilot.clipboard.backup.status")
           }
         }
-        .padding(16)
       }
     }
   }
@@ -428,8 +420,7 @@ struct ClipboardSettingsView: View {
   }
 
   private var ocrSection: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text("图片文字识别").font(.system(size: 15, weight: .semibold))
+    DevPilotSettingsSection(title: "图片文字识别") {
       settingsGroup {
         settingsRow(
           "自动识别新图片", detail: "开启后在本机识别新采集图片中的中文和英文，供搜索使用。",
@@ -467,10 +458,9 @@ struct ClipboardSettingsView: View {
                 .accessibilityIdentifier("devpilot.clipboard.ocr.progress")
             }
             Text(verbatim: model.ocrMessage ?? "正在识别图片…")
-              .font(.caption).foregroundStyle(palette.sub)
+              .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
               .accessibilityIdentifier("devpilot.clipboard.ocr.status")
           }
-          .padding(.horizontal, 16)
           .padding(.bottom, 12)
         }
       }
@@ -512,7 +502,8 @@ struct ClipboardSettingsView: View {
             .accessibilityIdentifier("devpilot.clipboard.applyDiskLimit")
         }
         if hasInvalidDraft {
-          Text("请输入范围内的整数").font(.caption).foregroundStyle(palette.warning)
+          Text("请输入范围内的整数").font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(palette.warning)
         }
       }
       .disabled(model.storageFault)
@@ -550,8 +541,13 @@ struct ClipboardSettingsView: View {
             }
           }
           .accessibilityIdentifier("devpilot.clipboard.cleanupCategory")
-          Toggle("包括固定项", isOn: $cleanupIncludesPinned)
-            .accessibilityIdentifier("devpilot.clipboard.cleanupIncludesPinned")
+          HStack {
+            Text("包括固定项").font(DevPilotTypography.body)
+            Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+            Toggle("包括固定项", isOn: $cleanupIncludesPinned)
+              .toggleStyle(.switch).labelsHidden().tint(palette.primary)
+              .accessibilityIdentifier("devpilot.clipboard.cleanupIncludesPinned")
+          }
           Button("预览清理…", action: previewDiskCleanup)
             .buttonStyle(DevPilotButtonStyle())
             .accessibilityIdentifier("devpilot.clipboard.previewDiskCleanup")
@@ -559,7 +555,6 @@ struct ClipboardSettingsView: View {
         .padding(.top, 10)
       }
     }
-    .padding(.horizontal, 16)
     .padding(.vertical, 12)
     .accessibilityIdentifier("devpilot.clipboard.diskCleanup")
   }
@@ -601,7 +596,7 @@ struct ClipboardSettingsView: View {
     let bytes = ClipboardEntry.formattedByteSize
     return VStack(alignment: .leading, spacing: 9) {
       HStack {
-        Text("存储空间").font(.system(size: 15, weight: .semibold))
+        Text("存储空间").font(DevPilotTypography.sectionTitle).accessibilityAddTraits(.isHeader)
         Spacer()
         if model.diskUsage != nil && !model.storageFault {
           Button("在访达中显示", systemImage: "folder") { model.revealHistory() }
@@ -611,7 +606,7 @@ struct ClipboardSettingsView: View {
           .disabled(model.isHistoryBusy || model.storageFault)
       }
       .buttonStyle(DevPilotButtonStyle())
-      settingsGroup {
+      DevPilotSettingsCardBox(verticalPadding: DevPilotMetrics.cardFreeformPadding) {
         VStack(alignment: .leading, spacing: 10) {
           if model.storageFault {
             Label("磁盘统计不可用，以下为上次读取的历史。", systemImage: "exclamationmark.triangle")
@@ -629,7 +624,7 @@ struct ClipboardSettingsView: View {
           .accessibilityElement(children: .combine)
           contentDistribution(usage)
           if !model.storageFault, let disk = model.diskUsage {
-            Divider()
+            DevPilotSettingsDivider()
             let used = bytes(disk.fileBytes - disk.reusableBytes)
             Text(
               "磁盘占用 \(bytes(disk.allocatedBytes)) · 库内已用 \(used) / \(model.settings.diskLimitMiB) MiB"
@@ -664,7 +659,7 @@ struct ClipboardSettingsView: View {
               }.padding(.top, 8)
             }
           }
-        }.padding(14).font(.system(size: 12))
+        }.font(DevPilotTypography.rowSubtitle)
       }
     }.accessibilityIdentifier("devpilot.clipboard.usage")
   }
@@ -734,8 +729,7 @@ struct ClipboardSettingsView: View {
   }
 
   private var shortcutSection: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text("全局快捷键").font(.system(size: 15, weight: .semibold))
+    DevPilotSettingsSection(title: "全局快捷键") {
       settingsGroup {
         if let onOpenShortcuts {
           settingsRow("打开剪贴板历史", detail: model.hotKeyStatus.message, icon: "keyboard") {
@@ -747,19 +741,18 @@ struct ClipboardSettingsView: View {
           }
           .accessibilityIdentifier("devpilot.clipboard.shortcutStatus")
           if let warning = ClipboardShortcutSettingsRow.activeShortcutWarning(model: model) {
-            Text(warning).font(.system(size: 12)).foregroundStyle(palette.warning)
-              .padding([.horizontal, .bottom], 12)
+            Text(warning).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
+              .padding(.bottom, 12)
           }
         } else {
-          ClipboardShortcutSettingsRow(model: model).padding(14)
+          ClipboardShortcutSettingsRow(model: model).padding(.vertical, 14)
         }
       }
     }
   }
 
   private var privacySection: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text("隐私保护").font(.system(size: 15, weight: .semibold))
+    DevPilotSettingsSection(title: "隐私保护") {
       settingsGroup {
         VStack(spacing: 10) {
           Image(systemName: "checkmark.shield")
@@ -768,15 +761,15 @@ struct ClipboardSettingsView: View {
             .frame(width: 48, height: 48)
             .background(palette.primary.gradient, in: RoundedRectangle(cornerRadius: 13))
             .accessibilityHidden(true)
-          Text("仅保存在本机").font(.system(size: 15, weight: .semibold))
+          Text("仅保存在本机").font(DevPilotTypography.sectionTitle)
           Text("命中敏感信息规则的内容不入库。")
-            .font(.system(size: 12)).foregroundStyle(palette.muted)
+            .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 30)
         .padding(.bottom, 20)
         separator
-        exclusions.padding(16)
+        exclusions.padding(.vertical, 16)
       }
     }
   }
@@ -825,17 +818,17 @@ struct ClipboardSettingsView: View {
       DisclosureGroup("查看 \(defaults.count) 个默认排除项") {
         VStack(alignment: .leading, spacing: 5) {
           ForEach(defaults.sorted(), id: \.self) { id in
-            Text(verbatim: id).font(.system(.caption, design: .monospaced))
+            Text(verbatim: id).font(DevPilotTypography.monoSmall)
               .textSelection(.enabled)
           }
         }
         .padding(.vertical, 8)
       }
-      .font(.system(size: 12))
+      .font(DevPilotTypography.rowSubtitle)
       .foregroundStyle(palette.accent)
       ForEach(model.settings.userExcludedBundleIDs.sorted(), id: \.self) { id in
         HStack {
-          Text(verbatim: id).font(.system(.caption, design: .monospaced))
+          Text(verbatim: id).font(DevPilotTypography.monoSmall)
             .lineLimit(1).help(id)
           Spacer(minLength: 4)
           Button("移除") {
@@ -845,44 +838,40 @@ struct ClipboardSettingsView: View {
         }
       }
 
-      Rectangle().fill(palette.separator).frame(height: 1)
+      DevPilotSettingsDivider()
       Text("根据复制时可见的前台应用排除记录。后台写入的来源可能无法识别。")
-        .font(.system(size: 12)).foregroundStyle(palette.muted)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
 
   private var separator: some View {
-    Rectangle().fill(palette.separator).frame(height: 1).padding(.horizontal, 16)
+    DevPilotSettingsDivider()
   }
 
   private func settingsGroup<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-    VStack(alignment: .leading, spacing: 0, content: content)
-      .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
-      .overlay {
-        RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator)
-          .allowsHitTesting(false)
-      }
+    DevPilotSettingsCardBox {
+      VStack(alignment: .leading, spacing: 0, content: content)
+    }
   }
 
   private func settingsRow<Control: View>(
     _ title: String, detail: String, icon: String, @ViewBuilder control: () -> Control
   ) -> some View {
-    HStack(spacing: 12) {
+    HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
       Image(systemName: icon)
-        .font(.system(size: 14)).foregroundStyle(palette.muted)
-        .frame(width: 24).accessibilityHidden(true)
+        .font(.system(size: 15, weight: .medium)).foregroundStyle(palette.muted)
+        .frame(width: 20).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 4) {
-        Text(title).font(.system(size: 14, weight: .medium))
-        Text(detail).font(.system(size: 12)).foregroundStyle(palette.muted)
+        Text(title).font(DevPilotTypography.rowTitle)
+        Text(detail).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
           .fixedSize(horizontal: false, vertical: true)
       }
-      Spacer(minLength: 4)
+      Spacer(minLength: DevPilotMetrics.controlTrailingGap)
       control()
     }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 8)
-    .frame(minHeight: 62)
+    .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+    .frame(minHeight: DevPilotMetrics.rowMinHeight)
   }
 
   private var newExclusion: String? {
@@ -1052,11 +1041,12 @@ struct ClipboardShortcutSettingsRow: View {
         }
       }
       Text("打开剪贴板历史。按 ↑ ↓ 选择，按回车复制并返回原应用，再按 ⌘V 粘贴。")
-        .font(.caption).foregroundStyle(palette.muted)
-      Text(model.hotKeyStatus.message).font(.caption).foregroundStyle(palette.sub)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
+      Text(model.hotKeyStatus.message).font(DevPilotTypography.rowSubtitle)
+        .foregroundStyle(palette.sub)
         .accessibilityIdentifier("devpilot.clipboard.shortcutStatus")
       if let warning = Self.activeShortcutWarning(model: model) {
-        Text(warning).font(.caption).foregroundStyle(palette.warning)
+        Text(warning).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1115,7 +1105,7 @@ private struct ClipboardBackupSheet: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text(request.action.title).font(.headline)
+      Text(request.action.title).font(DevPilotTypography.sectionTitle)
       Text(verbatim: request.url.lastPathComponent)
         .lineLimit(1).truncationMode(.middle).foregroundStyle(palette.sub)
       if isWriting || previewTask != nil {
@@ -1136,7 +1126,7 @@ private struct ClipboardBackupSheet: View {
           .accessibilityIdentifier("devpilot.clipboard.backup.error")
       } else if !isWriting, previewTask == nil, !canUseBackup {
         Text("本机历史暂不可用。请等待当前操作完成，或检查本机存储。")
-          .font(.caption).foregroundStyle(palette.warning)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
       }
       HStack {
         Spacer()
@@ -1216,7 +1206,7 @@ private struct ClipboardBackupSheet: View {
         .onSubmit(submitPassword)
       if !repeatedPassword.isEmpty, !passwordsMatch {
         Text("两次输入的密码不一致。")
-          .font(.caption).foregroundStyle(palette.warning)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
       }
     }
     Text(
@@ -1224,10 +1214,10 @@ private struct ClipboardBackupSheet: View {
         ? "密码至少 8 个字符。请保管密码，恢复时需要输入同一密码。"
         : "请输入至少 8 个字符的备份密码。验证通过后才会显示恢复预览。"
     )
-    .font(.caption).foregroundStyle(palette.muted)
+    .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
     if needsLegacyConsent {
       Text("此备份含旧版已保存、现被识别为敏感的文字或整理信息。仅在信任此加密备份时勾选，并重新输入密码。")
-        .font(.caption).foregroundStyle(palette.warning)
+        .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
       Toggle("允许从此加密备份恢复这些敏感信息", isOn: $allowLegacyText)
         .toggleStyle(.checkbox)
         .accessibilityIdentifier("devpilot.clipboard.backup.allowLegacyText")
@@ -1237,7 +1227,7 @@ private struct ClipboardBackupSheet: View {
   private func previewDetails(_ preview: ClipboardBackupPreview) -> some View {
     let size = ClipboardEntry.formattedByteSize(preview.bytes)
     return VStack(alignment: .leading, spacing: 6) {
-      Text(preview.replacing ? "替换预览" : "合并预览").font(.subheadline.weight(.semibold))
+      Text(preview.replacing ? "替换预览" : "合并预览").font(DevPilotTypography.rowTitle)
       Text("备份含 \(preview.count) 条 · 内容大小 \(size)")
       Text("当前已保存 \(preview.existingCount) 条 · 重复内容 \(preview.duplicateCount) 条")
       Text(

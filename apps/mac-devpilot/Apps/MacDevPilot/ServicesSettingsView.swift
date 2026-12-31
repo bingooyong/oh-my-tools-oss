@@ -34,32 +34,29 @@ private struct ServiceConflictListenerCard: View {
   }
 
   private var details: some View {
-    VStack(spacing: 0) {
-      if let rows = evidence?.rows, !rows.isEmpty {
-        let visibleRows = rows.prefix(3)
-        let addresses = visibleRows.flatMap { $0.sockets.prefix(3).map(\.endpoint) }
-        let processes = visibleRows.map { "\($0.processName) · PID \(String($0.pid))" }
-        row(
-          "监听地址", symbol: "network",
-          value: summary(
-            addresses, hasMore: rows.count > 3 || visibleRows.contains { $0.sockets.count > 3 }))
-        Divider().padding(.horizontal, 14)
-        row("进程", symbol: "terminal", value: summary(processes, hasMore: rows.count > 3))
-        Divider().padding(.horizontal, 14)
-        row("服务归属", symbol: "shield", value: "未核验", isOwnership: true)
-      } else {
-        Label(
-          evidence == nil ? "暂无可用于此次冲突的监听快照。" : "当前显示范围内没有匹配的监听记录。",
-          systemImage: "network"
-        )
-        .font(.system(size: 13)).foregroundStyle(palette.sub)
-        .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
-        .padding(.horizontal, 18)
+    DevPilotSettingsCardBox {
+      VStack(spacing: 0) {
+        if let rows = evidence?.rows, !rows.isEmpty {
+          let visibleRows = rows.prefix(3)
+          let addresses = visibleRows.flatMap { $0.sockets.prefix(3).map(\.endpoint) }
+          let processes = visibleRows.map { "\($0.processName) · PID \(String($0.pid))" }
+          row(
+            "监听地址", symbol: "network",
+            value: summary(
+              addresses, hasMore: rows.count > 3 || visibleRows.contains { $0.sockets.count > 3 }))
+          DevPilotSettingsDivider()
+          row("进程", symbol: "terminal", value: summary(processes, hasMore: rows.count > 3))
+          DevPilotSettingsDivider()
+          row("服务归属", symbol: "shield", value: "未核验", isOwnership: true)
+        } else {
+          Label(
+            evidence == nil ? "暂无可用于此次冲突的监听快照。" : "当前显示范围内没有匹配的监听记录。",
+            systemImage: "network"
+          )
+          .font(DevPilotTypography.body).foregroundStyle(palette.sub)
+          .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
+        }
       }
-    }
-    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
-    .overlay {
-      RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator).allowsHitTesting(false)
     }
     .accessibilityIdentifier("devpilot.services.conflictListeners")
   }
@@ -78,19 +75,17 @@ private struct ServiceConflictListenerCard: View {
       } icon: {
         Image(systemName: symbol).foregroundStyle(palette.muted).frame(width: 22)
       }
-      Spacer(minLength: 0)
+      Spacer(minLength: DevPilotMetrics.controlTrailingGap)
       if isOwnership {
-        Text(value).font(.system(size: 12)).foregroundStyle(palette.warning)
-          .padding(.horizontal, 10).frame(height: 24)
-          .background(palette.warning.opacity(0.115), in: RoundedRectangle(cornerRadius: 7))
+        DevPilotStatusBadge(text: value, systemImage: "shield", color: palette.warning)
       } else {
-        Text(value).font(.system(size: 13, design: .monospaced))
+        Text(value).font(DevPilotTypography.mono)
           .textSelection(.enabled).multilineTextAlignment(.trailing)
           .lineLimit(3).padding(.vertical, 6)
       }
     }
-    .font(.system(size: 13))
-    .padding(.horizontal, 18).frame(minHeight: 47)
+    .font(DevPilotTypography.body)
+    .frame(minHeight: 47)
   }
 }
 
@@ -612,7 +607,7 @@ struct ServicesSettingsView: View {
       .padding(.horizontal, 17).padding(.bottom, 20)
       if editor.portConflictSourceRemoved {
         Label("来源服务已从配置移除，已返回服务列表。", systemImage: "info.circle")
-          .font(.caption).foregroundStyle(palette.sub)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
           .padding(.horizontal, 17).padding(.bottom, 12)
           .accessibilityIdentifier("devpilot.services.portConflictSourceRemoved")
           #if DEV_PILOT_UI_FIXTURES
@@ -621,7 +616,8 @@ struct ServicesSettingsView: View {
       }
       if let message = catalog.errorMessage, editor.selectedDraft == nil {
         Label(message, systemImage: "exclamationmark.triangle")
-          .font(.caption).foregroundStyle(palette.warning).padding(.horizontal, 16)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
+          .padding(.horizontal, 16)
           .accessibilityIdentifier("devpilot.services.configurationError")
       }
       ScrollView {
@@ -631,21 +627,22 @@ struct ServicesSettingsView: View {
             VStack(alignment: .leading, spacing: 4) {
               Label(service.name, systemImage: "questionmark.square.dashed")
               Text("\(service.kind) · 不支持，仅供查看")
-                .font(.caption).foregroundStyle(palette.sub)
-              Text(service.id).font(.system(size: 11, design: .monospaced))
+                .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
+              Text(service.id).font(DevPilotTypography.monoSmall)
                 .foregroundStyle(palette.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
           }
           if editor.drafts.isEmpty && catalog.unsupportedServices.isEmpty {
             Text(editor.search.isEmpty ? "添加服务以开始配置" : "没有匹配的服务")
-              .font(.caption).foregroundStyle(palette.sub).padding(.vertical, 24)
+              .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
+              .padding(.vertical, 24)
           }
         }
         .padding(.horizontal, 11)
       }
       .scrollBounceBehavior(.basedOnSize)
-      Divider()
+      DevPilotSettingsDivider()
       HStack {
         Menu {
           Button("导入 YAML…") { Task { await editor.importFile() } }
@@ -799,13 +796,12 @@ struct ServicesSettingsView: View {
           }
           .padding(.horizontal, isCompact ? 24 : 32)
           .padding(.top, isCompact ? 17 : 34).padding(.bottom, 22)
-          .frame(maxWidth: 996, alignment: .leading)
           .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .scrollBounceBehavior(.basedOnSize)
         .defaultScrollAnchor(.top)
         if let message = editor.message {
-          Text(message).font(.caption).foregroundStyle(palette.sub)
+          Text(message).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
             .accessibilityIdentifier("devpilot.services.feedback")
             .padding(.horizontal, isCompact ? 24 : 32).padding(.vertical, 5)
         }
@@ -815,9 +811,11 @@ struct ServicesSettingsView: View {
       VStack(spacing: 10) {
         Image(systemName: "square.stack.3d.up").font(.system(size: 28)).foregroundStyle(
           palette.muted)
-        Text(catalog.isLoading ? "正在读取服务配置…" : "选择或添加一个服务").font(.headline)
+        Text(catalog.isLoading ? "正在读取服务配置…" : "选择或添加一个服务")
+          .font(DevPilotTypography.sectionTitle)
         Text("每个服务独立配置启动方式、健康检查和菜单显示。")
-          .font(.caption).foregroundStyle(palette.sub).multilineTextAlignment(.center)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
+          .multilineTextAlignment(.center)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -857,7 +855,7 @@ struct ServicesSettingsView: View {
     .foregroundStyle(palette.sub)
     .padding(.horizontal, isCompact ? 24 : 25)
     .frame(height: 54)
-    .overlay(alignment: .bottom) { Divider() }
+    .overlay(alignment: .bottom) { DevPilotSettingsDivider() }
   }
 
   private func serviceHeader(_ draft: ServiceEditorDraft) -> some View {
@@ -878,10 +876,11 @@ struct ServicesSettingsView: View {
           Text(busy ? "操作中…" : status)
             .foregroundStyle(busy ? palette.accent : tint)
             .accessibilityIdentifier("devpilot.services.lifecycle.status")
-          Divider().frame(height: 13)
+          Rectangle().fill(palette.separator).frame(width: 1, height: 13).accessibilityHidden(true)
           Text(draft.descriptor.title).foregroundStyle(palette.sub)
           if saved != nil {
-            Divider().frame(height: 13)
+            Rectangle().fill(palette.separator).frame(width: 1, height: 13)
+              .accessibilityHidden(true)
             Label(trusted ? "本机已信任" : "待信任", systemImage: trusted ? "checkmark.shield" : "shield")
               .foregroundStyle(trusted ? palette.success : palette.warning)
           }
@@ -1002,16 +1001,17 @@ struct ServicesSettingsView: View {
     runInformation(draft, saved: saved)
       .padding(.top, isCompact ? (observation?.status == .portConflict ? 7 : 0) : 10)
     if let message = catalog.operationMessages[draft.id], !message.isEmpty {
-      Text("上次操作：\(message)").font(.caption).foregroundStyle(palette.sub)
+      Text("上次操作：\(message)").font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
         .accessibilityIdentifier("devpilot.services.lifecycle.message")
     }
     if let message = observation?.detailMessage, !message.isEmpty,
       message != catalog.operationMessages[draft.id]
     {
-      Text(message).font(.caption).foregroundStyle(palette.sub)
+      Text(message).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
         .accessibilityIdentifier("devpilot.services.lifecycle.observation")
     } else if observation == nil && !editor.isNew {
-      Text("点击“刷新状态”检查服务。").font(.caption).foregroundStyle(palette.muted)
+      Text("点击“刷新状态”检查服务。").font(DevPilotTypography.rowSubtitle)
+        .foregroundStyle(palette.muted)
     }
     if !editor.isNew {
       presentationSettings(draft.id)
@@ -1071,34 +1071,32 @@ struct ServicesSettingsView: View {
   {
     let access = saved.map(ServiceAccessInfo.init)
     let rowHeight = design.rowHeight
-    return VStack(spacing: 0) {
-      informationRow("服务 ID", icon: "touchid", value: draft.id, minHeight: rowHeight)
-      if let access, !access.configuredPorts.isEmpty {
-        Divider().padding(.horizontal, 14)
-        informationRow(
-          "配置端口", icon: "network",
-          value: access.configuredPorts.map(String.init).joined(separator: "、"),
-          minHeight: rowHeight)
-      }
-      if let url = access?.browserURL {
-        Divider().padding(.horizontal, 14)
-        informationRow("网页地址", icon: "link", value: url.absoluteString, minHeight: rowHeight)
-      }
-      if let saved {
-        Divider().padding(.horizontal, 14)
-        switch saved.config {
-        case .tmuxProcess(let configuration):
+    return DevPilotSettingsCardBox {
+      VStack(spacing: 0) {
+        informationRow("服务 ID", icon: "touchid", value: draft.id, minHeight: rowHeight)
+        if let access, !access.configuredPorts.isEmpty {
+          DevPilotSettingsDivider()
           informationRow(
-            "工作目录", icon: "folder", value: configuration.workingDirectory, minHeight: rowHeight)
-        case .colima(let configuration):
-          informationRow(
-            "Profile", icon: "shippingbox", value: configuration.profile, minHeight: rowHeight)
+            "配置端口", icon: "network",
+            value: access.configuredPorts.map(String.init).joined(separator: "、"),
+            minHeight: rowHeight)
+        }
+        if let url = access?.browserURL {
+          DevPilotSettingsDivider()
+          informationRow("网页地址", icon: "link", value: url.absoluteString, minHeight: rowHeight)
+        }
+        if let saved {
+          DevPilotSettingsDivider()
+          switch saved.config {
+          case .tmuxProcess(let configuration):
+            informationRow(
+              "工作目录", icon: "folder", value: configuration.workingDirectory, minHeight: rowHeight)
+          case .colima(let configuration):
+            informationRow(
+              "Profile", icon: "shippingbox", value: configuration.profile, minHeight: rowHeight)
+          }
         }
       }
-    }
-    .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
-    .overlay {
-      RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator).allowsHitTesting(false)
     }
   }
 
@@ -1112,12 +1110,12 @@ struct ServicesSettingsView: View {
         Image(systemName: icon).foregroundStyle(palette.muted).frame(width: 22)
       }
       .foregroundStyle(palette.sub)
-      Spacer(minLength: 0)
-      Text(value).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
+      Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+      Text(value).font(DevPilotTypography.mono).textSelection(.enabled)
         .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
     }
-    .font(.system(size: 13))
-    .padding(.horizontal, 18).frame(minHeight: minHeight)
+    .font(DevPilotTypography.body)
+    .frame(minHeight: minHeight)
   }
 
   private func warning(_ title: String, description: String?) -> some View {
@@ -1172,9 +1170,9 @@ struct ServicesSettingsView: View {
       if draft.kind == .tmuxProcess {
         fieldSection("启动预览") {
           Text(commandSummary(draft))
-            .font(.system(size: 12, design: .monospaced)).foregroundStyle(palette.sub)
+            .font(DevPilotTypography.mono).foregroundStyle(palette.sub)
           Text("参数与环境变量值默认遮罩；展开对应字段可逐项检查。")
-            .font(.caption).foregroundStyle(palette.muted)
+            .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
         }
       }
     }
@@ -1184,26 +1182,19 @@ struct ServicesSettingsView: View {
   private func editorSection<Content: View>(
     _ title: String, showsUnsavedChanges: Bool = false, @ViewBuilder content: () -> Content
   ) -> some View {
-    VStack(alignment: .leading, spacing: 15) {
+    VStack(alignment: .leading, spacing: DevPilotMetrics.sectionHeaderSpacing) {
       HStack {
-        Text(title).font(.system(size: 15, weight: .semibold))
+        Text(title).font(DevPilotTypography.sectionTitle)
           .accessibilityAddTraits(.isHeader)
         Spacer(minLength: 4)
         if showsUnsavedChanges {
-          Label("有未保存的修改", systemImage: "pencil")
-            .font(.system(size: 12, weight: .medium)).foregroundStyle(palette.warning)
-            .padding(.horizontal, 9).frame(minHeight: 24)
-            .background(palette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+          DevPilotStatusBadge(text: "有未保存的修改", systemImage: "pencil", color: palette.warning)
         }
       }
       .frame(minHeight: 24)
-      VStack(alignment: .leading, spacing: 0, content: content)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
-        .overlay {
-          RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator)
-            .allowsHitTesting(false)
-        }
+      DevPilotSettingsCardBox {
+        VStack(alignment: .leading, spacing: 0, content: content)
+      }
     }
   }
 
@@ -1213,7 +1204,7 @@ struct ServicesSettingsView: View {
     ForEach(fields) { field in
       let rowHeight: CGFloat = field.readOnly ? 60 : (field.control == .toggle ? 46 : 54)
       descriptorField(field, in: draft, symbol: editorSymbol(field.id))
-        .padding(.horizontal, 18).padding(.vertical, 5)
+        .padding(.vertical, 5)
         .frame(minHeight: rowHeight)
         .overlay(alignment: .top) {
           if field.id != fields.first?.id { editorRowDivider }
@@ -1222,8 +1213,7 @@ struct ServicesSettingsView: View {
   }
 
   private var editorRowDivider: some View {
-    Rectangle().fill(palette.separator).frame(height: 1)
-      .padding(.horizontal, 18).allowsHitTesting(false)
+    DevPilotSettingsDivider().allowsHitTesting(false)
   }
 
   private func editorSymbol(_ id: ServiceFieldID) -> String? {
@@ -1279,7 +1269,7 @@ struct ServicesSettingsView: View {
     }
     .padding(.horizontal, isCompact ? 24 : 32)
     .frame(height: inspectorTab == .configuration || editor.hasChanges ? 57 : 54)
-    .overlay(alignment: .top) { Divider() }
+    .overlay(alignment: .top) { DevPilotSettingsDivider() }
   }
 
   @ViewBuilder private func configurationStatus(_ draft: ServiceEditorDraft) -> some View {
@@ -1331,45 +1321,45 @@ struct ServicesSettingsView: View {
   }
 
   private func presentationSettings(_ serviceID: String) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: DevPilotMetrics.sectionHeaderSpacing) {
       HStack {
-        Text("显示与启动").font(.system(size: 15, weight: .semibold))
+        Text("显示与启动").font(DevPilotTypography.sectionTitle).accessibilityAddTraits(.isHeader)
         Spacer()
         if !catalog.uiPreferences.isReadOnly {
-          Text("更改即时保存").font(.system(size: 12)).foregroundStyle(palette.muted)
+          Text("更改即时保存").font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
         }
       }
-      VStack(alignment: .leading, spacing: 0) {
-        presentationToggle(
-          "在菜单栏中显示", icon: "menubar.rectangle",
-          isOn: preferenceBinding(\.visible, serviceID: serviceID))
-        Divider().padding(.horizontal, 14)
-        presentationToggle(
-          "收藏服务", icon: "star", isOn: preferenceBinding(\.favorite, serviceID: serviceID))
-        Divider().padding(.horizontal, 14)
-        presentationToggle(
-          "随 DevPilot 自动启动", icon: "power",
-          isOn: preferenceBinding(\.autoStart, serviceID: serviceID),
-          description: "下次打开 DevPilot 时执行一次，仅用于已启用、已信任的服务。",
-          identifier: "devpilot.services.autoStart")
-        Divider().padding(.horizontal, 14)
-        Stepper(
-          value: preferenceBinding(\.sortIndex, serviceID: serviceID), in: -1_000_000...1_000_000
-        ) {
-          Label(
-            "排序：\(catalog.preference(for: serviceID).sortIndex)", systemImage: "arrow.up.arrow.down"
-          )
-          .font(.system(size: 13)).foregroundStyle(palette.sub)
+      DevPilotSettingsCardBox {
+        VStack(alignment: .leading, spacing: 0) {
+          presentationToggle(
+            "在菜单栏中显示", icon: "menubar.rectangle",
+            isOn: preferenceBinding(\.visible, serviceID: serviceID))
+          DevPilotSettingsDivider()
+          presentationToggle(
+            "收藏服务", icon: "star", isOn: preferenceBinding(\.favorite, serviceID: serviceID))
+          DevPilotSettingsDivider()
+          presentationToggle(
+            "随 DevPilot 自动启动", icon: "power",
+            isOn: preferenceBinding(\.autoStart, serviceID: serviceID),
+            description: "下次打开 DevPilot 时执行一次，仅用于已启用、已信任的服务。",
+            identifier: "devpilot.services.autoStart")
+          DevPilotSettingsDivider()
+          Stepper(
+            value: preferenceBinding(\.sortIndex, serviceID: serviceID), in: -1_000_000...1_000_000
+          ) {
+            Label(
+              "排序：\(catalog.preference(for: serviceID).sortIndex)",
+              systemImage: "arrow.up.arrow.down"
+            )
+            .font(DevPilotTypography.body).foregroundStyle(palette.sub)
+          }
+          .frame(minHeight: 45)
+          if let error = catalog.uiPreferences.error {
+            Text(error.message).font(DevPilotTypography.rowSubtitle)
+              .foregroundStyle(palette.warning)
+              .padding(.bottom, 12)
+          }
         }
-        .padding(.horizontal, 18).frame(minHeight: 45)
-        if let error = catalog.uiPreferences.error {
-          Text(error.message).font(.caption).foregroundStyle(palette.warning)
-            .padding(.horizontal, 18).padding(.bottom, 12)
-        }
-      }
-      .background(palette.panel, in: RoundedRectangle(cornerRadius: 13))
-      .overlay {
-        RoundedRectangle(cornerRadius: 13).strokeBorder(palette.separator).allowsHitTesting(false)
       }
     }
     .disabled(catalog.uiPreferences.isReadOnly)
@@ -1380,13 +1370,14 @@ struct ServicesSettingsView: View {
     identifier: String = ""
   ) -> some View {
     Toggle(isOn: isOn) {
-      HStack(spacing: 10) {
-        Image(systemName: icon).font(.system(size: 14)).foregroundStyle(palette.muted)
-          .frame(width: 21).accessibilityHidden(true)
+      HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
+        Image(systemName: icon).font(.system(size: 15, weight: .medium))
+          .foregroundStyle(palette.muted)
+          .frame(width: 20).accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 3) {
-          Text(title).font(.system(size: 13.5)).foregroundStyle(palette.sub)
+          Text(title).font(DevPilotTypography.rowTitle).foregroundStyle(palette.sub)
           if let description {
-            Text(description).font(.system(size: 12)).foregroundStyle(palette.muted)
+            Text(description).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
               .accessibilityHidden(true)
           }
         }
@@ -1397,7 +1388,7 @@ struct ServicesSettingsView: View {
     .toggleStyle(.switch).tint(palette.primary)
     .accessibilityHint(description ?? "")
     .accessibilityIdentifier(identifier)
-    .padding(.horizontal, 18).frame(minHeight: description == nil ? 45 : 59)
+    .frame(minHeight: description == nil ? 45 : DevPilotMetrics.rowMinHeight)
   }
 
   private func preferenceBinding<Value>(
@@ -1413,7 +1404,11 @@ struct ServicesSettingsView: View {
   )
     -> some View
   {
-    DevPilotSection(title: title, content: content)
+    DevPilotSettingsSection(title: title) {
+      DevPilotSettingsCardBox(verticalPadding: DevPilotMetrics.cardFreeformPadding) {
+        VStack(alignment: .leading, spacing: 12, content: content)
+      }
+    }
   }
 
   private func commandSummary(_ draft: ServiceEditorDraft) -> String {
@@ -1518,7 +1513,7 @@ private struct ServiceDescriptorField: View {
           } label: {
             Label(revealed ? "隐藏" : "显示", systemImage: revealed ? "eye.slash" : "eye")
           }
-          .buttonStyle(.plain).font(.caption).foregroundStyle(palette.sub)
+          .buttonStyle(.plain).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
           .accessibilityLabel("\(revealed ? "隐藏" : "显示")\(field.label)")
         }
       }
@@ -1561,7 +1556,10 @@ private struct ServiceDescriptorField: View {
       )
       .textFieldStyle(.roundedBorder)
       .modifier(ServiceEditorTextFieldStyle(isPrimaryRow: symbol != nil))
-      if hasPortsError { Text("使用不重复的 1–65535 端口，以逗号分隔。").font(.caption).foregroundStyle(.orange) }
+      if hasPortsError {
+        Text("使用不重复的 1–65535 端口，以逗号分隔。")
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning)
+      }
     case .stringList:
       VStack(spacing: 5) {
         ForEach(Array(strings.indices), id: \.self) { index in
