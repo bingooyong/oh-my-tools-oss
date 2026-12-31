@@ -38,6 +38,10 @@ def main():
             "ClipboardPreferences.swift",
             "DevPilotAppearance.swift",
             "ClipboardPanel.swift",
+            "LocalLLMPreferences.swift",
+            "LocalLLMDownloadService.swift",
+            "LocalLLMController.swift",
+            "LocalLLMSettingsView.swift",
         )
     ]
     harness = "ClipboardFilterHarness.swift" if args.filters else "NativeClipboardPreviewHarness.swift"
