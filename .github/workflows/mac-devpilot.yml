@@ -37,6 +37,8 @@ jobs:
           node --version
       - name: Core tests
         run: apps/mac-devpilot/scripts/verify.sh unit
+      - name: PetKit tests
+        run: swift test --package-path apps/mac-devpilot/Packages/DevPilotPetKit -Xswiftc -warnings-as-errors
       - name: Debug and Release for both architectures
         run: apps/mac-devpilot/scripts/verify.sh build
       - name: Verify bundle and fail-closed helper without a GUI session

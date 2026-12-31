@@ -79,6 +79,8 @@ jobs:
           node --version
       - name: Core tests with Swift 6 warnings as errors
         run: apps/mac-devpilot/scripts/verify.sh unit
+      - name: PetKit tests with Swift 6 warnings as errors
+        run: swift test --package-path apps/mac-devpilot/Packages/DevPilotPetKit -Xswiftc -warnings-as-errors
       - name: Build universal Release with local ad-hoc signature
         run: apps/mac-devpilot/scripts/build-app.sh --configuration Release --local
       - name: Package and verify DMG, helper and architectures
