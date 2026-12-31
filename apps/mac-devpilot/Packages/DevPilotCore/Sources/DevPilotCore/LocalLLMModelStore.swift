@@ -146,9 +146,20 @@ public actor LocalLLMModelStore {
   public func installedModel(id: String) throws -> LocalLLMInstalledModel {
     try Self.validateModelID(id)
     let modelDir = modelsDirectory.appendingPathComponent(id, isDirectory: true)
-    let manifestURL = modelDir.appendingPathComponent(Self.manifestFilename, isDirectory: false)
-    guard FileManager.default.fileExists(atPath: manifestURL.path) else {
+    var dirStat = stat()
+    guard lstat(modelDir.path, &dirStat) == 0 else {
       throw LocalLLMModelStoreError.modelNotFound(id)
+    }
+    guard (dirStat.st_mode & S_IFMT) == S_IFDIR, dirStat.st_uid == getuid() else {
+      throw LocalLLMModelStoreError.unsafeStorage
+    }
+    let manifestURL = modelDir.appendingPathComponent(Self.manifestFilename, isDirectory: false)
+    var manifestStat = stat()
+    guard lstat(manifestURL.path, &manifestStat) == 0 else {
+      throw LocalLLMModelStoreError.modelNotFound(id)
+    }
+    guard (manifestStat.st_mode & S_IFMT) == S_IFREG, manifestStat.st_uid == getuid() else {
+      throw LocalLLMModelStoreError.manifestCorrupted
     }
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
@@ -164,8 +175,11 @@ public actor LocalLLMModelStore {
     }
     let safeFilename = try Self.sanitizedGGUFFilename(manifest.filename)
     let modelFileURL = modelDir.appendingPathComponent(safeFilename, isDirectory: false)
-    let values = try? modelFileURL.resourceValues(forKeys: [.isRegularFileKey])
-    guard values?.isRegularFile == true else {
+    var modelStat = stat()
+    guard lstat(modelFileURL.path, &modelStat) == 0,
+      (modelStat.st_mode & S_IFMT) == S_IFREG,
+      modelStat.st_uid == getuid()
+    else {
       throw LocalLLMModelStoreError.invalidModelFile
     }
     return LocalLLMInstalledModel(

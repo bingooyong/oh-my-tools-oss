@@ -77,6 +77,7 @@ public protocol LocalLLMProcessSpawning: Sendable {
 public protocol LocalLLMHealthProbing: Sendable {
   func isLlamaServerHealthy(port: UInt16) async -> Bool
   func isOllamaHealthy(port: UInt16) async -> Bool
+  func listOllamaModels(port: UInt16) async -> [String]
 }
 
 public final class SystemLocalLLMProcessHandle: LocalLLMProcessHandle, @unchecked Sendable {
@@ -293,6 +294,36 @@ public actor LocalLLMRuntime {
     return args
   }
 
+  public static func ollamaModelList(_ models: [String], contains requestedID: String) -> Bool {
+    let requested = requestedID.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !requested.isEmpty else { return false }
+    let requestedBase = strippingImplicitLatestTag(requested)
+    for raw in models {
+      let candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !candidate.isEmpty else { continue }
+      if candidate == requested {
+        return true
+      }
+      if !requestedBase.isEmpty && strippingImplicitLatestTag(candidate) == requestedBase {
+        return true
+      }
+    }
+    return false
+  }
+
+  private static func strippingImplicitLatestTag(_ name: String) -> String {
+    let tagComponent: Substring
+    if let slash = name.lastIndex(of: "/") {
+      tagComponent = name[name.index(after: slash)...]
+    } else {
+      tagComponent = name[...]
+    }
+    if tagComponent.hasSuffix(":latest") {
+      return String(name.dropLast(":latest".count))
+    }
+    return name
+  }
+
   public func startSystemHooks() {
     if memoryPressureSource == nil {
       let queue = DispatchQueue(label: "MacDevPilot.local-llm.memory-pressure")
@@ -403,6 +434,10 @@ public actor LocalLLMRuntime {
     if configuration.enableOllamaFallback,
       await healthProber.isOllamaHealthy(port: configuration.ollamaPort)
     {
+      let models = await healthProber.listOllamaModels(port: configuration.ollamaPort)
+      guard Self.ollamaModelList(models, contains: modelID) else {
+        throw LocalLLMRuntimeError.modelNotInstalled(modelID)
+      }
       let port = configuration.ollamaPort
       let timestamp = now()
       state = .ready(port: port, modelID: modelID, backend: .externalOllama, lastUsedAt: timestamp)

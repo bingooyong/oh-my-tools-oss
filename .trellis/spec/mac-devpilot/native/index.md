@@ -81,4 +81,6 @@ For native Window Management (default-off zero-TCC invariants, `WindowLayoutAXEx
 
 For Pack A Quick Tools (public-IOKit Keep Awake with event-driven low-battery protection & strict UTF-8 prefs, Clipboard auto-clear & TOCTOU boundary, on-demand raw-slice `URLCleanerEngine` with secret scanner guards, and unified `DevPilotShortcutSettings` live overview), read [Keep Awake & Quick Tools contracts](keep-awake-and-quick-tools.md).
 
+For on-device L1 local LLM runtime, GGUF model store (`lstat` non-symlink + uid + SHA-256), loopback-only HTTP transport, `LocalInferenceGuard`, Ollama `/api/tags` model existence check, `ClipboardOrganizerEngine` L0 secret triage, zero-prefix `redactedPreview`, and `LocalLLMSettingsView` / `ClipboardSmartOrganizeView`, read [Local LLM & Clipboard Smart Organize contracts](local-llm-and-organizer.md).
+
 For native UI design tokens, Settings layout/margin ownership, `DevPilotTypography`, `DevPilotMetrics`, iconography/badges, switch-vs-checkbox rules, copy hygiene, contrast across all 4 themes (`midnight`, `daylight`, `pine`, `dusk`), and the UI audit checklist, read [UI design system](ui-design-system.md).

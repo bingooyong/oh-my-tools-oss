@@ -257,6 +257,67 @@ struct LocalLLMTests {
     #expect(try await store.listInstalledModels().isEmpty)
   }
 
+  @Test func modelStoreRejectsSymlinkedModelFileManifestAndDirectory() async throws {
+    let tempRoot = FileManager.default.temporaryDirectory
+      .appendingPathComponent("LocalLLMSymlinkTests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+    let store = try LocalLLMModelStore(
+      userDataDirectory: tempRoot.appendingPathComponent("userData", isDirectory: true))
+    try await store.ensureDirectories()
+
+    let sourceFile = tempRoot.appendingPathComponent("real-model.gguf")
+    let payload = Data([0x47, 0x47, 0x55, 0x46]) + Data("synthetic-gguf-symlink".utf8)
+    try payload.write(to: sourceFile)
+
+    let installed = try await store.importLocalGGUF(
+      from: sourceFile,
+      id: "symlink-model",
+      displayName: "Symlink Test"
+    )
+
+    // Symlinked .gguf model file must be rejected with .invalidModelFile
+    let externalModelFile = tempRoot.appendingPathComponent("external.gguf")
+    try payload.write(to: externalModelFile)
+    try FileManager.default.removeItem(at: installed.modelFileURL)
+    try FileManager.default.createSymbolicLink(
+      at: installed.modelFileURL, withDestinationURL: externalModelFile)
+
+    await #expect(throws: LocalLLMModelStoreError.invalidModelFile) {
+      _ = try await store.installedModel(id: "symlink-model")
+    }
+
+    // Restore regular model file, then replace manifest.json with a symlink
+    try FileManager.default.removeItem(at: installed.modelFileURL)
+    try payload.write(to: installed.modelFileURL)
+
+    let manifestURL = installed.directoryURL.appendingPathComponent(
+      LocalLLMModelStore.manifestFilename)
+    let externalManifestURL = tempRoot.appendingPathComponent("external-manifest.json")
+    try FileManager.default.copyItem(at: manifestURL, to: externalManifestURL)
+    try FileManager.default.removeItem(at: manifestURL)
+    try FileManager.default.createSymbolicLink(
+      at: manifestURL, withDestinationURL: externalManifestURL)
+
+    await #expect(throws: LocalLLMModelStoreError.manifestCorrupted) {
+      _ = try await store.installedModel(id: "symlink-model")
+    }
+
+    // Restore regular manifest, then symlink an entire model directory
+    try FileManager.default.removeItem(at: manifestURL)
+    try FileManager.default.copyItem(at: externalManifestURL, to: manifestURL)
+    let linkedDir = store.modelsDirectory.appendingPathComponent("linked-dir-model")
+    try FileManager.default.createSymbolicLink(
+      at: linkedDir, withDestinationURL: installed.directoryURL)
+
+    await #expect(throws: LocalLLMModelStoreError.unsafeStorage) {
+      _ = try await store.installedModel(id: "linked-dir-model")
+    }
+    let listedIDs = try await store.listInstalledModels().map(\.id)
+    #expect(listedIDs == ["symlink-model"])
+  }
+
   @Test func modelStoreResolvesManagedLlamaServerBinary() async throws {
     let tempRoot = FileManager.default.temporaryDirectory
       .appendingPathComponent("LocalLLMBinTests-\(UUID().uuidString)", isDirectory: true)
@@ -371,7 +432,8 @@ struct LocalLLMTests {
 
     let store = try LocalLLMModelStore(
       userDataDirectory: tempRoot.appendingPathComponent("userData", isDirectory: true))
-    let prober = FakeLocalLLMHealthProber(llamaHealthy: false, ollamaHealthy: true)
+    let prober = FakeLocalLLMHealthProber(
+      llamaHealthy: false, ollamaHealthy: true, ollamaModels: ["qwen2.5:3b"])
     let spawner = FakeLocalLLMProcessSpawner(handle: FakeLocalLLMProcessHandle(ignoreSigterm: false))
 
     let runtime = LocalLLMRuntime(
@@ -391,6 +453,80 @@ struct LocalLLMTests {
 
     await runtime.handleMemoryPressure()
     #expect(await runtime.currentState() == .unloaded)
+  }
+
+  @Test func runtimeRejectsHealthyOllamaWhenModelMissingAndSupportsLatestTagEquivalence() async throws {
+    #expect(LocalLLMRuntime.ollamaModelList(["qwen2.5:latest"], contains: "qwen2.5"))
+    #expect(LocalLLMRuntime.ollamaModelList(["qwen2.5"], contains: "qwen2.5:latest"))
+    #expect(LocalLLMRuntime.ollamaModelList([" qwen2.5:3b "], contains: "qwen2.5:3b"))
+    #expect(
+      LocalLLMRuntime.ollamaModelList(
+        ["localhost:5000/qwen2.5:latest"], contains: "localhost:5000/qwen2.5"))
+    #expect(!LocalLLMRuntime.ollamaModelList(["qwen2.5:latest"], contains: "qwen2.5:3b"))
+    #expect(!LocalLLMRuntime.ollamaModelList(["qwen2.5:3b"], contains: "   "))
+    #expect(!LocalLLMRuntime.ollamaModelList([], contains: "qwen2.5:3b"))
+
+    let tempRoot = FileManager.default.temporaryDirectory
+      .appendingPathComponent("LocalLLMOllamaTagTests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+    let store = try LocalLLMModelStore(
+      userDataDirectory: tempRoot.appendingPathComponent("userData", isDirectory: true))
+    let spawner = FakeLocalLLMProcessSpawner(handle: FakeLocalLLMProcessHandle(ignoreSigterm: false))
+
+    // Healthy Ollama missing requested model must throw .modelNotInstalled, not .runtimeBinaryNotFound
+    let missingProber = FakeLocalLLMHealthProber(
+      llamaHealthy: false, ollamaHealthy: true, ollamaModels: ["llama3.2:1b"])
+    let missingRuntime = LocalLLMRuntime(
+      modelStore: store,
+      configuration: LocalLLMRuntimeConfiguration(ollamaPort: 11_434, enableOllamaFallback: true),
+      architecture: .arm64,
+      spawner: spawner,
+      healthProber: missingProber,
+      allocatePort: { 18_223 },
+      now: Date.init,
+      sleep: { _ in }
+    )
+
+    await #expect(throws: LocalLLMRuntimeError.modelNotInstalled("qwen2.5:3b")) {
+      _ = try await missingRuntime.acquireLease(modelID: "qwen2.5:3b")
+    }
+    #expect(await missingRuntime.currentState() == .unloaded)
+
+    // Implicit :latest equivalence: request "qwen2.5" against "qwen2.5:latest"
+    let latestServerProber = FakeLocalLLMHealthProber(
+      llamaHealthy: false, ollamaHealthy: true, ollamaModels: ["qwen2.5:latest"])
+    let latestServerRuntime = LocalLLMRuntime(
+      modelStore: store,
+      configuration: LocalLLMRuntimeConfiguration(ollamaPort: 11_434, enableOllamaFallback: true),
+      architecture: .arm64,
+      spawner: spawner,
+      healthProber: latestServerProber,
+      allocatePort: { 18_224 },
+      now: Date.init,
+      sleep: { _ in }
+    )
+    let implicitLease = try await latestServerRuntime.acquireLease(modelID: "qwen2.5")
+    #expect(implicitLease.backend == .externalOllama)
+    #expect(implicitLease.modelID == "qwen2.5")
+
+    // Reverse implicit :latest equivalence: request "qwen2.5:latest" against "qwen2.5"
+    let bareServerProber = FakeLocalLLMHealthProber(
+      llamaHealthy: false, ollamaHealthy: true, ollamaModels: ["qwen2.5"])
+    let bareServerRuntime = LocalLLMRuntime(
+      modelStore: store,
+      configuration: LocalLLMRuntimeConfiguration(ollamaPort: 11_434, enableOllamaFallback: true),
+      architecture: .arm64,
+      spawner: spawner,
+      healthProber: bareServerProber,
+      allocatePort: { 18_225 },
+      now: Date.init,
+      sleep: { _ in }
+    )
+    let explicitLatestLease = try await bareServerRuntime.acquireLease(modelID: "qwen2.5:latest")
+    #expect(explicitLatestLease.backend == .externalOllama)
+    #expect(explicitLatestLease.modelID == "qwen2.5:latest")
   }
 
   // MARK: - 4. LocalInferenceGuard
@@ -516,7 +652,15 @@ private struct FakeLocalLLMProcessSpawner: LocalLLMProcessSpawning {
 private struct FakeLocalLLMHealthProber: LocalLLMHealthProbing {
   let llamaHealthy: Bool
   let ollamaHealthy: Bool
+  let ollamaModels: [String]
+
+  init(llamaHealthy: Bool, ollamaHealthy: Bool, ollamaModels: [String] = []) {
+    self.llamaHealthy = llamaHealthy
+    self.ollamaHealthy = ollamaHealthy
+    self.ollamaModels = ollamaModels
+  }
 
   func isLlamaServerHealthy(port: UInt16) async -> Bool { llamaHealthy }
   func isOllamaHealthy(port: UInt16) async -> Bool { ollamaHealthy }
+  func listOllamaModels(port: UInt16) async -> [String] { ollamaModels }
 }

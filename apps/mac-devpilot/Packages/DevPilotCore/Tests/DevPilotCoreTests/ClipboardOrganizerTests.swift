@@ -240,4 +240,46 @@ import Testing
       #expect(call.userPrompt.utf8.count <= config.maxPromptBytesPerBatch)
     }
   }
+
+  @Test func l0AnnotationSecretIsolationAndReasonOutputScrubbingPreventLeakage() async throws {
+    let syntheticNoteSecret = "sk-proj-SYNTHETIC00001111222233334444"
+    let syntheticTagSecret = "ghp_SYNTHETIC9876543210fedcba9876543210"
+    let syntheticEchoedReasonSecret = "ghp_ECHOED1234567890abcdef1234567890"
+    let syntheticEchoedNoteSecret = "password=anexamplesyntheticpassphrase"
+
+    let noteSecretEntry = ClipboardEntry(
+      id: UUID(), text: "benign clipboard text", copiedAt: baseDate,
+      annotation: ClipboardAnnotation(note: syntheticNoteSecret))
+    let tagSecretEntry = ClipboardEntry(
+      id: UUID(), text: "another benign snippet", copiedAt: baseDate,
+      annotation: ClipboardAnnotation(tags: [syntheticTagSecret]))
+    let cleanEntry = ClipboardEntry(
+      id: UUID(), text: "swift test --filter ClipboardOrganizerTests", copiedAt: baseDate)
+
+    let mock = RecordingInferenceMock { _, userPrompt in
+      #expect(!userPrompt.contains(syntheticNoteSecret))
+      #expect(!userPrompt.contains(syntheticTagSecret))
+      #expect(!userPrompt.contains(noteSecretEntry.id.uuidString))
+      #expect(!userPrompt.contains(tagSecretEntry.id.uuidString))
+      #expect(userPrompt.contains(cleanEntry.id.uuidString))
+
+      return """
+        {"items":[{"id":"\(cleanEntry.id.uuidString)","group":"Tests","tags":["swift"],"note":"\(syntheticEchoedNoteSecret)","recommendation":"keepForever","reason":"Contains \(syntheticEchoedReasonSecret)"}]}
+        """
+    }
+
+    let engine = ClipboardOrganizerEngine(inference: mock)
+    let plan = try await engine.organize([noteSecretEntry, tagSecretEntry, cleanEntry])
+
+    #expect(await mock.calls.count == 1)
+    #expect(plan.sensitiveItems.map(\.id) == [noteSecretEntry.id, tagSecretEntry.id])
+    #expect(plan.sensitiveItems.allSatisfy { !$0.usedInference })
+
+    let cleanItem = try #require(plan.items.first { $0.id == cleanEntry.id })
+    #expect(cleanItem.usedInference)
+    #expect(!cleanItem.reason.contains(syntheticEchoedReasonSecret))
+    #expect(ClipboardSecretScanner.shared.firstMatch(in: cleanItem.reason) == nil)
+    #expect(!cleanItem.proposedAnnotation.note.contains(syntheticEchoedNoteSecret))
+    #expect(cleanItem.proposedAnnotation == ClipboardAnnotation())
+  }
 }

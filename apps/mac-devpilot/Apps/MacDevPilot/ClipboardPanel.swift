@@ -3954,8 +3954,6 @@ private struct ClipboardSmartOrganizeView: View {
   }
 
   private func redactedPreview(_ entry: ClipboardEntry) -> String {
-    let raw = snippetPreview(entry)
-    let prefix = String(raw.prefix(8))
-    return "\(prefix)••••••（已脱敏）"
+    entry.kind == .image ? "[图片敏感内容] ••••••（已脱敏，本地不送审）" : "[敏感内容] ••••••（已脱敏，本地不送审）"
   }
 }
