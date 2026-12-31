@@ -143,18 +143,18 @@ struct AlfredWorkflowEditorView: View {
           Label("正在独立窗口中编辑工作流", systemImage: "macwindow")
             .font(.subheadline.weight(.semibold))
           Text("所有更改与保存状态同步显示在独立编辑器窗口中。")
-            .font(.caption)
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(.secondary)
           HStack(spacing: 8) {
             Button("聚焦编辑窗口") {
               popout.present(store: store, context: hostContext)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(DevPilotButtonStyle(prominent: true))
             .controlSize(.small)
             Button("切回内嵌编辑") {
               popout.close()
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(DevPilotButtonStyle())
             .controlSize(.small)
             if let auxiliarySettings { auxiliarySettings }
           }
@@ -1286,7 +1286,7 @@ private struct WorkflowEditorWorkspaceView: View {
 
       Spacer(minLength: 0)
 
-      Divider()
+      DevPilotSettingsDivider()
       HStack(spacing: 10) {
         Button {
           exportSelectedWorkflow()
@@ -1445,9 +1445,9 @@ private struct WorkflowEditorWorkspaceView: View {
           .font(.system(size: 28))
           .foregroundStyle(palette.muted)
         Text("选择或导入一个工作流")
-          .font(.headline)
+          .font(DevPilotTypography.sectionTitle)
         Text("支持导入本地 .alfredworkflow 或 MacDevPilot JSON，预览并替换不兼容节点后在 /wf 中运行。")
-          .font(.caption)
+          .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(palette.sub)
           .multilineTextAlignment(.center)
           .frame(maxWidth: 340)
@@ -1463,7 +1463,7 @@ private struct WorkflowEditorWorkspaceView: View {
         }
         if let msg = store.statusMessage ?? context.testStatus {
           Text(msg)
-            .font(.caption)
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(store.statusIsError ? palette.warning : palette.sub)
             .accessibilityIdentifier("devpilot.workflow.editor.status")
         }
@@ -1622,14 +1622,14 @@ private struct WorkflowEditorWorkspaceView: View {
     -> some View
   {
     VStack(alignment: .leading, spacing: 10) {
-      Text("工作流信息").font(.headline)
+      Text("工作流信息").font(DevPilotTypography.sectionTitle)
       if let notice = importDraftNotice(for: draft, entryState: entryState) {
         importNoticeBanner(notice)
       }
       LabeledContent("名称", value: draft.name)
       LabeledContent("节点与连线", value: "\(draft.nodes.count) 节点 · \(draft.edges.count) 连线")
       Text("确定性微工具零出网；工作流运行记录仅保留元数据。")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(palette.sub)
       if let bundleID = draft.sourceBundleID, !bundleID.isEmpty {
         LabeledContent("来源", value: bundleID)
@@ -1698,14 +1698,14 @@ private struct WorkflowEditorWorkspaceView: View {
         systemName: notice.replacesPreviousSavedGraph
           ? "arrow.triangle.2.circlepath.circle.fill" : "doc.badge.gearshape.fill"
       )
-      .foregroundStyle(notice.replacesPreviousSavedGraph ? .orange : .blue)
+      .foregroundStyle(notice.replacesPreviousSavedGraph ? palette.warning : palette.accent)
       .padding(.top, 1)
       VStack(alignment: .leading, spacing: 2) {
         Text(notice.title)
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(notice.replacesPreviousSavedGraph ? Color.orange : Color.primary)
+          .font(DevPilotTypography.rowSubtitle.weight(.semibold))
+          .foregroundStyle(notice.replacesPreviousSavedGraph ? palette.warning : palette.text)
         Text(notice.detail)
-          .font(.caption2)
+          .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(.secondary)
       }
       Spacer(minLength: 0)
@@ -1716,13 +1716,13 @@ private struct WorkflowEditorWorkspaceView: View {
       RoundedRectangle(cornerRadius: 8)
         .fill(
           notice.replacesPreviousSavedGraph
-            ? Color.orange.opacity(0.11) : Color.blue.opacity(0.08))
+            ? palette.warning.opacity(0.11) : palette.accent.opacity(0.08))
     )
     .overlay(
       RoundedRectangle(cornerRadius: 8)
         .stroke(
           notice.replacesPreviousSavedGraph
-            ? Color.orange.opacity(0.35) : Color.blue.opacity(0.25),
+            ? palette.warning.opacity(0.35) : palette.accent.opacity(0.25),
           lineWidth: 1)
     )
     .accessibilityIdentifier("devpilot.workflow.editor.importPreviewBanner")
@@ -2090,7 +2090,7 @@ private struct WorkflowGraphCanvasView: View {
       .help("连线模式下点击目标节点即可完成连接。")
       .accessibilityIdentifier("devpilot.workflow.editor.connect")
 
-      Divider().frame(height: 21)
+      Rectangle().fill(palette.separator).frame(width: 1, height: 21)
       Button {
         store.autoLayoutSelected()
       } label: {
@@ -2133,7 +2133,7 @@ private struct WorkflowGraphCanvasView: View {
       }
       .accessibilityLabel("放大画布")
       .disabled(zoom >= 1.6)
-      Divider().frame(height: 21)
+      Rectangle().fill(palette.separator).frame(width: 1, height: 21)
       Button {
         zoom = min(
           1, max(0.25, min(viewport.width / graphSize.width, viewport.height / graphSize.height)))
@@ -2295,7 +2295,7 @@ private struct WorkflowGraphCanvasView: View {
             Image(systemName: "xmark.circle.fill")
               .font(.system(size: 12))
               .foregroundStyle(
-                edge.modifiers != 0 || edge.conditional ? Color.orange : Color.secondary
+                edge.modifiers != 0 || edge.conditional ? palette.warning : palette.sub
               )
               .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
           }
@@ -2486,7 +2486,7 @@ private struct WorkflowNodeInspectorView: View {
       }
       .padding(.horizontal, 20)
       .frame(height: 62)
-      Divider().padding(.horizontal, 20)
+      DevPilotSettingsDivider().padding(.horizontal, 20)
 
       if let node = store.selectedNode {
         ScrollView {
@@ -2499,7 +2499,7 @@ private struct WorkflowNodeInspectorView: View {
               Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 10) {
                 GridRow {
                   Text("节点类型")
-                    .font(.caption).foregroundStyle(palette.sub)
+                    .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
                     .frame(width: 72, alignment: .trailing)
                   nodeTypePicker(node)
                 }
@@ -2508,24 +2508,24 @@ private struct WorkflowNodeInspectorView: View {
                 if node.kind == .runScript { scriptFields(node) }
                 if node.kind == .uuid {
                   GridRow {
-                    Text("说明").font(.caption).foregroundStyle(palette.sub)
+                    Text("说明").font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
                       .frame(width: 72, alignment: .trailing)
                     Text("运行时生成本机 UUID v4 候选；确认后复制当次显示的同一个 UUID。")
-                      .font(.caption).foregroundStyle(palette.sub)
+                      .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
                   }
                 }
                 if let description = node.kind.outputDescription {
                   GridRow {
-                    Text("说明").font(.caption).foregroundStyle(palette.sub)
+                    Text("说明").font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
                       .frame(width: 72, alignment: .trailing)
                     Text(description)
-                      .font(.caption).foregroundStyle(palette.sub)
+                      .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
                   }
                 }
               }
             }
             VStack(alignment: .leading, spacing: 13) {
-              Divider()
+              DevPilotSettingsDivider()
               connectionsSection(for: node)
             }
           }
@@ -2534,7 +2534,7 @@ private struct WorkflowNodeInspectorView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
 
-        Divider().padding(.horizontal, 20)
+        DevPilotSettingsDivider().padding(.horizontal, 20)
         Button(role: .destructive) {
           store.deleteSelectedNode()
         } label: {
@@ -2664,12 +2664,12 @@ private struct WorkflowNodeInspectorView: View {
   @ViewBuilder
   private func scriptFields(_ node: WorkflowDocument.Node) -> some View {
     GridRow {
-      Text("脚本").font(.caption).foregroundStyle(palette.sub)
+      Text("脚本").font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
         .frame(width: 72, alignment: .trailing)
       VStack(alignment: .leading, spacing: 6) {
         if let script = node.script, !script.source.isEmpty {
           Text("\(script.language.displayName) · \(script.input.displayName)")
-            .font(.caption)
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(palette.sub)
         }
         Button("编辑脚本…") {
@@ -2683,7 +2683,7 @@ private struct WorkflowNodeInspectorView: View {
 
   private func unsupportedReplacementBanner(_ node: WorkflowDocument.Node) -> some View {
     VStack(alignment: .leading, spacing: 12) {
-      Divider()
+      DevPilotSettingsDivider()
       Text("兼容性诊断").font(.system(size: 14, weight: .semibold))
       HStack(alignment: .top, spacing: 12) {
         Image(systemName: "exclamationmark.circle")
@@ -2750,7 +2750,7 @@ private struct WorkflowNodeInspectorView: View {
   private func keywordFields(_ node: WorkflowDocument.Node) -> some View {
     GridRow {
       Text("关键词")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
         .frame(width: 72, alignment: .trailing)
       TextField(
@@ -2765,7 +2765,7 @@ private struct WorkflowNodeInspectorView: View {
 
     GridRow {
       Text("参数要求")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
         .frame(width: 72, alignment: .trailing)
       Picker(
@@ -2786,7 +2786,7 @@ private struct WorkflowNodeInspectorView: View {
 
     GridRow {
       Text("空格分隔")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
         .frame(width: 72, alignment: .trailing)
       Toggle(
@@ -2795,14 +2795,15 @@ private struct WorkflowNodeInspectorView: View {
           get: { node.withSpace },
           set: { value in store.mutateSelectedNode { $0.withSpace = value } })
       )
-      .toggleStyle(.checkbox)
-      .font(.caption)
+      .toggleStyle(.switch)
+      .tint(palette.primary)
+      .font(DevPilotTypography.rowSubtitle)
       .accessibilityIdentifier("devpilot.workflow.editor.withSpace")
     }
 
     GridRow {
       Text("候选标题")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
         .frame(width: 72, alignment: .trailing)
       TextField(
@@ -2817,7 +2818,7 @@ private struct WorkflowNodeInspectorView: View {
 
     GridRow(alignment: .top) {
       Text("快捷键")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
         .frame(width: 72, alignment: .trailing)
       WorkflowHotKeyRecorder(hotKey: node.hotKey, onRecording: onHotKeyRecording) { value in
@@ -2829,7 +2830,7 @@ private struct WorkflowNodeInspectorView: View {
 
     GridRow {
       Text("候选说明")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
         .frame(width: 72, alignment: .trailing)
       TextField(
@@ -2847,7 +2848,7 @@ private struct WorkflowNodeInspectorView: View {
   private func passwordFields(_ node: WorkflowDocument.Node) -> some View {
     GridRow {
       Text("密码长度")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
         .frame(width: 72, alignment: .trailing)
       HStack(spacing: 8) {
@@ -2877,14 +2878,14 @@ private struct WorkflowNodeInspectorView: View {
         .labelsHidden()
 
         Text("范围 1–128")
-          .font(.caption2)
+          .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(.secondary)
       }
     }
 
     GridRow {
       Text("字符集")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
         .frame(width: 72, alignment: .trailing)
       HStack(spacing: 12) {
@@ -2895,7 +2896,7 @@ private struct WorkflowNodeInspectorView: View {
             set: { value in store.mutateSelectedNode { $0.password.letters = value } })
         )
         .toggleStyle(.checkbox)
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .accessibilityIdentifier("devpilot.workflow.editor.passwordLetters")
 
         Toggle(
@@ -2905,7 +2906,7 @@ private struct WorkflowNodeInspectorView: View {
             set: { value in store.mutateSelectedNode { $0.password.digits = value } })
         )
         .toggleStyle(.checkbox)
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .accessibilityIdentifier("devpilot.workflow.editor.passwordDigits")
 
         Toggle(
@@ -2915,7 +2916,7 @@ private struct WorkflowNodeInspectorView: View {
             set: { value in store.mutateSelectedNode { $0.password.punctuation = value } })
         )
         .toggleStyle(.checkbox)
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .accessibilityIdentifier("devpilot.workflow.editor.passwordPunctuation")
       }
     }
@@ -2924,18 +2925,18 @@ private struct WorkflowNodeInspectorView: View {
       GridRow {
         Color.clear.frame(width: 72, height: 1)
         Label("请设置 1–128 位长度，并至少启用一种字符集。", systemImage: "exclamationmark.triangle")
-          .font(.caption2)
-          .foregroundStyle(.orange)
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.warning)
       }
     }
 
     GridRow {
       Text("安全路径")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
         .frame(width: 72, alignment: .trailing)
       Text("密码仅显示为瞬时候选并支持显式瞬时复制，不会写入日志、运行历史或共享输出。")
-        .font(.caption2)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
     }
   }
@@ -2968,7 +2969,7 @@ private struct WorkflowNodeInspectorView: View {
           }
         } label: {
           Label("连接到…", systemImage: "arrow.right.circle")
-            .font(.caption)
+            .font(DevPilotTypography.rowSubtitle)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -2978,7 +2979,7 @@ private struct WorkflowNodeInspectorView: View {
 
       if incident.isEmpty {
         Text("当前节点暂无连线。")
-          .font(.caption2)
+          .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(.secondary)
       } else {
         ForEach(incident) { edge in
@@ -3018,13 +3019,13 @@ private struct WorkflowNodeInspectorView: View {
               HStack(spacing: 8) {
                 if let subtext = edge.modifierSubtext, !subtext.isEmpty {
                   Text("修饰说明：\(subtext)")
-                    .font(.caption2)
+                    .font(DevPilotTypography.rowSubtitle)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 }
                 if let closesAlfred = edge.closesAlfred {
                   Text(closesAlfred ? "触发后关闭面板" : "触发后保持面板")
-                    .font(.caption2)
+                    .font(DevPilotTypography.rowSubtitle)
                     .foregroundStyle(.secondary)
                 }
               }
@@ -3115,7 +3116,7 @@ private struct WorkflowScriptEditorSheet: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       Label("运行脚本", systemImage: "terminal")
-        .font(.headline)
+        .font(DevPilotTypography.sectionTitle)
 
       HStack(spacing: 16) {
         Picker("语言", selection: $initialScript.language) {
@@ -3173,7 +3174,7 @@ private struct WorkflowScriptEditorSheet: View {
           )
           .accessibilityIdentifier("devpilot.workflow.editor.script.cancel")
         Button("保存脚本") { onSave(initialScript) }
-          .buttonStyle(.borderedProminent)
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
           .disabled(validationError != nil)
           .background(
             WorkflowFixtureAnchor(identifier: "devpilot.workflow.editor.saveScriptAnchor")
@@ -3202,6 +3203,7 @@ private struct WorkflowScriptEditorSheet: View {
 }
 
 private struct WorkflowHotKeyRecorder: View {
+  @Environment(\.devPilotPalette) private var palette
   let hotKey: WorkflowHotKey?
   let onRecording: (Bool) -> Void
   let onChange: (WorkflowHotKey?) -> Void
@@ -3211,7 +3213,7 @@ private struct WorkflowHotKeyRecorder: View {
     VStack(alignment: .leading, spacing: 6) {
       if let hotKey {
         Text(verbatim: hotKeyLabel(hotKey))
-          .font(.caption.monospaced())
+          .font(DevPilotTypography.mono)
           .accessibilityIdentifier("devpilot.workflow.editor.hotKey.value")
       }
       HStack(spacing: 5) {
@@ -3234,8 +3236,8 @@ private struct WorkflowHotKeyRecorder: View {
       .controlSize(.small)
       if recorder.isRecording {
         Text(recorder.validationError ?? "按下组合键，Esc 取消。")
-          .font(.caption2)
-          .foregroundStyle(recorder.validationError == nil ? Color.secondary : Color.orange)
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(recorder.validationError == nil ? palette.sub : palette.warning)
           .fixedSize(horizontal: false, vertical: true)
       }
     }
@@ -3484,14 +3486,14 @@ private struct WorkflowDiagnosticsAndTestView: View {
     VStack(alignment: .leading, spacing: 6) {
       if let publishError = publishValidationError {
         Label(publishError, systemImage: "exclamationmark.triangle.fill")
-          .font(.caption)
-          .foregroundStyle(.orange)
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.warning)
       }
 
       if compiledEntries.isEmpty {
         Label("尚未添加关键词入口节点（Keyword）。", systemImage: "exclamationmark.triangle")
-          .font(.caption)
-          .foregroundStyle(.orange)
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.warning)
       } else {
         VStack(alignment: .leading, spacing: 5) {
           ForEach(compiledEntries) { entry in
@@ -3516,16 +3518,16 @@ private struct WorkflowDiagnosticsAndTestView: View {
           Text(entry.trigger.keyword.isEmpty ? "（未设关键词）" : "/wf \(entry.trigger.keyword)")
             .font(.system(size: 11, weight: .semibold, design: .monospaced))
           Text(authorizationLabel(for: entry, duration: duration))
-            .font(.caption2)
+            .font(DevPilotTypography.badge)
             .foregroundStyle(duration != nil ? Color.green : Color.secondary)
           Text("· \(entryOutputLabel(entry))")
-            .font(.caption2)
+            .font(DevPilotTypography.badge)
             .foregroundStyle(.secondary)
         }
         if let diagnostic = entry.diagnostic {
           Text(diagnostic)
-            .font(.caption2)
-            .foregroundStyle(entry.isRunnable ? Color.secondary : Color.orange)
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(entry.isRunnable ? palette.sub : palette.warning)
         }
       }
       .padding(.vertical, 4)
@@ -3554,7 +3556,7 @@ private struct WorkflowDiagnosticsAndTestView: View {
             Button(action: onPreviewBatch) {
               Label("批量授权…", systemImage: "checkmark.shield")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(DevPilotButtonStyle())
             .controlSize(.small)
             .disabled(context.loadError != nil || store.isApproving)
             .help("预览已保存、已启用且无需审查脚本的本地入口")
@@ -3568,11 +3570,11 @@ private struct WorkflowDiagnosticsAndTestView: View {
               entryPicker
             } else if !current.trigger.keyword.isEmpty {
               Text("/wf \(current.trigger.keyword)")
-                .font(.caption.monospaced())
+                .font(DevPilotTypography.mono)
                 .lineLimit(1)
             }
             Text(authorizationLabel(for: current, duration: duration))
-              .font(.caption)
+              .font(DevPilotTypography.rowSubtitle)
               .foregroundStyle(duration == nil ? Color.secondary : Color.green)
               .accessibilityIdentifier("devpilot.workflow.editor.authorizationStatus")
             Spacer(minLength: 0)
@@ -3586,12 +3588,12 @@ private struct WorkflowDiagnosticsAndTestView: View {
           }
           if current.hasScript {
             Text("授权前可审查已保存的脚本。脚本以本机用户权限运行。")
-              .font(.caption2)
+              .font(DevPilotTypography.rowSubtitle)
               .foregroundStyle(palette.sub)
           }
           if context.onRemember != nil {
             Text("选择“始终允许”后，重启仍可运行。更改执行步骤、参数或来源版本后需重新授权。")
-              .font(.caption2)
+              .font(DevPilotTypography.rowSubtitle)
               .foregroundStyle(palette.sub)
           }
         }
@@ -3607,18 +3609,18 @@ private struct WorkflowDiagnosticsAndTestView: View {
     HStack(spacing: 7) {
       if duration != .remembered, context.onRemember != nil {
         Button("始终允许") { onApproveEntry(saved, entry, .remembered) }
-          .buttonStyle(.borderedProminent)
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
           .help(duration == .session ? "将本次会话授权升级为始终允许" : "重新打开应用后仍可运行此入口")
           .accessibilityIdentifier("devpilot.workflow.editor.remember")
       }
       if duration == nil, context.onApprove != nil {
         Button("仅本次会话") { onApproveEntry(saved, entry, .session) }
-          .buttonStyle(.bordered)
+          .buttonStyle(DevPilotButtonStyle())
           .accessibilityIdentifier("devpilot.workflow.editor.approve")
       }
       if duration != nil, context.onRevoke != nil {
         Button("撤销授权") { onRevokeEntry(saved, entry) }
-          .buttonStyle(.bordered)
+          .buttonStyle(DevPilotButtonStyle())
           .accessibilityIdentifier("devpilot.workflow.editor.revoke")
       }
     }
@@ -3680,7 +3682,7 @@ private struct WorkflowDiagnosticsAndTestView: View {
           Button("取消运行") {
             context.onCancelTest?()
           }
-          .buttonStyle(.bordered)
+          .buttonStyle(DevPilotButtonStyle())
           .controlSize(.small)
           .accessibilityIdentifier("devpilot.workflow.editor.testCancel")
         } else {
@@ -3746,7 +3748,7 @@ private struct WorkflowDiagnosticsAndTestView: View {
         }
         if !candidate.subtitle.isEmpty {
           Text(candidate.subtitle)
-            .font(.caption2)
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(.secondary)
         }
       }
@@ -3765,7 +3767,7 @@ private struct WorkflowDiagnosticsAndTestView: View {
             candidate.isSecret ? "已瞬时复制安全密码（不进入剪贴板历史）。" : "已复制候选结果到剪贴板。",
             isError: false)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(DevPilotButtonStyle(prominent: true))
         .controlSize(.small)
         .accessibilityIdentifier("devpilot.workflow.editor.copyCandidate")
       }
@@ -3773,7 +3775,7 @@ private struct WorkflowDiagnosticsAndTestView: View {
       Button("清除") {
         context.onClearTransientCandidate?()
       }
-      .buttonStyle(.bordered)
+      .buttonStyle(DevPilotButtonStyle())
       .controlSize(.small)
       .accessibilityIdentifier("devpilot.workflow.editor.clearCandidate")
     }
@@ -3842,7 +3844,7 @@ private struct WorkflowApprovalSheetView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       Label(isTesting ? "授权并试运行工作流入口" : "审查并授权脚本入口", systemImage: "checkmark.shield")
-        .font(.headline)
+        .font(DevPilotTypography.sectionTitle)
 
       VStack(alignment: .leading, spacing: 6) {
         Text("工作流：\(target.document.name)")
@@ -3851,17 +3853,17 @@ private struct WorkflowApprovalSheetView: View {
           .font(.system(size: 12, design: .monospaced))
         if let manifest = target.entry.manifest {
           Text("已编译步骤：\(manifest.nodes.map(\.name).joined(separator: " → "))")
-            .font(.caption)
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(.secondary)
         } else if let candidate = target.entry.nativeCandidate {
           switch candidate {
           case .uuid:
             Text("执行路径：本机原生 UUID v4 候选生成")
-              .font(.caption)
+              .font(DevPilotTypography.rowSubtitle)
               .foregroundStyle(.secondary)
           case .password(let opts):
             Text("执行路径：本机安全随机密码（\(opts.length) 位，瞬时候选路径）")
-              .font(.caption)
+              .font(DevPilotTypography.rowSubtitle)
               .foregroundStyle(.secondary)
           }
         }
@@ -3882,7 +3884,7 @@ private struct WorkflowApprovalSheetView: View {
               if case .runScript(let script) = node.action {
                 VStack(alignment: .leading, spacing: 5) {
                   Text("运行脚本 · \(script.language.displayName) · \(script.input.displayName)")
-                    .font(.caption.weight(.semibold))
+                    .font(DevPilotTypography.rowSubtitle.weight(.semibold))
                   Text(verbatim: script.source)
                     .font(.system(.body, design: .monospaced))
                     .textSelection(.enabled)
@@ -3906,7 +3908,7 @@ private struct WorkflowApprovalSheetView: View {
           Text("仅本次会话在退出应用或清除会话后失效。")
         }
       }
-      .font(.caption)
+      .font(DevPilotTypography.rowSubtitle)
       .foregroundStyle(.secondary)
 
       HStack(spacing: 8) {
@@ -3921,7 +3923,7 @@ private struct WorkflowApprovalSheetView: View {
         }
         if allowsRemembered {
           Button(isTesting ? "始终允许并试运行" : "始终允许") { onConfirm(.remembered) }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(DevPilotButtonStyle(prominent: true))
             .accessibilityIdentifier("devpilot.workflow.editor.approveSheet.remember")
         }
       }
@@ -3944,10 +3946,10 @@ private struct WorkflowBatchApprovalSheetView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Label("批量授权本地工作流", systemImage: "checkmark.shield")
-        .font(.headline)
+        .font(DevPilotTypography.sectionTitle)
 
       Text("清单使用已保存版本。包含脚本的入口需逐个审查和授权。")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
 
       if preview.entryCount == 0 {
@@ -3961,7 +3963,7 @@ private struct WorkflowBatchApprovalSheetView: View {
                 Text(verbatim: group.document.name)
                   .font(.subheadline.weight(.semibold))
                 ForEach(group.entries) { entry in
-                  Text("/wf \(entry.trigger.keyword)").font(.caption.monospaced())
+                  Text("/wf \(entry.trigger.keyword)").font(DevPilotTypography.mono)
                 }
               }
               .frame(maxWidth: .infinity, alignment: .leading)
@@ -3977,12 +3979,12 @@ private struct WorkflowBatchApprovalSheetView: View {
 
       if preview.skippedRemembered > 0 {
         Text("已跳过 \(preview.skippedRemembered) 个设置为始终允许的入口。")
-          .font(.caption)
+          .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(.secondary)
       }
       if preview.entryCount > 0 {
         Text("重启后仍可运行，可逐个撤销。更改执行步骤或参数后需重新授权。")
-          .font(.caption)
+          .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(.secondary)
       }
 
@@ -3994,7 +3996,7 @@ private struct WorkflowBatchApprovalSheetView: View {
           .accessibilityIdentifier("devpilot.workflow.editor.approveBatchSheet.cancel")
         if preview.entryCount > 0 {
           Button("始终允许 \(preview.entryCount) 个入口", action: onConfirm)
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(DevPilotButtonStyle(prominent: true))
             .accessibilityIdentifier("devpilot.workflow.editor.approveBatchSheet.confirm")
         }
       }
@@ -4011,6 +4013,7 @@ private struct WorkflowBatchApprovalSheetView: View {
 // MARK: - Explicit Import Conflict Resolution Sheet
 
 private struct WorkflowImportConflictSheetView: View {
+  @Environment(\.devPilotPalette) private var palette
   let conflict: PendingImportConflict
   let onKeepDirty: () -> Void
   let onDiscardAndLoad: () -> Void
@@ -4018,8 +4021,8 @@ private struct WorkflowImportConflictSheetView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       Label("当前工作流有未保存修改", systemImage: "exclamationmark.triangle.fill")
-        .font(.headline)
-        .foregroundStyle(.orange)
+        .font(DevPilotTypography.sectionTitle)
+        .foregroundStyle(palette.warning)
 
       VStack(alignment: .leading, spacing: 6) {
         Text("现有草稿：\(conflict.existingDraft.name)")
@@ -4032,7 +4035,7 @@ private struct WorkflowImportConflictSheetView: View {
         Text(
           "新导入版本包含 \(conflict.incoming.nodes.count) 个节点、\(conflict.incoming.edges.count) 条连线。"
         )
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
       }
       .padding(10)
@@ -4040,7 +4043,7 @@ private struct WorkflowImportConflictSheetView: View {
       .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
 
       Text("为防止丢失你的本地图编辑，不会自动覆盖当前草稿。请选择保留当前未保存修改，或明确放弃修改并载入新导入的预览。")
-        .font(.caption)
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(.secondary)
 
       HStack {
@@ -4049,7 +4052,7 @@ private struct WorkflowImportConflictSheetView: View {
           .keyboardShortcut(.cancelAction)
           .accessibilityIdentifier("devpilot.workflow.editor.importConflict.keep")
         Button("放弃修改并载入新版本", role: .destructive, action: onDiscardAndLoad)
-          .buttonStyle(.borderedProminent)
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
           .accessibilityIdentifier("devpilot.workflow.editor.importConflict.discard")
       }
     }

@@ -184,7 +184,7 @@ struct ServiceMenuView: View {
           onReturn: portRoute == nil ? nil : returnToService,
           conflictingPorts: conflictingPorts)
       } else {
-        Text("端口扫描不可用").font(.caption).foregroundStyle(palette.sub).padding(18)
+        Text("端口扫描不可用").font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub).padding(18)
       }
     case .smartBreak:
       if let smartBreak {
@@ -367,7 +367,7 @@ struct ServiceMenuView: View {
       .frame(height: design.menu.width == 400 ? 48 : 52)
       if let serviceReturnNotice {
         Label(serviceReturnNotice, systemImage: "info.circle")
-          .font(.caption).foregroundStyle(palette.sub)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
           .padding(.horizontal, 20).padding(.bottom, 8)
           .accessibilityIdentifier("devpilot.menu.serviceReturnNotice")
       }
@@ -375,13 +375,13 @@ struct ServiceMenuView: View {
         LazyVStack(alignment: .leading, spacing: 0) {
           if let message = model.errorMessage {
             Label(message, systemImage: "exclamationmark.triangle")
-              .font(.caption).foregroundStyle(palette.warning).padding(12)
+              .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.warning).padding(12)
           }
           if services.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-              Text(model.isLoading ? "正在读取服务配置…" : "暂未显示服务").font(.headline)
+              Text(model.isLoading ? "正在读取服务配置…" : "暂未显示服务").font(DevPilotTypography.sectionTitle)
               Text("在服务设置中添加应用或选择要显示的服务。")
-                .font(.caption).foregroundStyle(palette.sub)
+                .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
               Button("配置服务", action: onOpenSettings)
                 .accessibilityIdentifier("devpilot.empty.openSettings")
             }.padding(12)
@@ -395,7 +395,7 @@ struct ServiceMenuView: View {
                 if isBordered || nextBordered {
                   Color.clear.frame(height: 1)
                 } else {
-                  Divider().padding(.leading, design.menu.serviceIcon + 18).padding(.trailing, 10)
+                  DevPilotSettingsDivider().padding(.leading, design.menu.serviceIcon + 18).padding(.trailing, 10)
                 }
               }
             }
@@ -599,7 +599,7 @@ struct ServiceMenuView: View {
       return message
     }()
     return VStack(alignment: .leading, spacing: 0) {
-      Divider()
+      DevPilotSettingsDivider()
       HStack(spacing: 6) {
         Text(descriptor.title)
         if !access.configuredPorts.isEmpty {
@@ -678,28 +678,28 @@ struct ServiceMenuView: View {
 
   @ViewBuilder private var keepAwakeQuickCardRow: some View {
     if let keepAwakeQuickCard {
-      Divider()
+      DevPilotSettingsDivider()
       keepAwakeQuickCard().padding(.horizontal, 18).padding(.vertical, 6)
     }
   }
 
   @ViewBuilder private var windowLayoutQuickBarRow: some View {
     if let windowLayoutQuickBar {
-      Divider()
+      DevPilotSettingsDivider()
       windowLayoutQuickBar().padding(.horizontal, 18).padding(.vertical, 6)
     }
   }
 
   @ViewBuilder private var petQuickBarRow: some View {
     if let petQuickBar {
-      Divider()
+      DevPilotSettingsDivider()
       petQuickBar().padding(.horizontal, 18).padding(.vertical, 4)
     }
   }
 
   private var footer: some View {
     VStack(spacing: 0) {
-      Divider()
+      DevPilotSettingsDivider()
       HStack(spacing: 8) {
         if selectedTab == .smartBreak {
           Text("暂停不会累积待执行的提醒").font(.system(size: 11)).foregroundStyle(palette.muted)
@@ -729,7 +729,7 @@ struct ServiceMenuView: View {
         }
         iconButton("gearshape", title: "设置", action: onOpenSettings)
           .accessibilityIdentifier("devpilot.footer.openSettings")
-        Divider().frame(height: 20)
+        Rectangle().fill(palette.separator).frame(width: 1, height: 20)
         iconButton("power", title: "退出 DevPilot") { NSApplication.shared.terminate(nil) }
           .accessibilityIdentifier("devpilot.quit").keyboardShortcut("q")
       }
@@ -930,12 +930,12 @@ struct ServiceStopConfirmationOverlay: View {
       if let service {
         VStack(spacing: 0) {
           confirmationRow("服务 ID", value: service.id)
-          Divider()
+          DevPilotSettingsDivider()
           switch service.config {
           case .tmuxProcess(let config):
             confirmationRow("tmux 会话", value: config.tmuxSession)
             if !config.expectedPorts.isEmpty {
-              Divider()
+              DevPilotSettingsDivider()
               confirmationRow(
                 "配置端口", value: config.expectedPorts.map(String.init).joined(separator: "、"))
             }
@@ -960,7 +960,7 @@ struct ServiceStopConfirmationOverlay: View {
         .foregroundStyle(palette.sub)
         .padding(.vertical, 7)
       }
-      Divider()
+      DevPilotSettingsDivider()
       HStack(spacing: management ? 14 : 9) {
         Spacer(minLength: 0)
         ConfirmationButton(

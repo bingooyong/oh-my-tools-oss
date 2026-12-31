@@ -1884,7 +1884,7 @@ private struct ClipboardHistoryView: View {
       Image(systemName: isUnfiltered ? "list.clipboard" : "magnifyingglass")
         .font(.system(size: 27)).foregroundStyle(palette.muted)
       Text(isUnfiltered ? "还没有剪贴板历史" : "没有匹配的历史")
-        .font(.headline)
+        .font(DevPilotTypography.sectionTitle)
       if isUnfiltered, model.captureStatus == .disabled {
         Text("可在设置中启用历史采集。").foregroundStyle(palette.sub)
       } else if !isUnfiltered {
@@ -2345,7 +2345,7 @@ private struct ClipboardPanelActionView: View {
         VStack(spacing: 8) {
           Image(systemName: "list.bullet.clipboard").font(.system(size: 26))
             .foregroundStyle(palette.muted)
-          Text("队列为空").font(.headline)
+          Text("队列为空").font(DevPilotTypography.sectionTitle)
           Text("在历史的操作菜单中加入条目。").foregroundStyle(palette.sub)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2425,9 +2425,9 @@ private struct ClipboardPanelActionView: View {
         .lineLimit(1)
       Spacer(minLength: 8)
       if isPending {
-        Text("待确认").font(.caption).foregroundStyle(palette.warning)
+        Text("待确认").font(DevPilotTypography.badge).foregroundStyle(palette.warning)
       } else if index == 0 {
-        Text("下一条").font(.caption).foregroundStyle(palette.accent)
+        Text("下一条").font(DevPilotTypography.badge).foregroundStyle(palette.accent)
       }
       Button {
         onAction(.removeQueued(id))
@@ -2684,7 +2684,7 @@ private struct ClipboardPanelEditorView: View {
   private func organize(_ entry: ClipboardEntry) -> some View {
     VStack(alignment: .leading, spacing: 12) {
       Text(verbatim: ClipboardPanelDisplayTitle.title(for: entry))
-        .font(.headline).lineLimit(1)
+        .font(DevPilotTypography.sectionTitle).lineLimit(1)
       HStack(alignment: .firstTextBaseline, spacing: 10) {
         groupField("输入现有或新分组名称")
         Menu("选择分组") {
@@ -2753,7 +2753,7 @@ private struct ClipboardPanelEditorView: View {
 
   private func editGroup(_ name: String, memberCount: Int) -> some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text(verbatim: name).font(.headline)
+      Text(verbatim: name).font(DevPilotTypography.sectionTitle)
       if confirmingDissolve {
         Text("解散后，\(memberCount) 条记录会保留，并移出该分组。")
           .foregroundStyle(palette.sub)

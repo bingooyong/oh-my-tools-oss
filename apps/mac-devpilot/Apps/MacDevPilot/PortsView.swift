@@ -1080,7 +1080,7 @@ struct PortsView: View {
       .frame(height: isManagement ? 54 : (compact ? 25 : 32))
       .padding(.horizontal, isManagement ? 8 : 18)
       .accessibilityHidden(true)
-      Divider().padding(.horizontal, isManagement ? 0 : 18)
+      DevPilotSettingsDivider().padding(.horizontal, isManagement ? 0 : 18)
       if model.rows.isEmpty && model.inactiveFavorites.isEmpty {
         Text(emptyText)
           .font(.system(size: 13)).foregroundStyle(palette.sub)
@@ -1222,7 +1222,7 @@ struct PortsView: View {
         .padding(.top, 7).padding(.bottom, 10)
       }
       if !(selected && !hasInspector && !isManagement) {
-        Divider().opacity(0.55).padding(.horizontal, isManagement ? 0 : 8)
+        DevPilotSettingsDivider().opacity(0.55).padding(.horizontal, isManagement ? 0 : 8)
       }
     }
   }
@@ -1500,7 +1500,7 @@ private struct PortDetailsSheet: View {
       }
       .padding(.top, 9)
       if isConflict {
-        Divider().padding(.top, 16)
+        DevPilotSettingsDivider().padding(.top, 16)
         Label(model.rowStatus(for: row), systemImage: "shield")
           .font(.system(size: 12))
           .foregroundStyle(palette.warning)
@@ -1529,7 +1529,7 @@ private struct PortDetailsSheet: View {
       }
       if showsMoreProcessInfo {
         VStack(alignment: .leading, spacing: 8) {
-          Divider()
+          DevPilotSettingsDivider()
           detailValue("端口 / PID", "\(String(row.port)) · \(String(row.pid))")
           detailValue("进程", row.processName)
           ForEach(row.sockets, id: \.self) { socket in
@@ -1645,7 +1645,7 @@ private struct PortDetailsSheet: View {
         conflictMetadata
         conflictNotice(conflictTitle)
       } else {
-        Divider()
+        DevPilotSettingsDivider()
         ForEach(row.sockets, id: \.self) { socket in
           detailValue("监听地址", socket.endpoint)
           detailValue("地址族", socket.family == .ipv4 ? "IPv4" : "IPv6")
@@ -1684,7 +1684,7 @@ private struct PortDetailsSheet: View {
 
   private var protectionStatus: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Divider()
+      DevPilotSettingsDivider()
       Label(model.rowStatus(for: row), systemImage: "shield")
         .font(.system(size: 12)).foregroundStyle(palette.sub)
         .fixedSize(horizontal: false, vertical: true)
@@ -1693,18 +1693,18 @@ private struct PortDetailsSheet: View {
 
   private var conflictMetadata: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Divider()
+      DevPilotSettingsDivider()
       ForEach(row.sockets, id: \.self) { socket in
         detailValue("监听地址", socket.endpoint).frame(minHeight: 38)
-        Divider()
+        DevPilotSettingsDivider()
         detailValue("协议族", socket.family == .ipv4 ? "IPv4" : "IPv6").frame(minHeight: 38)
-        Divider()
+        DevPilotSettingsDivider()
       }
       detailValue("UID", String(row.uid)).frame(minHeight: 38)
-      Divider()
+      DevPilotSettingsDivider()
       ForEach(row.sockets, id: \.self) { socket in
         detailValue("文件描述符", socket.fileDescriptor).frame(minHeight: 38)
-        Divider()
+        DevPilotSettingsDivider()
       }
       detailValue("冲突服务归属", "未核验", valueColor: palette.warning).frame(minHeight: 38)
     }
@@ -1744,7 +1744,7 @@ private struct PortDetailsSheet: View {
       if let directory = details.workingDirectoryURL {
         detailPath("工作目录", directory.path)
       } else {
-        Text("工作目录不可用").font(.caption).foregroundStyle(palette.sub)
+        Text("工作目录不可用").font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
       }
       if !model.argumentsExpanded {
         Button("查看隐藏参数摘要", action: model.showArguments)
@@ -1752,11 +1752,11 @@ private struct PortDetailsSheet: View {
           .accessibilityIdentifier("devpilot.ports.details.arguments")
       } else if details.arguments.state == .redacted {
         Text("\(String(details.arguments.argumentCount ?? 0)) 个参数；全部值已隐藏。")
-          .font(.caption).foregroundStyle(palette.sub)
+          .font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
         Text(details.arguments.displayText ?? "参数已隐藏")
           .font(.system(size: 11, design: .monospaced)).foregroundStyle(palette.sub)
       } else {
-        Text("参数摘要不可用").font(.caption).foregroundStyle(palette.sub)
+        Text("参数摘要不可用").font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.sub)
       }
     }
   }
@@ -1803,7 +1803,7 @@ private struct PortDetailsSheet: View {
 
   private func detailPath(_ label: String, _ path: String) -> some View {
     VStack(alignment: .leading, spacing: 3) {
-      Text(label).font(.caption).foregroundStyle(palette.muted)
+      Text(label).font(DevPilotTypography.rowSubtitle).foregroundStyle(palette.muted)
       Text(path).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -1825,7 +1825,7 @@ struct PortConfirmationOverlay: View {
           Text("\(confirmation.processName) · PID \(String(confirmation.pid))")
           Text(confirmation.executableURL.path).font(.system(size: 10, design: .monospaced))
           if let directory = confirmation.workingDirectory {
-            Text("目录：\(directory.path)").font(.caption)
+            Text("目录：\(directory.path)").font(DevPilotTypography.rowSubtitle)
           }
           Text("影响端口：\(confirmation.ports.map(String.init).joined(separator: ", "))")
           ForEach(confirmation.sockets, id: \.self) { socket in
@@ -1835,10 +1835,10 @@ struct PortConfirmationOverlay: View {
             .font(.system(size: 10, design: .monospaced))
           }
           Text("包含当前筛选隐藏的端点。确认后再次核对身份；30 秒后失效。")
-            .font(.caption).foregroundStyle(.secondary)
+            .font(DevPilotTypography.rowSubtitle).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
       }.frame(maxHeight: 220)
-      Divider()
+      DevPilotSettingsDivider()
       HStack {
         Spacer()
         ConfirmationButton(
