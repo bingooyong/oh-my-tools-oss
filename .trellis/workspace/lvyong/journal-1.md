@@ -1229,3 +1229,48 @@ Completed clean-room PasteMemo-app vs MacDevPilot research (4 parallel domain re
 ### Next Steps
 
 - Optional Wave 3 follow-ups: floating Hero queue card, optional local scheduled encrypted backup, image grid view, dedicated visual-capture harness for new Wave 1/2 surfaces, and MCP concurrency/accept-loop minor fixes.
+
+
+## Session 37: Pack B Zero-TCC Dev Essentials & SwitchHosts Wave 1 MVP
+<!-- trellis-session: v=2 fp=e7451703b2da7357 -->
+
+**Date**: 2027-01-01
+**Task**: Pack B Zero-TCC Dev Essentials & SwitchHosts Wave 1 MVP
+**Package**: mac-devpilot
+**Branch**: `main`
+
+### Summary
+
+Completed macOS app-merge discovery, Pack B Zero-TCC Developer Essentials (B1 WCAG color sampler, B2 read-only network/proxy/hosts snapshot, B3 picker-based /snip dynamic snippets, B4 read-only ~/.ssh/config /ssh launcher, B6 /tool micro-tools & ToolDock deep-links), and clean-room SwitchHosts v5 research, ADR-HOSTS-01 narrow elevation exception, and SwitchHosts Wave 1 MVP (models/aggregator/CAS store, hardened osascript privileged writer & DNS flush, native Settings Hosts workspace, Menu summary, and /hosts Alfred integration) with independent read-only verifier and UI design-system audit approvals.
+
+### Main Changes
+
+- Pack B Core & UI (68468b1, 19b34db, b690b99): ClipboardColorParser WCAG 2.1 + NSColorSampler, NetworkProxySnapshot & ServiceMenuView collapsed click-to-refresh strip, TextSnippetEngine + /snip + ClipboardSettingsView snippetsSection, SSHConfigParser + /ssh, DevMicroToolsEngine + BundledToolboxCatalog + /tool + BundledToolbox.open(toolSlug:), plus pack-b-dev-essentials.md spec.
+- SwitchHosts Research & ADR (b690b99): 4-domain clean-room synthesis of SwitchHosts v5.0.4 (read-only untouched), narrow ADR-HOSTS-01 privileged /etc/hosts write exception in docs/mac-devpilot/planning/SECURITY.md, and hosts-manager.md spec.
+- SwitchHosts Wave 1 Core & UI (f3e366b, 19b34db): HostsModels, HostsAggregator (HostsBaselineReader, START/END markers, IPv4/IPv6 diagnostics, unified diff, toggleComment, syntax highlighter), HostsStore (0700/0600 CAS zero-SQLite, write-once 0400 original.hosts + .bin backup), HostsPrivilegedWriter (0600 O_EXCL|O_NOFOLLOW staging, constant stdin osascript argv, validateArguments, umask 077, bounded /bin/dd, SHA-256 TOCTOU check, atomic mv -f, allowlisted DNS flush), HostsManagerController/Views (4-theme >=4.87:1 / >=5.74:1 contrast, ConfirmationArbiterStore diff sheet without .defaultAction), Menu summary, and /hosts Alfred commands.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `68468b1` | feat(mac-devpilot): add Pack B zero-TCC core engines (WCAG, net/proxy/hosts, snippets, SSH, micro-tools, toolbox catalog) |
+| `f3e366b` | feat(mac-devpilot): add SwitchHosts core models, aggregator, private store, and hardened privileged writer |
+| `19b34db` | feat(mac-devpilot): integrate Pack B and native SwitchHosts workspace across App, Settings, Menu, and Alfred |
+| `b690b99` | docs(trellis): add Pack B and SwitchHosts specs, ADR-HOSTS-01 exception, research, and task trees |
+
+### Testing
+
+- [OK] [OK] verify.sh unit: exit 0 — 873 Core tests in 79 suites passed (-warnings-as-errors).
+- [OK] [OK] DevPilotPetKit SwiftPM tests (-warnings-as-errors): exit 0 — 18 tests passed.
+- [OK] [OK] verify.sh build && verify.sh smoke: exit 0 — Debug/Release universal arm64/x86_64 builds and smoke passed.
+- [OK] [OK] verify-clipboard-preview.py --filters (PASS), verify-pack-a.py (PASS 11/11), plutil -lint project.pbxproj, git diff --check, and independent R2 core-verifier & ui-auditor APPROVE.
+- [OK] [NOTE] verify-alfred-assistant.py failed 2/2 on Settings enters fullscreen due to macOS Space unavailability in this session (fullscreen config untouched); live /etc/hosts interactive admin elevation requires manual user acceptance.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Manual user acceptance of live /etc/hosts apply & DNS flush with macOS admin prompt, and re-run verify-alfred-assistant.py in a fullscreen-capable macOS Space.
+- Optional SwitchHosts Wave 2: HTTPS remote hosts subscriptions, folder trees, history browser, and import/export.
