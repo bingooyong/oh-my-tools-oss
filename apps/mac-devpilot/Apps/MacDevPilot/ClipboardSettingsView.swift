@@ -31,6 +31,11 @@ struct ClipboardSettingsView: View {
   @State private var mcpConfigCopied = false
   @State private var mcpCopyFeedbackTask: Task<Void, Never>?
   @State private var ruleEditorRequest: ClipboardRuleEditorRequest?
+  @State private var snippetCatalog = TextSnippetCatalog()
+  @State private var snippetsNeedReset = false
+  @State private var snippetEditorRequest: ClipboardSnippetEditorRequest?
+  @State private var snippetFeedback: String?
+  @State private var snippetFeedbackIsError = false
   @State private var excludedAppCache: [String: ExcludedAppMetadata] = [:]
   @FocusState private var exclusionFocused: Bool
 
@@ -47,6 +52,7 @@ struct ClipboardSettingsView: View {
       }
       .frame(width: 0, height: 0)
     }
+    .onAppear(perform: loadSnippets)
     .onDisappear {
       dismissBackup()
       mcpCopyFeedbackTask?.cancel()
@@ -87,6 +93,18 @@ struct ClipboardSettingsView: View {
           return saved
         },
         onCancel: { ruleEditorRequest = nil }
+      )
+    }
+    .sheet(item: $snippetEditorRequest) { request in
+      ClipboardSnippetEditorSheet(
+        existingSnippet: request.snippet,
+        existingSnippets: snippetCatalog.snippets,
+        onSave: { snippet in
+          let saved = upsertSnippet(snippet)
+          if saved { snippetEditorRequest = nil }
+          return saved
+        },
+        onCancel: { snippetEditorRequest = nil }
       )
     }
     .sheet(item: $backupRequest) { request in
@@ -160,6 +178,7 @@ struct ClipboardSettingsView: View {
       backupSection
       ocrSection
       automationSection
+      snippetsSection
       mcpSection
       shortcutSection
     }
@@ -982,6 +1001,308 @@ struct ClipboardSettingsView: View {
     case .setFavorite:
       return "收藏"
     }
+  }
+
+  private var snippetsSection: some View {
+    DevPilotSettingsSection(title: "快捷文本片段") {
+      settingsGroup {
+        if snippetsNeedReset {
+          HStack(alignment: .center, spacing: DevPilotMetrics.rowHorizontalSpacing) {
+            Image(systemName: "text.badge.xmark")
+              .font(.system(size: 15, weight: .medium))
+              .foregroundStyle(palette.warning)
+              .frame(width: 20)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+              Text("快捷文本片段配置无法读取")
+                .font(DevPilotTypography.rowTitle)
+              Text("已安全暂停。重置后将清空损坏配置，不会影响剪贴板历史。")
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.sub)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+            Button("重置片段配置", action: resetSnippets)
+              .buttonStyle(DevPilotButtonStyle(prominent: false))
+              .accessibilityIdentifier("devpilot.clipboard.resetSnippets")
+          }
+          .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+          .frame(minHeight: DevPilotMetrics.rowMinHeight)
+        } else {
+          VStack(alignment: .leading, spacing: 12) {
+            snippetPlaceholderHintBar
+
+            DevPilotSettingsDivider()
+
+            HStack(spacing: 8) {
+              Text("片段列表（\(snippetCatalog.snippets.count) / \(TextSnippetCatalog.maxSnippets)）")
+                .font(DevPilotTypography.rowTitle)
+              Spacer(minLength: 8)
+              if !snippetCatalog.snippets.isEmpty {
+                addSnippetButton
+              }
+            }
+
+            if snippetCatalog.snippets.isEmpty {
+              VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: DevPilotMetrics.rowHorizontalSpacing) {
+                  Image(systemName: "text.quote")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(palette.muted)
+                    .frame(width: 20)
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
+                  VStack(alignment: .leading, spacing: 4) {
+                    Text("暂无快捷文本片段")
+                      .font(DevPilotTypography.rowTitle)
+                    Text("添加常用提交头、时间戳或排查模板，随后可通过 /snip 选择器复制展开。")
+                      .font(DevPilotTypography.rowSubtitle)
+                      .foregroundStyle(palette.sub)
+                      .fixedSize(horizontal: false, vertical: true)
+                  }
+                }
+                HStack(spacing: 8) {
+                  Button(action: addStarterSnippets) {
+                    Label("添加示例片段", systemImage: "text.badge.plus")
+                  }
+                  .buttonStyle(DevPilotButtonStyle(prominent: false))
+                  .accessibilityIdentifier("devpilot.clipboard.addStarterSnippets")
+                  addSnippetButton
+                }
+                .padding(.leading, 32)
+              }
+              .padding(.vertical, 6)
+            } else {
+              VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(snippetCatalog.snippets.enumerated()), id: \.element.id) {
+                  index, snippet in
+                  snippetRow(snippet)
+                  if index < snippetCatalog.snippets.count - 1 {
+                    DevPilotSettingsDivider()
+                  }
+                }
+              }
+            }
+
+            if let snippetFeedback {
+              Text(verbatim: snippetFeedback)
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(snippetFeedbackIsError ? palette.danger : palette.sub)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("devpilot.clipboard.snippets.feedback")
+            }
+          }
+          .padding(.vertical, 14)
+        }
+      }
+    }
+  }
+
+  private var addSnippetButton: some View {
+    Button {
+      snippetEditorRequest = ClipboardSnippetEditorRequest(snippet: nil)
+    } label: {
+      Label("新建片段", systemImage: "plus.square")
+    }
+    .buttonStyle(DevPilotButtonStyle(prominent: false))
+    .disabled(snippetCatalog.snippets.count >= TextSnippetCatalog.maxSnippets)
+    .accessibilityIdentifier("devpilot.clipboard.addSnippet")
+  }
+
+  private var snippetPlaceholderHintBar: some View {
+    let tokens = ClipboardSnippetEditorSheet.supportedPlaceholders
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .center, spacing: 8) {
+        Image(systemName: "curlybraces")
+          .font(.system(size: 14, weight: .medium))
+          .foregroundStyle(palette.muted)
+          .frame(width: 18)
+          .accessibilityHidden(true)
+        Text("仅通过 /snip 选择器复制展开，不监听全局按键。")
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 6) {
+          ForEach(tokens, id: \.self) { token in
+            snippetPlaceholderChip(token)
+          }
+        }
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(spacing: 6) {
+            ForEach(Array(tokens.prefix(4)), id: \.self) { token in
+              snippetPlaceholderChip(token)
+            }
+          }
+          HStack(spacing: 6) {
+            ForEach(Array(tokens.dropFirst(4)), id: \.self) { token in
+              snippetPlaceholderChip(token)
+            }
+          }
+        }
+      }
+      .padding(.leading, 26)
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+    .overlay {
+      RoundedRectangle(cornerRadius: 8)
+        .strokeBorder(palette.separator, lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("devpilot.clipboard.snippets.hint")
+  }
+
+  private func snippetPlaceholderChip(_ token: String) -> some View {
+    Text(verbatim: token)
+      .font(DevPilotTypography.monoSmall)
+      .foregroundStyle(palette.text)
+      .padding(.horizontal, 6)
+      .padding(.vertical, 3)
+      .background(palette.panel, in: RoundedRectangle(cornerRadius: 5))
+      .overlay {
+        RoundedRectangle(cornerRadius: 5)
+          .strokeBorder(palette.separator, lineWidth: 1)
+          .allowsHitTesting(false)
+      }
+      .lineLimit(1)
+  }
+
+  private func snippetRow(_ snippet: TextSnippet) -> some View {
+    HStack(alignment: .center, spacing: DevPilotMetrics.rowHorizontalSpacing) {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 8) {
+          Text(verbatim: snippet.name)
+            .font(DevPilotTypography.rowTitle)
+            .lineLimit(1)
+          if !snippet.keyword.isEmpty {
+            Text(verbatim: snippet.keyword)
+              .font(DevPilotTypography.monoSmall)
+              .foregroundStyle(palette.accent)
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2)
+              .background(palette.well, in: RoundedRectangle(cornerRadius: 5))
+              .overlay {
+                RoundedRectangle(cornerRadius: 5)
+                  .strokeBorder(palette.separator, lineWidth: 1)
+                  .allowsHitTesting(false)
+              }
+              .lineLimit(1)
+          }
+        }
+        Text(verbatim: Self.snippetPreview(snippet.body))
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
+          .lineLimit(1)
+          .truncationMode(.tail)
+      }
+
+      Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+
+      Button("编辑") {
+        snippetEditorRequest = ClipboardSnippetEditorRequest(snippet: snippet)
+      }
+      .buttonStyle(DevPilotButtonStyle(prominent: false))
+      .fixedSize(horizontal: true, vertical: false)
+
+      Button("删除") {
+        deleteSnippet(id: snippet.id)
+      }
+      .buttonStyle(DevPilotButtonStyle(prominent: false))
+      .fixedSize(horizontal: true, vertical: false)
+    }
+    .padding(.vertical, 10)
+    .accessibilityElement(children: .contain)
+  }
+
+  private static func snippetPreview(_ body: String) -> String {
+    let collapsed = body
+      .split(whereSeparator: \.isNewline)
+      .map { $0.trimmingCharacters(in: .whitespaces) }
+      .filter { !$0.isEmpty }
+      .joined(separator: " ")
+    return collapsed.isEmpty ? "（空白内容）" : collapsed
+  }
+
+  private func loadSnippets() {
+    let loaded = TextSnippetPreferences().load()
+    snippetCatalog = loaded.catalog
+    snippetsNeedReset = loaded.needsReset
+  }
+
+  private func resetSnippets() {
+    guard let resetCatalog = TextSnippetPreferences().reset() else {
+      snippetFeedback = "无法重置片段配置，请稍后重试。"
+      snippetFeedbackIsError = true
+      return
+    }
+    snippetCatalog = resetCatalog
+    snippetsNeedReset = false
+    snippetFeedback = "已重置快捷文本片段配置。"
+    snippetFeedbackIsError = false
+  }
+
+  private func addStarterSnippets() {
+    guard !snippetsNeedReset else { return }
+    var next = snippetCatalog.snippets
+    var existingIDs = Set(next.map(\.id))
+    var added = 0
+    for starter in TextSnippetEngine.starterSnippets() {
+      guard next.count < TextSnippetCatalog.maxSnippets else { break }
+      if existingIDs.insert(starter.id).inserted {
+        next.append(starter)
+        added += 1
+      }
+    }
+    guard added > 0 else { return }
+    let candidate = TextSnippetCatalog(version: TextSnippetCatalog.currentVersion, snippets: next)
+    guard TextSnippetEngine.validate(candidate), TextSnippetPreferences().save(candidate) else {
+      snippetFeedback = "无法保存示例片段，请检查配置状态后重试。"
+      snippetFeedbackIsError = true
+      return
+    }
+    snippetCatalog = candidate
+    snippetFeedback = "已添加 \(added) 个示例片段。"
+    snippetFeedbackIsError = false
+  }
+
+  private func upsertSnippet(_ snippet: TextSnippet) -> Bool {
+    guard !snippetsNeedReset else { return false }
+    var next = snippetCatalog.snippets
+    if let index = next.firstIndex(where: { $0.id == snippet.id }) {
+      next[index] = snippet
+    } else {
+      guard next.count < TextSnippetCatalog.maxSnippets else { return false }
+      next.append(snippet)
+    }
+    let candidate = TextSnippetCatalog(version: TextSnippetCatalog.currentVersion, snippets: next)
+    guard TextSnippetEngine.validate(candidate), TextSnippetPreferences().save(candidate) else {
+      snippetFeedback = "无法保存此片段，请检查内容或存储上限后重试。"
+      snippetFeedbackIsError = true
+      return false
+    }
+    snippetCatalog = candidate
+    snippetFeedback = nil
+    snippetFeedbackIsError = false
+    return true
+  }
+
+  private func deleteSnippet(id: UUID) {
+    guard !snippetsNeedReset else { return }
+    let next = snippetCatalog.snippets.filter { $0.id != id }
+    guard next.count != snippetCatalog.snippets.count else { return }
+    let candidate = TextSnippetCatalog(version: TextSnippetCatalog.currentVersion, snippets: next)
+    guard TextSnippetEngine.validate(candidate), TextSnippetPreferences().save(candidate) else {
+      snippetFeedback = "无法删除此片段，请稍后重试。"
+      snippetFeedbackIsError = true
+      return
+    }
+    snippetCatalog = candidate
+    snippetFeedback = nil
+    snippetFeedbackIsError = false
   }
 
   private var mcpSection: some View {
@@ -2574,6 +2895,312 @@ private struct ClipboardAutomationRuleEditorSheet: View {
       .sorted()
       .prefix(ClipboardCaptureRuleEngine.maxBundleIDsPerCondition)
     )
+  }
+
+  private static func hasControlCharacters(_ value: String) -> Bool {
+    value.unicodeScalars.contains { scalar in
+      scalar.value < 0x20 || scalar.value == 0x7F || (0x80...0x9F).contains(scalar.value)
+    }
+  }
+}
+
+private struct ClipboardSnippetEditorRequest: Identifiable {
+  let id = UUID()
+  let snippet: TextSnippet?
+}
+
+private struct ClipboardSnippetEditorSheet: View {
+  static let supportedPlaceholders = [
+    "{date}", "{time}", "{datetime}", "{iso8601}", "{ts}", "{uuid}", "{clipboard}",
+  ]
+
+  @Environment(\.devPilotPalette) private var palette
+  let existingSnippet: TextSnippet?
+  let existingSnippets: [TextSnippet]
+  let onSave: (TextSnippet) -> Bool
+  let onCancel: () -> Void
+
+  @State private var name: String
+  @State private var keyword: String
+  @State private var tagsDraft: String
+  @State private var bodyText: String
+  @State private var validationError: String?
+
+  init(
+    existingSnippet: TextSnippet?,
+    existingSnippets: [TextSnippet],
+    onSave: @escaping (TextSnippet) -> Bool,
+    onCancel: @escaping () -> Void
+  ) {
+    self.existingSnippet = existingSnippet
+    self.existingSnippets = existingSnippets
+    self.onSave = onSave
+    self.onCancel = onCancel
+    _name = State(initialValue: existingSnippet?.name ?? "")
+    _keyword = State(initialValue: existingSnippet?.keyword ?? "")
+    _tagsDraft = State(initialValue: existingSnippet?.tags.joined(separator: ", ") ?? "")
+    _bodyText = State(initialValue: existingSnippet?.body ?? "")
+  }
+
+  private var bodyByteCount: Int {
+    bodyText.utf8.count
+  }
+
+  private var usedPlaceholders: [String] {
+    Self.supportedPlaceholders.filter { bodyText.contains($0) }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text(existingSnippet == nil ? "新建快捷文本片段" : "编辑快捷文本片段")
+        .font(DevPilotTypography.sectionTitle)
+        .accessibilityAddTraits(.isHeader)
+
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          DevPilotSettingsCardBox(verticalPadding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+              VStack(alignment: .leading, spacing: 6) {
+                Text("片段名称").font(DevPilotTypography.rowTitle)
+                TextField("请输入 1–64 个字符的片段名称", text: $name)
+                  .font(DevPilotTypography.body)
+                  .accessibilityIdentifier("devpilot.clipboard.snippetEditor.name")
+              }
+              DevPilotSettingsDivider()
+              VStack(alignment: .leading, spacing: 6) {
+                Text("触发关键词（可选）").font(DevPilotTypography.rowTitle)
+                TextField("仅限小写字母、数字、. _ -（最多 32 字符）", text: $keyword)
+                  .font(DevPilotTypography.mono)
+                  .accessibilityIdentifier("devpilot.clipboard.snippetEditor.keyword")
+              }
+              DevPilotSettingsDivider()
+              VStack(alignment: .leading, spacing: 6) {
+                Text("标签（可选）").font(DevPilotTypography.rowTitle)
+                TextField("多个标签用逗号分隔，最多 8 个", text: $tagsDraft)
+                  .font(DevPilotTypography.body)
+                  .accessibilityIdentifier("devpilot.clipboard.snippetEditor.tags")
+              }
+            }
+          }
+
+          DevPilotSettingsCardBox(verticalPadding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+              HStack {
+                Text("片段正文").font(DevPilotTypography.rowTitle)
+                Spacer(minLength: 8)
+                Text("\(bodyByteCount) / \(TextSnippetEngine.maxBodyBytes) 字节")
+                  .font(DevPilotTypography.monoSmall)
+                  .foregroundStyle(
+                    bodyByteCount > TextSnippetEngine.maxBodyBytes ? palette.danger : palette.sub
+                  )
+                  .monospacedDigit()
+              }
+
+              TextEditor(text: $bodyText)
+                .font(DevPilotTypography.mono)
+                .foregroundStyle(palette.text)
+                .scrollContentBackground(.hidden)
+                .padding(8)
+                .frame(minHeight: 160, maxHeight: 220)
+                .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                  RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(palette.separator, lineWidth: 1)
+                    .allowsHitTesting(false)
+                }
+                .accessibilityIdentifier("devpilot.clipboard.snippetEditor.body")
+
+              VStack(alignment: .leading, spacing: 6) {
+                ViewThatFits(in: .horizontal) {
+                  HStack(spacing: 6) {
+                    ForEach(Self.supportedPlaceholders, id: \.self) { token in
+                      editorPlaceholderChip(token)
+                    }
+                  }
+                  VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                      ForEach(Array(Self.supportedPlaceholders.prefix(4)), id: \.self) { token in
+                        editorPlaceholderChip(token)
+                      }
+                    }
+                    HStack(spacing: 6) {
+                      ForEach(Array(Self.supportedPlaceholders.dropFirst(4)), id: \.self) { token in
+                        editorPlaceholderChip(token)
+                      }
+                    }
+                  }
+                }
+                Text(
+                  usedPlaceholders.isEmpty
+                    ? "可在正文中输入以上占位符，将在 /snip 选择复制时单次展开。"
+                    : "已识别占位符：\(usedPlaceholders.joined(separator: "、"))（仅在 /snip 复制时单次展开）"
+                )
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.sub)
+                .fixedSize(horizontal: false, vertical: true)
+              }
+              .padding(10)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+              .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                  .strokeBorder(palette.separator, lineWidth: 1)
+                  .allowsHitTesting(false)
+              }
+            }
+          }
+        }
+        .padding(.vertical, 2)
+      }
+
+      if let validationError {
+        Text(verbatim: validationError)
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.danger)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("devpilot.clipboard.snippetEditor.error")
+      }
+
+      HStack {
+        Text("仅通过 /snip 选择器复制展开，不监听全局按键。")
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
+        Spacer()
+        Button("取消", action: onCancel)
+          .buttonStyle(DevPilotButtonStyle(prominent: false))
+          .keyboardShortcut(.cancelAction)
+          .accessibilityIdentifier("devpilot.clipboard.snippetEditor.cancel")
+        Button("保存", action: save)
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
+          .keyboardShortcut(.defaultAction)
+          .accessibilityIdentifier("devpilot.clipboard.snippetEditor.save")
+      }
+    }
+    .padding(20)
+    .frame(width: 580, height: 560)
+    .background(palette.window)
+    .accessibilityIdentifier("devpilot.clipboard.snippetEditor.sheet")
+  }
+
+  private func editorPlaceholderChip(_ token: String) -> some View {
+    let isUsed = bodyText.contains(token)
+    return Text(verbatim: token)
+      .font(DevPilotTypography.monoSmall)
+      .foregroundStyle(isUsed ? palette.accent : palette.text)
+      .padding(.horizontal, 6)
+      .padding(.vertical, 3)
+      .background(
+        isUsed ? palette.selection : palette.panel,
+        in: RoundedRectangle(cornerRadius: 5)
+      )
+      .overlay {
+        RoundedRectangle(cornerRadius: 5)
+          .strokeBorder(isUsed ? palette.accent : palette.separator, lineWidth: 1)
+          .allowsHitTesting(false)
+      }
+      .lineLimit(1)
+  }
+
+  private func save() {
+    validationError = nil
+
+    let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedName.isEmpty,
+      trimmedName.count <= TextSnippetEngine.maxNameCharacters,
+      !Self.hasControlCharacters(trimmedName)
+    else {
+      validationError = "片段名称须为 1–64 个字符，且不能包含控制字符。"
+      return
+    }
+    guard ClipboardSecretScanner.shared.firstMatch(in: trimmedName) == nil else {
+      validationError = "片段名称包含疑似敏感凭据，无法保存。"
+      return
+    }
+
+    let trimmedKeyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmedKeyword.utf8.count <= TextSnippetEngine.maxKeywordCharacters,
+      trimmedKeyword.utf8.allSatisfy({ byte in
+        (0x61...0x7A).contains(byte) || (0x30...0x39).contains(byte)
+          || byte == 0x2E || byte == 0x5F || byte == 0x2D
+      })
+    else {
+      validationError = "触发关键词仅支持小写字母、数字、点、下划线和连字符（最多 32 个字符）。"
+      return
+    }
+
+    let separators = CharacterSet(charactersIn: ",，")
+    var seenTags = Set<String>()
+    var tags: [String] = []
+    for raw in tagsDraft.components(separatedBy: separators) {
+      let tag = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !tag.isEmpty else { continue }
+      guard tag.count <= TextSnippetEngine.maxTagCharacters,
+        !Self.hasControlCharacters(tag)
+      else {
+        validationError = "每个标签长度须不超过 24 个字符，且不能包含控制字符。"
+        return
+      }
+      guard ClipboardSecretScanner.shared.firstMatch(in: tag) == nil else {
+        validationError = "标签包含疑似敏感凭据，无法保存。"
+        return
+      }
+      if seenTags.insert(tag).inserted {
+        tags.append(tag)
+      }
+    }
+    guard tags.count <= TextSnippetEngine.maxTags else {
+      validationError = "最多支持填写 8 个标签（用逗号分隔）。"
+      return
+    }
+
+    guard !bodyText.isEmpty else {
+      validationError = "请输入片段正文。"
+      return
+    }
+    guard bodyText.utf8.count <= TextSnippetEngine.maxBodyBytes else {
+      validationError = "片段正文超出 8192 字节上限。"
+      return
+    }
+    guard !bodyText.utf8.contains(0) else {
+      validationError = "片段正文包含非法空字符，无法保存。"
+      return
+    }
+    guard ClipboardSecretScanner.shared.firstMatch(in: bodyText) == nil else {
+      validationError = "片段正文包含疑似敏感凭据，无法保存。"
+      return
+    }
+
+    let candidate = TextSnippet(
+      id: existingSnippet?.id ?? UUID(),
+      name: trimmedName,
+      keyword: trimmedKeyword,
+      body: bodyText,
+      tags: tags
+    )
+
+    guard TextSnippetEngine.isValidSnippet(candidate) else {
+      validationError = "片段未通过安全校验，请检查内容后重试。"
+      return
+    }
+
+    var nextSnippets = existingSnippets
+    if let index = nextSnippets.firstIndex(where: { $0.id == candidate.id }) {
+      nextSnippets[index] = candidate
+    } else {
+      nextSnippets.append(candidate)
+    }
+    let candidateCatalog = TextSnippetCatalog(
+      version: TextSnippetCatalog.currentVersion,
+      snippets: nextSnippets
+    )
+    guard TextSnippetEngine.validate(candidateCatalog) else {
+      validationError = "片段库超出数量或 64 KiB 存储上限，请精简内容或删除部分片段。"
+      return
+    }
+
+    if !onSave(candidate) {
+      validationError = "无法保存此片段，请检查配置状态后重试。"
+    }
   }
 
   private static func hasControlCharacters(_ value: String) -> Bool {

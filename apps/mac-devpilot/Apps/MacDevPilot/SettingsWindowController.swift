@@ -89,6 +89,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private let localLLMSettingsBuilder: (() -> AnyView)?
   private let windowLayoutSettingsBuilder: (() -> AnyView)?
   private let keepAwakeSettingsBuilder: (() -> AnyView)?
+  private let hostsSettingsBuilder: (() -> AnyView)?
   private let hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator?
   private let toolbox: BundledToolbox?
   private var needsWorkflowExpansion = false
@@ -115,6 +116,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     localLLMSettingsBuilder: (() -> AnyView)? = nil,
     windowLayoutSettingsBuilder: (() -> AnyView)? = nil,
     keepAwakeSettingsBuilder: (() -> AnyView)? = nil,
+    hostsSettingsBuilder: (() -> AnyView)? = nil,
     hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator? = nil,
     toolbox: BundledToolbox? = nil
   ) {
@@ -133,6 +135,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     self.localLLMSettingsBuilder = localLLMSettingsBuilder
     self.windowLayoutSettingsBuilder = windowLayoutSettingsBuilder
     self.keepAwakeSettingsBuilder = keepAwakeSettingsBuilder
+    self.hostsSettingsBuilder = hostsSettingsBuilder
     self.hotKeyRecordingLease = hotKeyRecordingLease
     self.toolbox = toolbox
     portsDraft = PortsSettingsDraft(store: portsPreferences, confirmationStore: confirmationStore)
@@ -169,6 +172,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   /// Opens the Keep Awake pane when the host injected a keep-awake settings builder.
   func showKeepAwake() {
     navigation.pane = .keepAwake
+    showSettings()
+  }
+
+  /// Opens the Hosts manager pane when the host injected a hosts settings builder.
+  func showHosts() {
+    navigation.pane = .hosts
     showSettings()
   }
 
@@ -283,6 +292,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
           localLLMSettingsBuilder: localLLMSettingsBuilder,
           windowLayoutSettingsBuilder: windowLayoutSettingsBuilder,
           keepAwakeSettingsBuilder: keepAwakeSettingsBuilder,
+          hostsSettingsBuilder: hostsSettingsBuilder,
           hotKeyRecordingLease: hotKeyRecordingLease, portsModel: portsModel,
           shortcutSettingsBuilder: shortcutSettingsBuilder, toolbox: toolbox))
       // AppKit owns the window frame through pane changes and fullscreen transitions.
@@ -336,6 +346,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
   case services = "服务"
   case toolbox = "内置工具箱"
   case ports = "端口"
+  case hosts = "Hosts 管理"
   case smartBreak = "智能休息"
   case clipboard = "剪贴板"
   case pet = "桌宠"
@@ -355,6 +366,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .services: "server.rack"
     case .toolbox: "wrench.and.screwdriver"
     case .ports: "network"
+    case .hosts: "signpost.right.and.left"
     case .smartBreak: "leaf"
     case .clipboard: "list.clipboard"
     case .pet: "pawprint"
@@ -428,6 +440,7 @@ struct SettingsView: View {
   let localLLMSettingsBuilder: (() -> AnyView)?
   let windowLayoutSettingsBuilder: (() -> AnyView)?
   let keepAwakeSettingsBuilder: (() -> AnyView)?
+  let hostsSettingsBuilder: (() -> AnyView)?
   let hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator?
   let portsModel: PortsViewModel?
   let shortcutSettingsBuilder: ((Bool) -> AnyView)?
@@ -449,6 +462,7 @@ struct SettingsView: View {
     localLLMSettingsBuilder: (() -> AnyView)? = nil,
     windowLayoutSettingsBuilder: (() -> AnyView)? = nil,
     keepAwakeSettingsBuilder: (() -> AnyView)? = nil,
+    hostsSettingsBuilder: (() -> AnyView)? = nil,
     hotKeyRecordingLease: HotKeyRecordingLeaseCoordinator? = nil,
     portsModel: PortsViewModel? = nil,
     shortcutSettingsBuilder: ((Bool) -> AnyView)? = nil, toolbox: BundledToolbox? = nil
@@ -467,6 +481,7 @@ struct SettingsView: View {
     self.localLLMSettingsBuilder = localLLMSettingsBuilder
     self.windowLayoutSettingsBuilder = windowLayoutSettingsBuilder
     self.keepAwakeSettingsBuilder = keepAwakeSettingsBuilder
+    self.hostsSettingsBuilder = hostsSettingsBuilder
     self.hotKeyRecordingLease = hotKeyRecordingLease
     self.portsModel = portsModel
     self.shortcutSettingsBuilder = shortcutSettingsBuilder
@@ -488,6 +503,7 @@ struct SettingsView: View {
       localLLMSettingsBuilder: localLLMSettingsBuilder,
       windowLayoutSettingsBuilder: windowLayoutSettingsBuilder,
       keepAwakeSettingsBuilder: keepAwakeSettingsBuilder,
+      hostsSettingsBuilder: hostsSettingsBuilder,
       portsDraft: portsDraft,
       navigation: navigation, portsModel: portsModel,
       shortcutSettingsBuilder: shortcutSettingsBuilder, toolbox: toolbox
@@ -530,6 +546,7 @@ private struct SettingsContent: View {
   let localLLMSettingsBuilder: (() -> AnyView)?
   let windowLayoutSettingsBuilder: (() -> AnyView)?
   let keepAwakeSettingsBuilder: (() -> AnyView)?
+  let hostsSettingsBuilder: (() -> AnyView)?
   @ObservedObject var portsDraft: PortsSettingsDraft
   @ObservedObject var navigation: SettingsNavigation
   let portsModel: PortsViewModel?
@@ -540,7 +557,7 @@ private struct SettingsContent: View {
 
   private var navGroups: [[SettingsPane]] {
     [
-      [.services, .toolbox, .ports, .workflow, .gateway, .localLLM],
+      [.services, .toolbox, .ports, .hosts, .workflow, .gateway, .localLLM],
       [.clipboard, .fileSearch, .smartBreak, .keepAwake, .windowLayout, .pet],
       [.appearance, .shortcuts, .general],
     ]
@@ -549,6 +566,7 @@ private struct SettingsContent: View {
   private func hasPane(_ pane: SettingsPane) -> Bool {
     switch pane {
     case .toolbox: toolbox != nil
+    case .hosts: hostsSettingsBuilder != nil
     case .pet: petSettingsBuilder != nil
     case .keepAwake: keepAwakeSettingsBuilder != nil
     case .windowLayout: windowLayoutSettingsBuilder != nil
@@ -575,6 +593,7 @@ private struct SettingsContent: View {
   private var paneOwnsChrome: Bool {
     (navigation.pane == .services && catalog != nil)
       || (navigation.pane == .workflow && workflowSettingsBuilder != nil)
+      || (navigation.pane == .hosts && hostsSettingsBuilder != nil)
   }
 
   private var settingsSurface: some View {
@@ -777,6 +796,12 @@ private struct SettingsContent: View {
       }
     case .ports where portsModel != nil && !navigation.showsPortsPreferences:
       if let portsModel { managedPorts(portsModel) }
+    case .hosts:
+      if let hostsSettingsBuilder {
+        hostsSettingsBuilder()
+      } else {
+        ContentUnavailableView("Hosts 管理暂不可用", systemImage: "signpost.right.and.left")
+      }
     case .workflow:
       if let workflowSettingsBuilder {
         workflowSettingsBuilder()
@@ -870,7 +895,7 @@ private struct SettingsContent: View {
         })
     case .toolbox:
       if let toolbox { BundledToolboxSettings(toolbox: toolbox) }
-    case .services, .workflow, .shortcuts: EmptyView()
+    case .services, .hosts, .workflow, .shortcuts: EmptyView()
     }
   }
 
@@ -1062,6 +1087,7 @@ private struct SettingsContent: View {
     case .services: "服务配置需保存；显示偏好即时保存。自启在下次打开 App 时生效。"
     case .toolbox: "ToolDock 网页资源随应用安装。"
     case .ports: "端口设置保存后立即影响下一次扫描和操作入口。"
+    case .hosts: "变更先写入草稿，经差异确认与系统管理员授权后原子写入 /etc/hosts。"
     case .smartBreak: "设置即时保存，仅保存在本机。退出 DevPilot 后停止提醒。"
     case .clipboard: "剪贴板历史保存在当前 Mac。"
     case .pet: "桌宠偏好保存在本机；关闭后不留窗口、不留定时器。"

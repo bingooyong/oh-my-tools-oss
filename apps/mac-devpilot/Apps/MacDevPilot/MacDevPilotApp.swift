@@ -47,7 +47,9 @@ struct MacDevPilotApp: App {
               onOpenSettings: { delegate.coordinator.settings.showKeepAwake() }))
         },
         onOpenPortsPreferences: delegate.coordinator.settings.showPortsPreferences,
-        onOpenToolbox: { delegate.coordinator.settings.showPane(.toolbox) }
+        onOpenToolbox: { delegate.coordinator.settings.showPane(.toolbox) },
+        hostsQuickSummary: { delegate.coordinator.hostsManager.quickSummary() },
+        onOpenHosts: { delegate.coordinator.settings.showHosts() }
       )
       .devPilotAppearance()
     } label: {
@@ -164,6 +166,7 @@ final class MaintenanceApplicationCoordinator {
   let hotKeyRegistry: GlobalHotKeyRegistry
   let windowLayout: WindowLayoutCoordinator
   let keepAwake: KeepAwakeController
+  let hostsManager: HostsManagerController
   private let toolbox = BundledToolbox()
   private var recordingLeaseTokens: [String: UUID] = [:]
   /// Standalone desktop pet. Disabled by default: no panel, no task and no watcher.
@@ -241,6 +244,8 @@ final class MaintenanceApplicationCoordinator {
     self.windowLayout = windowLayout
     let keepAwake = KeepAwakeController()
     self.keepAwake = keepAwake
+    let hostsManager = HostsManagerController(confirmationStore: confirmationArbiter)
+    self.hostsManager = hostsManager
     let petStageBox = PetStageBox()
     self.petStageBox = petStageBox
     self.settings = SettingsWindowController(
@@ -269,6 +274,9 @@ final class MaintenanceApplicationCoordinator {
       },
       keepAwakeSettingsBuilder: {
         AnyView(KeepAwakeSettingsView(controller: keepAwake))
+      },
+      hostsSettingsBuilder: {
+        AnyView(HostsManagerView(controller: hostsManager))
       },
       hotKeyRecordingLease: recordingLease,
       toolbox: toolbox)
@@ -410,6 +418,32 @@ final class MaintenanceApplicationCoordinator {
     }
     commandCoordinator.onOpenKeepAwakeSettings = { [weak self] in
       self?.settings.showKeepAwake()
+    }
+    commandCoordinator.hostsSummaryProvider = { [weak hostsManager] in
+      hostsManager?.quickSummary() ?? (activeCount: 0, hasPendingDraft: false, activeTitles: [])
+    }
+    commandCoordinator.hostsEnabledEntriesProvider = { [weak hostsManager] query in
+      hostsManager?.searchEnabledEntries(query: query) ?? []
+    }
+    commandCoordinator.onOpenHostsManager = { [weak self] in
+      self?.settings.showHosts()
+    }
+    commandCoordinator.onOpenToolboxTool = { [toolbox] slug in
+      toolbox.open(toolSlug: slug)
+    }
+    commandCoordinator.snippetCatalogProvider = {
+      TextSnippetPreferences().load()
+    }
+    commandCoordinator.onOpenSnippetSettings = { [weak self] in
+      self?.settings.showClipboard()
+    }
+    commandCoordinator.latestClipboardTextProvider = { [weak self] in
+      guard let self else { return nil }
+      return self.clipboard.entries.first { entry in
+        entry.kind == .text
+          && !entry.text.isEmpty
+          && ClipboardSecretScanner.shared.firstMatch(in: entry.text) == nil
+      }?.text
     }
     quickCommandPanel.hudState.onCopyStream = { [weak commandCoordinator] output in
       commandCoordinator?.copyStreamResult(output)

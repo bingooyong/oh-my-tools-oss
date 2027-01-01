@@ -26,11 +26,13 @@ final class BundledToolbox: ObservableObject {
   private let defaults: UserDefaults
   private let root: URL?
   private lazy var server = BundledToolboxServer { [weak self] error in
+    self?.pendingToolSlug = nil
     self?.state = .stopped
     self?.message = error.localizedDescription
   }
   private let openURL: @MainActor (URL) -> Bool
   private var startup: Task<Void, Never>?
+  private var pendingToolSlug: String?
 
   init(
     defaults: UserDefaults = .standard,
@@ -81,9 +83,16 @@ final class BundledToolbox: ObservableObject {
         guard !Task.isCancelled else { return }
         state = .running(Self.address(for: boundPort))
         startup = nil
-        if openWhenReady { open() }
+        let requestedSlug = pendingToolSlug
+        pendingToolSlug = nil
+        if let requestedSlug {
+          open(toolSlug: requestedSlug)
+        } else if openWhenReady {
+          open()
+        }
       } catch {
         guard !Task.isCancelled else { return }
+        pendingToolSlug = nil
         state = .stopped
         startup = nil
         message = error.localizedDescription
@@ -94,6 +103,7 @@ final class BundledToolbox: ObservableObject {
   func stop() {
     startup?.cancel()
     startup = nil
+    pendingToolSlug = nil
     server.stop()
     state = .stopped
     message = nil
@@ -102,6 +112,25 @@ final class BundledToolbox: ObservableObject {
   func open() {
     guard case .running(let url) = state else { return }
     message = openURL(url) ? nil : "无法启动默认浏览器。请在浏览器中输入工具箱地址。"
+  }
+
+  func open(toolSlug: String?) {
+    if let toolSlug, !BundledToolboxCatalog.isValidSlug(toolSlug) {
+      message = "无效的工具路径，无法打开。"
+      return
+    }
+    switch state {
+    case .running(let baseURL):
+      pendingToolSlug = nil
+      let targetURL = toolSlug.map { baseURL.appendingPathComponent($0) } ?? baseURL
+      message = openURL(targetURL) ? nil : "无法启动默认浏览器。请在浏览器中输入工具箱地址。"
+    case .stopped:
+      guard hasAssets else { return }
+      pendingToolSlug = toolSlug
+      start(openWhenReady: true)
+    case .starting:
+      pendingToolSlug = toolSlug
+    }
   }
 
   static func address(for port: UInt16) -> URL {

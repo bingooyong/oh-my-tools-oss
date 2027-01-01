@@ -11,6 +11,8 @@ struct ServiceMenuView: View {
   let onOpenSettings: @MainActor () -> Void
   let onOpenPortsPreferences: (@MainActor () -> Void)?
   let onOpenToolbox: (@MainActor () -> Void)?
+  let hostsQuickSummary: (@MainActor () -> (activeCount: Int, hasPendingDraft: Bool, activeTitles: [String]))?
+  let onOpenHosts: (@MainActor () -> Void)?
   let onConfigureService: @MainActor (String) -> Void
   let onOpenClipboard: (@MainActor () -> Void)?
   let onOpenQuickCommand: (@MainActor () -> Void)?
@@ -35,6 +37,11 @@ struct ServiceMenuView: View {
   @State private var portRoute: MenuPortRoute?
   @State private var serviceReturnNotice: String?
   @State private var serviceScrollID: String?
+  @State private var showNetworkSnapshot = false
+  @State private var networkSnapshot: NetworkProxySnapshot?
+  @State private var isLoadingNetwork = false
+  @State private var networkCopied = false
+  @State private var networkLoadTask: Task<Void, Never>?
 
   init(
     model: ServiceCatalogModel, onOpenSettings: @escaping @MainActor () -> Void,
@@ -47,7 +54,9 @@ struct ServiceMenuView: View {
     keepAwakeQuickCard: (() -> AnyView)? = nil,
     onOpenPortsPreferences: (@MainActor () -> Void)? = nil, initialTab: MenuTab = .services,
     initialServiceID: String? = nil, initialPortRoute: MenuPortRoute? = nil,
-    onOpenToolbox: (@MainActor () -> Void)? = nil
+    onOpenToolbox: (@MainActor () -> Void)? = nil,
+    hostsQuickSummary: (@MainActor () -> (activeCount: Int, hasPendingDraft: Bool, activeTitles: [String]))? = nil,
+    onOpenHosts: (@MainActor () -> Void)? = nil
   ) {
     let resolvedStore = confirmationStore ?? model.confirmationStoreForUI
     self.model = model
@@ -57,6 +66,8 @@ struct ServiceMenuView: View {
     self.onOpenSettings = onOpenSettings
     self.onOpenPortsPreferences = onOpenPortsPreferences
     self.onOpenToolbox = onOpenToolbox
+    self.hostsQuickSummary = hostsQuickSummary
+    self.onOpenHosts = onOpenHosts
     self.onConfigureService = onConfigureService ?? { _ in onOpenSettings() }
     self.ports = ports
     self.smartBreak = smartBreak
@@ -80,6 +91,7 @@ struct ServiceMenuView: View {
       .frame(height: design.menu.headerAndTabs, alignment: .top)
       menuContent
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      networkSnapshotStrip
       keepAwakeQuickCardRow
       windowLayoutQuickBarRow
       petQuickBarRow
@@ -149,6 +161,7 @@ struct ServiceMenuView: View {
         if portRoute != nil { returnToService() }
         model.cancelStop(owner: stopOwner)
         serviceReturnNotice = nil
+        cancelNetworkSnapshotLoad()
       }
       updatePortVisibility()
     }
@@ -160,6 +173,7 @@ struct ServiceMenuView: View {
     .onDisappear {
       ports?.setPresentationVisible(false, for: .menu)
       model.cancelStop(owner: stopOwner)
+      cancelNetworkSnapshotLoad()
     }
   }
 
@@ -674,6 +688,318 @@ struct ServiceMenuView: View {
     Text(message).font(.system(size: 12)).foregroundStyle(palette.sub)
       .accessibilityIdentifier("devpilot.service.\(service.id).browserMessage")
       .fixedSize(horizontal: false, vertical: true)
+  }
+
+  @ViewBuilder private var networkSnapshotStrip: some View {
+    VStack(spacing: 0) {
+      DevPilotSettingsDivider()
+      Button {
+        toggleNetworkSnapshot()
+      } label: {
+        HStack(spacing: 8) {
+          Image(systemName: "network")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(palette.sub)
+            .frame(width: 16)
+            .accessibilityHidden(true)
+          Text("网络与代理")
+            .font(DevPilotTypography.rowSubtitle.weight(.medium))
+            .foregroundStyle(palette.text)
+          Spacer(minLength: 8)
+          if isLoadingNetwork && !showNetworkSnapshot {
+            ProgressView().controlSize(.mini)
+          }
+          Image(systemName: showNetworkSnapshot ? "chevron.down" : "chevron.right")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(palette.sub)
+            .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("网络与代理快照")
+      .accessibilityValue(showNetworkSnapshot ? "已展开" : "已折叠")
+      .accessibilityIdentifier("devpilot.menu.networkSnapshotToggle")
+
+      if showNetworkSnapshot {
+        networkSnapshotCard
+          .padding(.horizontal, 18)
+          .padding(.bottom, 10)
+      }
+    }
+  }
+
+  private var networkSnapshotCard: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if isLoadingNetwork && networkSnapshot == nil {
+        HStack(spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text("正在读取网络与代理快照…")
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(palette.sub)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      } else if let snapshot = networkSnapshot {
+        HStack(spacing: 8) {
+          Text("IPv4")
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(palette.sub)
+          Text(verbatim: snapshot.primaryIPv4 ?? "无 IPv4")
+            .font(DevPilotTypography.mono)
+            .foregroundStyle(palette.text)
+            .textSelection(.enabled)
+            .lineLimit(1)
+            .accessibilityIdentifier("devpilot.menu.networkPrimaryIP")
+          if snapshot.hasVPNTunnel {
+            networkSnapshotBadge(
+              text: "VPN",
+              systemImage: "lock.shield",
+              color: palette.accent
+            )
+          }
+          Spacer(minLength: 4)
+          if isLoadingNetwork {
+            ProgressView().controlSize(.mini)
+          }
+        }
+
+        VStack(alignment: .leading, spacing: 5) {
+          HStack(spacing: 6) {
+            Text(verbatim: sanitizedProxySummary(snapshot.proxy))
+              .font(DevPilotTypography.monoSmall)
+              .foregroundStyle(palette.sub)
+              .lineLimit(2)
+              .truncationMode(.middle)
+              .help(snapshot.redactedSummary)
+            Spacer(minLength: 0)
+          }
+          if snapshot.proxy.hasEnvSystemMismatch || snapshot.proxy.redactedCredentialsCount > 0 {
+            HStack(spacing: 6) {
+              if snapshot.proxy.hasEnvSystemMismatch {
+                networkSnapshotBadge(
+                  text: "代理配置不一致",
+                  systemImage: "exclamationmark.triangle.fill",
+                  color: palette.warning
+                )
+              }
+              if snapshot.proxy.redactedCredentialsCount > 0 {
+                networkSnapshotBadge(
+                  text: "已脱敏 \(snapshot.proxy.redactedCredentialsCount)",
+                  systemImage: "eye.slash",
+                  color: palette.sub
+                )
+              }
+            }
+          }
+        }
+
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 8) {
+            hostsSummaryLabel(snapshot.hosts)
+            Spacer(minLength: 8)
+            networkActionButtons(primaryIPv4: snapshot.primaryIPv4)
+          }
+          VStack(alignment: .leading, spacing: 6) {
+            hostsSummaryLabel(snapshot.hosts)
+            HStack(spacing: 8) {
+              Spacer(minLength: 0)
+              networkActionButtons(primaryIPv4: snapshot.primaryIPv4)
+            }
+          }
+        }
+      }
+
+      if hostsQuickSummary != nil || onOpenHosts != nil {
+        DevPilotSettingsDivider()
+        hostsQuickSummaryRow
+      }
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
+    .overlay {
+      RoundedRectangle(cornerRadius: 10)
+        .strokeBorder(palette.separator, lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("devpilot.menu.networkSnapshotCard")
+  }
+
+  private func hostsSummaryLabel(_ hosts: HostsFileSnapshot) -> some View {
+    let text: String
+    if hosts.errorDescription != nil {
+      text = "/etc/hosts 读取受限"
+    } else {
+      let truncated = hosts.wasTruncated ? "（已截断）" : ""
+      let dup = hosts.duplicateHostnames.isEmpty ? "" : " · 重复 \(hosts.duplicateHostnames.count)"
+      text = "/etc/hosts 自定义 \(hosts.customEntryCount) 条\(truncated)\(dup)"
+    }
+    return Text(verbatim: text)
+      .font(DevPilotTypography.monoSmall)
+      .foregroundStyle(palette.sub)
+      .lineLimit(1)
+  }
+
+  @ViewBuilder private var hostsQuickSummaryRow: some View {
+    let summary = hostsQuickSummary?()
+    let activeCount = summary?.activeCount ?? 0
+    let hasPendingDraft = summary?.hasPendingDraft ?? false
+    let activeTitles = summary?.activeTitles ?? []
+    let titlesPreview = activeTitles.prefix(2).joined(separator: "、")
+    let countText = activeCount > 0 ? "方案 \(activeCount) 个启用" : "无启用方案"
+    let detailText: String = {
+      guard activeCount > 0, !titlesPreview.isEmpty else { return countText }
+      let suffix = activeTitles.count > 2 ? " 等" : ""
+      return "\(countText) · \(titlesPreview)\(suffix)"
+    }()
+
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) {
+        hostsQuickSummaryLabel(detailText: detailText, hasPendingDraft: hasPendingDraft)
+        Spacer(minLength: 8)
+        if let onOpenHosts {
+          Button("管理 Hosts…", action: onOpenHosts)
+            .buttonStyle(DevPilotButtonStyle(prominent: false))
+            .accessibilityIdentifier("devpilot.menu.openHosts")
+        }
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        hostsQuickSummaryLabel(detailText: detailText, hasPendingDraft: hasPendingDraft)
+        if let onOpenHosts {
+          HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            Button("管理 Hosts…", action: onOpenHosts)
+              .buttonStyle(DevPilotButtonStyle(prominent: false))
+              .accessibilityIdentifier("devpilot.menu.openHosts")
+          }
+        }
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("devpilot.menu.hostsSummaryRow")
+  }
+
+  private func hostsQuickSummaryLabel(detailText: String, hasPendingDraft: Bool) -> some View {
+    HStack(spacing: 6) {
+      Image(systemName: "signpost.right.and.left")
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(palette.sub)
+        .accessibilityHidden(true)
+      Text(verbatim: detailText)
+        .font(DevPilotTypography.monoSmall)
+        .foregroundStyle(palette.sub)
+        .lineLimit(1)
+        .truncationMode(.tail)
+      if hasPendingDraft {
+        networkSnapshotBadge(
+          text: "待应用",
+          systemImage: "pencil.circle",
+          color: palette.warning
+        )
+      }
+    }
+  }
+
+  private func networkActionButtons(primaryIPv4: String?) -> some View {
+    HStack(spacing: 6) {
+      Button {
+        refreshNetworkSnapshot()
+      } label: {
+        Label("刷新", systemImage: "arrow.clockwise")
+      }
+      .buttonStyle(DevPilotButtonStyle(prominent: false))
+      .disabled(isLoadingNetwork)
+      .accessibilityIdentifier("devpilot.menu.networkSnapshotRefresh")
+
+      Button {
+        copyLocalIP()
+      } label: {
+        Label(
+          networkCopied ? "已复制" : "复制 IP",
+          systemImage: networkCopied ? "checkmark" : "doc.on.doc"
+        )
+      }
+      .buttonStyle(DevPilotButtonStyle(prominent: false))
+      .disabled(primaryIPv4 == nil)
+      .accessibilityIdentifier("devpilot.menu.copyLocalIP")
+    }
+  }
+
+  private func networkSnapshotBadge(text: String, systemImage: String, color: Color) -> some View {
+    HStack(spacing: 4) {
+      Image(systemName: systemImage)
+        .foregroundStyle(color)
+        .accessibilityHidden(true)
+      Text(verbatim: text)
+        .foregroundStyle(palette.text)
+    }
+    .font(DevPilotTypography.badge)
+    .padding(.horizontal, 8)
+    .padding(.vertical, 3)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 6))
+    .overlay {
+      RoundedRectangle(cornerRadius: 6)
+        .strokeBorder(color.opacity(0.85), lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+    .lineLimit(1)
+  }
+
+  private func sanitizedProxySummary(_ proxy: ProxyConfigurationSnapshot) -> String {
+    var parts: [String] = []
+    if let http = proxy.httpProxy { parts.append("HTTP \(http)") }
+    if let https = proxy.httpsProxy, https != proxy.httpProxy { parts.append("HTTPS \(https)") }
+    if let socks = proxy.socksProxy { parts.append("SOCKS \(socks)") }
+    if let pac = proxy.pacURL { parts.append("PAC \(pac)") }
+    if let envHTTP = proxy.envHTTPProxy { parts.append("env HTTP \(envHTTP)") }
+    if let envHTTPS = proxy.envHTTPSProxy, envHTTPS != proxy.envHTTPProxy {
+      parts.append("env HTTPS \(envHTTPS)")
+    }
+    if let envAll = proxy.envAllProxy { parts.append("env ALL \(envAll)") }
+    if parts.isEmpty { return "未检测到系统或环境代理" }
+    return parts.joined(separator: " · ")
+  }
+
+  private func toggleNetworkSnapshot() {
+    showNetworkSnapshot.toggle()
+    if showNetworkSnapshot {
+      refreshNetworkSnapshot()
+    } else {
+      cancelNetworkSnapshotLoad()
+    }
+  }
+
+  private func refreshNetworkSnapshot() {
+    networkLoadTask?.cancel()
+    isLoadingNetwork = true
+    networkCopied = false
+    networkLoadTask = Task { @MainActor in
+      let snapshot = await Task.detached(priority: .userInitiated) {
+        NetworkProxyInspector.capture()
+      }.value
+      guard !Task.isCancelled else { return }
+      networkSnapshot = snapshot
+      isLoadingNetwork = false
+      networkLoadTask = nil
+    }
+  }
+
+  private func cancelNetworkSnapshotLoad() {
+    networkLoadTask?.cancel()
+    networkLoadTask = nil
+    isLoadingNetwork = false
+    networkCopied = false
+  }
+
+  private func copyLocalIP() {
+    guard let ip = networkSnapshot?.primaryIPv4 else { return }
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    pasteboard.setString(ip, forType: .string)
+    networkCopied = true
   }
 
   @ViewBuilder private var keepAwakeQuickCardRow: some View {

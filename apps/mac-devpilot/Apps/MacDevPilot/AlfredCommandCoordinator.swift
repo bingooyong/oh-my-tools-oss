@@ -149,9 +149,19 @@ final class AlfredCommandCoordinator: ObservableObject {
   var keepAwakeStatusProvider: (@MainActor () -> (isActive: Bool, summary: String))?
   var onKeepAwakeCommand: (@MainActor (KeepAwakeCommandParser.Command) -> String)?
   var onOpenKeepAwakeSettings: (@MainActor () -> Void)?
+  var onOpenToolboxTool: (@MainActor (String) -> Void)?
+  var snippetCatalogProvider: (@MainActor () -> (catalog: TextSnippetCatalog, needsReset: Bool))?
+  var onOpenSnippetSettings: (@MainActor () -> Void)?
+  var latestClipboardTextProvider: (@MainActor () -> String?)?
+  var hostsSummaryProvider: (@MainActor () -> (activeCount: Int, hasPendingDraft: Bool, activeTitles: [String]))?
+  var hostsEnabledEntriesProvider: (@MainActor (String) -> [(profileTitle: String, line: String)])?
+  var onOpenHostsManager: (@MainActor () -> Void)?
   private var pendingWindowLayoutSpecs: [String: WindowLayoutTargetSpec] = [:]
   private var pendingKeepAwakeCommands: [String: KeepAwakeCommandParser.Command] = [:]
   private var pendingCleanedURLs: [String: String] = [:]
+  private var pendingSSHURLs: [String: URL] = [:]
+  private var packBTask: Task<Void, Never>?
+  private var packBGeneration: UInt64 = 0
   private let workflowDocumentStore: WorkflowDocumentStore
   private let commandPasteboard: () -> NSPasteboard
   private let gatewayConnection: GatewayConnection?
@@ -289,8 +299,11 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   private func invalidateSearch(clearResults: Bool = true) {
     searchGeneration &+= 1
+    packBGeneration &+= 1
     searchTask?.cancel()
     searchTask = nil
+    packBTask?.cancel()
+    packBTask = nil
     fileActionTask?.cancel()
     fileActionTask = nil
     if clearResults, fileQuery != nil {
@@ -305,6 +318,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     clearWorkflowPanelResult()
     clearStreamDrawer()
     invalidateSearch()
+    pendingSSHURLs.removeAll()
     fileQuery = nil
     navigationRootID = nil
     candidates = []
@@ -541,6 +555,9 @@ final class AlfredCommandCoordinator: ObservableObject {
     pendingWindowLayoutSpecs.removeAll()
     pendingKeepAwakeCommands.removeAll()
     pendingCleanedURLs.removeAll()
+    pendingSSHURLs.removeAll()
+    packBTask?.cancel()
+    packBTask = nil
     hotKeyController?.unregister()
     isHotKeyRegistered = false
     hotKeyErrorMessage = nil
@@ -772,6 +789,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     pendingWindowLayoutSpecs.removeAll()
     pendingKeepAwakeCommands.removeAll()
     pendingCleanedURLs.removeAll()
+    pendingSSHURLs.removeAll()
     if mode != .fileSearch { navigationRootID = nil }
     statusBanner = nil
 
@@ -809,6 +827,26 @@ final class AlfredCommandCoordinator: ObservableObject {
       }
       if URLCleanerEngine.isCommand(trimmed) {
         updateURLCleanerCandidates(rawInput: trimmed)
+        return
+      }
+      if Self.isColorCommand(trimmed) {
+        updateColorCandidates(rawInput: trimmed)
+        return
+      }
+      if Self.isNetworkCommand(trimmed) {
+        updateNetworkCandidates(rawInput: trimmed)
+        return
+      }
+      if Self.isSnippetCommand(trimmed) {
+        updateSnippetCandidates(rawInput: trimmed)
+        return
+      }
+      if Self.isSSHCommand(trimmed) {
+        updateSSHCandidates(rawInput: trimmed)
+        return
+      }
+      if Self.isToolboxCommand(trimmed) {
+        updateToolboxCandidates(query: Self.extractCommandArgument(trimmed, prefixes: ["/tool"]))
         return
       }
       if let match = BuiltInToolsEngine.evaluate(text) {
@@ -851,27 +889,7 @@ final class AlfredCommandCoordinator: ObservableObject {
       }
 
     case .tool:
-      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      if trimmed.isEmpty {
-        candidates = BuiltInToolsEngine.emptyStateCatalog().filter {
-          !["cat.find", "cat.wf", "cat.bot"].contains($0.id)
-        }
-        selectedIndex = 0
-      } else if let match = BuiltInToolsEngine.evaluate(text) {
-        switch match {
-        case .candidates(let items):
-          candidates = items
-          selectedIndex = 0
-        case .translate(let query, let preferYoudao):
-          updateLiveTranslationCandidates(query: query, preferYoudao: preferYoudao)
-        }
-      } else {
-        candidates = BuiltInToolsEngine.emptyStateCatalog().filter {
-          $0.title.localizedCaseInsensitiveContains(trimmed)
-            || $0.subtitle.localizedCaseInsensitiveContains(trimmed)
-        }
-        selectedIndex = 0
-      }
+      updateToolboxCandidates(query: text)
 
     case .fileSearch:
       scheduleFileSearch(queryText: text)
@@ -1068,6 +1086,54 @@ final class AlfredCommandCoordinator: ObservableObject {
       copyCleanedURLIfSafe(cleaned)
       return nil
     }
+    if item.id == "color.pick" {
+      launchColorSampler()
+      return nil
+    }
+    if item.id == "snip.openSettings" || item.id == "snip.openSettings.reset" {
+      onOpenSnippetSettings?()
+      onDismissPanel?()
+      return nil
+    }
+    if item.id == "hosts.openManager" {
+      onOpenHostsManager?()
+      onDismissPanel?()
+      return nil
+    }
+    if item.id.hasPrefix("ssh.copy.") {
+      let alias = String(item.id.dropFirst("ssh.copy.".count))
+      guard let command = SSHConfigParser.safeSSHCommand(for: alias) else {
+        statusBanner = "无效的 SSH 主机别名，已拒绝复制。"
+        return nil
+      }
+      copyToPasteboard(command, secretTransient: false)
+      return nil
+    }
+    if item.id.hasPrefix("ssh.open.") {
+      let alias = String(item.id.dropFirst("ssh.open.".count))
+      guard SSHConfigParser.isValidAlias(alias), let url = pendingSSHURLs[item.id] else {
+        statusBanner = "无效的 SSH 主机别名，已拒绝打开。"
+        return nil
+      }
+      if NSWorkspace.shared.open(url) {
+        onDismissPanel?()
+      } else {
+        statusBanner = "无法打开终端 SSH 会话。"
+      }
+      return nil
+    }
+    if item.id.hasPrefix("toolbox.") {
+      let slug = String(item.id.dropFirst("toolbox.".count))
+      guard BundledToolboxCatalog.isValidSlug(slug),
+        BundledToolboxCatalog.entry(for: slug) != nil
+      else {
+        statusBanner = "无效的工具路径，无法打开。"
+        return nil
+      }
+      onOpenToolboxTool?(slug)
+      onDismissPanel?()
+      return nil
+    }
     if item.id.hasPrefix("pet.select.") {
       let packID = String(item.id.dropFirst("pet.select.".count))
       statusBanner = "已切换桌宠：\(item.title)"
@@ -1159,6 +1225,15 @@ final class AlfredCommandCoordinator: ObservableObject {
       }
       if item.id == "urlclean.copy", let cleaned = pendingCleanedURLs[item.id] {
         copyCleanedURLIfSafe(cleaned)
+        return
+      }
+      if item.id.hasPrefix("ssh.copy.") {
+        let alias = String(item.id.dropFirst("ssh.copy.".count))
+        guard let command = SSHConfigParser.safeSSHCommand(for: alias) else {
+          statusBanner = "无效的 SSH 主机别名，已拒绝复制。"
+          return
+        }
+        copyToPasteboard(command, secretTransient: false)
         return
       }
       if let value = item.copyValue {
@@ -1395,6 +1470,630 @@ final class AlfredCommandCoordinator: ObservableObject {
         isSecretTransient: true
       )
     ]
+    selectedIndex = 0
+  }
+
+  // MARK: - Pack B Inline Quick Commands (/color, /net, /snip, /ssh, /tool)
+
+  private static func isColorCommand(_ trimmed: String) -> Bool {
+    let lower = trimmed.lowercased()
+    return lower == "/color" || lower.hasPrefix("/color ")
+      || lower == "pickcolor" || lower.hasPrefix("pickcolor ")
+  }
+
+  private static func isNetworkCommand(_ trimmed: String) -> Bool {
+    let lower = trimmed.lowercased()
+    return lower == "/net" || lower.hasPrefix("/net ")
+      || lower == "/proxy" || lower.hasPrefix("/proxy ")
+      || lower == "/hosts" || lower.hasPrefix("/hosts ")
+  }
+
+  private static func isSnippetCommand(_ trimmed: String) -> Bool {
+    let lower = trimmed.lowercased()
+    return lower == "/snip" || lower.hasPrefix("/snip ")
+      || lower == "/snippet" || lower.hasPrefix("/snippet ")
+  }
+
+  private static func isSSHCommand(_ trimmed: String) -> Bool {
+    let lower = trimmed.lowercased()
+    return lower == "/ssh" || lower.hasPrefix("/ssh ")
+  }
+
+  private static func isToolboxCommand(_ trimmed: String) -> Bool {
+    let lower = trimmed.lowercased()
+    return lower == "/tool" || lower.hasPrefix("/tool ")
+  }
+
+  private static func extractCommandArgument(_ trimmed: String, prefixes: [String]) -> String {
+    let lower = trimmed.lowercased()
+    for prefix in prefixes.sorted(by: { $0.count > $1.count }) {
+      if lower == prefix { return "" }
+      if lower.hasPrefix(prefix + " ") {
+        return String(trimmed.dropFirst(prefix.count + 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+      }
+    }
+    return ""
+  }
+
+  private static func formatContrastRating(_ rating: ClipboardColorContrastRating) -> String {
+    String(
+      format: "%.2f:1 (%@)",
+      locale: Locale(identifier: "en_US_POSIX"),
+      rating.ratio,
+      rating.badgeText
+    )
+  }
+
+  private static func colorCandidates(
+    for parsed: ClipboardParsedColor,
+    includePicker: Bool = false
+  ) -> [CommandCandidateItem] {
+    let onWhite = formatContrastRating(parsed.contrastOnWhite)
+    let onBlack = formatContrastRating(parsed.contrastOnBlack)
+    let contrastSummary = "白底 \(onWhite) · 黑底 \(onBlack) · 推荐文字 \(parsed.recommendedTextHex)"
+    let hex = parsed.formatted(.hex)
+    let rgb = parsed.formatted(.rgb)
+    let hsl = parsed.formatted(.hsl)
+
+    var items: [CommandCandidateItem] = [
+      CommandCandidateItem(
+        id: "color.copy.hex",
+        title: hex,
+        subtitle: "HEX · \(contrastSummary) · ↩ 复制",
+        badge: "HEX",
+        icon: "paintpalette.fill",
+        copyValue: hex
+      ),
+      CommandCandidateItem(
+        id: "color.copy.rgb",
+        title: rgb,
+        subtitle: "RGB · \(contrastSummary) · ↩ 复制",
+        badge: "RGB",
+        icon: "paintpalette",
+        copyValue: rgb
+      ),
+    ]
+    if parsed.hasExplicitAlpha {
+      let rgba = parsed.formatted(.rgba)
+      items.append(
+        CommandCandidateItem(
+          id: "color.copy.rgba",
+          title: rgba,
+          subtitle: "RGBA · \(contrastSummary) · ↩ 复制",
+          badge: "RGBA",
+          icon: "paintpalette",
+          copyValue: rgba
+        )
+      )
+    }
+    items.append(
+      CommandCandidateItem(
+        id: "color.copy.hsl",
+        title: hsl,
+        subtitle: "HSL · \(contrastSummary) · ↩ 复制",
+        badge: "HSL",
+        icon: "paintpalette",
+        copyValue: hsl
+      )
+    )
+    if includePicker {
+      items.append(
+        CommandCandidateItem(
+          id: "color.pick",
+          title: "屏幕取色（NSColorSampler）",
+          subtitle: "重新采样屏幕颜色并转换为 sRGB HEX · +0 权限",
+          badge: "取色",
+          icon: "eyedropper.halffull"
+        )
+      )
+    }
+    return items
+  }
+
+  private func updateColorCandidates(rawInput: String) {
+    let arg = Self.extractCommandArgument(rawInput, prefixes: ["/color", "pickcolor"])
+    if arg.isEmpty || arg.lowercased() == "pick" {
+      candidates = [
+        CommandCandidateItem(
+          id: "color.pick",
+          title: "屏幕取色（NSColorSampler）",
+          subtitle: "系统原生取色器 · 自动转换 Display P3 → sRGB、计算对比度并复制 HEX",
+          badge: "取色",
+          icon: "eyedropper.halffull"
+        )
+      ]
+      selectedIndex = 0
+      return
+    }
+    guard let parsed = ClipboardColorParser.parse(arg) else {
+      candidates = [
+        CommandCandidateItem(
+          id: "color.invalid",
+          title: "无法识别颜色值「\(arg)」",
+          subtitle: "支持 #RGB / #RRGGBB / #RRGGBBAA、rgb()、rgba()、hsl()、hsla()",
+          badge: "无效",
+          icon: "exclamationmark.triangle"
+        ),
+        CommandCandidateItem(
+          id: "color.pick",
+          title: "屏幕取色（NSColorSampler）",
+          subtitle: "改用系统原生取色器采样屏幕颜色",
+          badge: "取色",
+          icon: "eyedropper.halffull"
+        ),
+      ]
+      selectedIndex = 0
+      return
+    }
+    candidates = Self.colorCandidates(for: parsed, includePicker: true)
+    selectedIndex = 0
+  }
+
+  private func launchColorSampler() {
+    let sampler = NSColorSampler()
+    sampler.show { [weak self] sampled in
+      guard let sampled else {
+        Task { @MainActor [weak self] in
+          self?.statusBanner = "已取消取色"
+        }
+        return
+      }
+      guard let srgb = sampled.usingColorSpace(.sRGB) else {
+        Task { @MainActor [weak self] in
+          self?.statusBanner = "无法将采样颜色转换为 sRGB 色彩空间。"
+        }
+        return
+      }
+      let parsed = ClipboardParsedColor(
+        red: Double(srgb.redComponent),
+        green: Double(srgb.greenComponent),
+        blue: Double(srgb.blueComponent),
+        alpha: Double(srgb.alphaComponent),
+        hasExplicitAlpha: srgb.alphaComponent < 0.9999
+      )
+      Task { @MainActor [weak self] in
+        guard let self, !self.isTerminated else { return }
+        let hex = parsed.formatted(.hex)
+        let onWhite = Self.formatContrastRating(parsed.contrastOnWhite)
+        let onBlack = Self.formatContrastRating(parsed.contrastOnBlack)
+        self.candidates = Self.colorCandidates(for: parsed, includePicker: true)
+        self.selectedIndex = 0
+        self.copyToPasteboard(hex, secretTransient: false)
+        self.statusBanner = "已取色 \(hex)（已复制）· 白底 \(onWhite) · 黑底 \(onBlack)"
+      }
+    }
+  }
+
+  private func updateNetworkCandidates(rawInput: String) {
+    let lower = rawInput.lowercased()
+    let hostsQuery =
+      lower.hasPrefix("/hosts")
+      ? Self.extractCommandArgument(rawInput, prefixes: ["/hosts"])
+      : ""
+    candidates = [
+      CommandCandidateItem(
+        id: "net.loading",
+        title: "正在采集本机网络、代理与 hosts 状态…",
+        subtitle: "仅调用只读系统 API，自动脱敏代理凭据",
+        badge: "采集中",
+        icon: "network"
+      )
+    ]
+    selectedIndex = 0
+    let gen = packBGeneration
+    packBTask = Task { [weak self] in
+      let snapshot = await Task.detached(priority: .userInitiated) {
+        NetworkProxyInspector.capture()
+      }.value
+      guard let self, !Task.isCancelled, self.packBGeneration == gen else { return }
+      self.applyNetworkSnapshot(snapshot, command: lower, hostsQuery: hostsQuery)
+    }
+  }
+
+  private func applyNetworkSnapshot(
+    _ snapshot: NetworkProxySnapshot, command: String, hostsQuery: String = ""
+  ) {
+    let ipText = snapshot.primaryIPv4 ?? "无可用 IPv4"
+    let tunnelNames = Array(Set(snapshot.interfaces.filter(\.isVPNTunnel).map(\.name))).sorted()
+    let vpnSubtitle =
+      snapshot.hasVPNTunnel
+      ? "VPN 隧道：\(tunnelNames.prefix(4).joined(separator: ", "))"
+      : "未检测到 VPN 隧道"
+    let ipItem = CommandCandidateItem(
+      id: "net.ip",
+      title: "本机 IPv4：\(ipText)",
+      subtitle: "\(vpnSubtitle)\(snapshot.primaryIPv4 != nil ? " · ↩ 复制 IP" : "")",
+      badge: snapshot.hasVPNTunnel ? "VPN" : "网络",
+      icon: "network",
+      copyValue: snapshot.primaryIPv4
+    )
+
+    var sysParts: [String] = []
+    if let http = snapshot.proxy.httpProxy { sysParts.append("HTTP \(http)") }
+    if let https = snapshot.proxy.httpsProxy { sysParts.append("HTTPS \(https)") }
+    if let socks = snapshot.proxy.socksProxy { sysParts.append("SOCKS \(socks)") }
+    if let pac = snapshot.proxy.pacURL { sysParts.append("PAC \(pac)") }
+    let sysText = sysParts.isEmpty ? "系统代理：关闭" : "系统代理：" + sysParts.joined(separator: " / ")
+
+    var envParts: [String] = []
+    if let http = snapshot.proxy.envHTTPProxy { envParts.append("HTTP \(http)") }
+    if let https = snapshot.proxy.envHTTPSProxy { envParts.append("HTTPS \(https)") }
+    if let all = snapshot.proxy.envAllProxy { envParts.append("ALL \(all)") }
+    let envText = envParts.isEmpty ? "环境代理：未设置" : "环境代理：" + envParts.joined(separator: " / ")
+
+    var proxyNotes: [String] = [envText]
+    if snapshot.proxy.hasEnvSystemMismatch {
+      proxyNotes.append("⚠ 与系统代理不一致")
+    }
+    if snapshot.proxy.redactedCredentialsCount > 0 {
+      proxyNotes.append("已脱敏 \(snapshot.proxy.redactedCredentialsCount) 处凭据")
+    }
+    let proxyItem = CommandCandidateItem(
+      id: "net.proxy",
+      title: sysText,
+      subtitle: "\(proxyNotes.joined(separator: " · ")) · ↩ 复制脱敏摘要",
+      badge: snapshot.proxy.hasEnvSystemMismatch ? "不一致" : "代理",
+      icon: snapshot.proxy.hasEnvSystemMismatch
+        ? "exclamationmark.triangle.fill" : "arrow.triangle.branch",
+      copyValue: snapshot.redactedSummary
+    )
+
+    var hostsNotes: [String] = []
+    if !snapshot.hosts.duplicateHostnames.isEmpty {
+      hostsNotes.append("重复域名：\(snapshot.hosts.duplicateHostnames.prefix(5).joined(separator: ", "))")
+    }
+    if let error = snapshot.hosts.errorDescription {
+      hostsNotes.append(error)
+    } else if hostsNotes.isEmpty {
+      let preview = snapshot.hosts.entries.prefix(3).map {
+        "\($0.ip) \($0.hostnames.joined(separator: " "))"
+      }
+      hostsNotes.append(preview.isEmpty ? "无自定义解析记录" : preview.joined(separator: " · "))
+    }
+    let hostsItem = CommandCandidateItem(
+      id: "net.hosts",
+      title: "/etc/hosts 自定义记录：\(snapshot.hosts.customEntryCount) 条\(snapshot.hosts.wasTruncated ? "（已截断）" : "")",
+      subtitle: hostsNotes.joined(separator: " · "),
+      badge: snapshot.hosts.duplicateHostnames.isEmpty ? "hosts" : "重复",
+      icon: snapshot.hosts.duplicateHostnames.isEmpty
+        ? "doc.plaintext" : "exclamationmark.triangle"
+    )
+
+    let summaryItem = CommandCandidateItem(
+      id: "net.summary",
+      title: "复制脱敏网络诊断摘要",
+      subtitle: "包含 IPv4、VPN 隧道、脱敏代理与 hosts 统计（不含任何凭据） · ↩ 复制",
+      badge: "摘要",
+      icon: "doc.on.doc",
+      copyValue: snapshot.redactedSummary
+    )
+
+    var items: [CommandCandidateItem]
+    if command.hasPrefix("/proxy") {
+      items = [proxyItem, ipItem, hostsItem]
+    } else if command.hasPrefix("/hosts") {
+      items = [hostsItem]
+      if let summary = hostsSummaryProvider?() {
+        let previewTitles = summary.activeTitles.prefix(3).joined(separator: "、")
+        let moreSuffix = summary.activeTitles.count > 3 ? " 等" : ""
+        let summaryTitle =
+          summary.activeCount > 0
+          ? "Hosts 方案：\(summary.activeCount) 个已启用"
+          : "Hosts 方案：当前无启用方案"
+        var subtitleParts: [String] = []
+        if !previewTitles.isEmpty {
+          subtitleParts.append("\(previewTitles)\(moreSuffix)")
+        }
+        if summary.hasPendingDraft {
+          subtitleParts.append("有未应用草稿")
+        }
+        subtitleParts.append("仅只读展示")
+        items.append(
+          CommandCandidateItem(
+            id: "net.hosts.switchSummary",
+            title: summaryTitle,
+            subtitle: subtitleParts.joined(separator: " · "),
+            badge: summary.hasPendingDraft ? "待应用" : "方案",
+            icon: "signpost.right.and.left"
+          )
+        )
+      }
+      if onOpenHostsManager != nil {
+        items.append(
+          CommandCandidateItem(
+            id: "hosts.openManager",
+            title: "打开 Hosts 管理…",
+            subtitle: "按 ↩ 前往「设置 → Hosts 管理」编辑方案、预览差异并应用",
+            badge: "管理",
+            icon: "gearshape"
+          )
+        )
+      }
+      if let enabledEntries = hostsEnabledEntriesProvider?(hostsQuery) {
+        for (index, entry) in enabledEntries.prefix(15).enumerated() {
+          items.append(
+            CommandCandidateItem(
+              id: "net.hosts.profileEntry.\(index)",
+              title: entry.line,
+              subtitle: "方案：\(entry.profileTitle) · ↩ 复制记录",
+              badge: "方案记录",
+              icon: "doc.text",
+              copyValue: entry.line
+            )
+          )
+        }
+      }
+      for (index, entry) in snapshot.hosts.entries.prefix(10).enumerated() {
+        let line = "\(entry.ip) \(entry.hostnames.joined(separator: " "))"
+        items.append(
+          CommandCandidateItem(
+            id: "net.hosts.entry.\(index)",
+            title: entry.hostnames.joined(separator: " "),
+            subtitle: "\(entry.ip) · ↩ 复制记录",
+            badge: "记录",
+            icon: "network.badge.shield.half.filled",
+            copyValue: line
+          )
+        )
+      }
+      items.append(contentsOf: [ipItem, proxyItem])
+    } else {
+      items = [ipItem, proxyItem, hostsItem]
+    }
+
+    for (index, finding) in snapshot.findings.enumerated() {
+      items.append(
+        CommandCandidateItem(
+          id: "net.finding.\(index)",
+          title: finding.title,
+          subtitle: finding.detail,
+          badge: finding.severity == .warning ? "警告" : "信息",
+          icon: finding.severity == .warning ? "exclamationmark.triangle" : "info.circle"
+        )
+      )
+    }
+    items.append(summaryItem)
+    candidates = items
+    selectedIndex = 0
+  }
+
+  private func updateSnippetCandidates(rawInput: String) {
+    let query = Self.extractCommandArgument(rawInput, prefixes: ["/snippet", "/snip"])
+    let loaded: (catalog: TextSnippetCatalog, needsReset: Bool) =
+      snippetCatalogProvider?() ?? (catalog: TextSnippetCatalog(), needsReset: false)
+    var items: [CommandCandidateItem] = []
+
+    if loaded.needsReset {
+      items.append(
+        CommandCandidateItem(
+          id: "snip.openSettings.reset",
+          title: "快捷文本片段配置损坏或版本不兼容",
+          subtitle: "按 ↩ 前往「设置 → 剪贴板」恢复默认配置（原数据将保留直至确认重置）",
+          badge: "需恢复",
+          icon: "exclamationmark.triangle.fill"
+        )
+      )
+    }
+
+    let filtered = TextSnippetEngine.filter(loaded.catalog.snippets, query: query)
+    let clipText = latestClipboardTextProvider?()
+    for snippet in filtered.prefix(30) {
+      let displayTitle =
+        snippet.keyword.isEmpty ? snippet.name : "\(snippet.keyword) — \(snippet.name)"
+      do {
+        let expanded = try TextSnippetEngine.expand(snippet, clipboardText: clipText)
+        let preview = String(expanded.replacingOccurrences(of: "\n", with: " ↵ ").prefix(120))
+        items.append(
+          CommandCandidateItem(
+            id: "snip.item.\(snippet.id.uuidString)",
+            title: displayTitle,
+            subtitle: "\(preview) · ↩ 复制展开结果",
+            badge: snippet.keyword.isEmpty ? "片段" : snippet.keyword,
+            icon: "text.insert",
+            copyValue: expanded,
+            isSecretTransient: false
+          )
+        )
+      } catch {
+        let isCredentialBlocked =
+          (error as? TextSnippetEngine.ExpandFailure) == .credentialDetected
+        items.append(
+          CommandCandidateItem(
+            id: "snip.blocked.\(snippet.id.uuidString)",
+            title: displayTitle,
+            subtitle: error.localizedDescription,
+            badge: isCredentialBlocked ? "已拦截" : "不可用",
+            icon: isCredentialBlocked ? "lock.shield.fill" : "exclamationmark.triangle"
+          )
+        )
+      }
+    }
+
+    if filtered.isEmpty && !loaded.needsReset {
+      items.append(
+        CommandCandidateItem(
+          id: "snip.empty",
+          title: loaded.catalog.snippets.isEmpty
+            ? "暂无快捷文本片段" : "未找到匹配「\(query)」的片段",
+          subtitle: "支持 {date} / {time} / {datetime} / {iso8601} / {ts} / {uuid} / {clipboard}",
+          badge: "提示",
+          icon: "text.badge.plus"
+        )
+      )
+    }
+
+    items.append(
+      CommandCandidateItem(
+        id: "snip.openSettings",
+        title: "管理快捷文本片段…",
+        subtitle: "按 ↩ 打开「设置 → 剪贴板」新增、编辑或管理文本片段",
+        badge: "设置",
+        icon: "gearshape"
+      )
+    )
+    candidates = items
+    selectedIndex = 0
+  }
+
+  private static func isValidSSHUser(_ user: String) -> Bool {
+    let utf8 = user.utf8
+    guard utf8.count >= 1, utf8.count <= 64, let first = utf8.first, first != 0x2D else {
+      return false
+    }
+    return utf8.allSatisfy { byte in
+      (byte >= 0x41 && byte <= 0x5A)
+        || (byte >= 0x61 && byte <= 0x7A)
+        || (byte >= 0x30 && byte <= 0x39)
+        || byte == 0x2E || byte == 0x5F || byte == 0x2D
+    }
+  }
+
+  private static func safeSSHURL(for host: SSHHostEntry) -> URL? {
+    guard SSHConfigParser.isValidAlias(host.alias) else { return nil }
+    var components = URLComponents()
+    components.scheme = "ssh"
+    components.host = host.alias
+    if let user = host.user, isValidSSHUser(user) {
+      components.user = user
+    }
+    if let port = host.port, (1...65535).contains(port) {
+      components.port = port
+    }
+    return components.url
+  }
+
+  private func updateSSHCandidates(rawInput: String) {
+    let query = Self.extractCommandArgument(rawInput, prefixes: ["/ssh"])
+    candidates = [
+      CommandCandidateItem(
+        id: "ssh.loading",
+        title: "正在读取 ~/.ssh/config…",
+        subtitle: "仅解析只读别名与连接信息，不读取 IdentityFile 或私钥内容",
+        badge: "读取中",
+        icon: "terminal"
+      )
+    ]
+    selectedIndex = 0
+    let gen = packBGeneration
+    packBTask = Task { [weak self] in
+      let loaded = await Task.detached(priority: .userInitiated) {
+        SSHConfigParser.load()
+      }.value
+      guard let self, !Task.isCancelled, self.packBGeneration == gen else { return }
+      self.applySSHLoadResult(loaded, query: query)
+    }
+  }
+
+  private func applySSHLoadResult(_ result: SSHConfigLoadResult, query: String) {
+    let filtered = SSHConfigParser.filter(result.hosts, query: query)
+    var urlMap: [String: URL] = [:]
+    var items: [CommandCandidateItem] = []
+
+    for host in filtered.prefix(20) {
+      guard let command = SSHConfigParser.safeSSHCommand(for: host.alias) else { continue }
+      let userPrefix = host.user.map { "\($0)@" } ?? ""
+      let hostLabel = host.hostName ?? host.alias
+      let portSuffix = host.port.map { ":\($0)" } ?? ""
+      var details: [String] = ["\(userPrefix)\(hostLabel)\(portSuffix)"]
+      if let jump = host.proxyJump {
+        details.append("跳板 \(jump)")
+      }
+      details.append("来源 \(host.sourceFileName)")
+      details.append("↩ 复制命令")
+
+      items.append(
+        CommandCandidateItem(
+          id: "ssh.copy.\(host.alias)",
+          title: host.alias,
+          subtitle: details.joined(separator: " · "),
+          badge: "SSH",
+          icon: "terminal",
+          copyValue: command
+        )
+      )
+      if let url = Self.safeSSHURL(for: host) {
+        let openID = "ssh.open.\(host.alias)"
+        urlMap[openID] = url
+        items.append(
+          CommandCandidateItem(
+            id: openID,
+            title: "在终端中打开 SSH：\(host.alias)",
+            subtitle: "通过 ssh:// 安全 URL 启动终端（无 shell 拼接、无额外权限）",
+            badge: "打开",
+            icon: "arrow.up.forward.app"
+          )
+        )
+      }
+    }
+
+    if items.isEmpty {
+      items.append(
+        CommandCandidateItem(
+          id: "ssh.empty",
+          title: result.hosts.isEmpty
+            ? "未在 ~/.ssh/config 中发现可用主机" : "未找到匹配「\(query)」的 SSH 主机",
+          subtitle: "仅解析本机只读配置，不读取私钥内容或 IdentityFile",
+          badge: "SSH",
+          icon: "terminal"
+        )
+      )
+    }
+
+    var notes: [String] = []
+    if result.skippedUnsafeIncludes > 0 {
+      notes.append("已跳过 \(result.skippedUnsafeIncludes) 个不安全 Include")
+    }
+    if result.skippedInvalidAliases > 0 {
+      notes.append("已跳过 \(result.skippedInvalidAliases) 个非法别名")
+    }
+    if result.wasTruncated {
+      notes.append("配置超过 256 KiB 已截断")
+    }
+    statusBanner = notes.isEmpty ? nil : notes.joined(separator: " · ")
+    pendingSSHURLs = urlMap
+    candidates = items
+    selectedIndex = 0
+  }
+
+  private func updateToolboxCandidates(query: String) {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let toolboxItems = BundledToolboxCatalog.search(trimmed).prefix(trimmed.isEmpty ? 12 : 20).map {
+      entry in
+      CommandCandidateItem(
+        id: "toolbox.\(entry.slug)",
+        title: entry.title,
+        subtitle: "\(entry.subtitle) · /tool \(entry.slug) · ↩ 打开",
+        badge: "工具箱",
+        icon: "wrench.and.screwdriver"
+      )
+    }
+
+    if trimmed.isEmpty {
+      let inlineCatalog = BuiltInToolsEngine.emptyStateCatalog().filter {
+        !["cat.find", "cat.wf", "cat.bot"].contains($0.id)
+      }
+      candidates = inlineCatalog + toolboxItems
+      selectedIndex = 0
+      return
+    }
+
+    if let match = BuiltInToolsEngine.evaluate(query) {
+      switch match {
+      case .candidates(let items):
+        candidates = items + toolboxItems
+        selectedIndex = 0
+      case .translate(let trQuery, let preferYoudao):
+        updateLiveTranslationCandidates(query: trQuery, preferYoudao: preferYoudao)
+      }
+      return
+    }
+
+    let catalogMatches = BuiltInToolsEngine.emptyStateCatalog().filter {
+      !["cat.find", "cat.wf", "cat.bot"].contains($0.id)
+        && ($0.title.localizedCaseInsensitiveContains(trimmed)
+          || $0.subtitle.localizedCaseInsensitiveContains(trimmed))
+    }
+    candidates = toolboxItems + catalogMatches
     selectedIndex = 0
   }
 

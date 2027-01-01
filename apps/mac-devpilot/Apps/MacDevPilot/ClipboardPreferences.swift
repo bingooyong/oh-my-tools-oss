@@ -247,3 +247,44 @@ struct ClipboardSettings: Codable, Equatable {
     return save(catalog) ? catalog : nil
   }
 }
+
+@MainActor struct TextSnippetPreferences {
+  private struct Payload: Codable {
+    let version: Int
+    let catalog: TextSnippetCatalog
+  }
+
+  static let key = "devpilot.snippets.v1"
+  private let defaults: UserDefaults
+
+  init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+  func load() -> (catalog: TextSnippetCatalog, needsReset: Bool) {
+    guard defaults.object(forKey: Self.key) != nil else { return (TextSnippetCatalog(), false) }
+    guard let bytes = defaults.data(forKey: Self.key),
+      bytes.count <= 64 * 1024,
+      let payload = try? JSONDecoder().decode(Payload.self, from: bytes),
+      payload.version == TextSnippetCatalog.currentVersion,
+      TextSnippetEngine.validate(payload.catalog)
+    else { return (TextSnippetCatalog(), true) }
+    return (payload.catalog, false)
+  }
+
+  func save(_ catalog: TextSnippetCatalog) -> Bool {
+    guard TextSnippetEngine.validate(catalog),
+      let bytes = try? JSONEncoder().encode(
+        Payload(version: TextSnippetCatalog.currentVersion, catalog: catalog)
+      ),
+      bytes.count <= 64 * 1024
+    else {
+      return false
+    }
+    defaults.set(bytes, forKey: Self.key)
+    return defaults.data(forKey: Self.key) == bytes
+  }
+
+  func reset() -> TextSnippetCatalog? {
+    let catalog = TextSnippetCatalog()
+    return save(catalog) ? catalog : nil
+  }
+}

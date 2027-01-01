@@ -533,6 +533,10 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
       if model.copyTransformedText(value, statusMessage: "已复制 \(format.title)。") {
         announce("已复制 \(format.title)")
       }
+    case .sampleScreenColor:
+      ClipboardScreenColorSampler.sampleAndCopy(model: model) { [weak self] hex in
+        self?.announce("已取色并复制 \(hex)")
+      }
     case .copyCleanedURL(let cleaned):
       if model.copyTransformedText(cleaned, statusMessage: "已复制净化链接。") {
         announce("已复制净化链接")
@@ -5260,6 +5264,38 @@ private struct ClipboardSmartOrganizeView: View {
   }
 }
 
+@MainActor
+private enum ClipboardScreenColorSampler {
+  static func sampleAndCopy(
+    model: ClipboardController,
+    onCopied: (@MainActor (String) -> Void)? = nil
+  ) {
+    let sampler = NSColorSampler()
+    sampler.show { [weak model] sampled in
+      Task { @MainActor in
+        guard let sampled, let model else { return }
+        guard let srgb = sampled.usingColorSpace(.sRGB) else { return }
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        srgb.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let parsed = ClipboardParsedColor(
+          red: Double(red),
+          green: Double(green),
+          blue: Double(blue),
+          alpha: Double(alpha),
+          hasExplicitAlpha: alpha < 0.9999
+        )
+        let hex = parsed.formatted(.hex)
+        if model.copyTransformedText(hex, statusMessage: "已取色并复制 \(hex)。") {
+          onCopied?(hex)
+        }
+      }
+    }
+  }
+}
+
 private struct ClipboardColorPreviewCard: View {
   let color: ClipboardParsedColor
   @ObservedObject var model: ClipboardController
@@ -5269,7 +5305,7 @@ private struct ClipboardColorPreviewCard: View {
     let swatchShape = RoundedRectangle(cornerRadius: 8)
     let displayColor = Color(
       .sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha)
-    HStack(spacing: 12) {
+    HStack(alignment: .top, spacing: 12) {
       ZStack {
         if color.alpha < 1 {
           ClipboardCheckerboard()
@@ -5296,6 +5332,25 @@ private struct ClipboardColorPreviewCard: View {
               systemImage: "checkerboard.rectangle",
               color: palette.sub)
           }
+          Spacer(minLength: 8)
+          Button {
+            ClipboardScreenColorSampler.sampleAndCopy(model: model)
+          } label: {
+            Label("屏幕取色", systemImage: "eyedropper")
+          }
+          .buttonStyle(DevPilotButtonStyle(prominent: false))
+          .help("使用系统取色器选取屏幕颜色并复制 HEX")
+          .accessibilityIdentifier("devpilot.clipboard.colorSampler")
+        }
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 6) {
+            contrastBadge(title: "白底", rating: color.contrastOnWhite)
+            contrastBadge(title: "黑底", rating: color.contrastOnBlack)
+          }
+          VStack(alignment: .leading, spacing: 6) {
+            contrastBadge(title: "白底", rating: color.contrastOnWhite)
+            contrastBadge(title: "黑底", rating: color.contrastOnBlack)
+          }
         }
         HStack(spacing: 6) {
           ForEach(ClipboardColorFormat.allCases, id: \.self) { format in
@@ -5321,6 +5376,37 @@ private struct ClipboardColorPreviewCard: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.clipboard.colorCard")
+  }
+
+  private func contrastBadge(title: String, rating: ClipboardColorContrastRating) -> some View {
+    let ratioText = String(format: "%.1f:1", locale: Locale(identifier: "en_US_POSIX"), rating.ratio)
+    let symbol: String
+    let badgeColor: Color
+    if rating.passesAAANormal {
+      symbol = "checkmark.seal.fill"
+      badgeColor = palette.success
+    } else if rating.passesAANormal {
+      symbol = "checkmark.circle.fill"
+      badgeColor = palette.success
+    } else if rating.passesAALarge {
+      symbol = "exclamationmark.triangle"
+      badgeColor = palette.warning
+    } else {
+      symbol = "xmark.circle"
+      badgeColor = palette.danger
+    }
+    let hexTitle = title == "白底" ? "#FFFFFF" : "#000000"
+    return ClipboardContrastBadge(
+      text: "\(title) \(ratioText) · \(rating.badgeText)",
+      systemImage: symbol,
+      color: badgeColor
+    )
+    .help("相对于 \(title) \(hexTitle) 的 WCAG 2.1 对比度")
+    .accessibilityIdentifier(
+      title == "白底"
+        ? "devpilot.clipboard.colorContrast.white"
+        : "devpilot.clipboard.colorContrast.black"
+    )
   }
 }
 
@@ -5418,6 +5504,7 @@ private struct ClipboardCommandPaletteItem: Identifiable {
     case copyOriginal
     case pastePlain
     case copyColor(ClipboardColorFormat, String)
+    case sampleScreenColor
     case copyCleanedURL(String)
     case applyRecipe(ClipboardTransformRecipe)
     case openTransform
@@ -5541,6 +5628,17 @@ private struct ClipboardCommandPaletteItem: Identifiable {
           isDestructive: false,
           action: .toggleQueue))
     }
+
+    items.append(
+      ClipboardCommandPaletteItem(
+        id: "sample-screen-color",
+        title: "屏幕取色",
+        subtitle: "选取屏幕颜色并复制 HEX",
+        symbol: "eyedropper",
+        shortcut: nil,
+        keywords: "color picker sampler eyedropper hex 取色 屏幕取色 吸管 颜色",
+        isDestructive: false,
+        action: .sampleScreenColor))
 
     items.append(
       ClipboardCommandPaletteItem(
