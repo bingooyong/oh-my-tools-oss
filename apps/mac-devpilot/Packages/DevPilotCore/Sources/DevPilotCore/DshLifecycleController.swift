@@ -28,6 +28,7 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
   private var activeStart: (UUID, DshLaunchConfiguration, Task<DshOperationResult, Never>)?
   private var busy = false
   private var pending: StopProof?
+  private(set) var lastStartFailureDiagnostic: DshStartFailureDiagnostic?
 
   public init(
     executor: any ProcessExecuting, locator: ToolLocator,
@@ -214,6 +215,7 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
   }
 
   private func performStart(_ configuration: DshLaunchConfiguration) async -> DshOperationResult {
+    lastStartFailureDiagnostic = nil
     do {
       let tools = try locateTools()
       let directory = try validateDirectory(configuration)
@@ -227,48 +229,152 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
       try requireSuccess(output)
       let created = try DshPaneSnapshot.parse(output.stdout, expectedName: options.sessionName)
       guard created.safeLayout, !created.dead else { throw DshLifecycleError.startFailed }
+      let deadline = ContinuousClock.now.advanced(by: options.startTimeout)
       let server = try inspector.record(for: created.serverPID)
-      let root = try inspector.record(for: created.panePID)
-      guard server.uid == userID, server.executable == tools.tmux.executableURL,
-        root.uid == userID, root.parentPID == server.pid
-      else { throw DshLifecycleError.unsafeSession }
+      guard server.uid == userID, server.executable == tools.tmux.executableURL else {
+        throw DshLifecycleError.unsafeSession
+      }
+      let root = try await readStartRootRecord(
+        pid: created.panePID, server: server, pane: created, deadline: deadline)
+      guard root.uid == userID, root.parentPID == server.pid else {
+        throw DshLifecycleError.unsafeSession
+      }
       // Exec may change the root executable during launch, but not its birth identity.
       let anchor = StartAnchor(pane: created, server: server, root: root)
-      let deadline = ContinuousClock.now.advanced(by: options.startTimeout)
       repeat {
         try Task.checkCancellation()
-        try await validateStartAnchor(anchor, tools: tools)
+        try await validateStartAnchor(anchor, tools: tools, deadline: deadline)
         if !(try await listenerPIDs()).isEmpty {
           do {
             let verified = try await verifiedSnapshot(
               directory: directory, tools: tools, startAnchor: anchor)
+            let observedRoot = try inspector.recordForStart(for: created.panePID)
             guard
               anchor.matches(
-                pane: verified.pane, server: verified.server,
-                root: try inspector.record(for: created.panePID))
-            else { throw DshLifecycleError.identityChanged }
-            try await validateStartAnchor(anchor, tools: tools)
+                pane: verified.pane, server: verified.server, root: observedRoot)
+            else {
+              recordStartFailure(
+                stage: "performStart.postVerifyAnchorMismatch", error: .identityChanged,
+                expectedPane: anchor.pane, observedPane: verified.pane,
+                expectedServer: anchor.server, observedServer: verified.server,
+                expectedProcess: anchor.root, observedProcess: observedRoot)
+              throw DshLifecycleError.identityChanged
+            }
+            try await validateStartAnchor(anchor, tools: tools, deadline: deadline)
             guard ContinuousClock.now < deadline else { return .failed(.timedOut) }
             return .succeeded
           } catch StartReadinessError.observationChanged {
             // Discard the entire candidate. Only a later complete proof can succeed.
-            try await validateStartAnchor(anchor, tools: tools)
+            try await validateStartAnchor(anchor, tools: tools, deadline: deadline)
+          } catch is DshTransientProcessTransition {
+            // A same-birth execve/terminal transition occurred mid-read; discard and re-verify.
+            try await validateStartAnchor(anchor, tools: tools, deadline: deadline)
           }
         }
         try await Task.sleep(for: options.pollInterval)
       } while ContinuousClock.now < deadline
       return .failed(.timedOut)
     } catch {
-      return .failed(Self.lifecycleError(error))
+      let failure = Self.lifecycleError(error)
+      if lastStartFailureDiagnostic == nil {
+        lastStartFailureDiagnostic = DshStartFailureDiagnostic(
+          stage: "performStart", error: failure, detail: "error=\(failure.rawValue)")
+      }
+      return .failed(failure)
     }
   }
 
-  private func validateStartAnchor(_ anchor: StartAnchor, tools: LifecycleTools) async throws {
-    guard let pane = try await querySession(tools),
-      anchor.matches(
-        pane: pane, server: try inspector.record(for: anchor.server.pid),
-        root: try inspector.record(for: anchor.root.pid))
-    else { throw DshLifecycleError.identityChanged }
+  private func readStartRootRecord(
+    pid: Int32, server: DshProcessRecord, pane: DshPaneSnapshot,
+    deadline: ContinuousClock.Instant
+  ) async throws -> DshProcessRecord {
+    while true {
+      try Task.checkCancellation()
+      do {
+        return try inspector.recordForStart(for: pid)
+      } catch let transition as DshTransientProcessTransition {
+        let currentServer = try inspector.record(for: server.pid)
+        guard currentServer == server,
+          transition.pid == pid, transition.uid == userID, transition.parentPID == server.pid
+        else {
+          recordStartFailure(
+            stage: "readStartRootRecord.transitionMismatch(\(transition.reason))",
+            error: .identityChanged,
+            expectedPane: pane, observedPane: pane,
+            expectedServer: server, observedServer: currentServer,
+            note: "transition=\(Self.describeTransition(transition))")
+          throw DshLifecycleError.identityChanged
+        }
+        guard ContinuousClock.now < deadline else {
+          recordStartFailure(
+            stage: "readStartRootRecord.timedOut(\(transition.reason))",
+            error: .timedOut,
+            expectedPane: pane, observedPane: pane,
+            expectedServer: server, observedServer: currentServer,
+            note: "transition=\(Self.describeTransition(transition))")
+          throw DshLifecycleError.timedOut
+        }
+        try await Task.sleep(for: min(options.pollInterval, .milliseconds(10)))
+      }
+    }
+  }
+
+  private func validateStartAnchor(
+    _ anchor: StartAnchor, tools: LifecycleTools, deadline: ContinuousClock.Instant
+  ) async throws {
+    while true {
+      try Task.checkCancellation()
+      guard let pane = try await querySession(tools) else {
+        recordStartFailure(
+          stage: "validateStartAnchor.missingPane", error: .identityChanged,
+          expectedPane: anchor.pane, observedPane: nil,
+          expectedServer: anchor.server, observedServer: nil,
+          expectedProcess: anchor.root, observedProcess: nil)
+        throw DshLifecycleError.identityChanged
+      }
+      let server = try inspector.record(for: anchor.server.pid)
+      do {
+        let root = try inspector.recordForStart(for: anchor.root.pid)
+        guard anchor.matches(pane: pane, server: server, root: root) else {
+          recordStartFailure(
+            stage: "validateStartAnchor.mismatch", error: .identityChanged,
+            expectedPane: anchor.pane, observedPane: pane,
+            expectedServer: anchor.server, observedServer: server,
+            expectedProcess: anchor.root, observedProcess: root)
+          throw DshLifecycleError.identityChanged
+        }
+        return
+      } catch let transition as DshTransientProcessTransition {
+        guard pane.samePane(as: anchor.pane), pane.safeLayout, !pane.dead,
+          server == anchor.server,
+          transition.pid == anchor.root.pid,
+          transition.parentPID == anchor.root.parentPID,
+          transition.uid == anchor.root.uid,
+          transition.startSeconds == anchor.root.startSeconds,
+          transition.startMicroseconds == anchor.root.startMicroseconds
+        else {
+          recordStartFailure(
+            stage: "validateStartAnchor.transitionMismatch(\(transition.reason))",
+            error: .identityChanged,
+            expectedPane: anchor.pane, observedPane: pane,
+            expectedServer: anchor.server, observedServer: server,
+            expectedProcess: anchor.root, observedProcess: nil,
+            note: "transition=\(Self.describeTransition(transition))")
+          throw DshLifecycleError.identityChanged
+        }
+        guard ContinuousClock.now < deadline else {
+          recordStartFailure(
+            stage: "validateStartAnchor.timedOut(\(transition.reason))",
+            error: .timedOut,
+            expectedPane: anchor.pane, observedPane: pane,
+            expectedServer: anchor.server, observedServer: server,
+            expectedProcess: anchor.root, observedProcess: nil,
+            note: "transition=\(Self.describeTransition(transition))")
+          throw DshLifecycleError.timedOut
+        }
+        try await Task.sleep(for: min(options.pollInterval, .milliseconds(10)))
+      }
+    }
   }
 
   private func waitForStop(snapshot: SessionProof, tools: LifecycleTools) async throws
@@ -307,8 +413,13 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
       guard let pane = try await querySession(tools) else { throw DshLifecycleError.notRunning }
       guard pane.safeLayout, !pane.dead else { throw DshLifecycleError.unsafeSession }
       let server = try inspector.record(for: pane.serverPID)
-      let root = try inspector.record(for: pane.panePID)
+      let root = try readProcessRecord(for: pane.panePID, startAnchor: startAnchor)
       if let startAnchor, !startAnchor.matches(pane: pane, server: server, root: root) {
+        recordStartFailure(
+          stage: "verifiedSnapshot.anchorMismatch", error: .identityChanged,
+          expectedPane: startAnchor.pane, observedPane: pane,
+          expectedServer: startAnchor.server, observedServer: server,
+          expectedProcess: startAnchor.root, observedProcess: root)
         throw DshLifecycleError.identityChanged
       }
       let externalRoot =
@@ -327,45 +438,87 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
       }
       var records: [Int32: DshProcessRecord] = [root.pid: root]
       for pid in listeners {
-        let listener = try ancestry(pid: pid, root: root, records: &records)
+        let listener = try ancestry(
+          pid: pid, root: root, records: &records, startAnchor: startAnchor)
         guard listener.workingDirectory.path == directory.path,
           tools.runtimeExecutables.contains(listener.executable),
           listener.processGroup == root.foregroundGroup,
           listener.foregroundGroup == root.foregroundGroup, listener.terminal == root.terminal
         else { throw DshLifecycleError.unsafeSession }
       }
-      guard
-        sockets.allSatisfy({ socket in
-          guard let record = records[socket.pid], socket.uid == record.uid else { return false }
-          guard let identity = socket.identity else { return true }
-          return identity.pid == record.pid && identity.uid == record.uid
-            && identity.executableURL == record.executable
-            && (identity.workingDirectoryURL == nil
-              || identity.workingDirectoryURL?.path == record.workingDirectory.path)
-            && identity.startedAt
-              == Date(
-                timeIntervalSince1970: Double(record.startSeconds)
-                  + Double(record.startMicroseconds) / 1_000_000)
-        })
-      else { throw DshLifecycleError.identityChanged }
+      for socket in sockets {
+        guard let record = records[socket.pid], socket.uid == record.uid else {
+          if let startAnchor {
+            recordStartFailure(
+              stage: "verifiedSnapshot.socketRecordMismatch", error: .identityChanged,
+              expectedPane: startAnchor.pane, observedPane: pane,
+              expectedServer: startAnchor.server, observedServer: server,
+              expectedProcess: records[socket.pid], observedProcess: nil,
+              note: "socketPID=\(socket.pid) socketUID=\(socket.uid)")
+          }
+          throw DshLifecycleError.identityChanged
+        }
+        guard let identity = socket.identity else { continue }
+        let expectedStart = Date(
+          timeIntervalSince1970: Double(record.startSeconds)
+            + Double(record.startMicroseconds) / 1_000_000)
+        guard identity.pid == record.pid, identity.uid == record.uid,
+          identity.startedAt == expectedStart
+        else {
+          if let startAnchor {
+            recordStartFailure(
+              stage: "verifiedSnapshot.socketBirthMismatch", error: .identityChanged,
+              expectedPane: startAnchor.pane, observedPane: pane,
+              expectedServer: startAnchor.server, observedServer: server,
+              expectedProcess: record, observedProcess: nil,
+              note: "socketIdentityPID=\(identity.pid) uid=\(identity.uid)")
+          }
+          throw DshLifecycleError.identityChanged
+        }
+        let metadataMatches =
+          identity.executableURL == record.executable
+          && (identity.workingDirectoryURL == nil
+            || identity.workingDirectoryURL?.path == record.workingDirectory.path)
+        guard metadataMatches else {
+          if startAnchor != nil { throw StartReadinessError.observationChanged }
+          throw DshLifecycleError.identityChanged
+        }
+      }
       let groupMembers = try inspector.members(of: root.foregroundGroup)
       guard !groupMembers.isEmpty, Set(listeners).isSubset(of: Set(groupMembers)) else {
         throw DshLifecycleError.unsafeSession
       }
       for pid in groupMembers {
-        let member = try ancestry(pid: pid, root: root, records: &records)
+        let member = try ancestry(
+          pid: pid, root: root, records: &records, startAnchor: startAnchor)
         guard member.processGroup == root.foregroundGroup,
           member.foregroundGroup == root.foregroundGroup, member.terminal == root.terminal
         else { throw DshLifecycleError.unsafeSession }
       }
       // Queries and OS reads are not atomic. Stop still requires exact equality.
       try recheckProcesses(records, root: root, listeners: listeners, startAnchor: startAnchor)
-      guard try inspector.record(for: server.pid) == server else {
+      let firstServerRecheck = try inspector.record(for: server.pid)
+      guard firstServerRecheck == server else {
+        if let startAnchor {
+          recordStartFailure(
+            stage: "verifiedSnapshot.serverRecheck1", error: .identityChanged,
+            expectedPane: startAnchor.pane, observedPane: pane,
+            expectedServer: server, observedServer: firstServerRecheck)
+        }
         throw DshLifecycleError.identityChanged
       }
       try requireFinalObservation(
         try inspector.members(of: root.foregroundGroup) == groupMembers, startAnchor: startAnchor)
-      guard try await querySession(tools) == pane else { throw DshLifecycleError.identityChanged }
+      let paneRecheck = try await querySession(tools)
+      guard paneRecheck == pane else {
+        if startAnchor != nil {
+          recordStartFailure(
+            stage: "verifiedSnapshot.paneRecheck", error: .identityChanged,
+            expectedPane: pane, observedPane: paneRecheck,
+            expectedServer: server, observedServer: firstServerRecheck)
+        }
+        throw DshLifecycleError.identityChanged
+      }
       try requireFinalObservation(try await listenerSockets() == sockets, startAnchor: startAnchor)
       if let externalRoot {
         guard try externalPnpmRootProof(root.executable) == externalRoot else {
@@ -373,7 +526,14 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
         }
       }
       try recheckProcesses(records, root: root, listeners: listeners, startAnchor: startAnchor)
-      guard try inspector.record(for: server.pid) == server else {
+      let secondServerRecheck = try inspector.record(for: server.pid)
+      guard secondServerRecheck == server else {
+        if let startAnchor {
+          recordStartFailure(
+            stage: "verifiedSnapshot.serverRecheck2", error: .identityChanged,
+            expectedPane: startAnchor.pane, observedPane: paneRecheck,
+            expectedServer: server, observedServer: secondServerRecheck)
+        }
         throw DshLifecycleError.identityChanged
       }
       try requireFinalObservation(
@@ -388,6 +548,15 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
     }
   }
 
+  private func readProcessRecord(for pid: Int32, startAnchor: StartAnchor?) throws
+    -> DshProcessRecord
+  {
+    if startAnchor != nil {
+      return try inspector.recordForStart(for: pid)
+    }
+    return try inspector.record(for: pid)
+  }
+
   private func recheckProcesses(
     _ records: [Int32: DshProcessRecord], root: DshProcessRecord, listeners: [Int32],
     startAnchor: StartAnchor?
@@ -395,7 +564,7 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
     for record in records.values {
       let fresh: DshProcessRecord
       do {
-        fresh = try inspector.record(for: record.pid)
+        fresh = try readProcessRecord(for: record.pid, startAnchor: startAnchor)
       } catch let failure as DshNativeInspectionFailure {
         if startAnchor != nil, record.pid != root.pid, !listeners.contains(record.pid),
           failure.kind != .permissionDenied, inspector.hasExited(record)
@@ -405,8 +574,15 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
         throw failure
       }
       guard fresh != record else { continue }
-      if startAnchor != nil, record.pid != root.pid, Self.sameBirth(fresh, record) {
+      if startAnchor != nil, Self.sameBirth(fresh, record) {
         throw StartReadinessError.observationChanged
+      }
+      if let startAnchor {
+        recordStartFailure(
+          stage: "recheckProcesses.identityMismatch", error: .identityChanged,
+          expectedPane: startAnchor.pane, observedPane: nil,
+          expectedServer: startAnchor.server, observedServer: nil,
+          expectedProcess: record, observedProcess: fresh)
       }
       throw DshLifecycleError.identityChanged
     }
@@ -489,7 +665,8 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
   }
 
   private func ancestry(
-    pid: Int32, root: DshProcessRecord, records: inout [Int32: DshProcessRecord]
+    pid: Int32, root: DshProcessRecord, records: inout [Int32: DshProcessRecord],
+    startAnchor: StartAnchor?
   ) throws -> DshProcessRecord {
     var visited = Set<Int32>()
     var current = pid
@@ -498,15 +675,37 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
       guard current > 1, visited.insert(current).inserted else {
         throw DshLifecycleError.unsafeSession
       }
-      let record = try inspector.record(for: current)
+      let record = try readProcessRecord(for: current, startAnchor: startAnchor)
       guard record.uid == userID else { throw DshLifecycleError.unsafeSession }
       if let previous = records[current], previous != record {
+        if startAnchor != nil, Self.sameBirth(previous, record) {
+          throw StartReadinessError.observationChanged
+        }
+        if let startAnchor {
+          recordStartFailure(
+            stage: "ancestry.cachedMismatch", error: .identityChanged,
+            expectedPane: startAnchor.pane, observedPane: nil,
+            expectedServer: startAnchor.server, observedServer: nil,
+            expectedProcess: previous, observedProcess: record)
+        }
         throw DshLifecycleError.identityChanged
       }
       records[current] = record
       if first == nil { first = record }
       if current == root.pid {
-        guard record == root, let first else { throw DshLifecycleError.identityChanged }
+        guard record == root, let first else {
+          if startAnchor != nil, Self.sameBirth(record, root) {
+            throw StartReadinessError.observationChanged
+          }
+          if let startAnchor {
+            recordStartFailure(
+              stage: "ancestry.rootMismatch", error: .identityChanged,
+              expectedPane: startAnchor.pane, observedPane: nil,
+              expectedServer: startAnchor.server, observedServer: nil,
+              expectedProcess: root, observedProcess: record)
+          }
+          throw DshLifecycleError.identityChanged
+        }
         return first
       }
       current = record.parentPID
@@ -759,8 +958,54 @@ public actor DshLifecycleController: DshLifecycleManaging, DshAssociationVerifyi
 
   private static func lifecycleError(_ error: any Error) -> DshLifecycleError {
     if let error = error as? DshLifecycleError { return error }
+    if error is DshTransientProcessTransition { return .identityChanged }
     if error is DshNativeInspectionFailure { return .unsafeSession }
     return error is CancellationError ? .cancelled : .queryFailed
+  }
+
+  private func recordStartFailure(
+    stage: String, error: DshLifecycleError,
+    expectedPane: DshPaneSnapshot? = nil, observedPane: DshPaneSnapshot? = nil,
+    expectedServer: DshProcessRecord? = nil, observedServer: DshProcessRecord? = nil,
+    expectedProcess: DshProcessRecord? = nil, observedProcess: DshProcessRecord? = nil,
+    note: String? = nil
+  ) {
+    var parts: [String] = []
+    if let expectedPane { parts.append("expectedPane=\(Self.describePane(expectedPane))") }
+    if let observedPane {
+      parts.append("observedPane=\(Self.describePane(observedPane))")
+    } else if expectedPane != nil {
+      parts.append("observedPane=nil")
+    }
+    if let expectedServer { parts.append("expectedServer=\(Self.describeProcess(expectedServer))") }
+    if let observedServer {
+      parts.append("observedServer=\(Self.describeProcess(observedServer))")
+    } else if expectedServer != nil {
+      parts.append("observedServer=nil")
+    }
+    if let expectedProcess {
+      parts.append("expectedProcess=\(Self.describeProcess(expectedProcess))")
+    }
+    if let observedProcess {
+      parts.append("observedProcess=\(Self.describeProcess(observedProcess))")
+    } else if expectedProcess != nil {
+      parts.append("observedProcess=nil")
+    }
+    if let note { parts.append(note) }
+    lastStartFailureDiagnostic = DshStartFailureDiagnostic(
+      stage: stage, error: error, detail: parts.joined(separator: " "))
+  }
+
+  private static func describePane(_ pane: DshPaneSnapshot) -> String {
+    "{serverPID:\(pane.serverPID),session:\(pane.sessionID),pane:\(pane.paneID),panePID:\(pane.panePID),dead:\(pane.dead),safeLayout:\(pane.safeLayout)}"
+  }
+
+  private static func describeProcess(_ process: DshProcessRecord) -> String {
+    "{pid:\(process.pid),ppid:\(process.parentPID),uid:\(process.uid),start:\(process.startSeconds).\(process.startMicroseconds),pgid:\(process.processGroup),fgid:\(process.foregroundGroup),tty:\(process.terminal),exec:\(process.executable.lastPathComponent)}"
+  }
+
+  private static func describeTransition(_ transition: DshTransientProcessTransition) -> String {
+    "{pid:\(transition.pid),ppid:\(transition.parentPID),uid:\(transition.uid),start:\(transition.startSeconds).\(transition.startMicroseconds),reason:\(transition.reason)}"
   }
 
   private static func knownMissingServer(_ data: Data, socket: String) -> Bool {
@@ -934,5 +1179,16 @@ struct DshPaneSnapshot: Equatable, Sendable {
   }
   private static func flag(_ value: String) -> Bool? {
     value == "0" ? false : value == "1" ? true : nil
+  }
+}
+
+/// Structured startup failure diagnostics with process/pane metadata only (no command output or env).
+struct DshStartFailureDiagnostic: Equatable, Sendable, CustomStringConvertible {
+  let stage: String
+  let error: DshLifecycleError
+  let detail: String
+
+  var description: String {
+    "[\(error.rawValue)] stage=\(stage) \(detail)"
   }
 }

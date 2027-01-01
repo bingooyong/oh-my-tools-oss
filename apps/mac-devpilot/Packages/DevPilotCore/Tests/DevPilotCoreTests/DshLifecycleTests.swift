@@ -34,6 +34,7 @@ private final class LifecycleInspector: DshProcessInspecting, @unchecked Sendabl
   private var disappearing: (pid: Int32, remaining: Int)?
   private var exited: [Int32: DshProcessRecord] = [:]
   private var delayedReplacements: [Int32: (remaining: Int, record: DshProcessRecord)] = [:]
+  private var tornReads: [Int32: [DshTransientProcessTransition?]] = [:]
 
   init(directory: URL) {
     records = [:]
@@ -47,7 +48,24 @@ private final class LifecycleInspector: DshProcessInspecting, @unchecked Sendabl
   }
 
   func record(for pid: Int32) throws -> DshProcessRecord {
+    try readRecord(for: pid, allowTransientTransition: false)
+  }
+
+  func recordForStart(for pid: Int32) throws -> DshProcessRecord {
+    try readRecord(for: pid, allowTransientTransition: true)
+  }
+
+  private func readRecord(for pid: Int32, allowTransientTransition: Bool) throws -> DshProcessRecord
+  {
     try lock.withLock {
+      if var queue = tornReads[pid], !queue.isEmpty {
+        let event = queue.removeFirst()
+        tornReads[pid] = queue.isEmpty ? nil : queue
+        if let transition = event {
+          if allowTransientTransition { throw transition }
+          throw DshLifecycleError.identityChanged
+        }
+      }
       if let pending = delayedReplacements[pid] {
         if pending.remaining == 0 {
           records[pid] = pending.record
@@ -108,6 +126,10 @@ private final class LifecycleInspector: DshProcessInspecting, @unchecked Sendabl
 
   func replaceAfterReads(_ pid: Int32, reads: Int, record: DshProcessRecord) {
     lock.withLock { delayedReplacements[pid] = (reads, record) }
+  }
+
+  func scheduleTornReads(_ pid: Int32, events: [DshTransientProcessTransition?]) {
+    lock.withLock { tornReads[pid] = events }
   }
 
   func changing(
@@ -672,6 +694,94 @@ struct DshLifecycleTests {
       await executor.commands.allSatisfy {
         !$0.arguments.contains("send-keys") && !$0.arguments.contains("kill-session")
       })
+  }
+
+  @Test func startRetriesSameBirthTransientTransitionDuringInitialRootAndAnchorChecks() async throws
+  {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    let transition = DshTransientProcessTransition(
+      pid: 20, parentPID: 10, uid: 501, startSeconds: 20, startMicroseconds: 7,
+      reason: "executableChanged")
+    // Read 1 (initial root capture): torn execve; Read 2: succeeds;
+    // Read 3 (validateStartAnchor): torn terminal setup; Read 4+: succeeds.
+    fixture.inspector.scheduleTornReads(
+      20,
+      events: [
+        transition,
+        nil,
+        DshTransientProcessTransition(
+          pid: 20, parentPID: 10, uid: 501, startSeconds: 20, startMicroseconds: 7,
+          reason: "terminalChanged"),
+      ])
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let controller = try fixture.controller(executor)
+    #expect(await controller.start(configuration: fixture.configuration) == .succeeded)
+    #expect(await controller.lastStartFailureDiagnostic == nil)
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+    #expect(
+      await executor.commands.allSatisfy {
+        !$0.arguments.contains("send-keys") && !$0.arguments.contains("kill-session")
+      })
+  }
+
+  @Test func startRejectsMismatchedBirthTransitionAndRecordsDiagnostic() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    // Read 1 (initial root capture) succeeds; Read 2 (validateStartAnchor) sees a different birth.
+    fixture.inspector.scheduleTornReads(
+      20,
+      events: [
+        nil,
+        DshTransientProcessTransition(
+          pid: 20, parentPID: 10, uid: 501, startSeconds: 21, startMicroseconds: 7,
+          reason: "executableChanged"),
+      ])
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let controller = try fixture.controller(executor)
+    #expect(
+      await controller.start(configuration: fixture.configuration) == .failed(.identityChanged))
+    let diagnostic = try #require(await controller.lastStartFailureDiagnostic)
+    #expect(diagnostic.error == .identityChanged)
+    #expect(diagnostic.stage.contains("validateStartAnchor"))
+    #expect(diagnostic.detail.contains("expectedPane="))
+    #expect(diagnostic.detail.contains("expectedServer="))
+    #expect(diagnostic.detail.contains("expectedProcess="))
+  }
+
+  @Test func startReacquiresProofWhenRootHasSameBirthStateChangeInRecheck() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    // Root changes executable after initial anchor + first verifiedSnapshot read, keeping same birth.
+    fixture.inspector.replaceAfterReads(
+      20, reads: 3,
+      record: .init(
+        pid: 20, parentPID: 10, uid: 501, startSeconds: 20, startMicroseconds: 7,
+        processGroup: 20, foregroundGroup: 20, terminal: 2,
+        executable: URL(fileURLWithPath: "/bin/sh").resolvingSymlinksInPath().standardizedFileURL,
+        workingDirectory: fixture.directory))
+    let executor = LifecycleExecutor(exists: false, listeners: [])
+    let controller = try fixture.controller(executor)
+    #expect(await controller.start(configuration: fixture.configuration) == .succeeded)
+    #expect(await executor.commands.filter { $0.arguments.contains("new-session") }.count == 1)
+  }
+
+  @Test func stopStillFailsClosedOnTransientProcessTransition() async throws {
+    let fixture = try LifecycleFixture()
+    defer { fixture.clean() }
+    fixture.inspector.scheduleTornReads(
+      20,
+      events: [
+        DshTransientProcessTransition(
+          pid: 20, parentPID: 10, uid: 501, startSeconds: 20, startMicroseconds: 7,
+          reason: "executableChanged")
+      ])
+    let executor = LifecycleExecutor()
+    let controller = try fixture.controller(executor)
+    await #expect(throws: DshLifecycleError.identityChanged) {
+      try await controller.prepareStop(configuration: fixture.configuration)
+    }
+    #expect(await executor.commands.allSatisfy { !$0.arguments.contains("send-keys") })
   }
 
   @Test func stopStillRefusesFinalObservationChanges() async throws {

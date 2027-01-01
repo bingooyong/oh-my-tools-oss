@@ -271,7 +271,10 @@ struct PortsServiceStopIntegrationTests {
         inspector: NativeProcessInspector(), options: options, inventory: inventory)
       let configuration = try DshLaunchConfiguration(workingDirectory: directory.path)
       let startResult = await controller.start(configuration: configuration)
-      try #require(startResult == .succeeded, "controller.start failed with \(startResult)")
+      let startDiagnostic = await controller.lastStartFailureDiagnostic?.description ?? "none"
+      try #require(
+        startResult == .succeeded,
+        "controller.start failed with \(startResult) (diagnostic: \(startDiagnostic))")
       let listenerReady = try await waitForFixtureRecord(
         directory.appendingPathComponent("listener-ready.json"))
       let association = try await controller.verifyAssociation(configuration: configuration)
