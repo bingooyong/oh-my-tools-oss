@@ -1,0 +1,32 @@
+{
+  "id": "pack-b-dev-essentials",
+  "name": "pack-b-dev-essentials",
+  "title": "Pack B Zero-TCC Developer Essentials",
+  "description": "Implement Pack B zero-TCC developer utilities: NSColorSampler + WCAG contrast (B1), unified read-only network/proxy/hosts snapshot (B2), picker-based dynamic snippets /snip (B3), read-only ~/.ssh/config launcher /ssh (B4), and BuiltInToolsEngine micro-tools + ToolDock deep-link /tool (B6).",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2027-01-01",
+  "completedAt": null,
+  "branch": "main",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "01-01-pack-b1-color-sampler",
+    "01-01-pack-b2-network-proxy-snapshot",
+    "01-01-pack-b3-dynamic-snippets",
+    "01-01-pack-b4-ssh-config-launcher",
+    "01-01-pack-b6-microtools-tooldock-deeplink"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

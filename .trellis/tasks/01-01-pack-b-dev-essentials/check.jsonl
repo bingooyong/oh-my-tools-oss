@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Native spec index"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard.md", "reason": "Clipboard contracts"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard-library.md", "reason": "Clipboard library & transform contracts"}
+{"file": ".trellis/spec/mac-devpilot/native/alfred-assistant.md", "reason": "QuickCommand workbench contracts"}
+{"file": ".trellis/spec/mac-devpilot/native/keep-awake-and-quick-tools.md", "reason": "Quick tools contracts"}
+{"file": ".trellis/spec/mac-devpilot/native/ui-design-system.md", "reason": "Native UI design system"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "Build & concurrency contracts"}

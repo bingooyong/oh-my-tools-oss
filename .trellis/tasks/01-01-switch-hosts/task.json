@@ -1,0 +1,31 @@
+{
+  "id": "switch-hosts",
+  "name": "switch-hosts",
+  "title": "SwitchHosts Native Hosts Manager",
+  "description": "Benchmark SwitchHosts v5, design a clean-room native macOS SwitchHosts manager for MacDevPilot with hardened /etc/hosts writes, and implement via Trellis.",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2027-01-01",
+  "completedAt": null,
+  "branch": "main",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "01-01-hosts-adr-elevation-spec",
+    "01-01-hosts-core-store",
+    "01-01-hosts-elevated-writer",
+    "01-01-hosts-ui-workspace"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

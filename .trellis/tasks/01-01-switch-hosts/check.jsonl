@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Native spec index"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "Build & concurrency contracts"}
+{"file": ".trellis/spec/mac-devpilot/native/ui-design-system.md", "reason": "Native UI design system"}
+{"file": "docs/mac-devpilot/planning/SECURITY.md", "reason": "Security contract and ADR-HOSTS-01 exception"}
+{"file": ".trellis/tasks/01-01-switch-hosts/research/00-switchhosts-synthesis.md", "reason": "Phase 1 SwitchHosts synthesis"}

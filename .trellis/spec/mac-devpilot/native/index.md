@@ -86,3 +86,7 @@ For on-device L1 local LLM runtime, GGUF model store (`lstat` non-symlink + uid 
 For native UI design tokens, Settings layout/margin ownership, `DevPilotTypography`, `DevPilotMetrics`, iconography/badges, switch-vs-checkbox rules, copy hygiene, contrast across all 4 themes (`midnight`, `daylight`, `pine`, `dusk`), and the UI audit checklist, read [UI design system](ui-design-system.md).
 
 For the default-OFF read-only local clipboard MCP Bridge (`ClipboardMCPServer`, `ClipboardMCPEngine`, `0o700`/`0o600` Unix socket, peer auth, 1 MiB NDJSON cap, full-field egress secret rescan, pre-count app blocklist, and copy-only config snippets), read [Local Read-Only Clipboard MCP Bridge](mcp-bridge.md).
+
+For Pack B zero-TCC developer utilities (screen color sampler & WCAG 2.1 contrast, unified `NetworkProxySnapshot`, picker-based dynamic snippets `/snip`, hardened read-only `~/.ssh/config` launcher `/ssh`, and pure-Swift micro-tools + ToolDock deep-links `/tool`), read [Pack B — Zero-TCC Developer Essentials](pack-b-dev-essentials.md).
+
+For the native SwitchHosts `/etc/hosts` manager (narrow `ADR-HOSTS-01` elevation exception, unified `1 MiB` / `5 MiB` / `128 KiB` caps, strict UTF-8/UTF-16 decoding with `.bin` backup, `0700`/`0600` CAS storage + immutable `0400` `original.hosts`, hardened `HostsPrivilegedWriter`, `paneOwnsChrome` `.hosts` workspace, and non-root negative security matrix), read [Native Hosts Manager](hosts-manager.md).

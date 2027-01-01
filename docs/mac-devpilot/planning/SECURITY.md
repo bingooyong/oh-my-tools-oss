@@ -5,6 +5,7 @@
 ## 执行与权限
 
 - 应用仅本机当前用户运行，不提权、不读取凭据文件、不自动安装工具。
+- **ADR-HOSTS-01（窄范围例外 — 仅限 SwitchHosts `/etc/hosts` 写入）**：上述“不提权”原则的**唯一**例外是原生 Hosts 管理功能（详见 [hosts-manager.md](../../../.trellis/spec/mac-devpilot/native/hosts-manager.md)）。仅当用户在 `SettingsWindowController` 的 `.hosts` 面板中通过 `ConfirmationArbiterStore` 显式按钮确认 Unified Diff（屏蔽 Return 键）后，才允许通过交互式系统管理员授权框（常量 stdin `/usr/bin/osascript`、`on run argv`、零动态插值）执行单次原子 `/etc/hosts` 替换与可选 `/usr/bin/killall -HUP mDNSResponder`。以下做法**明确禁止**：修改 `sudoers`、缓存或保存管理员密码、任意命令执行器（如 `/bin/sh -c` `cmd_runner`）、Wave 1 常驻 LaunchDaemon、以及直接从 `MenuBarExtra` 触发提权。其余全部模块与能力仍严格遵守“不提权”。
 - 任何 YAML、路径、参数、环境覆盖和日志内容均按不可信数据处理。
 - `CommandSpec` 只提供 executableURL、argv、cwd、environmentDelta、timeout 和 outputLimit；无字符串 Shell 模板、eval 或 P0 Shell 后备。
 - ToolLocator 校验真实路径与执行权限；参数长度、路径、token 和允许能力由 CommandPolicy 校验。
