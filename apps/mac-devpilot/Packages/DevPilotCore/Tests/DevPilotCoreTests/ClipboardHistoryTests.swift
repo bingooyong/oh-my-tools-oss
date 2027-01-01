@@ -859,6 +859,16 @@ struct ClipboardHistoryTests {
       !ClipboardCapturePolicy.permitsMetadata(
         itemTypes: [["public.utf8-plain-text"], ["public.utf8-plain-text"]],
         sourceCandidates: [], excludedBundleIDs: []))
+    #expect(ClipboardCapturePolicy.defaultExcludedBundleIDs.count == 13)
+    #expect(ClipboardCapturePolicy.defaultExcludedBundleIDs.contains("com.enpass.Enpass"))
+    #expect(ClipboardCapturePolicy.defaultExcludedBundleIDs.contains("in.sinew.Enpass-Desktop"))
+    for enpassID in ["com.enpass.Enpass", "in.sinew.Enpass-Desktop", "COM.ENPASS.ENPASS"] {
+      #expect(
+        !ClipboardCapturePolicy.permitsMetadata(
+          itemTypes: [["public.utf8-plain-text"]],
+          sourceCandidates: [enpassID],
+          excludedBundleIDs: ClipboardCapturePolicy.defaultExcludedBundleIDs))
+    }
     #expect(
       !ClipboardCapturePolicy.permitsMetadata(
         itemTypes: [["public.utf8-plain-text"]],

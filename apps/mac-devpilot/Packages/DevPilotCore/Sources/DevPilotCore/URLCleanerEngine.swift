@@ -18,6 +18,7 @@ public struct URLCleanerResult: Equatable, Sendable {
 
 public enum URLCleanerEngine {
   public static let maxInputBytes = 8_192
+  public static let maxExtraTrackingParameters = 100
 
   public static let trackingExactNames: Set<String> = [
     "fbclid", "gclid", "gclsrc", "dclid", "msclkid", "yclid", "twclid", "igshid",
@@ -57,7 +58,10 @@ public enum URLCleanerEngine {
   /// Cleans tracking parameters using raw query-slice reconstruction so percent-encoding,
   /// `&&` empty segments, empty values, duplicates, flag parameters, `+`, and `#fragment`
   /// are preserved byte-for-byte.
-  public static func clean(_ rawInput: String) -> URLCleanerResult? {
+  public static func clean(
+    _ rawInput: String,
+    extraTrackingParameters: Set<String> = []
+  ) -> URLCleanerResult? {
     let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty, trimmed.utf8.count <= maxInputBytes else {
       return nil
@@ -70,6 +74,8 @@ public enum URLCleanerEngine {
     else {
       return nil
     }
+
+    let normalizedExtras = normalizeExtraParameters(extraTrackingParameters)
 
     // Split fragment at first '#' (preserve verbatim).
     let beforeFragment: String
@@ -126,7 +132,11 @@ public enum URLCleanerEngine {
       }
 
       let lowerName = decodedName.lowercased()
-      if shouldStripParameter(lowerName: lowerName, lowerHost: lowerHost) {
+      if shouldStripParameter(
+        lowerName: lowerName,
+        lowerHost: lowerHost,
+        extraTracking: normalizedExtras
+      ) {
         removedParameters.append(decodedName)
       } else {
         keptSegments.append(segment)
@@ -215,8 +225,32 @@ public enum URLCleanerEngine {
     return true
   }
 
-  private static func shouldStripParameter(lowerName: String, lowerHost: String) -> Bool {
-    if trackingExactNames.contains(lowerName) {
+  private static func normalizeExtraParameters(_ rawParameters: Set<String>) -> Set<String> {
+    guard !rawParameters.isEmpty else { return [] }
+    var normalizedSet = Set<String>()
+    for raw in rawParameters {
+      let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      guard !normalized.isEmpty else { continue }
+      guard !normalized.utf8.contains(where: { $0 <= 0x20 || $0 == 0x7F }),
+        !normalized.unicodeScalars.contains(where: {
+          CharacterSet.whitespacesAndNewlines.contains($0)
+            || CharacterSet.controlCharacters.contains($0)
+        })
+      else { continue }
+      normalizedSet.insert(normalized)
+    }
+    if normalizedSet.count <= maxExtraTrackingParameters {
+      return normalizedSet
+    }
+    return Set(normalizedSet.sorted().prefix(maxExtraTrackingParameters))
+  }
+
+  private static func shouldStripParameter(
+    lowerName: String,
+    lowerHost: String,
+    extraTracking: Set<String>
+  ) -> Bool {
+    if trackingExactNames.contains(lowerName) || extraTracking.contains(lowerName) {
       return true
     }
     for prefix in trackingPrefixes {

@@ -1,11 +1,12 @@
 import Foundation
 
 /// Local text transformations for clipboard history previews.
-public enum ClipboardTextTransform: String, CaseIterable, Sendable {
+public enum ClipboardTextTransform: String, CaseIterable, Codable, Sendable {
   case trim
   case uppercase
   case lowercase
   case singleLine
+  case collapseBlankLines
   case uniqueLines
   case jsonPretty
   case jsonCompact
@@ -20,6 +21,7 @@ public enum ClipboardTextTransform: String, CaseIterable, Sendable {
     case .uppercase: "转为大写"
     case .lowercase: "转为小写"
     case .singleLine: "合并为单行"
+    case .collapseBlankLines: "合并空行"
     case .uniqueLines: "去除重复行"
     case .jsonPretty: "美化 JSON"
     case .jsonCompact: "压缩 JSON"
@@ -79,6 +81,8 @@ public enum ClipboardTextTransform: String, CaseIterable, Sendable {
       output = text.lowercased()
     case .singleLine:
       output = String(text.map { $0.isNewline ? " " : $0 })
+    case .collapseBlankLines:
+      output = Self.collapsingBlankLines(text)
     case .uniqueLines:
       output = Self.removingDuplicateLines(text)
     case .jsonPretty, .jsonCompact:
@@ -105,6 +109,49 @@ public enum ClipboardTextTransform: String, CaseIterable, Sendable {
       }
     }
     return output
+  }
+
+  private static func collapsingBlankLines(_ text: String) -> String {
+    var lines: [(content: Substring, separator: Character?)] = []
+    var start = text.startIndex
+    for index in text.indices where text[index].isNewline {
+      lines.append((text[start..<index], text[index]))
+      start = text.index(after: index)
+    }
+    if start < text.endIndex {
+      lines.append((text[start...], nil))
+    }
+
+    var result = ""
+    result.reserveCapacity(text.utf8.count)
+    var index = 0
+    while index < lines.count {
+      let line = lines[index]
+      if line.content.allSatisfy(\.isWhitespace) {
+        var runEnd = index + 1
+        while runEnd < lines.count && lines[runEnd].content.allSatisfy(\.isWhitespace) {
+          runEnd += 1
+        }
+        if runEnd - index >= 2 {
+          if let separator = line.separator {
+            result.append(separator)
+          }
+        } else {
+          result.append(contentsOf: line.content)
+          if let separator = line.separator {
+            result.append(separator)
+          }
+        }
+        index = runEnd
+      } else {
+        result.append(contentsOf: line.content)
+        if let separator = line.separator {
+          result.append(separator)
+        }
+        index += 1
+      }
+    }
+    return result
   }
 
   private static func removingDuplicateLines(_ text: String) -> String {

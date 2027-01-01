@@ -23,6 +23,7 @@ public enum ClipboardCapturePolicy {
     "com.agilebits.onepassword7", "com.agilebits.onepassword-osx", "com.bitwarden.desktop",
     "com.keepassium.keepassium", "org.keepassxc.keepassxc", "net.antelle.keeweb",
     "com.lastpass.LastPass", "com.dashlane.dashlanephonefinal",
+    "com.enpass.Enpass", "in.sinew.Enpass-Desktop",
   ]
 
   private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]

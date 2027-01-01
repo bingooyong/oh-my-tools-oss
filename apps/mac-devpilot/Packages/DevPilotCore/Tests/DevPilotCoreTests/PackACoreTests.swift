@@ -241,4 +241,31 @@ struct PackACoreTests {
       #expect(URLCleanerEngine.clean(bad) == nil)
     }
   }
+
+  @Test func urlCleanerNormalizesCapsAndFiltersExtraTrackingParameters() throws {
+    let cleaned = try #require(
+      URLCleanerEngine.clean(
+        "https://example.com/item?id=42&%72ef=mail&Campaign_ID=x&utm_source=news&keep=1",
+        extraTrackingParameters: [
+          "  REF  ", "campaign_id", "", "   ", "has space", "has\nnewline", "has\0nul",
+          "has\u{00A0}nbsp",
+        ]
+      )
+    )
+    #expect(cleaned.didChange)
+    #expect(cleaned.cleaned == "https://example.com/item?id=42&keep=1")
+    #expect(cleaned.removedParameters == ["ref", "Campaign_ID", "utm_source"])
+
+    // Cap at 100 unique valid normalized entries (deterministic sorted prefix) and ignore invalid entries.
+    var extras = Set((0..<105).map { String(format: "p%03d", $0) })
+    extras.insert("  P000  ") // duplicate after normalization
+    extras.insert("bad param")
+    extras.insert("")
+    let cappedURL =
+      "https://example.com/?p000=drop&p099=drop&p100=keep&p104=keep"
+    let cappedResult = try #require(URLCleanerEngine.clean(cappedURL, extraTrackingParameters: extras))
+    #expect(cappedResult.cleaned == "https://example.com/?p100=keep&p104=keep")
+    #expect(cappedResult.removedParameters == ["p000", "p099"])
+    #expect(URLCleanerEngine.maxExtraTrackingParameters == 100)
+  }
 }

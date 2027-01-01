@@ -19,6 +19,20 @@ import Testing
     #expect(retained.utf8.elementsEqual("\u{00E9}\ne\u{0301}".utf8))
   }
 
+  @Test func collapseBlankLinesHandlesWhitespaceCRLFAndBoundaries() throws {
+    #expect(try ClipboardTextTransform.collapseBlankLines.apply("a\n\n\nb") == "a\n\nb")
+    #expect(try ClipboardTextTransform.collapseBlankLines.apply("a\n\nb") == "a\n\nb")
+    #expect(try ClipboardTextTransform.collapseBlankLines.apply("a\n  \n\t\n\u{3000}\nb") == "a\n\nb")
+    #expect(try ClipboardTextTransform.collapseBlankLines.apply("a\r\n   \r\n\r\nb") == "a\r\n\r\nb")
+    #expect(try ClipboardTextTransform.collapseBlankLines.apply("\n\n\na\n\n\n") == "\na\n\n")
+    #expect(try ClipboardTextTransform.collapseBlankLines.apply("a\n") == "a\n")
+    #expect(try ClipboardTextTransform.collapseBlankLines.apply("a\n\n") == "a\n\n")
+    #expect(try ClipboardTextTransform.collapseBlankLines.apply("   \n\t\n  ") == "\n")
+    #expect(try ClipboardTextTransform.collapseBlankLines.apply("a\u{2028}\u{2028}\u{2028}b") == "a\u{2028}\u{2028}b")
+    #expect(try ClipboardTextTransform.collapseBlankLines.apply("a\nb\nc") == "a\nb\nc")
+    #expect(ClipboardTextTransform.collapseBlankLines.title == "合并空行")
+  }
+
   @Test func jsonPreservesTokens() throws {
     let source =
       #" { "z" : 9007199254740993123456789, "a" : "中 \" a \/ b \\ ", "z" : [ -0, 1.2300e+05, {}, [] ] } "#
@@ -118,7 +132,7 @@ import Testing
       #expect(throws: Failure.inputTooLarge) { try transform.apply(inputAboveLimit) }
       #expect(!transform.title.isEmpty)
     }
-    #expect(Set(ClipboardTextTransform.allCases.map(\.title)).count == 11)
+    #expect(Set(ClipboardTextTransform.allCases.map(\.title)).count == 12)
     #expect(throws: Failure.emptyOutput) { try ClipboardTextTransform.trim.apply(" \t\r\n") }
   }
 
