@@ -1184,3 +1184,48 @@ Extended native settings buttons to the whole sidebar row. Built, installed and 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 36: PasteMemo Clipboard Parity Research, Wave 1 & Wave 2 Implementation
+<!-- trellis-session: v=2 fp=2780aa30b6176d51 -->
+
+**Date**: 2027-01-01
+**Task**: PasteMemo Clipboard Parity Research, Wave 1 & Wave 2 Implementation
+**Package**: mac-devpilot
+**Branch**: `main`
+
+### Summary
+
+Completed clean-room PasteMemo-app vs MacDevPilot research (4 parallel domain reports + R2 cross-critique + synthesis), Wave 1 implementation (core hardening, shared undo/picker UI, rich previews, Cmd+K palette, enhanced batch paste queue), and Wave 2 implementation (pure-Swift code preview & unified color category, hardened default-OFF read-only local MCP Bridge, determinate .dpclip backup progress, zero-mutation capture rules) with independent read-only verification and UI design-system audits.
+
+### Main Changes
+
+- Phase 1 research: 00-gap-synthesis.md and 01..04 domain reports under archived 01-01-pastememo-parity; PasteMemo-app remained read-only.
+- Wave 1 (e42eb9f, ffc9f58, fc647da): Enpass exclusions (11->13), .privateState CGEventSource, .collapseBlankLines, URLCleaner extra tracking params, ClipboardColorParser, ClipboardTransformRecipe, ClipboardQueueSplitter, DevPilotUndoToastBanner (5s unified), DevPilotApplicationPickerSheet, 4 zero-TCC positioning modes, in-panel Cmd+K palette, and enhanced queue (skip/jump/reorder/reverse/text-split/diff preview).
+- Wave 2 (57d5888, 3ea30e9, 9be4db4): Unified .color category, pure-Swift <=64 KiB linear-time ClipboardCodeHighlighter & 4-theme syntax preview (>=5.73:1), mcp-bridge.md spec & default-OFF read-only Unix-socket MCP Bridge (0o700/0o600, getpeereid/LOCAL_PEERPID, 1 MiB NDJSON cap, <=8 clients, 4 read-only tools, full-field egress secret scan, copy-only snippets), determinate .dpclip backup progress, and zero-mutation devpilot.clipboard.automation.v1 rules.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e42eb9f` | feat(mac-devpilot): harden clipboard core and add parity primitives |
+| `ffc9f58` | feat(mac-devpilot): add shared undo/picker UI, previews, Cmd+K palette, and enhanced queue |
+| `fc647da` | docs(trellis): add PasteMemo parity research, tasks, and updated clipboard specs |
+| `57d5888` | feat(mac-devpilot): add pure-Swift code highlighter, backup progress, capture rules, and read-only MCP core |
+| `3ea30e9` | feat(mac-devpilot): integrate Wave 2 code preview, MCP settings, backup progress, and automation rules |
+| `9be4db4` | docs(trellis): add mcp-bridge spec, Wave 2 child tasks, and updated clipboard specs |
+
+### Testing
+
+- [OK] verify.sh scaffold (incl. unit): exit 0 — 839 Core tests in 76 suites passed, Debug/Release universal arm64/x86_64 builds and smoke passed.
+- [OK] DevPilotPetKit SwiftPM tests (-warnings-as-errors): exit 0 — 18 tests in 2 suites passed.
+- [OK] verify-clipboard-preview.py --filters & verify-clipboard-sampler.py: exit 0 (PASS).
+- [OK] Independent read-only core-verifier-w2 APPROVE and ui-auditor-w2 APPROVE (all 8 syntax tokens >=5.73:1 across 4 themes, git diff --check clean).
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Optional Wave 3 follow-ups: floating Hero queue card, optional local scheduled encrypted backup, image grid view, dedicated visual-capture harness for new Wave 1/2 surfaces, and MCP concurrency/accept-loop minor fixes.
