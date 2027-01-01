@@ -7,6 +7,23 @@ import Security
 import UniformTypeIdentifiers
 import zlib
 
+public struct ClipboardBackupProgress: Equatable, Sendable {
+  public let completed: Int
+  public let total: Int
+  public let phase: String
+
+  public init(completed: Int, total: Int, phase: String) {
+    self.completed = max(0, completed)
+    self.total = max(0, total)
+    self.phase = phase
+  }
+
+  public var fraction: Double {
+    guard total > 0 else { return completed > 0 ? 1.0 : 0.0 }
+    return min(max(Double(completed) / Double(total), 0.0), 1.0)
+  }
+}
+
 public enum ClipboardBackup {
   public enum Failure: LocalizedError, Equatable, Sendable {
     case invalidPassword
@@ -52,7 +69,8 @@ public enum ClipboardBackup {
 
   public static func export(
     _ entries: [ClipboardEntry], to url: URL, password: String,
-    repository: ClipboardHistoryRepository
+    repository: ClipboardHistoryRepository,
+    onProgress: (@Sendable (ClipboardBackupProgress) -> Void)? = nil
   ) async throws {
     try await background {
       try validate(url: url, password: password)
@@ -67,18 +85,21 @@ public enum ClipboardBackup {
         })
       else { throw Failure.historyChanged }
 
-      try await writeArchive(entries, to: url, password: password, repository: repository)
+      try await writeArchive(
+        entries, to: url, password: password, repository: repository, onProgress: onProgress)
     }
   }
 
   /// Set `allowLegacyText` only after the user explicitly accepts the sensitive-text warning
   /// for the selected backup. All records still require authentication and structural validation.
   public static func read(
-    from url: URL, password: String, allowLegacyText: Bool = false
+    from url: URL, password: String, allowLegacyText: Bool = false,
+    onProgress: (@Sendable (ClipboardBackupProgress) -> Void)? = nil
   ) async throws -> [ClipboardEntry] {
     try await background {
       try validate(url: url, password: password)
-      return try readArchive(from: url, password: password, allowLegacyText: allowLegacyText)
+      return try readArchive(
+        from: url, password: password, allowLegacyText: allowLegacyText, onProgress: onProgress)
     }
   }
 
@@ -116,11 +137,15 @@ public enum ClipboardBackup {
 
   private static func writeArchive(
     _ entries: [ClipboardEntry], to url: URL, password: String,
-    repository: ClipboardHistoryRepository
+    repository: ClipboardHistoryRepository,
+    onProgress: (@Sendable (ClipboardBackupProgress) -> Void)?
   ) async throws {
+    let totalSteps = entries.count + 2
+    onProgress?(ClipboardBackupProgress(completed: 0, total: totalSteps, phase: "derivingKey"))
     let salt = try randomSalt()
     let header = magic + salt + integerBytes(entries.count)
     let key = try deriveKey(password: password, salt: salt)
+    onProgress?(ClipboardBackupProgress(completed: 1, total: totalSteps, phase: "writingRecords"))
     try Task.checkCancellation()
     let directory = open(url.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     guard directory >= 0 else { throw Failure.fileUnavailable }
@@ -163,6 +188,9 @@ public enum ClipboardBackup {
         try writeFrame(
           plaintext, at: index, header: header, key: key, to: file, written: &written)
       }
+      onProgress?(
+        ClipboardBackupProgress(
+          completed: index + 2, total: totalSteps, phase: "writingRecords"))
     }
     try writeFrame(Data(), at: entries.count, header: header, key: key, to: file, written: &written)
     try file.synchronize()
@@ -174,6 +202,8 @@ public enum ClipboardBackup {
     if renameatx_np(staging, fileName, directory, url.lastPathComponent, UInt32(RENAME_EXCL)) != 0 {
       throw errno == EEXIST ? Failure.destinationExists : Failure.fileUnavailable
     }
+    onProgress?(
+      ClipboardBackupProgress(completed: totalSteps, total: totalSteps, phase: "completed"))
   }
 
   private static func payload(
@@ -198,7 +228,8 @@ public enum ClipboardBackup {
   }
 
   private static func readArchive(
-    from url: URL, password: String, allowLegacyText: Bool
+    from url: URL, password: String, allowLegacyText: Bool,
+    onProgress: (@Sendable (ClipboardBackupProgress) -> Void)?
   ) throws -> [ClipboardEntry] {
     let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else { throw Failure.fileUnavailable }
@@ -218,8 +249,11 @@ public enum ClipboardBackup {
     guard remaining >= (count + 1) * (4 + boxOverhead) else {
       throw Failure.authenticationFailed
     }
+    let totalSteps = count + 2
+    onProgress?(ClipboardBackupProgress(completed: 0, total: totalSteps, phase: "derivingKey"))
     let salt = Data(header.dropFirst(magic.count).prefix(saltBytes))
     let key = try deriveKey(password: password, salt: salt)
+    onProgress?(ClipboardBackupProgress(completed: 1, total: totalSteps, phase: "readingRecords"))
     var entries: [ClipboardEntry] = []
     entries.reserveCapacity(count)
     var limits = RecordLimits()
@@ -239,6 +273,9 @@ public enum ClipboardBackup {
       } else {
         entries.append(entry)
       }
+      onProgress?(
+        ClipboardBackupProgress(
+          completed: index + 2, total: totalSteps, phase: "readingRecords"))
     }
     try Task.checkCancellation()
     let footer = try readFrame(
@@ -248,6 +285,8 @@ public enum ClipboardBackup {
     else { throw Failure.authenticationFailed }
     try Task.checkCancellation()
     if requiresLegacyConsent { throw Failure.legacyTextRequiresConsent }
+    onProgress?(
+      ClipboardBackupProgress(completed: totalSteps, total: totalSteps, phase: "completed"))
     return entries
   }
 

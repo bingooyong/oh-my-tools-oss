@@ -15,9 +15,7 @@ public enum ClipboardContentCategory: String, CaseIterable, Sendable {
 
   static func classify(_ text: String) -> Self {
     let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if value.hasPrefix("#"), [4, 5, 7, 9].contains(value.utf8.count),
-      value.dropFirst().allSatisfy(\.isHexDigit)
-    {
+    if ClipboardColorParser.parse(value) != nil {
       return .color
     }
     let prefix = value.prefix(8).lowercased()
