@@ -26,3 +26,17 @@ apps/mac-devpilot/scripts/verify.sh scaffold
 python3 apps/mac-devpilot/scripts/verify-clipboard-preview.py --filters --output-dir apps/mac-devpilot/build/evidence/clipboard-filters
 git diff --check
 ```
+
+## Wave 2 执行拓扑
+
+- **Wave 2A（并行，文件完全不相交；Core 测试使用独立 `--scratch-path` 避免 `.build/.lock` 竞争）**
+  - [ ] `core-code-backup-impl`（Child D+F Core）：`ClipboardLibrary.swift`、`ClipboardBackup.swift`、新增 `ClipboardCodeHighlighter.swift`、`ClipboardCaptureRule.swift`、`ClipboardWave2CoreTests.swift`。
+  - [ ] `core-mcp-impl`（Child E Core）：新增 `ClipboardMCPEngine.swift`、`ClipboardMCPServer.swift`、`ClipboardMCPBridgeTests.swift`。
+  - [ ] `prefs-automation-impl`（Child E+F Prefs）：`ClipboardPreferences.swift`（`mcpEnabled`、`mcpSourceAppBlocklist`、`ClipboardAutomationPreferences`）。
+- **Wave 2B（串行，依赖 Wave 2A）**
+  - [ ] `controller-wave2-impl`：`ClipboardController.swift`（MCP 服务生命周期、`backupProgress`、`onCaptureMetadata` 规则评估与 CRUD）。
+- **Wave 2C（并行，依赖 Wave 2B）**
+  - [ ] `settings-wave2-impl`：`ClipboardSettingsView.swift`（`.dpclip` 进度条、`AI Agent 接口 (MCP)` 卡片、`自动整理规则` 卡片与编辑器）。
+  - [ ] `panel-wave2-impl`：`ClipboardPanel.swift`（离主线程 `ClipboardCodePreview`、临时语言切换与 4 主题 ≥ 4.5:1 语法着色）。
+- **Verification Gate（Pattern 05，独立只读，最多 2 轮 `REVISE`）**
+  - [ ] `core-verifier` + `ui-auditor` 全量复验。

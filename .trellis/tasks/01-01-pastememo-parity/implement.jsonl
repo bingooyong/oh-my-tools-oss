@@ -5,3 +5,4 @@
 {"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "Build, concurrency & runtime verification contracts"}
 {"file": ".trellis/spec/mac-devpilot/native/keep-awake-and-quick-tools.md", "reason": "URLCleanerEngine & Quick Tools contracts"}
 {"file": ".trellis/tasks/01-01-pastememo-parity/research/00-gap-synthesis.md", "reason": "Phase 1 research gap synthesis and R2 decisions"}
+{"file": ".trellis/spec/mac-devpilot/native/mcp-bridge.md", "reason": "Wave 2 default-OFF read-only local MCP Bridge security contract"}

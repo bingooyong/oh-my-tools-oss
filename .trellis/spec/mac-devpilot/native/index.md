@@ -84,3 +84,5 @@ For Pack A Quick Tools (public-IOKit Keep Awake with event-driven low-battery pr
 For on-device L1 local LLM runtime, GGUF model store (`lstat` non-symlink + uid + SHA-256), loopback-only HTTP transport, `LocalInferenceGuard`, Ollama `/api/tags` model existence check, `ClipboardOrganizerEngine` L0 secret triage, zero-prefix `redactedPreview`, and `LocalLLMSettingsView` / `ClipboardSmartOrganizeView`, read [Local LLM & Clipboard Smart Organize contracts](local-llm-and-organizer.md).
 
 For native UI design tokens, Settings layout/margin ownership, `DevPilotTypography`, `DevPilotMetrics`, iconography/badges, switch-vs-checkbox rules, copy hygiene, contrast across all 4 themes (`midnight`, `daylight`, `pine`, `dusk`), and the UI audit checklist, read [UI design system](ui-design-system.md).
+
+For the default-OFF read-only local clipboard MCP Bridge (`ClipboardMCPServer`, `ClipboardMCPEngine`, `0o700`/`0o600` Unix socket, peer auth, 1 MiB NDJSON cap, full-field egress secret rescan, pre-count app blocklist, and copy-only config snippets), read [Local Read-Only Clipboard MCP Bridge](mcp-bridge.md).

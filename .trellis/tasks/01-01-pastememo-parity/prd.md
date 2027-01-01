@@ -11,11 +11,11 @@
   2. **Child 2 — `pastememo-ux-previews`**：共享 UI 原语与预览/定位增强（`DevPilotUndoToastBanner`、`DevPilotApplicationPickerSheet`、5s 单槽删除撤销、纯 Swift 颜色色块与非破坏格式复制、静态离线链接卡片、4 种 0-TCC 面板定位模式与尺寸记忆）。
   3. **Child 3 — `pastememo-palette-queue`**：面板内 `⌘K` 命令面板（叠加层，非 `NSPopover`）、多步转换配方（2–6 步）以及增强批量粘贴队列（`skip`/`jumpTo`/上移下移/反转/纯内存文本切分/来源徽标/只读配方 `→ diff` 预览、5s 队列撤销、`.privateState` `CGEventSource`）。
 - **Unified Undo Timeout**：删除撤销与队列移除/清空撤销统一采用 **5 秒**单槽内存提示条，休眠/锁屏/会话失效/退出即清空。
-- **Wave 2（后续独立规划，不在本次改动范围内）**：
-  - 纯 Swift 离主线程代码检测/高亮（统一 `ClipboardOrganizerEngine.detectFormatTag`）
-  - 默认关闭的只读本地 MCP Bridge（独立补充 `mcp-bridge.md` 契约，复用 `ManagedSocket*` + 全字段出站扫描 + `mcpSourceAppBlocklist`）
-  - 紧凑浮动 Hero 队列卡片、`.dpclip` 进度条、`onCaptureMetadata`（不含自动 `pin`）与可选本地定时加密备份
-  - 图片网格视图（`.gridThumbnail` 384–420px）
+- **Wave 2（当前执行，独立子任务）**：
+  - Child D — `pastememo-code-preview`：统一 `.color` 分类（`ClipboardColorParser`）+ 纯 Swift 离主线程单遍代码检测/高亮（`ClipboardCodeHighlighter`，≤ 64 KiB、零 JSC、4 主题 ≥ 4.5:1、临时语言切换）
+  - Child E — `pastememo-mcp-bridge`：新增 `mcp-bridge.md` 规范 + 默认关闭的只读本地 Unix-socket MCP Bridge（`0o700`/`0o600`、`getpeereid`/`LOCAL_PEERPID`、1 MiB 帧上限、≤ 8 并发、4 只读工具、全字段敏感重扫、`mcpSourceAppBlocklist` 计数前过滤、仅复制配置片段）
+  - Child F — `pastememo-backup-rules-ux`：`.dpclip` 导入/导出确定性进度条 + 确定性零突变 `onCaptureMetadata` 自动整理规则（`devpilot.clipboard.automation.v1`，默认关闭、无正则、无自动 `pin`）
+- **后续候选（不在 Wave 2 范围）**：紧凑浮动 Hero 队列卡片、可选本地定时加密备份、图片网格视图（`.gridThumbnail` 384–420px）、`clipboard_set` / 图片 base64 / SQLite schema v6。
 
 ## 3. 明确拒绝（Reject）项
 

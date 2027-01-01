@@ -21,7 +21,10 @@
   "children": [
     "01-01-pastememo-core-hardening",
     "01-01-pastememo-ux-previews",
-    "01-01-pastememo-palette-queue"
+    "01-01-pastememo-palette-queue",
+    "01-01-pastememo-code-preview",
+    "01-01-pastememo-mcp-bridge",
+    "01-01-pastememo-backup-rules-ux"
   ],
   "parent": null,
   "relatedFiles": [],
