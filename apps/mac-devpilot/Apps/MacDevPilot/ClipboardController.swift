@@ -32,10 +32,57 @@ struct ClipboardOperationStatus: Equatable {
   }
 }
 
+enum ClipboardUndoBannerState: Equatable {
+  case deletedEntry(title: String)
+  case queueChanged(title: String)
+
+  var message: String {
+    switch self {
+    case .deletedEntry(let title), .queueChanged(let title):
+      return title
+    }
+  }
+}
+
+enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
+  case entry(id: UUID, contentHashHex: String)
+  case textSlice(id: UUID, text: String, sourceLabel: String)
+
+  var id: UUID {
+    switch self {
+    case .entry(let id, _), .textSlice(let id, _, _):
+      return id
+    }
+  }
+
+  var isTextSlice: Bool {
+    if case .textSlice = self { return true }
+    return false
+  }
+}
+
 @MainActor final class ClipboardController: ObservableObject {
+  private static let maximumPasteQueueItems = 50
+  private enum UndoSnapshot {
+    case deletedEntry(
+      entry: ClipboardEntry,
+      image: ClipboardImage?,
+      wasPinned: Bool,
+      wasQueued: Bool,
+      queueIndex: Int?,
+      queueHash: String?
+    )
+    case queueChanged(items: [ClipboardPasteQueueItem])
+  }
+
+  @Published private(set) var pasteQueueItems: [ClipboardPasteQueueItem] = []
   @Published private(set) var pasteQueue: [UUID] = []
   @Published private(set) var pendingPasteID: UUID?
+  @Published private(set) var undoBanner: ClipboardUndoBannerState?
   private var queuedHashes: [UUID: String] = [:]
+  private var undoSnapshot: UndoSnapshot?
+  private var undoTask: Task<Void, Never>?
+  private var undoGeneration: UInt64 = 0
   private let pasteDelivery: ClipboardPasteDelivery
   @Published private(set) var settings: ClipboardSettings
   private(set) var usage = ClipboardUsage([])
@@ -177,7 +224,8 @@ struct ClipboardOperationStatus: Equatable {
   func shutdown() {
     guard running else { return }
     running = false
-    clearPasteQueue()
+    clearPasteQueue(recordUndo: false)
+    dismissUndoBanner()
     stopRecognition()
     invalidateSampler()
     workspaceGeneration &+= 1
@@ -329,6 +377,35 @@ struct ClipboardOperationStatus: Equatable {
     reconcileLockScreenAutoClearObserver()
   }
 
+  func updatePanelPositionMode(_ mode: ClipboardPanelPositionMode) {
+    guard !preferencesNeedReset, mode != settings.panelPositionMode else { return }
+    var next = settings
+    next.panelPositionMode = mode
+    _ = updateSettings(next)
+  }
+
+  func updatePanelSize(width: Double?, height: Double?) {
+    guard !preferencesNeedReset else { return }
+    var next = settings
+    next.panelWidth = width
+    next.panelHeight = height
+    guard next.hasValidPanelDimensions else {
+      setOperation(ClipboardOperationStatus("面板尺寸超出有效范围。", isError: true))
+      return
+    }
+    guard next.panelWidth != settings.panelWidth || next.panelHeight != settings.panelHeight else {
+      return
+    }
+    _ = updateSettings(next)
+  }
+
+  func resetPanelSize() {
+    updatePanelSize(width: nil, height: nil)
+    if !preferencesNeedReset, settings.panelWidth == nil, settings.panelHeight == nil {
+      setOperation(ClipboardOperationStatus("已重置面板尺寸。"))
+    }
+  }
+
   private func armAutoClearTimer(targetChangeCount: Int) {
     guard running, let delaySeconds = settings.autoClearDelay.seconds else {
       cancelAutoClearTimer()
@@ -376,7 +453,7 @@ struct ClipboardOperationStatus: Equatable {
   private func reconcileLockScreenAutoClearObserver() {
     for subscription in distributedSubscriptions { distributedCenter.removeObserver(subscription) }
     distributedSubscriptions.removeAll()
-    guard running, settings.autoClearOnSleepOrLock else { return }
+    guard running else { return }
     let observationGeneration = workspaceGeneration
     let token = distributedCenter.addObserver(
       forName: Notification.Name("com.apple.screenIsLocked"),
@@ -384,10 +461,14 @@ struct ClipboardOperationStatus: Equatable {
       queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated {
-        guard let self, self.running, self.workspaceGeneration == observationGeneration,
-          self.settings.autoClearOnSleepOrLock
-        else { return }
-        self.performSystemPasteboardAutoClear()
+        guard let self, self.running, self.workspaceGeneration == observationGeneration else {
+          return
+        }
+        self.clearPasteQueue(recordUndo: false)
+        self.dismissUndoBanner()
+        if self.settings.autoClearOnSleepOrLock {
+          self.performSystemPasteboardAutoClear()
+        }
       }
     }
     distributedSubscriptions.append(token)
@@ -517,6 +598,7 @@ struct ClipboardOperationStatus: Equatable {
     await mutateHistory(saveFirst: mode == .session ? sessionSettings : nil) {
       if mode == .disk { try await self.repository.setDiskLimitMiB(self.settings.diskLimitMiB) }
       try await self.repository.setMode(mode, confirming: savedIDs)
+      self.dismissUndoBanner()
       let retention = await self.repository.retention
       self.applyStorageSettings(mode, retention: retention)
       if !self.storagePreferencesPending {
@@ -629,14 +711,190 @@ struct ClipboardOperationStatus: Equatable {
   }
 
   func delete(id: UUID) async {
-    await mutateHistory(success: "已删除。") {
+    guard running, !isHistoryBusy else { return }
+    let initialEntry = entries.first { $0.id == id }
+    var capturedImage = initialEntry?.image
+    if let initialEntry, initialEntry.kind == .image, capturedImage == nil, !storageFault {
+      capturedImage = try? await repository.image(id: id)
+    }
+    guard running, !isHistoryBusy else { return }
+    let entryToDelete = entries.first { $0.id == id }
+    if let initialEntry, let entryToDelete,
+      initialEntry.contentHashHex != entryToDelete.contentHashHex
+    {
+      capturedImage = entryToDelete.image
+    }
+    let queueIndex = pasteQueueItems.firstIndex { $0.id == id }
+    let queueHash = queuedHashes[id]
+    let deleted = await mutateHistory(success: "已删除。") {
       try await self.repository.delete(id: id)
+    }
+    if deleted, let entryToDelete {
+      let validImage =
+        entryToDelete.kind == .image
+        && (initialEntry?.contentHashHex == entryToDelete.contentHashHex
+          || entryToDelete.image != nil)
+        ? capturedImage
+        : nil
+      armUndoBanner(
+        .deletedEntry(title: "已删除条目"),
+        snapshot: .deletedEntry(
+          entry: entryToDelete,
+          image: validImage,
+          wasPinned: entryToDelete.isPinned,
+          wasQueued: queueIndex != nil,
+          queueIndex: queueIndex,
+          queueHash: queueHash
+        )
+      )
+    }
+  }
+
+  func dismissUndoBanner() {
+    undoGeneration &+= 1
+    undoTask?.cancel()
+    undoTask = nil
+    undoSnapshot = nil
+    if undoBanner != nil { undoBanner = nil }
+  }
+
+  private func armUndoBanner(_ banner: ClipboardUndoBannerState, snapshot: UndoSnapshot) {
+    undoTask?.cancel()
+    undoGeneration &+= 1
+    let gen = undoGeneration
+    undoSnapshot = snapshot
+    undoBanner = banner
+    undoTask = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(5)) } catch { return }
+      guard let self, self.undoGeneration == gen else { return }
+      self.dismissUndoBanner()
+    }
+  }
+
+  @discardableResult
+  func undoLastAction() async -> Bool {
+    guard running, sessionAvailable, let snapshot = undoSnapshot else {
+      dismissUndoBanner()
+      return false
+    }
+    switch snapshot {
+    case .deletedEntry(
+      let entry, let image, let wasPinned, let wasQueued, let queueIndex, let queueHash
+    ):
+      guard !storageFault, !isHistoryBusy else {
+        setOperation(ClipboardOperationStatus("当前无法撤销删除，请稍后重试。", isError: true))
+        if storageFault { dismissUndoBanner() }
+        return false
+      }
+      dismissUndoBanner()
+      let previousIDs = Set(entries.map(\.id))
+      var restoredID: UUID?
+      var partialWarning: String?
+      let restored = await mutateHistory(success: "已撤销删除。") {
+        let targetID: UUID
+        switch entry.kind {
+        case .text:
+          try await self.repository.record(text: entry.text, sourceBundleID: entry.sourceBundleID)
+          let snap = try await self.repository.snapshot()
+          guard
+            let matched = snap.entries.first(where: {
+              $0.kind == .text && $0.contentHashHex == entry.contentHashHex
+            })
+          else {
+            throw ClipboardHistoryError.entryNotFound
+          }
+          targetID = matched.id
+        case .image:
+          guard let image else { throw ClipboardHistoryError.invalidImage }
+          targetID = try await self.repository.record(
+            image: image, sourceBundleID: entry.sourceBundleID)
+        }
+        restoredID = targetID
+        let currentSnap = try await self.repository.snapshot()
+        if let current = currentSnap.entries.first(where: { $0.id == targetID }) {
+          if wasPinned && !current.isPinned {
+            do {
+              try await self.repository.setPinned(true, id: targetID)
+            } catch {
+              partialWarning = "已撤销删除，但未能恢复固定状态。"
+            }
+          }
+          if entry.annotation != ClipboardAnnotation(), current.annotation != entry.annotation {
+            do {
+              let refreshed = try await self.repository.snapshot()
+              if let latest = refreshed.entries.first(where: { $0.id == targetID }) {
+                try await self.repository.updateAnnotation(entry.annotation, for: latest)
+              }
+            } catch {
+              partialWarning = partialWarning ?? "已撤销删除，但未能恢复标记信息。"
+            }
+          }
+        }
+      }
+      guard restored else { return false }
+      let finalID =
+        restoredID
+        ?? entries.first(where: { $0.contentHashHex == entry.contentHashHex })?.id
+        ?? entries.first(where: { !previousIDs.contains($0.id) })?.id
+      if wasQueued, let finalID,
+        let restoredEntry = entries.first(where: { $0.id == finalID }),
+        !pasteQueueItems.contains(where: { $0.id == finalID }),
+        pasteQueueItems.count < Self.maximumPasteQueueItems
+      {
+        let expectedHash = queueHash ?? restoredEntry.contentHashHex
+        if restoredEntry.contentHashHex == expectedHash {
+          let insertIndex = min(max(0, queueIndex ?? pasteQueueItems.count), pasteQueueItems.count)
+          let previousHead = pasteQueueItems.first?.id
+          pasteQueueItems.insert(
+            .entry(id: finalID, contentHashHex: restoredEntry.contentHashHex), at: insertIndex)
+          queuedHashes[finalID] = restoredEntry.contentHashHex
+          syncPasteQueueIDs()
+          handleQueueHeadChange(previousHead: previousHead)
+        }
+      }
+      if let partialWarning {
+        setOperation(ClipboardOperationStatus(partialWarning, isError: true))
+      }
+      return true
+
+    case .queueChanged(let previousItems):
+      dismissUndoBanner()
+      let previousHead = pasteQueueItems.first?.id
+      var restoredItems: [ClipboardPasteQueueItem] = []
+      var restoredHashes: [UUID: String] = [:]
+      var seenIDs: Set<UUID> = []
+      let entryMap = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+      for item in previousItems {
+        guard restoredItems.count < Self.maximumPasteQueueItems,
+          seenIDs.insert(item.id).inserted
+        else { continue }
+        switch item {
+        case .entry(let id, let hash):
+          if let live = entryMap[id], live.contentHashHex == hash {
+            restoredItems.append(item)
+            restoredHashes[id] = hash
+          }
+        case .textSlice:
+          restoredItems.append(item)
+        }
+      }
+      pasteQueueItems = restoredItems
+      queuedHashes = restoredHashes
+      syncPasteQueueIDs()
+      if previousHead != pasteQueueItems.first?.id {
+        if pendingPasteID != nil { pendingPasteID = nil }
+      } else if let pendingPasteID, !restoredItems.contains(where: { $0.id == pendingPasteID }) {
+        self.pendingPasteID = nil
+      }
+      setOperation(ClipboardOperationStatus("已撤销队列更改。"))
+      return true
     }
   }
 
   func clear(keepingPinned: Bool, confirming ids: Set<UUID>? = nil) async {
     await mutateHistory(success: keepingPinned ? "已清空普通历史。" : "已清空全部历史。") {
       try await self.repository.clear(keepingPinned: keepingPinned, confirming: ids)
+      if !keepingPinned { self.dismissUndoBanner() }
     }
   }
 
@@ -650,6 +908,7 @@ struct ClipboardOperationStatus: Equatable {
     guard !preferencesNeedReset, storageFault, settings.storageMode == .disk else { return }
     await mutateHistory(success: "已重置本机历史。") {
       try await self.repository.resetDisk()
+      self.dismissUndoBanner()
       if self.storageFault { self.storageFault = false }
     }
   }
@@ -1156,7 +1415,8 @@ struct ClipboardOperationStatus: Equatable {
       if !active && settings.autoClearOnSleepOrLock { performSystemPasteboardAutoClear() }
     }
     if !sessionAvailable {
-      clearPasteQueue()
+      clearPasteQueue(recordUndo: false)
+      dismissUndoBanner()
       stopRecognition()
     }
     invalidateSampler()
@@ -1476,8 +1736,10 @@ extension ClipboardController {
     post: { target in
       guard let key = pasteKey(in: TISCopyCurrentKeyboardLayoutInputSource().takeRetainedValue())
       else { return false }
-      guard let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
-        let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false)
+      let source = CGEventSource(stateID: .privateState)
+      guard let source,
+        let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
+        let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
       else { return false }
       down.flags = .maskCommand
       up.flags = .maskCommand
@@ -1494,45 +1756,241 @@ extension ClipboardController {
     return text.isEmpty ? nil : text
   }
 
+  func queueItem(for id: UUID) -> ClipboardPasteQueueItem? {
+    pasteQueueItems.first { $0.id == id }
+  }
+
   func enqueuePaste(_ entry: ClipboardEntry) {
-    guard isAvailable(entry), queuedHashes[entry.id] == nil else { return }
-    guard pasteQueue.count < 50 else {
+    guard isAvailable(entry), queuedHashes[entry.id] == nil,
+      !pasteQueueItems.contains(where: { $0.id == entry.id })
+    else { return }
+    guard pasteQueueItems.count < Self.maximumPasteQueueItems else {
       setOperation(ClipboardOperationStatus("连续粘贴最多可加入 50 条。", isError: true))
       return
     }
     queuedHashes[entry.id] = entry.contentHashHex
-    pasteQueue.append(entry.id)
+    pasteQueueItems.append(.entry(id: entry.id, contentHashHex: entry.contentHashHex))
+    syncPasteQueueIDs()
     setOperation(ClipboardOperationStatus("已加入连续粘贴。"))
   }
 
-  func confirmQueuedPaste(_ id: UUID) {
-    guard pendingPasteID == id, pasteQueue.first == id else { return }
-    removePaste(id)
+  @discardableResult
+  func splitTextIntoPasteQueue(
+    _ text: String,
+    delimiter: ClipboardSplitDelimiter,
+    sourceLabel: String = "文本拆分",
+    trimWhitespace: Bool = true
+  ) -> ClipboardSplitResult? {
+    guard running, sessionAvailable else { return nil }
+    let remaining = max(0, Self.maximumPasteQueueItems - pasteQueueItems.count)
+    guard
+      let result = ClipboardQueueSplitter.split(
+        text, delimiter: delimiter, maxItems: remaining, trimWhitespace: trimWhitespace)
+    else {
+      setOperation(ClipboardOperationStatus("无法拆分该文本，请检查长度与分隔符。", isError: true))
+      return nil
+    }
+    if result.segments.isEmpty {
+      if remaining == 0 {
+        setOperation(ClipboardOperationStatus("连续粘贴最多可加入 50 条。", isError: true))
+      } else if result.skippedSecretCount > 0 {
+        setOperation(
+          ClipboardOperationStatus(
+            "未加入任何拆分项（跳过 \(result.skippedSecretCount) 项疑似敏感内容）。", isError: true))
+      } else {
+        setOperation(ClipboardOperationStatus("未拆分出可加入队列的文本项。", isError: true))
+      }
+      return result
+    }
+    for segment in result.segments {
+      pasteQueueItems.append(.textSlice(id: UUID(), text: segment, sourceLabel: sourceLabel))
+    }
+    syncPasteQueueIDs()
+    var details: [String] = ["已拆分并加入 \(result.segments.count) 项"]
+    if result.skippedSecretCount > 0 {
+      details.append("跳过 \(result.skippedSecretCount) 项疑似敏感内容")
+    }
+    if result.truncatedCount > 0 {
+      details.append("超出上限截断 \(result.truncatedCount) 项")
+    }
+    setOperation(ClipboardOperationStatus(details.joined(separator: "，") + "。"))
+    return result
   }
 
-  func removePaste(_ id: UUID) {
+  func skipPasteHead() {
+    guard pasteQueueItems.count > 1 else { return }
+    let previousHead = pasteQueueItems.first?.id
+    let head = pasteQueueItems.removeFirst()
+    pasteQueueItems.append(head)
+    syncPasteQueueIDs()
+    handleQueueHeadChange(previousHead: previousHead)
+  }
+
+  func movePasteItemToFront(_ id: UUID) {
+    guard let index = pasteQueueItems.firstIndex(where: { $0.id == id }), index > 0 else { return }
+    let previousHead = pasteQueueItems.first?.id
+    let item = pasteQueueItems.remove(at: index)
+    pasteQueueItems.insert(item, at: 0)
+    syncPasteQueueIDs()
+    handleQueueHeadChange(previousHead: previousHead)
+  }
+
+  func movePasteItem(fromIndex: Int, toIndex: Int) {
+    guard pasteQueueItems.indices.contains(fromIndex),
+      pasteQueueItems.indices.contains(toIndex),
+      fromIndex != toIndex
+    else { return }
+    let previousHead = pasteQueueItems.first?.id
+    let item = pasteQueueItems.remove(at: fromIndex)
+    pasteQueueItems.insert(item, at: toIndex)
+    syncPasteQueueIDs()
+    handleQueueHeadChange(previousHead: previousHead)
+  }
+
+  func reversePasteQueue() {
+    guard pasteQueueItems.count > 1 else { return }
+    let previousHead = pasteQueueItems.first?.id
+    pasteQueueItems.reverse()
+    syncPasteQueueIDs()
+    handleQueueHeadChange(previousHead: previousHead)
+  }
+
+  func confirmQueuedPaste(_ id: UUID) {
+    guard pendingPasteID == id, pasteQueueItems.first?.id == id else { return }
+    removePaste(id, recordUndo: false)
+  }
+
+  func removePaste(_ id: UUID, recordUndo: Bool = true) {
+    guard pasteQueueItems.contains(where: { $0.id == id }) else {
+      if pendingPasteID == id { pendingPasteID = nil }
+      queuedHashes[id] = nil
+      syncPasteQueueIDs()
+      return
+    }
+    let previousItems = recordUndo ? pasteQueueItems : nil
     if pendingPasteID == id { pendingPasteID = nil }
     queuedHashes[id] = nil
-    pasteQueue.removeAll { $0 == id }
+    pasteQueueItems.removeAll { $0.id == id }
+    syncPasteQueueIDs()
+    if let previousItems {
+      armUndoBanner(
+        .queueChanged(title: "已移出粘贴队列"),
+        snapshot: .queueChanged(items: previousItems))
+    }
   }
 
-  func clearPasteQueue() {
+  func clearPasteQueue(recordUndo: Bool = true) {
+    let previousItems = recordUndo && !pasteQueueItems.isEmpty ? pasteQueueItems : nil
     pendingPasteID = nil
     queuedHashes.removeAll()
-    pasteQueue.removeAll()
+    pasteQueueItems.removeAll()
+    syncPasteQueueIDs()
+    if let previousItems {
+      armUndoBanner(
+        .queueChanged(title: "已清空粘贴队列"),
+        snapshot: .queueChanged(items: previousItems))
+    }
+  }
+
+  private func syncPasteQueueIDs() {
+    let ids = pasteQueueItems.map(\.id)
+    if pasteQueue != ids { pasteQueue = ids }
+  }
+
+  private func handleQueueHeadChange(previousHead: UUID?) {
+    guard previousHead != pasteQueueItems.first?.id, pendingPasteID != nil else { return }
+    pendingPasteID = nil
+    setOperation(ClipboardOperationStatus("已切换队列项（上一条粘贴状态未确认）。"))
   }
 
   private func reconcilePasteQueue() {
-    guard !pasteQueue.isEmpty else { return }
-    let valid = Set(
-      entries.compactMap { entry in
-        queuedHashes[entry.id] == entry.contentHashHex ? entry.id : nil
-      })
-    if valid.count != pasteQueue.count {
-      if let pendingPasteID, !valid.contains(pendingPasteID) { self.pendingPasteID = nil }
-      queuedHashes = queuedHashes.filter { valid.contains($0.key) }
-      pasteQueue.removeAll { !valid.contains($0) }
+    guard !pasteQueueItems.isEmpty || !pasteQueue.isEmpty || !queuedHashes.isEmpty else { return }
+    let entryHashes = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.contentHashHex) })
+    let filtered = pasteQueueItems.filter { item in
+      switch item {
+      case .entry(let id, let hash):
+        return entryHashes[id] == hash
+      case .textSlice:
+        return true
+      }
     }
+    if filtered.count != pasteQueueItems.count {
+      let validIDs = Set(filtered.map(\.id))
+      if let pendingPasteID, !validIDs.contains(pendingPasteID) { self.pendingPasteID = nil }
+      let validEntryIDs = Set(
+        filtered.compactMap { item -> UUID? in
+          if case .entry(let id, _) = item { return id }
+          return nil
+        })
+      queuedHashes = queuedHashes.filter { validEntryIDs.contains($0.key) }
+      pasteQueueItems = filtered
+    }
+    syncPasteQueueIDs()
+  }
+
+  @discardableResult
+  func copyTransformedText(_ text: String, statusMessage: String = "已复制。") -> Bool {
+    guard running, sessionAvailable else { return false }
+    guard !text.isEmpty, text.utf8.count <= ClipboardCapturePolicy.maximumTextBytes,
+      !text.utf8.contains(0)
+    else {
+      setOperation(ClipboardOperationStatus("无法复制该文本。", isError: true))
+      return false
+    }
+    if let match = ClipboardSecretScanner.shared.firstMatch(in: text) {
+      onSecretBlockedRuleID?(match.rule.rawValue)
+      setOperation(ClipboardOperationStatus("检测到可能的敏感信息，已拒绝复制。", isError: true))
+      return false
+    }
+    guard writePayload(text: text, image: nil) else { return false }
+    setOperation(ClipboardOperationStatus(statusMessage))
+    return true
+  }
+
+  @discardableResult func performQueuedTextSlicePaste(
+    _ sliceID: UUID, copyOnly: Bool, target: NSRunningApplication?, dismiss: () -> Void
+  ) -> Bool {
+    func queueIsCurrent() -> String? {
+      guard case .textSlice(let headID, let text, _)? = pasteQueueItems.first,
+        headID == sliceID
+      else {
+        setOperation(ClipboardOperationStatus("粘贴队列已变化，请重新选择。", isError: true))
+        return nil
+      }
+      return text
+    }
+    guard !Task.isCancelled, running, sessionAvailable, !isHistoryBusy,
+      let text = queueIsCurrent()
+    else { return false }
+    guard !text.isEmpty, text.utf8.count <= ClipboardCapturePolicy.maximumTextBytes,
+      !text.utf8.contains(0)
+    else {
+      setOperation(ClipboardOperationStatus("此拆分文本不可用。", isError: true))
+      return false
+    }
+    if let match = ClipboardSecretScanner.shared.firstMatch(in: text) {
+      onSecretBlockedRuleID?(match.rule.rawValue)
+      setOperation(ClipboardOperationStatus("检测到可能的敏感信息，已拒绝粘贴。", isError: true))
+      return false
+    }
+    if !copyOnly, let error = pasteDelivery.validate(target) {
+      setOperation(ClipboardOperationStatus(error, isError: true))
+      return false
+    }
+    guard writePayload(text: text, image: nil) else { return false }
+    dismiss()
+    guard queueIsCurrent() != nil else { return false }
+    if !copyOnly {
+      guard let target, running, sessionAvailable, pasteDelivery.validate(target) == nil,
+        recentRestore?.count == pasteboard.changeCount, pasteDelivery.post(target)
+      else {
+        setOperation(ClipboardOperationStatus("粘贴目标或剪贴板已变化，请重新选择。", isError: true))
+        return false
+      }
+      setOperation(ClipboardOperationStatus("已发送粘贴请求。"))
+    }
+    if copyOnly { removePaste(sliceID, recordUndo: false) } else { pendingPasteID = sliceID }
+    return true
   }
 
   @discardableResult func performPasteAction(
@@ -1541,7 +1999,10 @@ extension ClipboardController {
   ) -> Bool {
     func queueIsCurrent() -> Bool {
       guard queued else { return true }
-      guard pasteQueue.first == entry.id, queuedHashes[entry.id] == entry.contentHashHex else {
+      guard case .entry(let headID, let headHash)? = pasteQueueItems.first,
+        headID == entry.id, headHash == entry.contentHashHex,
+        queuedHashes[entry.id] == entry.contentHashHex
+      else {
         setOperation(ClipboardOperationStatus("粘贴队列已变化，请重新选择。", isError: true))
         return false
       }
@@ -1573,7 +2034,7 @@ extension ClipboardController {
     }
     if queued {
       // Posting an event has no consumption receipt. Keep the original head for retry.
-      if copyOnly { removePaste(entry.id) } else { pendingPasteID = entry.id }
+      if copyOnly { removePaste(entry.id, recordUndo: false) } else { pendingPasteID = entry.id }
     }
     return true
   }

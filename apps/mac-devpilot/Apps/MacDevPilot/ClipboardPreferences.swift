@@ -29,7 +29,28 @@ enum ClipboardAutoClearDelay: String, Codable, CaseIterable, Sendable {
   }
 }
 
+enum ClipboardPanelPositionMode: String, Codable, CaseIterable, Sendable {
+  case screenCenter
+  case remembered
+  case cursor
+  case menuBarIcon
+
+  var title: String {
+    switch self {
+    case .screenCenter: "屏幕居中"
+    case .remembered: "记忆上次位置"
+    case .cursor: "跟随鼠标所在位置"
+    case .menuBarIcon: "菜单栏下方"
+    }
+  }
+}
+
 struct ClipboardSettings: Codable, Equatable {
+  static let defaultPanelWidth: Double = 1100
+  static let defaultPanelHeight: Double = 740
+  static let panelWidthRange: ClosedRange<Double> = 560...1400
+  static let panelHeightRange: ClosedRange<Double> = 420...1000
+
   var diskLimitMiB = ClipboardHistoryRepository.defaultDiskLimitMiB
   var captureEnabled: Bool
   var captureImages: Bool
@@ -40,6 +61,15 @@ struct ClipboardSettings: Codable, Equatable {
   var userExcludedBundleIDs: Set<String>
   var autoClearDelay: ClipboardAutoClearDelay = .off
   var autoClearOnSleepOrLock = false
+  var panelPositionMode: ClipboardPanelPositionMode = .screenCenter
+  var panelWidth: Double? = nil
+  var panelHeight: Double? = nil
+
+  var hasValidPanelDimensions: Bool {
+    let validWidth = panelWidth.map { $0.isFinite && Self.panelWidthRange.contains($0) } ?? true
+    let validHeight = panelHeight.map { $0.isFinite && Self.panelHeightRange.contains($0) } ?? true
+    return validWidth && validHeight
+  }
 
   init(
     captureEnabled: Bool = true,
@@ -49,7 +79,10 @@ struct ClipboardSettings: Codable, Equatable {
     shortcut: ClipboardHotKey? = ClipboardHotKey.defaultClipboard,
     userExcludedBundleIDs: Set<String> = [],
     autoClearDelay: ClipboardAutoClearDelay = .off,
-    autoClearOnSleepOrLock: Bool = false
+    autoClearOnSleepOrLock: Bool = false,
+    panelPositionMode: ClipboardPanelPositionMode = .screenCenter,
+    panelWidth: Double? = nil,
+    panelHeight: Double? = nil
   ) {
     self.captureEnabled = captureEnabled
     self.captureImages = captureImages
@@ -59,6 +92,9 @@ struct ClipboardSettings: Codable, Equatable {
     self.userExcludedBundleIDs = userExcludedBundleIDs
     self.autoClearDelay = autoClearDelay
     self.autoClearOnSleepOrLock = autoClearOnSleepOrLock
+    self.panelPositionMode = panelPositionMode
+    self.panelWidth = panelWidth
+    self.panelHeight = panelHeight
   }
 
   init(from decoder: any Decoder) throws {
@@ -78,6 +114,9 @@ struct ClipboardSettings: Codable, Equatable {
     userExcludedBundleIDs = try value(.userExcludedBundleIDs, default: userExcludedBundleIDs)
     autoClearDelay = try value(.autoClearDelay, default: autoClearDelay)
     autoClearOnSleepOrLock = try value(.autoClearOnSleepOrLock, default: autoClearOnSleepOrLock)
+    panelPositionMode = try value(.panelPositionMode, default: panelPositionMode)
+    panelWidth = try container.decodeIfPresent(Double.self, forKey: .panelWidth)
+    panelHeight = try container.decodeIfPresent(Double.self, forKey: .panelHeight)
     // Older v1 encoders omit a removed shortcut, so absence must keep it disabled.
     shortcut = try container.decodeIfPresent(ClipboardHotKey.self, forKey: .shortcut)
   }
@@ -121,6 +160,7 @@ struct ClipboardSettings: Codable, Equatable {
     let settings = payload.settings
     guard
       ClipboardHistoryRepository.diskLimitMiBRange.contains(settings.diskLimitMiB),
+      settings.hasValidPanelDimensions,
       settings.userExcludedBundleIDs
         == ClipboardSettings.normalizedExclusions(
           settings.userExcludedBundleIDs),
@@ -132,6 +172,7 @@ struct ClipboardSettings: Codable, Equatable {
 
   func save(_ settings: ClipboardSettings) -> Bool {
     guard ClipboardHistoryRepository.diskLimitMiBRange.contains(settings.diskLimitMiB),
+      settings.hasValidPanelDimensions,
       let bytes = try? JSONEncoder().encode(Payload(version: 1, settings: settings)),
       bytes.count <= 64 * 1024
     else {

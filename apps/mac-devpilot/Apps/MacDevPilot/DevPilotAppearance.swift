@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum DevPilotTheme: String, CaseIterable, Identifiable {
   case midnight, daylight, pine, dusk
@@ -828,5 +830,401 @@ private struct DevPilotThemeSwatch: View {
     .frame(height: 130)
     .clipShape(RoundedRectangle(cornerRadius: 12))
     .accessibilityHidden(true)
+  }
+}
+
+struct DevPilotUndoToastBanner: View {
+  @Environment(\.devPilotPalette) private var palette
+  let message: String
+  var undoTitle: String = "撤销"
+  let onUndo: () -> Void
+  let onDismiss: () -> Void
+
+  var body: some View {
+    HStack(spacing: 12) {
+      Image(systemName: "arrow.uturn.backward.circle.fill")
+        .font(.system(size: 16, weight: .semibold))
+        .foregroundStyle(palette.accent)
+        .accessibilityHidden(true)
+      Text(message)
+        .font(DevPilotTypography.body)
+        .foregroundStyle(palette.text)
+        .lineLimit(1)
+        .truncationMode(.tail)
+      Button(undoTitle, action: onUndo)
+        .buttonStyle(DevPilotButtonStyle(prominent: true))
+        .accessibilityIdentifier("devpilot.clipboard.undoToast.undo")
+      Button(action: onDismiss) {
+        Image(systemName: "xmark")
+          .font(.system(size: 11, weight: .semibold))
+          .foregroundStyle(palette.sub)
+          .frame(width: 26, height: 26)
+          .background(palette.panel, in: Circle())
+          .overlay {
+            Circle()
+              .strokeBorder(palette.accent.opacity(0.85), lineWidth: 1)
+              .allowsHitTesting(false)
+          }
+          .contentShape(Circle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("关闭提示")
+      .help("关闭提示")
+      .accessibilityIdentifier("devpilot.clipboard.undoToast.dismiss")
+    }
+    .padding(.leading, 14)
+    .padding(.trailing, 8)
+    .padding(.vertical, 7)
+    .background(palette.raised, in: Capsule())
+    .overlay {
+      Capsule()
+        .strokeBorder(palette.accent.opacity(0.85), lineWidth: 1.5)
+        .allowsHitTesting(false)
+    }
+    .shadow(color: Color.black.opacity(palette.isLight ? 0.14 : 0.36), radius: 12, x: 0, y: 4)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("devpilot.clipboard.undoToast")
+  }
+}
+
+struct DevPilotApplicationPickerSheet: View {
+  struct ApplicationEntry: Identifiable, Hashable, Sendable {
+    let bundleID: String
+    let name: String
+    let bundleURL: URL?
+    var id: String { bundleID }
+  }
+
+  @Environment(\.devPilotPalette) private var palette
+  let title: String
+  let existingBundleIDs: Set<String>
+  let normalizeBundleIDs: (Set<String>) -> Set<String>
+  let onConfirm: (Set<String>) -> Void
+  let onCancel: () -> Void
+
+  @State private var searchText = ""
+  @State private var runningApps: [ApplicationEntry] = []
+  @State private var browsedApps: [ApplicationEntry] = []
+  @State private var selectedBundleIDs: Set<String> = []
+  @State private var browseMessage: String?
+
+  init(
+    title: String = "选择应用",
+    existingBundleIDs: Set<String>,
+    normalizeBundleIDs: @escaping (Set<String>) -> Set<String> = Self.defaultNormalizeBundleIDs,
+    onConfirm: @escaping (Set<String>) -> Void,
+    onCancel: @escaping () -> Void
+  ) {
+    self.title = title
+    self.existingBundleIDs = existingBundleIDs
+    self.normalizeBundleIDs = normalizeBundleIDs
+    self.onConfirm = onConfirm
+    self.onCancel = onCancel
+  }
+
+  nonisolated static func defaultNormalizeBundleIDs(_ values: Set<String>) -> Set<String> {
+    Set(
+      values.compactMap { input -> String? in
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard (3...255).contains(value.utf8.count), value.contains("."),
+          value.utf8.allSatisfy({
+            (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 46
+          })
+        else { return nil }
+        return value
+      }
+      .sorted()
+      .prefix(100))
+  }
+
+  private var normalizedExisting: Set<String> {
+    normalizeBundleIDs(existingBundleIDs)
+  }
+
+  private var allApps: [ApplicationEntry] {
+    var seen = Set<String>()
+    var merged: [ApplicationEntry] = []
+    for entry in browsedApps + runningApps {
+      if seen.insert(entry.bundleID).inserted {
+        merged.append(entry)
+      }
+    }
+    return merged.sorted { lhs, rhs in
+      let comparison = lhs.name.localizedStandardCompare(rhs.name)
+      return comparison == .orderedSame ? lhs.bundleID < rhs.bundleID : comparison == .orderedAscending
+    }
+  }
+
+  private var filteredApps: [ApplicationEntry] {
+    let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !query.isEmpty else { return allApps }
+    return allApps.filter {
+      $0.name.localizedCaseInsensitiveContains(query)
+        || $0.bundleID.localizedCaseInsensitiveContains(query)
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack {
+        Text(title)
+          .font(DevPilotTypography.sectionTitle)
+          .foregroundStyle(palette.text)
+          .accessibilityAddTraits(.isHeader)
+        Spacer()
+        Button(action: onCancel) {
+          Image(systemName: "xmark")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(palette.sub)
+            .frame(width: 24, height: 24)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("关闭")
+      }
+
+      HStack(spacing: 8) {
+        Image(systemName: "magnifyingglass")
+          .font(.system(size: 13, weight: .medium))
+          .foregroundStyle(palette.muted)
+          .accessibilityHidden(true)
+        TextField("搜索运行中的应用或标识…", text: $searchText)
+          .textFieldStyle(.plain)
+          .font(DevPilotTypography.body)
+          .foregroundStyle(palette.text)
+          .accessibilityIdentifier("devpilot.appPicker.search")
+        if !searchText.isEmpty {
+          Button {
+            searchText = ""
+          } label: {
+            Image(systemName: "xmark.circle.fill")
+              .font(.system(size: 13))
+              .foregroundStyle(palette.muted)
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("清除搜索")
+        }
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 8)
+      .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+      .overlay {
+        RoundedRectangle(cornerRadius: 8)
+          .strokeBorder(palette.separator, lineWidth: 1)
+          .allowsHitTesting(false)
+      }
+
+      DevPilotSettingsCardBox(horizontalPadding: 0, verticalPadding: 0) {
+        let items = filteredApps
+        if items.isEmpty {
+          VStack(spacing: 8) {
+            Image(systemName: "app.dashed")
+              .font(.system(size: 22, weight: .regular))
+              .foregroundStyle(palette.muted)
+              .accessibilityHidden(true)
+            Text(searchText.isEmpty ? "当前没有可选的运行中应用。" : "未找到匹配的应用。")
+              .font(DevPilotTypography.rowSubtitle)
+              .foregroundStyle(palette.sub)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .padding(18)
+        } else {
+          ScrollView {
+            LazyVStack(spacing: 0) {
+              ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                let alreadyAdded = normalizedExisting.contains(item.bundleID)
+                let isSelected = selectedBundleIDs.contains(item.bundleID)
+                DevPilotApplicationPickerRow(
+                  entry: item,
+                  isAlreadyAdded: alreadyAdded,
+                  isSelected: isSelected
+                ) {
+                  toggleSelection(item.bundleID)
+                }
+                if index < items.count - 1 {
+                  DevPilotSettingsDivider()
+                    .padding(.horizontal, 12)
+                }
+              }
+            }
+          }
+        }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+      if let browseMessage {
+        Text(browseMessage)
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.warning)
+      }
+
+      HStack(spacing: 10) {
+        Button {
+          browseForApplication()
+        } label: {
+          Label("浏览 .app...", systemImage: "folder")
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: false))
+        .accessibilityIdentifier("devpilot.appPicker.browse")
+
+        if !selectedBundleIDs.isEmpty {
+          Text("已选 \(selectedBundleIDs.count) 项")
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(palette.sub)
+        }
+
+        Spacer(minLength: 8)
+
+        Button("取消", action: onCancel)
+          .buttonStyle(DevPilotButtonStyle(prominent: false))
+          .keyboardShortcut(.cancelAction)
+          .accessibilityIdentifier("devpilot.appPicker.cancel")
+
+        Button("添加") {
+          onConfirm(normalizeBundleIDs(selectedBundleIDs))
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: true))
+        .disabled(selectedBundleIDs.isEmpty)
+        .keyboardShortcut(.defaultAction)
+        .accessibilityIdentifier("devpilot.appPicker.confirm")
+      }
+    }
+    .padding(18)
+    .frame(minWidth: 480, idealWidth: 520, minHeight: 420, idealHeight: 460)
+    .background(palette.window)
+    .accessibilityIdentifier("devpilot.appPicker.sheet")
+    .onAppear(perform: reloadRunningApplications)
+  }
+
+  private func reloadRunningApplications() {
+    var seen = Set<String>()
+    var entries: [ApplicationEntry] = []
+    for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+      guard let rawID = app.bundleIdentifier,
+        let normalized = normalizeBundleIDs([rawID]).first,
+        seen.insert(normalized).inserted
+      else { continue }
+      let name = app.localizedName?.trimmingCharacters(in: .whitespacesAndNewlines)
+      let displayName = (name?.isEmpty == false ? name! : normalized)
+      entries.append(ApplicationEntry(bundleID: normalized, name: displayName, bundleURL: app.bundleURL))
+    }
+    runningApps = entries
+  }
+
+  private func toggleSelection(_ bundleID: String) {
+    guard !normalizedExisting.contains(bundleID) else { return }
+    browseMessage = nil
+    if selectedBundleIDs.contains(bundleID) {
+      selectedBundleIDs.remove(bundleID)
+    } else {
+      selectedBundleIDs.insert(bundleID)
+    }
+  }
+
+  private func browseForApplication() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.application]
+    panel.allowsMultipleSelection = false
+    panel.canChooseFiles = true
+    panel.canChooseDirectories = false
+    panel.treatsFilePackagesAsDirectories = false
+    panel.prompt = "选择"
+    panel.message = "请选择要添加的应用程序（.app）"
+
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    guard let rawID = Bundle(url: url)?.bundleIdentifier,
+      let normalized = normalizeBundleIDs([rawID]).first
+    else {
+      browseMessage = "无法从所选应用读取有效的应用标识。"
+      return
+    }
+    if normalizedExisting.contains(normalized) {
+      browseMessage = "该应用已在列表中。"
+      return
+    }
+    browseMessage = nil
+    let displayName =
+      FileManager.default.displayName(atPath: url.path)
+      .replacingOccurrences(of: ".app", with: "", options: [.anchored, .backwards])
+    let entry = ApplicationEntry(
+      bundleID: normalized,
+      name: displayName.isEmpty ? normalized : displayName,
+      bundleURL: url
+    )
+    if !browsedApps.contains(where: { $0.bundleID == normalized }) {
+      browsedApps.append(entry)
+    }
+    selectedBundleIDs.insert(normalized)
+  }
+}
+
+private struct DevPilotApplicationPickerRow: View {
+  @Environment(\.devPilotPalette) private var palette
+  let entry: DevPilotApplicationPickerSheet.ApplicationEntry
+  let isAlreadyAdded: Bool
+  let isSelected: Bool
+  let onToggle: () -> Void
+
+  @State private var icon: NSImage?
+
+  var body: some View {
+    Button(action: onToggle) {
+      HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
+        Image(systemName: isAlreadyAdded || isSelected ? "checkmark.square.fill" : "square")
+          .font(.system(size: 15, weight: .medium))
+          .foregroundStyle(isAlreadyAdded ? palette.muted : (isSelected ? palette.accent : palette.sub))
+          .frame(width: 20)
+          .accessibilityHidden(true)
+
+        Group {
+          if let icon {
+            Image(nsImage: icon)
+              .resizable()
+              .scaledToFit()
+          } else {
+            Image(systemName: "app.fill")
+              .font(.system(size: 15, weight: .medium))
+              .foregroundStyle(palette.muted)
+          }
+        }
+        .frame(width: 24, height: 24)
+        .accessibilityHidden(true)
+
+        VStack(alignment: .leading, spacing: 2) {
+          Text(entry.name)
+            .font(DevPilotTypography.rowTitle)
+            .foregroundStyle(isAlreadyAdded ? palette.muted : palette.text)
+            .lineLimit(1)
+          Text(entry.bundleID)
+            .font(DevPilotTypography.monoSmall)
+            .foregroundStyle(palette.sub)
+            .lineLimit(1)
+        }
+
+        Spacer(minLength: 12)
+
+        if isAlreadyAdded {
+          DevPilotStatusBadge(text: "已添加", systemImage: "checkmark.circle", color: palette.muted)
+        }
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 9)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(isSelected && !isAlreadyAdded ? palette.selection : Color.clear)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(isAlreadyAdded)
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .accessibilityValue(isAlreadyAdded ? "已添加" : (isSelected ? "已选择" : "未选择"))
+    .accessibilityIdentifier("devpilot.appPicker.row.\(entry.bundleID)")
+    .task(id: entry.bundleID) {
+      guard icon == nil else { return }
+      if let path = entry.bundleURL?.path {
+        let image = NSWorkspace.shared.icon(forFile: path)
+        image.size = NSSize(width: 24, height: 24)
+        icon = image
+      }
+    }
   }
 }

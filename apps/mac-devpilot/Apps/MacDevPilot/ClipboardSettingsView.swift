@@ -25,6 +25,8 @@ struct ClipboardSettingsView: View {
   @State private var backupMessage: String?
   @State private var exclusionDraft = ""
   @State private var addingExclusion = false
+  @State private var showingAppPicker = false
+  @State private var excludedAppCache: [String: ExcludedAppMetadata] = [:]
   @FocusState private var exclusionFocused: Bool
 
   var body: some View {
@@ -41,6 +43,18 @@ struct ClipboardSettingsView: View {
       .frame(width: 0, height: 0)
     }
     .onDisappear(perform: dismissBackup)
+    .sheet(isPresented: $showingAppPicker) {
+      DevPilotApplicationPickerSheet(
+        title: "选择排除应用",
+        existingBundleIDs: model.settings.userExcludedBundleIDs,
+        normalizeBundleIDs: ClipboardSettings.normalizedExclusions,
+        onConfirm: { ids in
+          model.updateExclusions(model.settings.userExcludedBundleIDs.union(ids))
+          showingAppPicker = false
+        },
+        onCancel: { showingAppPicker = false }
+      )
+    }
     .sheet(item: $backupRequest) { request in
       ClipboardBackupSheet(model: model, request: request, activeWrite: $backupWrite) { message in
         backupMessage = message
@@ -108,9 +122,53 @@ struct ClipboardSettingsView: View {
     VStack(alignment: .leading, spacing: 26) {
       storageSection
       captureSection
+      panelSection
       backupSection
       ocrSection
       shortcutSection
+    }
+  }
+
+  private var panelSection: some View {
+    DevPilotSettingsSection(title: "历史面板") {
+      settingsGroup {
+        settingsRow(
+          "面板弹出位置",
+          detail: "仅使用系统屏幕与光标信息，无需辅助功能权限。",
+          icon: "rectangle.center.inset.filled"
+        ) {
+          Picker(
+            "面板弹出位置",
+            selection: Binding(
+              get: { model.settings.panelPositionMode },
+              set: { model.updatePanelPositionMode($0) })
+          ) {
+            ForEach(ClipboardPanelPositionMode.allCases, id: \.self) { mode in
+              Text(mode.title).tag(mode)
+            }
+          }
+          .labelsHidden()
+          .pickerStyle(.menu)
+          .frame(width: DevPilotMetrics.pickerWidth)
+          .accessibilityIdentifier("devpilot.clipboard.positionMode")
+        }
+        if model.settings.panelWidth != nil || model.settings.panelHeight != nil {
+          let savedWidth = Int(
+            (model.settings.panelWidth ?? ClipboardSettings.defaultPanelWidth).rounded())
+          let savedHeight = Int(
+            (model.settings.panelHeight ?? ClipboardSettings.defaultPanelHeight).rounded())
+          separator
+          settingsRow(
+            "已保存面板尺寸",
+            detail: "当前记忆为 \(savedWidth) × \(savedHeight)，重置后恢复默认尺寸。",
+            icon: "arrow.up.left.and.arrow.down.right"
+          ) {
+            Button("重置面板尺寸", action: model.resetPanelSize)
+              .buttonStyle(DevPilotButtonStyle(prominent: false))
+              .accessibilityIdentifier("devpilot.clipboard.resetPanelSize")
+          }
+        }
+      }
     }
   }
 
@@ -776,16 +834,23 @@ struct ClipboardSettingsView: View {
 
   private var exclusions: some View {
     VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        Text("排除应用").font(.system(size: 13, weight: .semibold))
-        Spacer()
+      HStack(spacing: 8) {
+        Text("排除应用").font(DevPilotTypography.rowTitle)
+        Spacer(minLength: 4)
+        Button("选择应用...") {
+          showingAppPicker = true
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: false))
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityIdentifier("devpilot.clipboard.pickExcludedApp")
         Button {
           addingExclusion.toggle()
           exclusionFocused = addingExclusion
         } label: {
           Image(systemName: "plus").frame(width: 18, height: 18)
         }
-        .buttonStyle(DevPilotButtonStyle())
+        .buttonStyle(DevPilotButtonStyle(prominent: false))
         .accessibilityLabel("添加排除应用")
       }
 
@@ -827,15 +892,14 @@ struct ClipboardSettingsView: View {
       .font(DevPilotTypography.rowSubtitle)
       .foregroundStyle(palette.accent)
       ForEach(model.settings.userExcludedBundleIDs.sorted(), id: \.self) { id in
-        HStack {
-          Text(verbatim: id).font(DevPilotTypography.monoSmall)
-            .lineLimit(1).help(id)
-          Spacer(minLength: 4)
-          Button("移除") {
+        ExcludedAppRow(
+          bundleID: id,
+          cachedMetadata: excludedAppCache[id],
+          resolve: { resolveExcludedApp(id) },
+          onRemove: {
             model.updateExclusions(model.settings.userExcludedBundleIDs.subtracting([id]))
           }
-          .accessibilityLabel("移除 \(id)")
-        }
+        )
       }
 
       DevPilotSettingsDivider()
@@ -887,6 +951,36 @@ struct ClipboardSettingsView: View {
     guard let id = newExclusion else { return }
     model.updateExclusions(model.settings.userExcludedBundleIDs.union([id]))
     if model.settings.userExcludedBundleIDs.contains(id) { exclusionDraft = "" }
+  }
+
+  private func resolveExcludedApp(_ bundleID: String) -> ExcludedAppMetadata {
+    if let cached = excludedAppCache[bundleID] {
+      return cached
+    }
+    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+      let missing = ExcludedAppMetadata(name: nil, icon: nil)
+      excludedAppCache[bundleID] = missing
+      return missing
+    }
+    let bundle = Bundle(url: url)
+    let displayName =
+      (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let bundleName =
+      (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String)?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let fileDisplayName =
+      FileManager.default.displayName(atPath: url.path)
+      .replacingOccurrences(of: ".app", with: "", options: [.anchored, .backwards])
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let resolvedName = [displayName, bundleName, fileDisplayName]
+      .compactMap { $0 }
+      .first(where: { !$0.isEmpty })
+    let icon = NSWorkspace.shared.icon(forFile: url.path)
+    icon.size = NSSize(width: 20, height: 20)
+    let result = ExcludedAppMetadata(name: resolvedName, icon: icon)
+    excludedAppCache[bundleID] = result
+    return result
   }
 
   private func prepareRemoval(_ request: Confirmation, rows: [ClipboardEntry]) {
@@ -1459,5 +1553,70 @@ private final class ClipboardHotKeyButton: NSButton {
   private func updateTitle() {
     title = shortcutTitle
     setAccessibilityLabel("录入剪贴板历史快捷键，\(shortcutTitle)")
+  }
+}
+
+private struct ExcludedAppMetadata {
+  let name: String?
+  let icon: NSImage?
+}
+
+private struct ExcludedAppRow: View {
+  @Environment(\.devPilotPalette) private var palette
+  let bundleID: String
+  let cachedMetadata: ExcludedAppMetadata?
+  let resolve: @MainActor () -> ExcludedAppMetadata
+  let onRemove: () -> Void
+  @State private var metadata: ExcludedAppMetadata?
+
+  private var activeMetadata: ExcludedAppMetadata? {
+    cachedMetadata ?? metadata
+  }
+
+  var body: some View {
+    let appName = activeMetadata?.name
+    let tooltip = appName.map { "\($0)（\(bundleID)）" } ?? bundleID
+    HStack(spacing: 8) {
+      Group {
+        if let icon = activeMetadata?.icon {
+          Image(nsImage: icon)
+            .resizable()
+            .scaledToFit()
+        } else {
+          Image(systemName: "app.dashed")
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(palette.muted)
+        }
+      }
+      .frame(width: 20, height: 20)
+      .accessibilityHidden(true)
+
+      VStack(alignment: .leading, spacing: 1) {
+        if let appName {
+          Text(verbatim: appName)
+            .font(DevPilotTypography.body)
+            .foregroundStyle(palette.text)
+            .lineLimit(1)
+        }
+        Text(verbatim: bundleID)
+          .font(DevPilotTypography.monoSmall)
+          .foregroundStyle(appName == nil ? palette.text : palette.sub)
+          .lineLimit(1)
+          .truncationMode(.middle)
+      }
+      .help(tooltip)
+
+      Spacer(minLength: 4)
+
+      Button("移除", action: onRemove)
+        .buttonStyle(DevPilotButtonStyle(prominent: false))
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel("移除 \(tooltip)")
+    }
+    .task(id: bundleID) {
+      if cachedMetadata == nil && metadata == nil {
+        metadata = resolve()
+      }
+    }
   }
 }

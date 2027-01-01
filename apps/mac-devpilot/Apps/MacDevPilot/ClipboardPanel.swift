@@ -104,6 +104,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   private let appCache = ClipboardAppMetadataCache()
   private weak var searchField: NSTextField?
   private var previousFocus: PanelFocusTarget?
+  private var rememberedFrameOrigin: NSPoint?
+  private var isApplyingProgrammaticFrame = false
   private var copyTask: Task<Void, Never>?
   private var queuedImageTask: Task<Void, Never>?
   private var presentationObservers: Set<AnyCancellable> = []
@@ -142,6 +144,7 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   // An exclusive Carbon binding bypasses the key equivalent of the focused panel.
   func handleGlobalShortcut(_ shortcut: ClipboardHotKey?) -> Bool {
     guard window?.isKeyWindow == true, let shortcut else { return false }
+    if selection.commandPaletteOpen { return true }
     if let index = shortcut.quickCopyIndex {
       if canUseActionControls, selection.actionPage == nil { quickCopy(at: index) }
       return true
@@ -186,9 +189,83 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     let panel = makePanel()
     searchField?.stringValue = selection.filters.query
     window = panel
-    panel.center()
+    positionPanel(panel)
     orderFront(panel)
     Task { [weak model] in await model?.reloadHistory() }
+  }
+
+  private func targetScreen(for mouseLocation: NSPoint = NSEvent.mouseLocation) -> NSScreen? {
+    NSScreen.screens.first { NSMouseInRect(mouseLocation, $0.frame, false) }
+      ?? NSScreen.main
+      ?? NSScreen.screens.first
+  }
+
+  private func targetContentSize(for visibleFrame: NSRect) -> NSSize {
+    let rawWidth = model.settings.panelWidth ?? ClipboardSettings.defaultPanelWidth
+    let rawHeight = model.settings.panelHeight ?? ClipboardSettings.defaultPanelHeight
+    let clampedWidth = min(
+      max(rawWidth, ClipboardSettings.panelWidthRange.lowerBound),
+      ClipboardSettings.panelWidthRange.upperBound)
+    let clampedHeight = min(
+      max(rawHeight, ClipboardSettings.panelHeightRange.lowerBound),
+      ClipboardSettings.panelHeightRange.upperBound)
+    return NSSize(
+      width: min(CGFloat(clampedWidth), visibleFrame.width),
+      height: min(CGFloat(clampedHeight), visibleFrame.height))
+  }
+
+  private func positionPanel(_ panel: NSWindow) {
+    let mouse = NSEvent.mouseLocation
+    isApplyingProgrammaticFrame = true
+    defer { isApplyingProgrammaticFrame = false }
+    guard let screen = targetScreen(for: mouse) else {
+      panel.center()
+      return
+    }
+    let visible = screen.visibleFrame
+    panel.setContentSize(targetContentSize(for: visible))
+    let origin = Self.panelOrigin(
+      mode: model.settings.panelPositionMode,
+      frameSize: panel.frame.size,
+      visibleFrame: visible,
+      mouseLocation: mouse,
+      rememberedOrigin: rememberedFrameOrigin)
+    panel.setFrameOrigin(origin)
+  }
+
+  private static func panelOrigin(
+    mode: ClipboardPanelPositionMode,
+    frameSize: NSSize,
+    visibleFrame: NSRect,
+    mouseLocation: NSPoint,
+    rememberedOrigin: NSPoint?
+  ) -> NSPoint {
+    let maxX = max(visibleFrame.minX, visibleFrame.maxX - frameSize.width)
+    let maxY = max(visibleFrame.minY, visibleFrame.maxY - frameSize.height)
+    func clamp(_ point: NSPoint) -> NSPoint {
+      NSPoint(
+        x: min(max(point.x, visibleFrame.minX), maxX),
+        y: min(max(point.y, visibleFrame.minY), maxY))
+    }
+    let centered = NSPoint(
+      x: visibleFrame.midX - frameSize.width / 2,
+      y: visibleFrame.midY - frameSize.height / 2)
+    switch mode {
+    case .screenCenter:
+      return clamp(centered)
+    case .remembered:
+      return clamp(rememberedOrigin ?? centered)
+    case .cursor:
+      return clamp(
+        NSPoint(
+          x: mouseLocation.x + 12,
+          y: mouseLocation.y - frameSize.height - 12))
+    case .menuBarIcon:
+      return clamp(
+        NSPoint(
+          x: mouseLocation.x - frameSize.width / 2,
+          y: visibleFrame.maxY - frameSize.height - 8))
+    }
   }
 
   private func startBrowsing(query: String, selecting entryID: UUID?) {
@@ -215,12 +292,39 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     guard window === sender else { return true }
     if selection.editor != nil {
       closeEditor()
+    } else if selection.commandPaletteOpen {
+      closeCommandPalette()
     } else if selection.actionPage != nil {
       closeActionPage()
     } else {
       dismiss(restoringFocus: true)
     }
     return false
+  }
+
+  func windowDidMove(_ notification: Notification) {
+    guard !isApplyingProgrammaticFrame,
+      let panel = notification.object as? NSWindow,
+      window === panel,
+      panel.isVisible
+    else { return }
+    rememberedFrameOrigin = panel.frame.origin
+  }
+
+  func windowDidEndLiveResize(_ notification: Notification) {
+    guard !isApplyingProgrammaticFrame,
+      let panel = notification.object as? NSWindow,
+      window === panel
+    else { return }
+    let contentSize = panel.contentRect(forFrameRect: panel.frame).size
+    let width = min(
+      max(Double(contentSize.width.rounded()), ClipboardSettings.panelWidthRange.lowerBound),
+      ClipboardSettings.panelWidthRange.upperBound)
+    let height = min(
+      max(Double(contentSize.height.rounded()), ClipboardSettings.panelHeightRange.lowerBound),
+      ClipboardSettings.panelHeightRange.upperBound)
+    model.updatePanelSize(width: width, height: height)
+    rememberedFrameOrigin = panel.frame.origin
   }
 
   func windowDidResignKey(_ notification: Notification) {
@@ -287,7 +391,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     field.target = self
     field.action = #selector(submitSearchField(_:))
     field.translatesAutoresizingMaskIntoConstraints = false
-    field.isHidden = selection.editor != nil || selection.actionPage != nil
+    field.isHidden =
+      selection.editor != nil || selection.actionPage != nil || selection.commandPaletteOpen
     field.setAccessibilityLabel("搜索剪贴板历史")
     field.setAccessibilityIdentifier("devpilot.clipboard.search")
     searchField = field
@@ -303,6 +408,12 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
         canUseEditorControls: { [weak self] in self?.canUseEditorControls == true },
         onAction: { [weak self] in self?.handleAction($0, expectedEntry: $1) },
         onCloseActionPage: { [weak self] in self?.closeActionPage() },
+        onCloseCommandPalette: { [weak self] in self?.closeCommandPalette() },
+        onExecutePaletteCommand: { [weak self] in self?.executePaletteCommand($0) },
+        onPasteTransformedFromQueue: { [weak self] entry, text in
+          self?.pasteTransformedFromQueue(entry: entry, text: text)
+        },
+        onAnnounce: { [weak self] in self?.announce($0) },
         onOpenSettings: { [weak self] in self?.openSettings() },
         onOpenLocalLLMSettings: onOpenLocalLLMSettings.map { open in
           { [weak self] in
@@ -369,13 +480,101 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   private func openEditor(_ mode: ClipboardPanelEditor.Mode) {
-    guard selection.editor == nil, selection.actionPage == nil, !hasMarkedText else { return }
+    guard selection.editor == nil, selection.actionPage == nil, !selection.commandPaletteOpen,
+      !hasMarkedText
+    else { return }
     copyTask?.cancel()
     copyTask = nil
     cancelQueuedImage()
     window?.makeFirstResponder(nil)
     searchField?.isHidden = true
     selection.editor = ClipboardPanelEditor(mode: mode)
+  }
+
+  private func openCommandPalette() {
+    guard selection.editor == nil, selection.actionPage == nil, !hasMarkedText else { return }
+    copyTask?.cancel()
+    copyTask = nil
+    cancelQueuedImage()
+    if let editor = searchField?.currentEditor() { updateQuery(editor.string) }
+    window?.makeFirstResponder(nil)
+    searchField?.isHidden = true
+    selection.commandPaletteQuery = ""
+    selection.commandPaletteSelectedIndex = 0
+    selection.commandPaletteOpen = true
+  }
+
+  private func closeCommandPalette() {
+    guard selection.commandPaletteOpen else { return }
+    selection.commandPaletteOpen = false
+    selection.commandPaletteQuery = ""
+    selection.commandPaletteSelectedIndex = 0
+    if selection.editor == nil && selection.actionPage == nil {
+      searchField?.isHidden = false
+      if let searchField, window?.isKeyWindow == true { window?.makeFirstResponder(searchField) }
+    }
+  }
+
+  private func selectedEntryForPalette() -> ClipboardEntry? {
+    guard let id = selection.selectedIDForCopy else { return nil }
+    return selection.entries.first { $0.id == id }
+  }
+
+  private func executePaletteCommand(_ item: ClipboardCommandPaletteItem) {
+    guard !hasMarkedText else { return }
+    let entry = selectedEntryForPalette()
+    closeCommandPalette()
+    switch item.action {
+    case .copyOriginal:
+      if let entry { copy(id: entry.id) }
+    case .pastePlain:
+      handleAction(.pastePlain, expectedEntry: entry)
+    case .copyColor(let format, let value):
+      if model.copyTransformedText(value, statusMessage: "已复制 \(format.title)。") {
+        announce("已复制 \(format.title)")
+      }
+    case .copyCleanedURL(let cleaned):
+      if model.copyTransformedText(cleaned, statusMessage: "已复制净化链接。") {
+        announce("已复制净化链接")
+      }
+    case .applyRecipe(let recipe):
+      guard let entry, let text = model.actionText(for: entry) else {
+        selection.actionMessage = "此条目没有可用的文本。"
+        return
+      }
+      do {
+        let output = try recipe.apply(to: text)
+        if model.copyTransformedText(output, statusMessage: "已复制（\(recipe.name)）。") {
+          announce("已复制")
+        }
+      } catch {
+        selection.initialRecipe = recipe
+        openActionPage(.transform(entry, text))
+        selection.actionMessage = (error as? LocalizedError)?.errorDescription ?? "无法应用该配方。"
+      }
+    case .openTransform:
+      selection.initialRecipe = nil
+      handleAction(.transform, expectedEntry: entry)
+    case .toggleQueue:
+      handleAction(.toggleQueue, expectedEntry: entry)
+    case .openQueue:
+      selection.openQueueWithSplitter = false
+      showQueue()
+    case .splitTextIntoQueue:
+      selection.openQueueWithSplitter = true
+      showQueue()
+    case .togglePin:
+      guard let entry, !model.isHistoryBusy else { return }
+      Task { await model.setPinned(!entry.isPinned, id: entry.id) }
+    case .toggleFavorite:
+      guard let entry, !model.isHistoryBusy, !model.storageFault else { return }
+      var annotation = entry.annotation
+      annotation.isFavorite.toggle()
+      Task { await model.updateAnnotation(annotation, for: entry) }
+    case .deleteEntry:
+      guard let entry, !model.isHistoryBusy else { return }
+      Task { await model.delete(id: entry.id) }
+    }
   }
 
   private func closeEditor() {
@@ -434,7 +633,9 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   private func orderFront(_ panel: NSWindow) {
     panel.orderFrontRegardless()
     panel.makeKey()
-    if selection.editor == nil, selection.actionPage == nil, let searchField {
+    if selection.editor == nil, selection.actionPage == nil, !selection.commandPaletteOpen,
+      let searchField
+    {
       panel.makeFirstResponder(searchField)
     }
   }
@@ -501,6 +702,47 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
       }
       return modifiers == .command && Self.quickCopyIndex(for: event) != nil
     }
+    if selection.commandPaletteOpen {
+      if modifiers.isEmpty, event.keyCode == kVK_Escape {
+        closeCommandPalette()
+        return true
+      }
+      if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "k" {
+        if !event.isARepeat { closeCommandPalette() }
+        return true
+      }
+      if modifiers == .command, Self.quickCopyIndex(for: event) != nil {
+        return true
+      }
+      if modifiers.isEmpty {
+        let items = ClipboardCommandPaletteItem.filteredItems(
+          query: selection.commandPaletteQuery,
+          selectedEntry: selectedEntryForPalette(),
+          model: model)
+        switch event.keyCode {
+        case UInt16(kVK_DownArrow):
+          if !items.isEmpty {
+            selection.commandPaletteSelectedIndex = min(
+              selection.commandPaletteSelectedIndex + 1, items.count - 1)
+          }
+          return true
+        case UInt16(kVK_UpArrow):
+          if !items.isEmpty {
+            selection.commandPaletteSelectedIndex = max(
+              selection.commandPaletteSelectedIndex - 1, 0)
+          }
+          return true
+        case UInt16(kVK_Return), UInt16(kVK_ANSI_KeypadEnter):
+          if !event.isARepeat, items.indices.contains(selection.commandPaletteSelectedIndex) {
+            executePaletteCommand(items[selection.commandPaletteSelectedIndex])
+          }
+          return true
+        default:
+          break
+        }
+      }
+      return false
+    }
     if let editor { updateQuery(editor.string) }
 
     if modifiers.isEmpty, event.keyCode == kVK_Escape {
@@ -509,6 +751,13 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
       } else {
         dismiss(restoringFocus: true)
       }
+      return true
+    }
+
+    if selection.actionPage == nil, modifiers == .command,
+      event.charactersIgnoringModifiers?.lowercased() == "k"
+    {
+      if !event.isARepeat { openCommandPalette() }
       return true
     }
 
@@ -583,8 +832,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   private func copy(id: UUID) {
-    guard selection.editor == nil, selection.actionPage == nil, !hasMarkedText,
-      !model.isHistoryBusy,
+    guard selection.editor == nil, selection.actionPage == nil, !selection.commandPaletteOpen,
+      !hasMarkedText, !model.isHistoryBusy,
       let panel = window, let entry = selection.entries.first(where: { $0.id == id })
     else { return }
     cancelQueuedImage()
@@ -622,8 +871,20 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   private var canUseActionControls: Bool {
-    window?.isKeyWindow == true && selection.editor == nil && !hasMarkedText
+    window?.isKeyWindow == true && selection.editor == nil && !selection.commandPaletteOpen
+      && !hasMarkedText
       && (window as? ClipboardHistoryPanel)?.clickBeganWithMarkedText != true
+  }
+
+  private func pasteTransformedFromQueue(entry: ClipboardEntry, text: String) {
+    guard canUseActionControls, !model.isHistoryBusy, Self.isActionText(text) else { return }
+    if ClipboardSecretScanner.shared.firstMatch(in: text) != nil {
+      selection.actionMessage = "检测到可能的敏感信息，已拒绝写入系统剪贴板。"
+      return
+    }
+    deliver(
+      entry, text: text, image: nil, queued: false, copyOnly: false,
+      target: previousFocus?.application)
   }
 
   private func closeActionPage() {
@@ -631,6 +892,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
     cancelQueuedImage()
     selection.actionPage = nil
     selection.actionMessage = nil
+    selection.openQueueWithSplitter = false
+    selection.initialRecipe = nil
     searchField?.isHidden = false
     if let searchField { window?.makeFirstResponder(searchField) }
   }
@@ -684,8 +947,8 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
         return
       }
       guard Self.isActionText(result) else { return }
-      if let match = ClipboardSecretScanner.shared.firstMatch(in: result) {
-        selection.actionMessage = "检测到可能的敏感信息（\(match.rule.rawValue)），已拒绝写入系统剪贴板。"
+      if ClipboardSecretScanner.shared.firstMatch(in: result) != nil {
+        selection.actionMessage = "检测到可能的敏感信息，已拒绝写入系统剪贴板。"
         return
       }
       deliver(
@@ -741,10 +1004,21 @@ final class ClipboardPanelController: NSWindowController, NSWindowDelegate, NSSe
   }
 
   private func deliverQueuedHead(expectedID: UUID? = nil, copyOnly: Bool) {
-    guard let id = model.pasteQueue.first, expectedID == nil || expectedID == id,
-      let entry = model.entries.first(where: { $0.id == id })
+    guard let head = model.pasteQueueItems.first, expectedID == nil || expectedID == head.id
     else { return }
-    deliverQueuedEntry(entry, copyOnly: copyOnly)
+    switch head {
+    case .entry(let id, _):
+      guard let entry = model.entries.first(where: { $0.id == id }) else { return }
+      deliverQueuedEntry(entry, copyOnly: copyOnly)
+    case .textSlice(let id, _, _):
+      let target = previousFocus?.application
+      let success = model.performQueuedTextSlicePaste(
+        id, copyOnly: copyOnly, target: target,
+        dismiss: { dismiss(restoringFocus: true) })
+      if success {
+        announce(copyOnly ? "已复制" : "已发送粘贴请求，队首待确认")
+      }
+    }
   }
 
   private func deliverQueuedEntry(_ entry: ClipboardEntry, copyOnly: Bool) {
@@ -943,6 +1217,11 @@ final class ClipboardPanelSelection: ObservableObject {
   @Published fileprivate var actionPage: ClipboardPanelActionPage?
   @Published fileprivate var actionMessage: String?
   @Published fileprivate var isResolvingQueuedImage = false
+  @Published fileprivate var commandPaletteOpen = false
+  @Published fileprivate var commandPaletteQuery = ""
+  @Published fileprivate var commandPaletteSelectedIndex = 0
+  @Published fileprivate var openQueueWithSplitter = false
+  @Published fileprivate var initialRecipe: ClipboardTransformRecipe?
   private(set) var interactionRevision: UInt64 = 0
 
   private weak var model: ClipboardController?
@@ -974,6 +1253,11 @@ final class ClipboardPanelSelection: ObservableObject {
     editorIsSaving = false
     actionPage = nil
     actionMessage = nil
+    commandPaletteOpen = false
+    commandPaletteQuery = ""
+    commandPaletteSelectedIndex = 0
+    openQueueWithSplitter = false
+    initialRecipe = nil
     self.filters = filters
     recencyReference = Date()
     destinationID = entryID
@@ -1528,6 +1812,10 @@ private struct ClipboardHistoryView: View {
   let canUseEditorControls: () -> Bool
   let onAction: (ClipboardHistoryAction, ClipboardEntry?) -> Void
   let onCloseActionPage: () -> Void
+  let onCloseCommandPalette: () -> Void
+  let onExecutePaletteCommand: (ClipboardCommandPaletteItem) -> Void
+  let onPasteTransformedFromQueue: (ClipboardEntry, String) -> Void
+  let onAnnounce: (String) -> Void
   let onOpenSettings: () -> Void
   let onOpenLocalLLMSettings: (() -> Void)?
   let onOpenQuickCommand: (() -> Void)?
@@ -1538,6 +1826,16 @@ private struct ClipboardHistoryView: View {
   @State private var captureRetryCooldown = false
 
   var body: some View {
+    let selectedEntry = selection.entries.first { $0.id == selection.id }
+    let showsUndoToast: Bool = {
+      guard model.undoBanner != nil, selection.editor == nil, !selection.commandPaletteOpen
+      else { return false }
+      if case .smartOrganize = selection.actionPage { return false }
+      return true
+    }()
+    let showsBottomStatus =
+      selection.isResolvingQueuedImage || selection.actionError(model.operationStatus) != nil
+    let undoToastBottomPadding: CGFloat = showsBottomStatus ? 120 : 68
     Group {
       if let editor = selection.editor {
         ClipboardPanelEditorView(
@@ -1547,12 +1845,44 @@ private struct ClipboardHistoryView: View {
         .id(editor.id)
       } else if let page = selection.actionPage {
         ClipboardPanelActionView(
-          page: page, model: model, selection: selection, localLLM: localLLM,
+          page: page, model: model, selection: selection, appCache: appCache,
+          localLLM: localLLM,
           onOpenLocalLLMSettings: onOpenLocalLLMSettings,
           onAction: { onAction($0, nil) },
+          onPasteTransformedFromQueue: onPasteTransformedFromQueue,
+          onAnnounce: onAnnounce,
           onBack: onCloseActionPage)
       } else {
         history
+      }
+    }
+    .overlay(alignment: .bottom) {
+      if showsUndoToast, let banner = model.undoBanner {
+        DevPilotUndoToastBanner(
+          message: banner.message,
+          onUndo: {
+            Task {
+              if await model.undoLastAction() {
+                onAnnounce("已撤销")
+              }
+            }
+          },
+          onDismiss: { model.dismissUndoBanner() }
+        )
+        .padding(.horizontal, 20)
+        .padding(.bottom, undoToastBottomPadding)
+        .transition(.opacity)
+      }
+    }
+    .overlay {
+      if selection.commandPaletteOpen {
+        ClipboardCommandPaletteOverlay(
+          model: model,
+          selection: selection,
+          selectedEntry: selectedEntry,
+          onExecute: onExecutePaletteCommand,
+          onClose: onCloseCommandPalette
+        )
       }
     }
     .background(palette.window)
@@ -2258,17 +2588,78 @@ private struct ClipboardHistoryView: View {
   }
 }
 
+private enum ClipboardSplitDelimiterChoice: String, CaseIterable, Identifiable {
+  case newline
+  case comma
+  case semicolon
+  case tab
+  case custom
+
+  var id: Self { self }
+
+  var title: String {
+    switch self {
+    case .newline: "换行"
+    case .comma: "逗号"
+    case .semicolon: "分号"
+    case .tab: "Tab"
+    case .custom: "自定义"
+    }
+  }
+
+  func delimiter(customText: String) -> ClipboardSplitDelimiter {
+    switch self {
+    case .newline: .newline
+    case .comma: .comma
+    case .semicolon: .semicolon
+    case .tab: .tab
+    case .custom: .custom(customText)
+    }
+  }
+}
+
+private enum ClipboardTransformMode: String, CaseIterable, Identifiable {
+  case single
+  case recipe
+
+  var id: Self { self }
+
+  var title: String {
+    switch self {
+    case .single: "单步转换"
+    case .recipe: "组合配方"
+    }
+  }
+}
+
 private struct ClipboardPanelActionView: View {
   let page: ClipboardPanelActionPage
   @ObservedObject var model: ClipboardController
   @ObservedObject var selection: ClipboardPanelSelection
+  let appCache: ClipboardAppMetadataCache
   let localLLM: LocalLLMController?
   let onOpenLocalLLMSettings: (() -> Void)?
   let onAction: (ClipboardHistoryAction) -> Void
+  let onPasteTransformedFromQueue: (ClipboardEntry, String) -> Void
+  let onAnnounce: (String) -> Void
   let onBack: () -> Void
 
   @Environment(\.devPilotPalette) private var palette
   @State private var transformation = ClipboardTextTransform.trim
+  @State private var transformMode: ClipboardTransformMode = .single
+  @State private var selectedPresetID: String?
+  @State private var recipeSteps: [ClipboardTransformStep] = [
+    .text(.trim),
+    .text(.collapseBlankLines),
+  ]
+  @State private var stepToAdd = ClipboardTextTransform.trim
+
+  @State private var showSplitter = false
+  @State private var splitInput = ""
+  @State private var splitDelimiterChoice: ClipboardSplitDelimiterChoice = .newline
+  @State private var splitCustomDelimiter = "|"
+  @State private var splitTrimWhitespace = true
+  @State private var headRecipeID = ""
 
   private var pageIcon: String {
     switch page {
@@ -2323,37 +2714,135 @@ private struct ClipboardPanelActionView: View {
         )
       }
     }
+    .onAppear {
+      if case .queue = page, selection.openQueueWithSplitter {
+        showSplitter = true
+        selection.openQueueWithSplitter = false
+        if splitInput.isEmpty, let prefill = selectedEntryTextForSplit() {
+          splitInput = prefill
+        }
+      }
+      if case .transform = page, let initialRecipe = selection.initialRecipe {
+        transformMode = .recipe
+        selectedPresetID = initialRecipe.id
+        recipeSteps = initialRecipe.steps
+        selection.initialRecipe = nil
+      }
+    }
+  }
+
+  private func selectedEntryTextForSplit() -> String? {
+    guard let id = selection.id,
+      let entry = model.entries.first(where: { $0.id == id })
+    else { return nil }
+    let text = entry.kind == .text ? entry.text : entry.annotation.ocrText
+    return text.isEmpty ? nil : text
+  }
+
+  private func queueHeadText(entries: [UUID: ClipboardEntry]) -> String? {
+    guard let head = model.pasteQueueItems.first else { return nil }
+    switch head {
+    case .entry(let id, _):
+      guard let entry = entries[id] else { return nil }
+      let text = entry.kind == .text ? entry.text : entry.annotation.ocrText
+      return text.isEmpty ? nil : text
+    case .textSlice(_, let text, _):
+      return text.isEmpty ? nil : text
+    }
   }
 
   private var queue: some View {
-    let ids = model.pasteQueue
+    let items = model.pasteQueueItems
     let pendingID = model.pendingPasteID
     let entries = Dictionary(uniqueKeysWithValues: model.entries.map { ($0.id, $0) })
+    let headText = queueHeadText(entries: entries)
     return VStack(spacing: 0) {
+      HStack(spacing: 8) {
+        Text("\(items.count) 项待粘贴")
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
+        Spacer(minLength: 8)
+        if items.count > 1 {
+          Button {
+            model.skipPasteHead()
+          } label: {
+            Label("跳过", systemImage: "forward.end")
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(model.isHistoryBusy)
+          .accessibilityIdentifier("devpilot.clipboard.queueSkip")
+
+          Button {
+            model.reversePasteQueue()
+          } label: {
+            Label("反转队列", systemImage: "arrow.up.arrow.down")
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(model.isHistoryBusy)
+          .accessibilityIdentifier("devpilot.clipboard.queueReverse")
+        }
+        Button {
+          showSplitter.toggle()
+          if showSplitter, splitInput.isEmpty, let prefill = selectedEntryTextForSplit() {
+            splitInput = prefill
+          }
+        } label: {
+          Label("拆分文本入队", systemImage: showSplitter ? "chevron.up" : "scissors")
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: false))
+        .accessibilityIdentifier("devpilot.clipboard.queueSplitToggle")
+      }
+      .padding(.horizontal, 20)
+      .padding(.vertical, 10)
+      Rectangle().fill(palette.separator).frame(height: 1)
+
+      if showSplitter {
+        queueSplitterSection
+        Rectangle().fill(palette.separator).frame(height: 1)
+      }
+
       if pendingID != nil {
         Label(
           "已发送粘贴请求。请在目标应用看到内容后确认，或重试本条。",
           systemImage: "clock"
         )
+        .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(palette.warning)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
-        .padding(.top, 14)
+        .padding(.top, 12)
         .accessibilityIdentifier("devpilot.clipboard.pendingPaste")
       }
-      if ids.isEmpty {
+      if items.isEmpty {
         VStack(spacing: 8) {
           Image(systemName: "list.bullet.clipboard").font(.system(size: 26))
             .foregroundStyle(palette.muted)
+            .accessibilityHidden(true)
           Text("队列为空").font(DevPilotTypography.sectionTitle)
-          Text("在历史的操作菜单中加入条目。").foregroundStyle(palette.sub)
+          Text("在历史的操作菜单中加入条目，或点击右上角“拆分文本入队”。")
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(palette.sub)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         ScrollView {
-          LazyVStack(spacing: 6) {
-            ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-              queueRow(index: index, id: id, entry: entries[id], isPending: id == pendingID)
+          VStack(spacing: 12) {
+            LazyVStack(spacing: 6) {
+              ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                queueRow(
+                  index: index,
+                  total: items.count,
+                  item: item,
+                  entry: {
+                    if case .entry(let id, _) = item { return entries[id] }
+                    return nil
+                  }(),
+                  isPending: item.id == pendingID
+                )
+              }
+            }
+            if let headText {
+              queueHeadRecipePreview(headText: headText, headItem: items[0], entries: entries)
             }
           }
           .padding(20)
@@ -2363,7 +2852,7 @@ private struct ClipboardPanelActionView: View {
       footer {
         Button("清空队列", role: .destructive) { onAction(.clearQueue) }
           .buttonStyle(DevPilotButtonStyle())
-          .disabled(ids.isEmpty || model.isHistoryBusy)
+          .disabled(items.isEmpty || model.isHistoryBusy)
         Spacer()
         if let pendingID {
           pendingQueueActions(pendingID)
@@ -2374,7 +2863,7 @@ private struct ClipboardPanelActionView: View {
             Label("复制下一条", systemImage: "doc.on.doc")
           }
           .buttonStyle(DevPilotButtonStyle())
-          .disabled(ids.isEmpty || model.isHistoryBusy)
+          .disabled(items.isEmpty || model.isHistoryBusy)
           .help("复制队首，返回原应用后可手动粘贴（⌥⌘C）")
           .accessibilityIdentifier("devpilot.clipboard.copyNext")
           Button {
@@ -2383,7 +2872,7 @@ private struct ClipboardPanelActionView: View {
             Label("粘贴下一条", systemImage: "arrow.right.doc.on.clipboard")
           }
           .buttonStyle(DevPilotButtonStyle(prominent: true))
-          .disabled(ids.isEmpty || model.isHistoryBusy)
+          .disabled(items.isEmpty || model.isHistoryBusy)
           .help("向原应用发送一次粘贴请求（⌥⌘V）")
           .accessibilityIdentifier("devpilot.clipboard.pasteNext")
         }
@@ -2391,6 +2880,240 @@ private struct ClipboardPanelActionView: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.clipboard.pasteQueue")
+  }
+
+  private var queueSplitterSection: some View {
+    let delimiter = splitDelimiterChoice.delimiter(customText: splitCustomDelimiter)
+    let remaining = max(0, 50 - model.pasteQueueItems.count)
+    let preview = ClipboardQueueSplitter.split(
+      splitInput,
+      delimiter: delimiter,
+      maxItems: remaining,
+      trimWhitespace: splitTrimWhitespace)
+    return VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 10) {
+        Text("拆分文本入队")
+          .font(DevPilotTypography.rowTitle)
+        Spacer()
+        if let prefill = selectedEntryTextForSplit() {
+          Button("填入所选条目") {
+            splitInput = prefill
+          }
+          .buttonStyle(DevPilotButtonStyle())
+        }
+      }
+      TextEditor(text: $splitInput)
+        .font(DevPilotTypography.mono)
+        .scrollContentBackground(.hidden)
+        .padding(6)
+        .frame(height: 76)
+        .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+          RoundedRectangle(cornerRadius: 8)
+            .strokeBorder(palette.separator, lineWidth: 1)
+            .allowsHitTesting(false)
+        }
+        .accessibilityLabel("待拆分文本")
+        .accessibilityIdentifier("devpilot.clipboard.queueSplitInput")
+
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 12) {
+          splitControls(delimiter: delimiter, preview: preview)
+        }
+        VStack(alignment: .leading, spacing: 8) {
+          splitControls(delimiter: delimiter, preview: preview)
+        }
+      }
+
+      if let preview {
+        HStack(spacing: 10) {
+          Text("预览：将加入 \(preview.segments.count) 项")
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(preview.segments.isEmpty ? palette.warning : palette.accent)
+          if preview.skippedEmptyCount > 0 {
+            Text("跳过空项 \(preview.skippedEmptyCount)")
+              .font(DevPilotTypography.monoSmall)
+              .foregroundStyle(palette.muted)
+          }
+          if preview.skippedSecretCount > 0 {
+            ClipboardContrastBadge(
+              text: "跳过敏感 \(preview.skippedSecretCount)",
+              systemImage: "shield.lefthalf.filled",
+              color: palette.warning)
+          }
+          if preview.truncatedCount > 0 {
+            Text("超出截断 \(preview.truncatedCount)")
+              .font(DevPilotTypography.monoSmall)
+              .foregroundStyle(palette.warning)
+          }
+          Spacer()
+        }
+      } else if !splitInput.isEmpty {
+        Text("无法拆分当前文本（检查长度限制 64 KiB 或自定义分隔符）。")
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.warning)
+      }
+    }
+    .padding(.horizontal, 20)
+    .padding(.vertical, 12)
+    .background(palette.panel)
+    .accessibilityIdentifier("devpilot.clipboard.queueSplitter")
+  }
+
+  @ViewBuilder
+  private func splitControls(
+    delimiter: ClipboardSplitDelimiter,
+    preview: ClipboardSplitResult?
+  ) -> some View {
+    HStack(spacing: 8) {
+      Text("分隔符")
+        .font(DevPilotTypography.rowSubtitle)
+        .foregroundStyle(palette.sub)
+      Picker("分隔符", selection: $splitDelimiterChoice) {
+        ForEach(ClipboardSplitDelimiterChoice.allCases) { choice in
+          Text(choice.title).tag(choice)
+        }
+      }
+      .pickerStyle(.menu)
+      .labelsHidden()
+      .frame(width: 112)
+      if splitDelimiterChoice == .custom {
+        TextField("分隔符", text: $splitCustomDelimiter)
+          .textFieldStyle(.roundedBorder)
+          .font(DevPilotTypography.monoSmall)
+          .frame(width: 80)
+      }
+    }
+    HStack(spacing: 8) {
+      Text("去除空白")
+        .font(DevPilotTypography.rowSubtitle)
+        .foregroundStyle(palette.sub)
+      Toggle("去除空白", isOn: $splitTrimWhitespace)
+        .toggleStyle(.switch)
+        .labelsHidden()
+        .tint(palette.primary)
+    }
+    Spacer(minLength: 4)
+    Button("加入队列") {
+      if let result = model.splitTextIntoPasteQueue(
+        splitInput, delimiter: delimiter, sourceLabel: "文本拆分",
+        trimWhitespace: splitTrimWhitespace),
+        !result.segments.isEmpty
+      {
+        splitInput = ""
+        showSplitter = false
+        onAnnounce("已加入 \(result.segments.count) 项")
+      }
+    }
+    .buttonStyle(DevPilotButtonStyle(prominent: true))
+    .disabled((preview?.segments.isEmpty ?? true) || model.isHistoryBusy)
+    .accessibilityIdentifier("devpilot.clipboard.queueSplitCommit")
+  }
+
+  private func queueHeadRecipePreview(
+    headText: String,
+    headItem: ClipboardPasteQueueItem,
+    entries: [UUID: ClipboardEntry]
+  ) -> some View {
+    let selectedRecipe = ClipboardTransformRecipe.builtIn.first { $0.id == headRecipeID }
+    let applied = selectedRecipe.map { recipe in Result { try recipe.apply(to: headText) } }
+    let transformedText = applied.flatMap { try? $0.get() }
+    return VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 10) {
+        Image(systemName: "wand.and.stars")
+          .font(.system(size: 14, weight: .medium))
+          .foregroundStyle(palette.accent)
+          .accessibilityHidden(true)
+        Text("队首配方预览（只读）")
+          .font(DevPilotTypography.rowTitle)
+        Spacer()
+        Picker("队首配方", selection: $headRecipeID) {
+          Text("不使用配方").tag("")
+          ForEach(ClipboardTransformRecipe.builtIn) { recipe in
+            Text(recipe.name).tag(recipe.id)
+          }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .frame(width: 196)
+        .accessibilityIdentifier("devpilot.clipboard.queueHeadRecipePicker")
+      }
+      if let applied {
+        switch applied {
+        case .success(let output):
+          ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 10) {
+              diffBox(title: "原文（\(headText.utf8.count) 字节）", text: headText, accent: palette.muted)
+              Image(systemName: "arrow.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(palette.muted)
+                .padding(.top, 26)
+                .accessibilityHidden(true)
+              diffBox(title: "转换后（\(output.utf8.count) 字节）", text: output, accent: palette.accent)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+              diffBox(title: "原文（\(headText.utf8.count) 字节）", text: headText, accent: palette.muted)
+              diffBox(title: "转换后（\(output.utf8.count) 字节）", text: output, accent: palette.accent)
+            }
+          }
+          HStack(spacing: 8) {
+            Text("不修改原始历史条目。")
+              .font(DevPilotTypography.monoSmall)
+              .foregroundStyle(palette.muted)
+            Spacer()
+            Button("复制转换结果") {
+              if model.copyTransformedText(output, statusMessage: "已复制转换结果。") {
+                onAnnounce("已复制转换结果")
+              }
+            }
+            .buttonStyle(DevPilotButtonStyle())
+            .accessibilityIdentifier("devpilot.clipboard.queueHeadCopyTransformed")
+            if case .entry(let id, _) = headItem, let entry = entries[id],
+              let transformed = transformedText
+            {
+              Button("粘贴转换结果") {
+                onPasteTransformedFromQueue(entry, transformed)
+              }
+              .buttonStyle(DevPilotButtonStyle(prominent: true))
+              .disabled(model.isHistoryBusy)
+              .help("向原应用发送一次转换后文本的粘贴请求，不修改历史条目")
+              .accessibilityIdentifier("devpilot.clipboard.queueHeadPasteTransformed")
+            }
+          }
+        case .failure(let error):
+          Label(
+            (error as? LocalizedError)?.errorDescription ?? "无法对该队首应用所选配方。",
+            systemImage: "exclamationmark.circle"
+          )
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.warning)
+        }
+      }
+    }
+    .padding(14)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
+    .overlay {
+      RoundedRectangle(cornerRadius: 10)
+        .strokeBorder(palette.separator, lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+  }
+
+  private func diffBox(title: String, text: String, accent: Color) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(title)
+        .font(DevPilotTypography.monoSmall)
+        .foregroundStyle(accent)
+      Text(verbatim: text)
+        .font(DevPilotTypography.monoSmall)
+        .foregroundStyle(palette.text)
+        .lineLimit(4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(palette.well, in: RoundedRectangle(cornerRadius: 6))
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   @ViewBuilder private func pendingQueueActions(_ id: UUID) -> some View {
@@ -2411,58 +3134,178 @@ private struct ClipboardPanelActionView: View {
       .accessibilityIdentifier("devpilot.clipboard.confirmQueuedPaste")
   }
 
-  private func queueRow(index: Int, id: UUID, entry: ClipboardEntry?, isPending: Bool) -> some View
-  {
-    HStack(spacing: 12) {
+  private func queueRow(
+    index: Int,
+    total: Int,
+    item: ClipboardPasteQueueItem,
+    entry: ClipboardEntry?,
+    isPending: Bool
+  ) -> some View {
+    HStack(spacing: 10) {
       Text("\(index + 1)")
+        .font(DevPilotTypography.monoSmall)
         .monospacedDigit()
         .foregroundStyle(palette.muted)
-        .frame(width: 24)
-      Image(systemName: entry?.kind == .image ? "photo" : "doc.text")
-        .foregroundStyle(palette.accent)
-        .accessibilityHidden(true)
-      Text(verbatim: entry.map(ClipboardPanelDisplayTitle.title(for:)) ?? "条目已不可用")
-        .lineLimit(1)
+        .frame(width: 22)
+
+      switch item {
+      case .entry:
+        if let icon = appCache.icon(for: entry?.sourceBundleID) {
+          Image(nsImage: icon)
+            .resizable()
+            .frame(width: 20, height: 20)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .accessibilityHidden(true)
+        } else {
+          Image(systemName: entry?.kind == .image ? "photo" : "doc.text")
+            .foregroundStyle(palette.accent)
+            .frame(width: 20)
+            .accessibilityHidden(true)
+        }
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(spacing: 6) {
+            Text(verbatim: entry.map(ClipboardPanelDisplayTitle.title(for:)) ?? "条目已不可用")
+              .font(DevPilotTypography.rowTitle)
+              .lineLimit(1)
+            if entry?.isPinned == true {
+              Image(systemName: "pin.fill")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(palette.accent)
+                .accessibilityLabel("已固定")
+            }
+          }
+          if let bundleID = entry?.sourceBundleID {
+            let sourceName = appCache.displayName(for: bundleID) ?? bundleID
+            Text(verbatim: sourceName)
+              .font(DevPilotTypography.monoSmall)
+              .foregroundStyle(palette.muted)
+              .lineLimit(1)
+          }
+        }
+      case .textSlice(_, let text, let sourceLabel):
+        Image(systemName: "scissors")
+          .foregroundStyle(palette.accent)
+          .frame(width: 20)
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(verbatim: text.replacingOccurrences(of: "\n", with: " "))
+            .font(DevPilotTypography.rowTitle)
+            .lineLimit(1)
+          ClipboardContrastBadge(
+            text: sourceLabel,
+            systemImage: "text.badge.plus",
+            color: palette.accent)
+        }
+      }
+
       Spacer(minLength: 8)
       if isPending {
-        Text("待确认").font(DevPilotTypography.badge).foregroundStyle(palette.warning)
+        ClipboardContrastBadge(text: "待确认", systemImage: "clock", color: palette.warning)
       } else if index == 0 {
-        Text("下一条").font(DevPilotTypography.badge).foregroundStyle(palette.accent)
+        ClipboardContrastBadge(text: "下一条", systemImage: "arrow.right", color: palette.accent)
       }
-      Button {
-        onAction(.removeQueued(id))
-      } label: {
-        Image(systemName: "xmark")
+
+      HStack(spacing: 4) {
+        if index > 0 {
+          Button {
+            model.movePasteItemToFront(item.id)
+          } label: {
+            Text("置顶")
+              .font(DevPilotTypography.badge)
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(model.isHistoryBusy)
+          .help("移至队首")
+          .accessibilityLabel("置顶第 \(index + 1) 条")
+
+          Button {
+            model.movePasteItem(fromIndex: index, toIndex: index - 1)
+          } label: {
+            Image(systemName: "chevron.up")
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(model.isHistoryBusy)
+          .help("上移")
+          .accessibilityLabel("上移第 \(index + 1) 条")
+        }
+        if index < total - 1 {
+          Button {
+            model.movePasteItem(fromIndex: index, toIndex: index + 1)
+          } label: {
+            Image(systemName: "chevron.down")
+          }
+          .buttonStyle(DevPilotButtonStyle())
+          .disabled(model.isHistoryBusy)
+          .help("下移")
+          .accessibilityLabel("下移第 \(index + 1) 条")
+        }
+        Button {
+          onAction(.removeQueued(item.id))
+        } label: {
+          Image(systemName: "xmark")
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .disabled(model.isHistoryBusy)
+        .help("移出队列")
+        .accessibilityLabel("移出第 \(index + 1) 条")
       }
-      .buttonStyle(DevPilotButtonStyle())
-      .disabled(model.isHistoryBusy)
-      .help("移出队列")
-      .accessibilityLabel("移出第 \(index + 1) 条")
     }
     .padding(.horizontal, 10)
-    .padding(.vertical, 6)
+    .padding(.vertical, 8)
     .background(
       index == 0 ? palette.selection : palette.well, in: RoundedRectangle(cornerRadius: 8))
   }
 
   private func transform(_ entry: ClipboardEntry, text: String) -> some View {
-    let result = Result { try transformation.apply(text) }
+    let activeRecipe = ClipboardTransformRecipe(
+      id: selectedPresetID ?? "custom-session",
+      name: ClipboardTransformRecipe.builtIn.first { $0.id == selectedPresetID }?.name ?? "自定义配方",
+      steps: recipeSteps)
+    let singleResult = Result { try transformation.apply(text) }
+    let recipeResult: Result<String, Error> = Result { try activeRecipe.apply(to: text) }
+    let result = transformMode == .single ? singleResult : recipeResult
     let usableResult = try? result.get()
     let cleanedURL = URLCleanerEngine.clean(text).flatMap { $0.didChange ? $0 : nil }
     return VStack(spacing: 0) {
-      HStack {
-        Picker("转换", selection: $transformation) {
-          ForEach(ClipboardTextTransform.allCases, id: \.self) { transform in
-            Text(transform.title).tag(transform)
+      HStack(spacing: 12) {
+        Picker("模式", selection: $transformMode) {
+          ForEach(ClipboardTransformMode.allCases) { mode in
+            Text(mode.title).tag(mode)
           }
         }
-        .fixedSize()
-        .accessibilityIdentifier("devpilot.clipboard.transformChoice")
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 196)
+        .accessibilityIdentifier("devpilot.clipboard.transformMode")
+
+        if transformMode == .single {
+          Picker("转换", selection: $transformation) {
+            ForEach(ClipboardTextTransform.allCases, id: \.self) { transform in
+              Text(transform.title).tag(transform)
+            }
+          }
+          .pickerStyle(.menu)
+          .fixedSize()
+          .accessibilityIdentifier("devpilot.clipboard.transformChoice")
+        }
+
         Spacer()
+        if let usableResult {
+          Text("\(usableResult.utf8.count) 字节")
+            .font(DevPilotTypography.monoSmall)
+            .foregroundStyle(palette.muted)
+        }
         Text(entry.kind == .image ? "来源为图片识别文字" : "来源为所选文本")
+          .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(palette.muted)
       }
       .padding(20)
+
+      if transformMode == .recipe {
+        recipeBuilderSection
+          .padding([.horizontal, .bottom], 12)
+      }
+
       if let cleanedURL {
         VStack(alignment: .leading, spacing: 6) {
           HStack {
@@ -2470,7 +3313,7 @@ private struct ClipboardPanelActionView: View {
               "检测到 \(cleanedURL.removedParameters.count) 个跟踪参数",
               systemImage: "link.badge.plus"
             )
-            .font(.system(size: 12, weight: .semibold))
+            .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(palette.accent)
             Spacer()
             Button("复制净化链接（移除 \(cleanedURL.removedParameters.count) 个参数）") {
@@ -2482,12 +3325,12 @@ private struct ClipboardPanelActionView: View {
             .accessibilityIdentifier("devpilot.clipboard.cleanURLTransform")
           }
           Text(cleanedURL.cleaned)
-            .font(.system(size: 11, design: .monospaced))
+            .font(DevPilotTypography.monoSmall)
             .foregroundStyle(palette.sub)
             .lineLimit(2)
             .truncationMode(.middle)
           Text("移除：\(cleanedURL.removedParameters.joined(separator: ", ")) · 常规复制（非 transient），复制前已复检敏感信息。")
-            .font(.system(size: 10))
+            .font(DevPilotTypography.monoSmall)
             .foregroundStyle(palette.muted)
             .lineLimit(2)
         }
@@ -2506,6 +3349,7 @@ private struct ClipboardPanelActionView: View {
             (error as? LocalizedError)?.errorDescription ?? "无法转换，请检查源文本或选择其他转换。",
             systemImage: "exclamationmark.circle"
           )
+          .font(DevPilotTypography.body)
           .foregroundStyle(palette.warning)
           .padding(16)
         }
@@ -2532,6 +3376,128 @@ private struct ClipboardPanelActionView: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.clipboard.transform")
+  }
+
+  private var recipeBuilderSection: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Text("内置配方")
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 6) {
+            ForEach(ClipboardTransformRecipe.builtIn) { preset in
+              Button(preset.name) {
+                selectedPresetID = preset.id
+                recipeSteps = preset.steps
+              }
+              .buttonStyle(DevPilotButtonStyle(prominent: selectedPresetID == preset.id))
+            }
+          }
+        }
+      }
+
+      HStack(spacing: 8) {
+        Text("步骤（\(recipeSteps.count)/\(ClipboardTransformRecipe.maximumSteps)）")
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
+        Spacer()
+        Picker("添加步骤", selection: $stepToAdd) {
+          ForEach(ClipboardTextTransform.allCases, id: \.self) { step in
+            Text(step.title).tag(step)
+          }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .frame(width: 140)
+        Button("添加文本步骤") {
+          guard recipeSteps.count < ClipboardTransformRecipe.maximumSteps else { return }
+          selectedPresetID = nil
+          recipeSteps.append(.text(stepToAdd))
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .disabled(recipeSteps.count >= ClipboardTransformRecipe.maximumSteps)
+
+        Button("添加净化链接") {
+          guard recipeSteps.count < ClipboardTransformRecipe.maximumSteps else { return }
+          selectedPresetID = nil
+          recipeSteps.append(.cleanURL())
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .disabled(recipeSteps.count >= ClipboardTransformRecipe.maximumSteps)
+
+        Button("清空") {
+          selectedPresetID = nil
+          recipeSteps.removeAll()
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .disabled(recipeSteps.isEmpty)
+      }
+
+      if !recipeSteps.isEmpty {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 6) {
+            ForEach(Array(recipeSteps.enumerated()), id: \.offset) { index, step in
+              HStack(spacing: 4) {
+                Text("\(index + 1). \(step.title)")
+                  .font(DevPilotTypography.badge)
+                  .foregroundStyle(palette.text)
+                if index > 0 {
+                  Button {
+                    selectedPresetID = nil
+                    recipeSteps.swapAt(index, index - 1)
+                  } label: {
+                    Image(systemName: "arrow.left")
+                      .font(.system(size: 10, weight: .semibold))
+                  }
+                  .buttonStyle(.plain)
+                  .accessibilityLabel("前移步骤 \(index + 1)")
+                }
+                if index < recipeSteps.count - 1 {
+                  Button {
+                    selectedPresetID = nil
+                    recipeSteps.swapAt(index, index + 1)
+                  } label: {
+                    Image(systemName: "arrow.right")
+                      .font(.system(size: 10, weight: .semibold))
+                  }
+                  .buttonStyle(.plain)
+                  .accessibilityLabel("后移步骤 \(index + 1)")
+                }
+                Button {
+                  selectedPresetID = nil
+                  recipeSteps.remove(at: index)
+                } label: {
+                  Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.muted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("移除步骤 \(index + 1)")
+              }
+              .padding(.horizontal, 9)
+              .padding(.vertical, 5)
+              .background(palette.raised, in: RoundedRectangle(cornerRadius: 7))
+              .overlay {
+                RoundedRectangle(cornerRadius: 7)
+                  .strokeBorder(palette.separator, lineWidth: 1)
+                  .allowsHitTesting(false)
+              }
+            }
+          }
+        }
+      }
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
+    .overlay {
+      RoundedRectangle(cornerRadius: 10)
+        .strokeBorder(palette.separator, lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+    .padding(.horizontal, 8)
+    .accessibilityIdentifier("devpilot.clipboard.recipeBuilder")
   }
 
   @ViewBuilder private var actionStatus: some View {
@@ -2561,6 +3527,33 @@ extension ClipboardController {
   fileprivate var clipboardGroups: [String] {
     Set(entries.lazy.map(\.annotation.group).filter { !$0.isEmpty })
       .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+  }
+}
+
+private struct ClipboardContrastBadge: View {
+  @Environment(\.devPilotPalette) private var palette
+  let text: String
+  let systemImage: String
+  let color: Color
+
+  var body: some View {
+    HStack(spacing: 5) {
+      Image(systemName: systemImage)
+        .foregroundStyle(color)
+        .accessibilityHidden(true)
+      Text(verbatim: text)
+        .foregroundStyle(palette.text)
+    }
+    .font(DevPilotTypography.badge)
+    .padding(.horizontal, 10)
+    .padding(.vertical, 5)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 7))
+    .overlay {
+      RoundedRectangle(cornerRadius: 7)
+        .strokeBorder(color.opacity(0.85), lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+    .lineLimit(1)
   }
 }
 
@@ -2925,9 +3918,20 @@ private struct ClipboardHistoryPreview: View {
   private var formatName: String { ClipboardPanelDisplayTitle.format(for: entry) }
 
   var body: some View {
+    let parsedColor = entry.kind == .text ? ClipboardColorParser.parse(entry.text) : nil
+    let cleanedURL = entry.kind == .text ? URLCleanerEngine.clean(entry.text) : nil
     VStack(alignment: .leading, spacing: 0) {
       toolbar
       divider
+      if let parsedColor {
+        ClipboardColorPreviewCard(color: parsedColor, model: model)
+          .padding(.vertical, 10)
+        divider
+      } else if let cleanedURL {
+        ClipboardLinkPreviewCard(result: cleanedURL, model: model)
+          .padding(.vertical, 10)
+        divider
+      }
       if entry.kind == .image {
         imageContent
       } else if showRaw || formatName == "文本" {
@@ -3955,5 +4959,512 @@ private struct ClipboardSmartOrganizeView: View {
 
   private func redactedPreview(_ entry: ClipboardEntry) -> String {
     entry.kind == .image ? "[图片敏感内容] ••••••（已脱敏，本地不送审）" : "[敏感内容] ••••••（已脱敏，本地不送审）"
+  }
+}
+
+private struct ClipboardColorPreviewCard: View {
+  let color: ClipboardParsedColor
+  @ObservedObject var model: ClipboardController
+  @Environment(\.devPilotPalette) private var palette
+
+  var body: some View {
+    let swatchShape = RoundedRectangle(cornerRadius: 8)
+    let displayColor = Color(
+      .sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha)
+    HStack(spacing: 12) {
+      ZStack {
+        if color.alpha < 1 {
+          ClipboardCheckerboard()
+        }
+        displayColor
+      }
+      .frame(width: 44, height: 44)
+      .clipShape(swatchShape)
+      .overlay {
+        swatchShape
+          .strokeBorder(palette.muted, lineWidth: 1.5)
+          .allowsHitTesting(false)
+      }
+      .accessibilityHidden(true)
+
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 8) {
+          Text(verbatim: color.formatted(.hex))
+            .font(DevPilotTypography.mono)
+            .foregroundStyle(palette.text)
+          if color.alpha < 1 {
+            DevPilotStatusBadge(
+              text: "透明 \(Int((color.alpha * 100).rounded()))%",
+              systemImage: "checkerboard.rectangle",
+              color: palette.sub)
+          }
+        }
+        HStack(spacing: 6) {
+          ForEach(ClipboardColorFormat.allCases, id: \.self) { format in
+            let formatted = color.formatted(format)
+            Button(format.title) {
+              _ = model.copyTransformedText(formatted, statusMessage: "已复制 \(format.title)。")
+            }
+            .buttonStyle(DevPilotButtonStyle())
+            .help("复制 \(formatted)")
+            .accessibilityIdentifier("devpilot.clipboard.colorCopy.\(format.rawValue)")
+          }
+        }
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
+    .overlay {
+      RoundedRectangle(cornerRadius: 10)
+        .strokeBorder(palette.separator, lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("devpilot.clipboard.colorCard")
+  }
+}
+
+private struct ClipboardCheckerboard: View {
+  @Environment(\.devPilotPalette) private var palette
+
+  var body: some View {
+    Canvas { context, size in
+      let tile: CGFloat = 6
+      let light = palette.panel
+      let dark = palette.muted.opacity(0.35)
+      let rows = Int(ceil(size.height / tile))
+      let cols = Int(ceil(size.width / tile))
+      for row in 0..<rows {
+        for col in 0..<cols {
+          let rect = CGRect(x: CGFloat(col) * tile, y: CGFloat(row) * tile, width: tile, height: tile)
+          context.fill(Path(rect), with: .color((row + col).isMultiple(of: 2) ? light : dark))
+        }
+      }
+    }
+  }
+}
+
+private struct ClipboardLinkPreviewCard: View {
+  let result: URLCleanerResult
+  @ObservedObject var model: ClipboardController
+  @Environment(\.devPilotPalette) private var palette
+
+  var body: some View {
+    let parsed = URL(string: result.original)
+    let scheme = parsed?.scheme?.lowercased() ?? "http"
+    let host = parsed?.host ?? result.original
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 10) {
+        linkSummary(scheme: scheme, host: host)
+        Spacer(minLength: 8)
+        linkActions
+      }
+      VStack(alignment: .leading, spacing: 8) {
+        linkSummary(scheme: scheme, host: host)
+        linkActions
+      }
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
+    .overlay {
+      RoundedRectangle(cornerRadius: 10)
+        .strokeBorder(palette.separator, lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("devpilot.clipboard.linkCard")
+  }
+
+  private func linkSummary(scheme: String, host: String) -> some View {
+    HStack(spacing: 8) {
+      Image(systemName: "link")
+        .font(.system(size: 14, weight: .medium))
+        .foregroundStyle(palette.accent)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(verbatim: host)
+          .font(DevPilotTypography.rowTitle)
+          .foregroundStyle(palette.text)
+          .lineLimit(1)
+          .truncationMode(.middle)
+        Text("\(scheme.uppercased()) · 离线链接预览")
+          .font(DevPilotTypography.monoSmall)
+          .foregroundStyle(palette.muted)
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var linkActions: some View {
+    if result.didChange {
+      HStack(spacing: 8) {
+        DevPilotStatusBadge(
+          text: "可清理 \(result.removedParameters.count) 个追踪参数",
+          systemImage: "sparkles",
+          color: palette.accent)
+        Button("复制净化链接") {
+          _ = model.copyTransformedText(result.cleaned, statusMessage: "已复制净化链接。")
+        }
+        .buttonStyle(DevPilotButtonStyle())
+        .accessibilityIdentifier("devpilot.clipboard.cleanURLCopy")
+      }
+    }
+  }
+}
+
+private struct ClipboardCommandPaletteItem: Identifiable {
+  enum Action {
+    case copyOriginal
+    case pastePlain
+    case copyColor(ClipboardColorFormat, String)
+    case copyCleanedURL(String)
+    case applyRecipe(ClipboardTransformRecipe)
+    case openTransform
+    case toggleQueue
+    case openQueue
+    case splitTextIntoQueue
+    case togglePin
+    case toggleFavorite
+    case deleteEntry
+  }
+
+  let id: String
+  let title: String
+  let subtitle: String?
+  let symbol: String
+  let shortcut: String?
+  let keywords: String
+  let isDestructive: Bool
+  let action: Action
+
+  @MainActor
+  static func filteredItems(
+    query: String,
+    selectedEntry: ClipboardEntry?,
+    model: ClipboardController
+  ) -> [ClipboardCommandPaletteItem] {
+    var items: [ClipboardCommandPaletteItem] = []
+
+    if let entry = selectedEntry {
+      let rawText = entry.kind == .text ? entry.text : entry.annotation.ocrText
+      let hasText = !rawText.isEmpty
+
+      items.append(
+        ClipboardCommandPaletteItem(
+          id: "copy-original",
+          title: "复制原始内容",
+          subtitle: nil,
+          symbol: "doc.on.doc",
+          shortcut: "↩",
+          keywords: "copy original 复制 原文",
+          isDestructive: false,
+          action: .copyOriginal))
+
+      if hasText {
+        items.append(
+          ClipboardCommandPaletteItem(
+            id: "paste-plain",
+            title: "粘贴纯文本",
+            subtitle: nil,
+            symbol: "text.alignleft",
+            shortcut: "⇧⌘V",
+            keywords: "paste plain 粘贴 纯文本",
+            isDestructive: false,
+            action: .pastePlain))
+      }
+
+      if entry.kind == .text, let color = ClipboardColorParser.parse(entry.text) {
+        for format in ClipboardColorFormat.allCases {
+          let formatted = color.formatted(format)
+          items.append(
+            ClipboardCommandPaletteItem(
+              id: "color-\(format.rawValue)",
+              title: "复制颜色（\(format.title)）",
+              subtitle: formatted,
+              symbol: "paintpalette",
+              shortcut: nil,
+              keywords: "color 颜色 \(format.rawValue) \(formatted)",
+              isDestructive: false,
+              action: .copyColor(format, formatted)))
+        }
+      }
+
+      if entry.kind == .text, let cleaned = URLCleanerEngine.clean(entry.text), cleaned.didChange {
+        items.append(
+          ClipboardCommandPaletteItem(
+            id: "clean-url",
+            title: "复制净化链接",
+            subtitle: "可清理 \(cleaned.removedParameters.count) 个追踪参数",
+            symbol: "link",
+            shortcut: nil,
+            keywords: "url link clean tracking 净化 链接 追踪参数",
+            isDestructive: false,
+            action: .copyCleanedURL(cleaned.cleaned)))
+      }
+
+      if hasText {
+        for recipe in ClipboardTransformRecipe.builtIn {
+          items.append(
+            ClipboardCommandPaletteItem(
+              id: "recipe-\(recipe.id)",
+              title: "配方：\(recipe.name)",
+              subtitle: recipe.steps.map(\.title).joined(separator: " → "),
+              symbol: "wand.and.stars",
+              shortcut: nil,
+              keywords: "recipe 配方 transform 转换 \(recipe.name) \(recipe.id)",
+              isDestructive: false,
+              action: .applyRecipe(recipe)))
+        }
+
+        items.append(
+          ClipboardCommandPaletteItem(
+            id: "open-transform",
+            title: "打开文本转换工作台",
+            subtitle: nil,
+            symbol: "textformat",
+            shortcut: "⌥⌘T",
+            keywords: "transform workbench 转换 工作台 配方",
+            isDestructive: false,
+            action: .openTransform))
+      }
+
+      let isQueued = model.pasteQueue.contains(entry.id)
+      items.append(
+        ClipboardCommandPaletteItem(
+          id: "toggle-queue",
+          title: isQueued ? "移出粘贴队列" : "加入粘贴队列",
+          subtitle: nil,
+          symbol: isQueued ? "minus.circle" : "plus.circle",
+          shortcut: "⌥⌘A",
+          keywords: "queue enqueue remove 队列 加入 移出",
+          isDestructive: false,
+          action: .toggleQueue))
+    }
+
+    items.append(
+      ClipboardCommandPaletteItem(
+        id: "open-queue",
+        title: "打开粘贴队列",
+        subtitle: model.pasteQueueItems.isEmpty ? nil : "当前 \(model.pasteQueueItems.count) 项",
+        symbol: "list.number",
+        shortcut: "⌥⌘Q",
+        keywords: "queue list 队列 查看",
+        isDestructive: false,
+        action: .openQueue))
+
+    items.append(
+      ClipboardCommandPaletteItem(
+        id: "split-queue",
+        title: "拆分文本入队",
+        subtitle: "按分隔符批量加入连续粘贴队列",
+        symbol: "scissors",
+        shortcut: nil,
+        keywords: "split queue batch 拆分 入队 批量",
+        isDestructive: false,
+        action: .splitTextIntoQueue))
+
+    if let entry = selectedEntry {
+      items.append(
+        ClipboardCommandPaletteItem(
+          id: "toggle-pin",
+          title: entry.isPinned ? "取消固定" : "固定此条",
+          subtitle: nil,
+          symbol: entry.isPinned ? "pin.slash" : "pin",
+          shortcut: nil,
+          keywords: "pin unpin 固定 置顶",
+          isDestructive: false,
+          action: .togglePin))
+
+      let isFavorite = entry.annotation.isFavorite
+      items.append(
+        ClipboardCommandPaletteItem(
+          id: "toggle-favorite",
+          title: isFavorite ? "取消收藏" : "收藏此条",
+          subtitle: nil,
+          symbol: isFavorite ? "star.slash" : "star",
+          shortcut: nil,
+          keywords: "favorite star 收藏 星标",
+          isDestructive: false,
+          action: .toggleFavorite))
+
+      items.append(
+        ClipboardCommandPaletteItem(
+          id: "delete-entry",
+          title: "删除所选条目",
+          subtitle: "可在 5 秒内撤销",
+          symbol: "trash",
+          shortcut: nil,
+          keywords: "delete remove 删除 移除",
+          isDestructive: true,
+          action: .deleteEntry))
+    }
+
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return items }
+    let needle = trimmed.lowercased()
+    return items.filter { item in
+      item.title.lowercased().contains(needle)
+        || (item.subtitle?.lowercased().contains(needle) ?? false)
+        || item.keywords.lowercased().contains(needle)
+    }
+  }
+}
+
+private struct ClipboardCommandPaletteOverlay: View {
+  @ObservedObject var model: ClipboardController
+  @ObservedObject var selection: ClipboardPanelSelection
+  let selectedEntry: ClipboardEntry?
+  let onExecute: (ClipboardCommandPaletteItem) -> Void
+  let onClose: () -> Void
+
+  @Environment(\.devPilotPalette) private var palette
+  @FocusState private var searchFocused: Bool
+
+  var body: some View {
+    let items = ClipboardCommandPaletteItem.filteredItems(
+      query: selection.commandPaletteQuery,
+      selectedEntry: selectedEntry,
+      model: model)
+    let activeIndex = items.isEmpty ? 0 : min(selection.commandPaletteSelectedIndex, items.count - 1)
+    ZStack {
+      Color.black.opacity(palette.isLight ? 0.22 : 0.45)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onClose)
+
+      VStack(spacing: 0) {
+        HStack(spacing: 10) {
+          Image(systemName: "command")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(palette.accent)
+            .accessibilityHidden(true)
+          TextField("输入命令或关键词…", text: $selection.commandPaletteQuery)
+            .textFieldStyle(.plain)
+            .font(DevPilotTypography.body)
+            .foregroundStyle(palette.text)
+            .focused($searchFocused)
+            .accessibilityIdentifier("devpilot.clipboard.commandPalette.search")
+          Button(action: onClose) {
+            DevPilotKeycap(title: "Esc")
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("关闭命令面板")
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 48)
+
+        Rectangle().fill(palette.separator).frame(height: 1)
+
+        if items.isEmpty {
+          VStack(spacing: 6) {
+            Text("没有匹配的命令")
+              .font(DevPilotTypography.rowTitle)
+              .foregroundStyle(palette.sub)
+            Text("尝试输入“复制”、“净化”、“配方”或“队列”。")
+              .font(DevPilotTypography.rowSubtitle)
+              .foregroundStyle(palette.muted)
+          }
+          .frame(maxWidth: .infinity, minHeight: 140)
+        } else {
+          ScrollViewReader { reader in
+            ScrollView {
+              LazyVStack(spacing: 2) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                  let isSelected = index == activeIndex
+                  Button {
+                    onExecute(item)
+                  } label: {
+                    HStack(spacing: 10) {
+                      Image(systemName: item.symbol)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(item.isDestructive ? palette.danger : (isSelected ? palette.accent : palette.sub))
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+                      VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: item.title)
+                          .font(DevPilotTypography.rowTitle)
+                          .foregroundStyle(
+                            item.isDestructive && !palette.isLight ? palette.danger : palette.text
+                          )
+                          .lineLimit(1)
+                        if let subtitle = item.subtitle {
+                          Text(verbatim: subtitle)
+                            .font(DevPilotTypography.monoSmall)
+                            .foregroundStyle(palette.muted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        }
+                      }
+                      Spacer(minLength: 8)
+                      if let shortcut = item.shortcut {
+                        DevPilotKeycap(title: shortcut)
+                      }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                      isSelected ? palette.selection : Color.clear,
+                      in: RoundedRectangle(cornerRadius: 8))
+                    .overlay {
+                      if isSelected {
+                        RoundedRectangle(cornerRadius: 8)
+                          .strokeBorder(
+                            (item.isDestructive ? palette.danger : palette.accent).opacity(0.85),
+                            lineWidth: 1)
+                          .allowsHitTesting(false)
+                      }
+                    }
+                    .contentShape(Rectangle())
+                  }
+                  .buttonStyle(.plain)
+                  .id(item.id)
+                  .accessibilityAddTraits(isSelected ? .isSelected : [])
+                  .accessibilityIdentifier("devpilot.clipboard.commandPalette.item.\(item.id)")
+                }
+              }
+              .padding(8)
+            }
+            .frame(maxHeight: 330)
+            .onChange(of: activeIndex) { _, newIndex in
+              if items.indices.contains(newIndex) {
+                reader.scrollTo(items[newIndex].id)
+              }
+            }
+          }
+        }
+
+        Rectangle().fill(palette.separator).frame(height: 1)
+        HStack(spacing: 12) {
+          Label("选择", systemImage: "arrow.up.arrow.down")
+          Label("执行", systemImage: "return")
+          Spacer()
+          Text("⌘K 切换")
+        }
+        .font(DevPilotTypography.monoSmall)
+        .foregroundStyle(palette.muted)
+        .padding(.horizontal, 14)
+        .frame(height: 32)
+      }
+      .frame(maxWidth: 520)
+      .background(palette.panel, in: RoundedRectangle(cornerRadius: DevPilotMetrics.cardCornerRadius))
+      .overlay {
+        RoundedRectangle(cornerRadius: DevPilotMetrics.cardCornerRadius)
+          .strokeBorder(palette.separator, lineWidth: 1)
+          .allowsHitTesting(false)
+      }
+      .shadow(color: Color.black.opacity(palette.isLight ? 0.18 : 0.45), radius: 22, x: 0, y: 10)
+      .padding(24)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("devpilot.clipboard.commandPalette")
+    }
+    .onChange(of: selection.commandPaletteQuery) { _, _ in
+      selection.commandPaletteSelectedIndex = 0
+    }
+    .onAppear {
+      searchFocused = true
+    }
   }
 }
