@@ -26,6 +26,11 @@ struct ClipboardSettingsView: View {
   @State private var exclusionDraft = ""
   @State private var addingExclusion = false
   @State private var showingAppPicker = false
+  @State private var showingMCPAppPicker = false
+  @State private var selectedMCPClient: ClipboardMCPClient = .claudeCode
+  @State private var mcpConfigCopied = false
+  @State private var mcpCopyFeedbackTask: Task<Void, Never>?
+  @State private var ruleEditorRequest: ClipboardRuleEditorRequest?
   @State private var excludedAppCache: [String: ExcludedAppMetadata] = [:]
   @FocusState private var exclusionFocused: Bool
 
@@ -42,7 +47,12 @@ struct ClipboardSettingsView: View {
       }
       .frame(width: 0, height: 0)
     }
-    .onDisappear(perform: dismissBackup)
+    .onDisappear {
+      dismissBackup()
+      mcpCopyFeedbackTask?.cancel()
+      mcpCopyFeedbackTask = nil
+      mcpConfigCopied = false
+    }
     .sheet(isPresented: $showingAppPicker) {
       DevPilotApplicationPickerSheet(
         title: "选择排除应用",
@@ -53,6 +63,30 @@ struct ClipboardSettingsView: View {
           showingAppPicker = false
         },
         onCancel: { showingAppPicker = false }
+      )
+    }
+    .sheet(isPresented: $showingMCPAppPicker) {
+      DevPilotApplicationPickerSheet(
+        title: "选择 MCP 屏蔽应用",
+        existingBundleIDs: model.settings.mcpSourceAppBlocklist,
+        normalizeBundleIDs: ClipboardSettings.normalizedExclusions,
+        onConfirm: { ids in
+          model.updateMCPSourceAppBlocklist(model.settings.mcpSourceAppBlocklist.union(ids))
+          showingMCPAppPicker = false
+        },
+        onCancel: { showingMCPAppPicker = false }
+      )
+    }
+    .sheet(item: $ruleEditorRequest) { request in
+      ClipboardAutomationRuleEditorSheet(
+        existingRule: request.rule,
+        nextSortOrder: request.nextSortOrder,
+        onSave: { rule in
+          let saved = model.upsertAutomationRule(rule)
+          if saved { ruleEditorRequest = nil }
+          return saved
+        },
+        onCancel: { ruleEditorRequest = nil }
       )
     }
     .sheet(item: $backupRequest) { request in
@@ -125,6 +159,8 @@ struct ClipboardSettingsView: View {
       panelSection
       backupSection
       ocrSection
+      automationSection
+      mcpSection
       shortcutSection
     }
   }
@@ -419,6 +455,9 @@ struct ClipboardSettingsView: View {
               .buttonStyle(DevPilotButtonStyle())
               .disabled(model.isHistoryBusy)
               .accessibilityIdentifier("devpilot.clipboard.backup.enableDisk")
+          }
+          if let progress = model.backupProgress {
+            ClipboardBackupProgressView(progress: progress)
           }
           if let backupMessage {
             Text(verbatim: backupMessage).font(DevPilotTypography.rowSubtitle)
@@ -784,6 +823,356 @@ struct ClipboardSettingsView: View {
       Text("\(total.count) 条 · \(ClipboardEntry.formattedByteSize(total.bytes))")
         .monospacedDigit().frame(minWidth: 120, alignment: .trailing)
     }.accessibilityElement(children: .combine)
+  }
+
+  private var automationSection: some View {
+    DevPilotSettingsSection(title: "自动整理规则") {
+      settingsGroup {
+        if model.automationNeedsReset {
+          HStack(alignment: .center, spacing: DevPilotMetrics.rowHorizontalSpacing) {
+            Image(systemName: "exclamationmark.shield")
+              .font(.system(size: 15, weight: .medium))
+              .foregroundStyle(palette.warning)
+              .frame(width: 20)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+              Text("自动整理规则配置无法读取")
+                .font(DevPilotTypography.rowTitle)
+              Text("已安全暂停。重置后将清空损坏配置并保持关闭，不会删除已有历史。")
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.sub)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+            Button("重置规则配置", action: model.resetAutomationPreferences)
+              .buttonStyle(DevPilotButtonStyle(prominent: false))
+              .accessibilityIdentifier("devpilot.clipboard.resetAutomationRules")
+          }
+          .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+          .frame(minHeight: DevPilotMetrics.rowMinHeight)
+        } else {
+          settingsRow(
+            "启用采集后自动整理",
+            detail: "仅支持跳过采集或添加分组、标签与收藏；不修改原文，不自动固定。",
+            icon: "slider.horizontal.3"
+          ) {
+            Toggle(
+              "启用采集后自动整理",
+              isOn: Binding(
+                get: { model.automationCatalog.autoRulesEnabled },
+                set: { model.updateAutomationEnabled($0) })
+            )
+            .labelsHidden()
+            .toggleStyle(ClipboardSettingsSwitch(showsLabel: false))
+            .accessibilityIdentifier("devpilot.clipboard.autoRulesEnabled")
+          }
+          separator
+          VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+              Text("规则列表（\(model.automationCatalog.rules.count) / \(ClipboardAutomationCatalog.maxRules)）")
+                .font(DevPilotTypography.rowTitle)
+              Spacer(minLength: 8)
+              Button {
+                let nextOrder = (model.automationCatalog.rules.map(\.sortOrder).max() ?? -1) + 1
+                ruleEditorRequest = ClipboardRuleEditorRequest(rule: nil, nextSortOrder: nextOrder)
+              } label: {
+                Label("新建规则", systemImage: "plus.circle")
+              }
+              .buttonStyle(DevPilotButtonStyle(prominent: false))
+              .disabled(model.automationCatalog.rules.count >= ClipboardAutomationCatalog.maxRules)
+              .accessibilityIdentifier("devpilot.clipboard.addAutomationRule")
+            }
+
+            if model.automationCatalog.rules.isEmpty {
+              Text("暂无自动整理规则。点击「新建规则」按条件自动跳过采集或添加分组、标签与收藏。")
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+              VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(model.automationCatalog.rules.enumerated()), id: \.element.id) {
+                  index, rule in
+                  automationRuleRow(rule)
+                  if index < model.automationCatalog.rules.count - 1 {
+                    DevPilotSettingsDivider()
+                  }
+                }
+              }
+            }
+          }
+          .padding(.vertical, 14)
+        }
+      }
+    }
+  }
+
+  private func automationRuleRow(_ rule: ClipboardCaptureRule) -> some View {
+    HStack(alignment: .center, spacing: DevPilotMetrics.rowHorizontalSpacing) {
+      Toggle(
+        "启用规则 \(rule.name)",
+        isOn: Binding(
+          get: { rule.enabled },
+          set: { enabled in
+            var updated = rule
+            updated.enabled = enabled
+            _ = model.upsertAutomationRule(updated)
+          })
+      )
+      .labelsHidden()
+      .toggleStyle(ClipboardSettingsSwitch(showsLabel: false))
+
+      VStack(alignment: .leading, spacing: 3) {
+        Text(verbatim: rule.name)
+          .font(DevPilotTypography.rowTitle)
+          .lineLimit(1)
+        Text(verbatim: Self.ruleSummary(rule))
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+
+      Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+
+      Button("编辑") {
+        ruleEditorRequest = ClipboardRuleEditorRequest(rule: rule, nextSortOrder: rule.sortOrder)
+      }
+      .buttonStyle(DevPilotButtonStyle(prominent: false))
+
+      Button("删除") {
+        model.deleteAutomationRule(id: rule.id)
+      }
+      .buttonStyle(DevPilotButtonStyle(prominent: false))
+    }
+    .padding(.vertical, 10)
+    .accessibilityElement(children: .contain)
+  }
+
+  private static func ruleSummary(_ rule: ClipboardCaptureRule) -> String {
+    let logic = rule.matchLogic == .all ? "满足全部" : "满足任一"
+    let conditions = rule.conditions.map(conditionSummary).joined(separator: "、")
+    let actions = rule.actions.map(actionSummary).joined(separator: "、")
+    return "\(logic)：\(conditions) → \(actions)"
+  }
+
+  private static func conditionSummary(_ condition: ClipboardCaptureRule.Condition) -> String {
+    switch condition {
+    case .entryKind(let kind):
+      return "类型「\(kind.title)」"
+    case .formatTag(let tag):
+      return "格式「\(tag.title)」"
+    case .sourceBundleIDs(let ids):
+      return "来源应用 \(ids.count) 个"
+    case .containsText(let text):
+      return "包含「\(text)」"
+    case .textPrefix(let text):
+      return "前缀「\(text)」"
+    case .textSuffix(let text):
+      return "后缀「\(text)」"
+    }
+  }
+
+  private static func actionSummary(_ action: ClipboardCaptureRule.Action) -> String {
+    switch action {
+    case .skipCapture:
+      return "跳过采集"
+    case .assignGroup(let group):
+      return "分组「\(group)」"
+    case .addTags(let tags):
+      return "标签「\(tags.joined(separator: ", "))」"
+    case .setFavorite:
+      return "收藏"
+    }
+  }
+
+  private var mcpSection: some View {
+    let snippet = ClipboardMCPConfigSnippets.snippet(
+      for: selectedMCPClient, socketPath: model.currentMCPSocketPath)
+    return DevPilotSettingsSection(title: "AI Agent 接口 (MCP)") {
+      settingsGroup {
+        settingsRow(
+          "启用本地只读 MCP 服务",
+          detail: "仅在本机私有 Unix Socket 上提供只读文本与 OCR 访问，默认关闭，出站自动拦截敏感内容。",
+          icon: "point.3.connected.trianglepath.dotted"
+        ) {
+          Toggle(
+            "启用本地只读 MCP 服务",
+            isOn: Binding(
+              get: { model.settings.mcpEnabled },
+              set: { model.updateMCPEnabled($0) })
+          )
+          .labelsHidden()
+          .toggleStyle(ClipboardSettingsSwitch(showsLabel: false))
+          .disabled(model.storageFault || model.preferencesNeedReset)
+          .accessibilityIdentifier("devpilot.clipboard.mcpEnabled")
+        }
+        separator
+        VStack(alignment: .leading, spacing: 8) {
+          HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
+            Image(systemName: "bolt.horizontal.circle")
+              .font(.system(size: 15, weight: .medium))
+              .foregroundStyle(palette.muted)
+              .frame(width: 20)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+              Text("服务状态").font(DevPilotTypography.rowTitle)
+              Text("本地只读通信通道运行状态。")
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.muted)
+            }
+            Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+            DevPilotStatusBadge(
+              text: model.mcpServerRunning ? "运行中" : "已关闭",
+              systemImage: model.mcpServerRunning ? "checkmark.circle.fill" : "minus.circle",
+              color: model.mcpServerRunning ? palette.success : palette.sub
+            )
+            .background(palette.panel, in: RoundedRectangle(cornerRadius: 7))
+          }
+          if model.mcpServerRunning, let socketPath = model.mcpSocketPath {
+            VStack(alignment: .leading, spacing: 3) {
+              Text("本地 Socket 路径")
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.sub)
+              Text(verbatim: socketPath)
+                .font(DevPilotTypography.monoSmall)
+                .foregroundStyle(palette.text)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 32)
+          }
+          if let error = model.mcpServerError {
+            Label(error, systemImage: "exclamationmark.octagon")
+              .font(DevPilotTypography.rowSubtitle)
+              .foregroundStyle(palette.danger)
+              .fixedSize(horizontal: false, vertical: true)
+              .padding(.leading, 32)
+          }
+        }
+        .padding(.vertical, DevPilotMetrics.rowVerticalPadding)
+        separator
+        VStack(alignment: .leading, spacing: 12) {
+          HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
+            Image(systemName: "hand.raised")
+              .font(.system(size: 15, weight: .medium))
+              .foregroundStyle(palette.muted)
+              .frame(width: 20)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+              Text("MCP 应用黑名单").font(DevPilotTypography.rowTitle)
+              Text("列表中的应用仍会在本机正常采集，但对 AI 客户端隐藏。")
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+            Button("选择应用...") {
+              showingMCPAppPicker = true
+            }
+            .buttonStyle(DevPilotButtonStyle(prominent: false))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityIdentifier("devpilot.clipboard.pickMCPBlockedApp")
+          }
+          if model.settings.mcpSourceAppBlocklist.isEmpty {
+            Text("暂未单独屏蔽任何应用。")
+              .font(DevPilotTypography.rowSubtitle)
+              .foregroundStyle(palette.muted)
+              .padding(.leading, 32)
+          } else {
+            VStack(alignment: .leading, spacing: 8) {
+              ForEach(model.settings.mcpSourceAppBlocklist.sorted(), id: \.self) { id in
+                ExcludedAppRow(
+                  bundleID: id,
+                  cachedMetadata: excludedAppCache[id],
+                  resolve: { resolveExcludedApp(id) },
+                  onRemove: {
+                    model.updateMCPSourceAppBlocklist(
+                      model.settings.mcpSourceAppBlocklist.subtracting([id]))
+                  }
+                )
+              }
+            }
+            .padding(.leading, 32)
+          }
+        }
+        .padding(.vertical, 14)
+        separator
+        VStack(alignment: .leading, spacing: 12) {
+          HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
+            Image(systemName: "terminal")
+              .font(.system(size: 15, weight: .medium))
+              .foregroundStyle(palette.muted)
+              .frame(width: 20)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+              Text("客户端配置片段").font(DevPilotTypography.rowTitle)
+              Text("仅提供可复制片段，不会自动修改任何外部配置文件。")
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+            Picker("MCP 客户端", selection: $selectedMCPClient) {
+              ForEach(ClipboardMCPClient.allCases) { client in
+                Text(client.title).tag(client)
+              }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(width: DevPilotMetrics.pickerWidth)
+            .accessibilityIdentifier("devpilot.clipboard.mcpClient")
+          }
+          ScrollView([.horizontal, .vertical]) {
+            Text(verbatim: snippet)
+              .font(DevPilotTypography.monoSmall)
+              .foregroundStyle(palette.text)
+              .textSelection(.enabled)
+              .padding(12)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .frame(minHeight: 110, maxHeight: 160)
+          .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+          .overlay {
+            RoundedRectangle(cornerRadius: 8)
+              .strokeBorder(palette.separator, lineWidth: 1)
+              .allowsHitTesting(false)
+          }
+          .accessibilityIdentifier("devpilot.clipboard.mcpConfigSnippet")
+
+          HStack(spacing: 12) {
+            Button {
+              copyMCPConfigSnippet(snippet)
+            } label: {
+              Label("复制配置", systemImage: "doc.on.doc")
+            }
+            .buttonStyle(DevPilotButtonStyle(prominent: false))
+            .accessibilityIdentifier("devpilot.clipboard.copyMCPConfig")
+
+            if mcpConfigCopied {
+              Label("已复制配置片段", systemImage: "checkmark.seal")
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.success)
+                .accessibilityIdentifier("devpilot.clipboard.copyMCPConfig.feedback")
+            }
+            Spacer(minLength: 0)
+          }
+        }
+        .padding(.vertical, 14)
+      }
+    }
+  }
+
+  private func copyMCPConfigSnippet(_ snippet: String) {
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    pasteboard.setString(snippet, forType: .string)
+    mcpConfigCopied = true
+    mcpCopyFeedbackTask?.cancel()
+    mcpCopyFeedbackTask = Task { @MainActor in
+      do { try await Task.sleep(for: .seconds(2)) } catch { return }
+      mcpConfigCopied = false
+      mcpCopyFeedbackTask = nil
+    }
   }
 
   private var shortcutSection: some View {
@@ -1203,13 +1592,17 @@ private struct ClipboardBackupSheet: View {
       Text(verbatim: request.url.lastPathComponent)
         .lineLimit(1).truncationMode(.middle).foregroundStyle(palette.sub)
       if isWriting || previewTask != nil {
-        ProgressView(
-          isWriting
-            ? (request.action == .export ? "正在加密导出…" : "正在写入本机历史…")
-            : "正在验证备份…"
-        )
-        .controlSize(.small)
-        .accessibilityIdentifier("devpilot.clipboard.backup.progress")
+        if let progress = model.backupProgress {
+          ClipboardBackupProgressView(progress: progress)
+        } else {
+          ProgressView(
+            isWriting
+              ? (request.action == .export ? "正在加密导出…" : "正在写入本机历史…")
+              : "正在验证备份…"
+          )
+          .controlSize(.small)
+          .accessibilityIdentifier("devpilot.clipboard.backup.progress")
+        }
       } else if let preview {
         previewDetails(preview)
       } else {
@@ -1617,6 +2010,575 @@ private struct ExcludedAppRow: View {
       if cachedMetadata == nil && metadata == nil {
         metadata = resolve()
       }
+    }
+  }
+}
+
+private struct ClipboardBackupProgressView: View {
+  @Environment(\.devPilotPalette) private var palette
+  let progress: ClipboardBackupProgress
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      ProgressView(value: Double(progress.completed), total: Double(max(1, progress.total)))
+        .tint(palette.primary)
+        .accessibilityIdentifier("devpilot.clipboard.backup.progressBar")
+      HStack(spacing: 8) {
+        Text(Self.phaseTitle(progress.phase))
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
+        Spacer(minLength: 8)
+        Text("\(progress.completed) / \(progress.total)")
+          .font(DevPilotTypography.monoSmall)
+          .foregroundStyle(palette.muted)
+          .monospacedDigit()
+      }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("devpilot.clipboard.backup.progress")
+  }
+
+  private static func phaseTitle(_ phase: String) -> String {
+    switch phase {
+    case "derivingKey": "派生密钥…"
+    case "writingRecords": "正在加密写入…"
+    case "readingRecords": "正在解密读取…"
+    case "completed": "已完成"
+    default: "正在处理…"
+    }
+  }
+}
+
+private extension ClipboardEntryKind {
+  var title: String {
+    switch self {
+    case .text: "文本"
+    case .image: "图片"
+    }
+  }
+}
+
+private extension ClipboardFormatTag {
+  var title: String {
+    switch self {
+    case .json: "JSON"
+    case .url: "链接"
+    case .shellCommand: "Shell 命令"
+    case .stackTrace: "堆栈跟踪"
+    case .code: "代码"
+    case .plainText: "纯文本"
+    case .image: "图片"
+    }
+  }
+}
+
+private struct ClipboardRuleEditorRequest: Identifiable {
+  let id = UUID()
+  let rule: ClipboardCaptureRule?
+  let nextSortOrder: Int
+}
+
+private struct ClipboardAutomationRuleEditorSheet: View {
+  private enum ConditionType: String, CaseIterable, Identifiable {
+    case entryKind, formatTag, sourceBundleIDs, containsText, textPrefix, textSuffix
+    var id: Self { self }
+    var title: String {
+      switch self {
+      case .entryKind: "内容类型"
+      case .formatTag: "内容格式"
+      case .sourceBundleIDs: "来源应用"
+      case .containsText: "包含文本"
+      case .textPrefix: "文本前缀"
+      case .textSuffix: "文本后缀"
+      }
+    }
+  }
+
+  private enum ActionType: String, CaseIterable, Identifiable {
+    case skipCapture, assignGroup, addTags, setFavorite
+    var id: Self { self }
+    var title: String {
+      switch self {
+      case .skipCapture: "跳过采集"
+      case .assignGroup: "添加分组"
+      case .addTags: "添加标签"
+      case .setFavorite: "标记收藏"
+      }
+    }
+  }
+
+  private struct ConditionDraft: Identifiable {
+    let id = UUID()
+    var type: ConditionType
+    var entryKind: ClipboardEntryKind = .text
+    var formatTag: ClipboardFormatTag = .plainText
+    var sourceBundleIDs: [String] = []
+    var textValue = ""
+
+    static func from(_ condition: ClipboardCaptureRule.Condition) -> ConditionDraft {
+      switch condition {
+      case .entryKind(let kind):
+        return ConditionDraft(type: .entryKind, entryKind: kind)
+      case .formatTag(let tag):
+        return ConditionDraft(type: .formatTag, formatTag: tag)
+      case .sourceBundleIDs(let ids):
+        return ConditionDraft(type: .sourceBundleIDs, sourceBundleIDs: ids)
+      case .containsText(let value):
+        return ConditionDraft(type: .containsText, textValue: value)
+      case .textPrefix(let value):
+        return ConditionDraft(type: .textPrefix, textValue: value)
+      case .textSuffix(let value):
+        return ConditionDraft(type: .textSuffix, textValue: value)
+      }
+    }
+  }
+
+  private struct ActionDraft: Identifiable {
+    let id = UUID()
+    var type: ActionType
+    var textValue = ""
+
+    static func from(_ action: ClipboardCaptureRule.Action) -> ActionDraft {
+      switch action {
+      case .skipCapture:
+        return ActionDraft(type: .skipCapture)
+      case .assignGroup(let group):
+        return ActionDraft(type: .assignGroup, textValue: group)
+      case .addTags(let tags):
+        return ActionDraft(type: .addTags, textValue: tags.joined(separator: ", "))
+      case .setFavorite:
+        return ActionDraft(type: .setFavorite)
+      }
+    }
+  }
+
+  private struct PickerTarget: Identifiable {
+    let id: UUID
+  }
+
+  @Environment(\.devPilotPalette) private var palette
+  let existingRule: ClipboardCaptureRule?
+  let nextSortOrder: Int
+  let onSave: (ClipboardCaptureRule) -> Bool
+  let onCancel: () -> Void
+
+  @State private var name: String
+  @State private var enabled: Bool
+  @State private var matchLogic: ClipboardCaptureRule.MatchLogic
+  @State private var conditions: [ConditionDraft]
+  @State private var actions: [ActionDraft]
+  @State private var pickerTarget: PickerTarget?
+  @State private var validationError: String?
+
+  init(
+    existingRule: ClipboardCaptureRule?,
+    nextSortOrder: Int,
+    onSave: @escaping (ClipboardCaptureRule) -> Bool,
+    onCancel: @escaping () -> Void
+  ) {
+    self.existingRule = existingRule
+    self.nextSortOrder = nextSortOrder
+    self.onSave = onSave
+    self.onCancel = onCancel
+    _name = State(initialValue: existingRule?.name ?? "")
+    _enabled = State(initialValue: existingRule?.enabled ?? true)
+    _matchLogic = State(initialValue: existingRule?.matchLogic ?? .all)
+    _conditions = State(
+      initialValue: existingRule?.conditions.map(ConditionDraft.from)
+        ?? [ConditionDraft(type: .containsText)]
+    )
+    _actions = State(
+      initialValue: existingRule?.actions.map(ActionDraft.from)
+        ?? [ActionDraft(type: .setFavorite)]
+    )
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      HStack {
+        Text(existingRule == nil ? "新建自动整理规则" : "编辑自动整理规则")
+          .font(DevPilotTypography.sectionTitle)
+          .accessibilityAddTraits(.isHeader)
+        Spacer()
+        Toggle("启用此规则", isOn: $enabled)
+          .toggleStyle(ClipboardSettingsSwitch(showsLabel: true))
+          .font(DevPilotTypography.body)
+      }
+
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          DevPilotSettingsCardBox(verticalPadding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+              VStack(alignment: .leading, spacing: 6) {
+                Text("规则名称").font(DevPilotTypography.rowTitle)
+                TextField("请输入 1–64 个字符的规则名称", text: $name)
+                  .font(DevPilotTypography.body)
+                  .accessibilityIdentifier("devpilot.clipboard.ruleEditor.name")
+              }
+              DevPilotSettingsDivider()
+              HStack {
+                Text("匹配方式").font(DevPilotTypography.rowTitle)
+                Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+                Picker("匹配方式", selection: $matchLogic) {
+                  Text("满足全部").tag(ClipboardCaptureRule.MatchLogic.all)
+                  Text("满足任一").tag(ClipboardCaptureRule.MatchLogic.any)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 210)
+                .accessibilityIdentifier("devpilot.clipboard.ruleEditor.matchLogic")
+              }
+            }
+          }
+
+          DevPilotSettingsCardBox(verticalPadding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+              HStack {
+                Text("匹配条件（\(conditions.count) / \(ClipboardAutomationCatalog.maxConditionsPerRule)）")
+                  .font(DevPilotTypography.rowTitle)
+                Spacer()
+                Button("添加条件") {
+                  conditions.append(ConditionDraft(type: .containsText))
+                }
+                .buttonStyle(DevPilotButtonStyle(prominent: false))
+                .disabled(conditions.count >= ClipboardAutomationCatalog.maxConditionsPerRule)
+              }
+              ForEach(Array(conditions.enumerated()), id: \.element.id) { index, _ in
+                conditionEditorRow(index: index)
+                if index < conditions.count - 1 {
+                  DevPilotSettingsDivider()
+                }
+              }
+            }
+          }
+
+          DevPilotSettingsCardBox(verticalPadding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+              HStack {
+                Text("执行动作（\(actions.count) / \(ClipboardAutomationCatalog.maxActionsPerRule)）")
+                  .font(DevPilotTypography.rowTitle)
+                Spacer()
+                Button("添加动作") {
+                  actions.append(ActionDraft(type: .assignGroup))
+                }
+                .buttonStyle(DevPilotButtonStyle(prominent: false))
+                .disabled(actions.count >= ClipboardAutomationCatalog.maxActionsPerRule)
+              }
+              ForEach(Array(actions.enumerated()), id: \.element.id) { index, _ in
+                actionEditorRow(index: index)
+                if index < actions.count - 1 {
+                  DevPilotSettingsDivider()
+                }
+              }
+            }
+          }
+        }
+        .padding(.vertical, 2)
+      }
+
+      if let validationError {
+        Text(verbatim: validationError)
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.danger)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("devpilot.clipboard.ruleEditor.error")
+      }
+
+      HStack {
+        Text("仅支持纯文本匹配，不修改原文，不自动固定。")
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.muted)
+        Spacer()
+        Button("取消", action: onCancel)
+          .buttonStyle(DevPilotButtonStyle(prominent: false))
+          .keyboardShortcut(.cancelAction)
+          .accessibilityIdentifier("devpilot.clipboard.ruleEditor.cancel")
+        Button("保存", action: save)
+          .buttonStyle(DevPilotButtonStyle(prominent: true))
+          .keyboardShortcut(.defaultAction)
+          .accessibilityIdentifier("devpilot.clipboard.ruleEditor.save")
+      }
+    }
+    .padding(20)
+    .frame(width: 600, height: 560)
+    .background(palette.window)
+    .accessibilityIdentifier("devpilot.clipboard.ruleEditor.sheet")
+    .sheet(item: $pickerTarget) { target in
+      let currentIDs = Set(
+        conditions.first(where: { $0.id == target.id })?.sourceBundleIDs ?? [])
+      DevPilotApplicationPickerSheet(
+        title: "选择来源应用",
+        existingBundleIDs: currentIDs,
+        normalizeBundleIDs: Self.normalizeRuleBundleIDs,
+        onConfirm: { selected in
+          if let index = conditions.firstIndex(where: { $0.id == target.id }) {
+            let merged = Self.normalizeRuleBundleIDs(
+              Set(conditions[index].sourceBundleIDs).union(selected))
+            conditions[index].sourceBundleIDs = merged.sorted()
+          }
+          pickerTarget = nil
+        },
+        onCancel: { pickerTarget = nil }
+      )
+    }
+  }
+
+  private func conditionEditorRow(index: Int) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 10) {
+        Picker("条件类型", selection: $conditions[index].type) {
+          ForEach(ConditionType.allCases) { type in
+            Text(type.title).tag(type)
+          }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .frame(width: 140)
+
+        conditionValueControl(index: index)
+
+        Spacer(minLength: 4)
+
+        Button("移除") {
+          guard conditions.count > 1 else { return }
+          conditions.remove(at: index)
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: false))
+        .disabled(conditions.count <= 1)
+      }
+    }
+    .padding(.vertical, 4)
+  }
+
+  @ViewBuilder
+  private func conditionValueControl(index: Int) -> some View {
+    switch conditions[index].type {
+    case .entryKind:
+      Picker("内容类型", selection: $conditions[index].entryKind) {
+        Text(ClipboardEntryKind.text.title).tag(ClipboardEntryKind.text)
+        Text(ClipboardEntryKind.image.title).tag(ClipboardEntryKind.image)
+      }
+      .labelsHidden()
+      .pickerStyle(.segmented)
+      .frame(width: 140)
+
+    case .formatTag:
+      Picker("内容格式", selection: $conditions[index].formatTag) {
+        ForEach(ClipboardFormatTag.allCases, id: \.self) { tag in
+          Text(tag.title).tag(tag)
+        }
+      }
+      .labelsHidden()
+      .pickerStyle(.menu)
+      .frame(width: DevPilotMetrics.pickerWidth)
+
+    case .sourceBundleIDs:
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 8) {
+          Button("选择应用...") {
+            pickerTarget = PickerTarget(id: conditions[index].id)
+          }
+          .buttonStyle(DevPilotButtonStyle(prominent: false))
+          .disabled(
+            conditions[index].sourceBundleIDs.count
+              >= ClipboardCaptureRuleEngine.maxBundleIDsPerCondition)
+          Text("已选 \(conditions[index].sourceBundleIDs.count) / \(ClipboardCaptureRuleEngine.maxBundleIDsPerCondition)")
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(palette.sub)
+        }
+        if !conditions[index].sourceBundleIDs.isEmpty {
+          VStack(alignment: .leading, spacing: 4) {
+            ForEach(conditions[index].sourceBundleIDs, id: \.self) { id in
+              HStack(spacing: 6) {
+                Text(verbatim: id)
+                  .font(DevPilotTypography.monoSmall)
+                  .foregroundStyle(palette.text)
+                  .lineLimit(1)
+                  .truncationMode(.middle)
+                Button("清除") {
+                  conditions[index].sourceBundleIDs.removeAll { $0 == id }
+                }
+                .buttonStyle(.plain)
+                .font(DevPilotTypography.rowSubtitle)
+                .foregroundStyle(palette.accent)
+              }
+            }
+          }
+        }
+      }
+
+    case .containsText, .textPrefix, .textSuffix:
+      TextField("输入匹配文本（不区分大小写）", text: $conditions[index].textValue)
+        .font(DevPilotTypography.body)
+    }
+  }
+
+  private func actionEditorRow(index: Int) -> some View {
+    HStack(spacing: 10) {
+      Picker("动作类型", selection: $actions[index].type) {
+        ForEach(ActionType.allCases) { type in
+          Text(type.title).tag(type)
+        }
+      }
+      .labelsHidden()
+      .pickerStyle(.menu)
+      .frame(width: 140)
+
+      switch actions[index].type {
+      case .skipCapture:
+        Text("命中后不保存内容，并忽略其他动作。")
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
+      case .assignGroup:
+        TextField("分组名称（1–64 字符）", text: $actions[index].textValue)
+          .font(DevPilotTypography.body)
+      case .addTags:
+        TextField("多个标签用逗号分隔（最多 16 个）", text: $actions[index].textValue)
+          .font(DevPilotTypography.body)
+      case .setFavorite:
+        Text("命中后标记为收藏（不自动固定）。")
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
+      }
+
+      Spacer(minLength: 4)
+
+      Button("移除") {
+        guard actions.count > 1 else { return }
+        actions.remove(at: index)
+      }
+      .buttonStyle(DevPilotButtonStyle(prominent: false))
+      .disabled(actions.count <= 1)
+    }
+    .padding(.vertical, 4)
+  }
+
+  private func save() {
+    validationError = nil
+    let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedName.isEmpty,
+      trimmedName.count <= ClipboardCaptureRuleEngine.maxNameLength,
+      !Self.hasControlCharacters(trimmedName)
+    else {
+      validationError = "规则名称须为 1–64 个字符，且不能包含控制字符。"
+      return
+    }
+
+    var builtConditions: [ClipboardCaptureRule.Condition] = []
+    builtConditions.reserveCapacity(conditions.count)
+    for (idx, draft) in conditions.enumerated() {
+      switch draft.type {
+      case .entryKind:
+        builtConditions.append(.entryKind(draft.entryKind))
+      case .formatTag:
+        builtConditions.append(.formatTag(draft.formatTag))
+      case .sourceBundleIDs:
+        let normalized = Self.normalizeRuleBundleIDs(Set(draft.sourceBundleIDs)).sorted()
+        guard !normalized.isEmpty else {
+          validationError = "第 \(idx + 1) 条条件请至少选择一个来源应用。"
+          return
+        }
+        builtConditions.append(.sourceBundleIDs(normalized))
+      case .containsText, .textPrefix, .textSuffix:
+        let value = draft.textValue
+        guard !value.isEmpty,
+          value.count <= ClipboardCaptureRuleEngine.maxMatchTextLength,
+          value.utf8.count <= ClipboardCaptureRuleEngine.maxMatchTextBytes,
+          !Self.hasControlCharacters(value)
+        else {
+          validationError = "第 \(idx + 1) 条条件的匹配文本不能为空，且不能超过 128 字符 / 256 字节或含控制字符。"
+          return
+        }
+        switch draft.type {
+        case .containsText: builtConditions.append(.containsText(value))
+        case .textPrefix: builtConditions.append(.textPrefix(value))
+        case .textSuffix: builtConditions.append(.textSuffix(value))
+        default: break
+        }
+      }
+    }
+
+    var builtActions: [ClipboardCaptureRule.Action] = []
+    builtActions.reserveCapacity(actions.count)
+    for (idx, draft) in actions.enumerated() {
+      switch draft.type {
+      case .skipCapture:
+        builtActions.append(.skipCapture)
+      case .setFavorite:
+        builtActions.append(.setFavorite)
+      case .assignGroup:
+        let group = draft.textValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !group.isEmpty,
+          group.count <= ClipboardCaptureRuleEngine.maxGroupLength,
+          !Self.hasControlCharacters(group)
+        else {
+          validationError = "第 \(idx + 1) 条动作的分组名称须为 1–64 个字符，且不能包含控制字符。"
+          return
+        }
+        builtActions.append(.assignGroup(group))
+      case .addTags:
+        let separators = CharacterSet(charactersIn: ",，")
+        var seen = Set<String>()
+        var tags: [String] = []
+        for raw in draft.textValue.components(separatedBy: separators) {
+          let tag = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard !tag.isEmpty else { continue }
+          guard tag.count <= ClipboardCaptureRuleEngine.maxTagLength,
+            !Self.hasControlCharacters(tag)
+          else {
+            validationError = "第 \(idx + 1) 条动作中的标签长度须不超过 32 个字符，且不能包含控制字符。"
+            return
+          }
+          if seen.insert(tag).inserted {
+            tags.append(tag)
+          }
+        }
+        guard (1...ClipboardCaptureRuleEngine.maxTagsPerAction).contains(tags.count) else {
+          validationError = "第 \(idx + 1) 条动作请填写 1–16 个标签（用逗号分隔）。"
+          return
+        }
+        builtActions.append(.addTags(tags))
+      }
+    }
+
+    let candidate = ClipboardCaptureRule(
+      id: existingRule?.id ?? UUID(),
+      name: trimmedName,
+      enabled: enabled,
+      sortOrder: existingRule?.sortOrder ?? nextSortOrder,
+      matchLogic: matchLogic,
+      conditions: builtConditions,
+      actions: builtActions
+    )
+    guard ClipboardCaptureRuleEngine.validate(ClipboardAutomationCatalog(rules: [candidate])) else {
+      validationError = "规则配置超出限制或包含无效内容，请检查后重试。"
+      return
+    }
+    if !onSave(candidate) {
+      validationError = "无法保存此规则，请检查规则数量或配置状态后重试。"
+    }
+  }
+
+  nonisolated private static func normalizeRuleBundleIDs(_ values: Set<String>) -> Set<String> {
+    Set(
+      values.compactMap { input -> String? in
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard (3...255).contains(value.utf8.count), value.contains("."),
+          !value.hasPrefix("."), !value.hasSuffix("."), !value.contains(".."),
+          value.utf8.allSatisfy({
+            (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 46
+          })
+        else { return nil }
+        return value
+      }
+      .sorted()
+      .prefix(ClipboardCaptureRuleEngine.maxBundleIDsPerCondition)
+    )
+  }
+
+  private static func hasControlCharacters(_ value: String) -> Bool {
+    value.unicodeScalars.contains { scalar in
+      scalar.value < 0x20 || scalar.value == 0x7F || (0x80...0x9F).contains(scalar.value)
     }
   }
 }

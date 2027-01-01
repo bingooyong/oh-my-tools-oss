@@ -62,6 +62,27 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
 }
 
 @MainActor final class ClipboardController: ObservableObject {
+  private final class ClipboardMCPPolicyBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var policy: ClipboardMCPAccessPolicy
+
+    init(_ policy: ClipboardMCPAccessPolicy) {
+      self.policy = policy
+    }
+
+    func update(_ policy: ClipboardMCPAccessPolicy) {
+      lock.lock()
+      self.policy = policy
+      lock.unlock()
+    }
+
+    func current() -> ClipboardMCPAccessPolicy {
+      lock.lock()
+      defer { lock.unlock() }
+      return policy
+    }
+  }
+
   private static let maximumPasteQueueItems = 50
   private enum UndoSnapshot {
     case deletedEntry(
@@ -98,6 +119,12 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
   @Published private(set) var recognizingIDs: Set<UUID> = []
   @Published private(set) var ocrMessage: String?
   @Published private(set) var isIndexing = false
+  @Published private(set) var mcpServerRunning = false
+  @Published private(set) var mcpSocketPath: String?
+  @Published private(set) var mcpServerError: String?
+  @Published private(set) var backupProgress: ClipboardBackupProgress?
+  @Published private(set) var automationCatalog = ClipboardAutomationCatalog()
+  @Published private(set) var automationNeedsReset = false
   private let recognizer = ClipboardTextRecognizer()
   private var indexingTask: Task<Void, Never>?
   private var automaticTask: Task<Void, Never>?
@@ -112,6 +139,11 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
 
   private let repository: ClipboardHistoryRepository
   private let preferences: ClipboardPreferences
+  private let automationPreferences: ClipboardAutomationPreferences
+  private let mcpDirectoryURL: URL
+  private let mcpPolicyBox: ClipboardMCPPolicyBox
+  private var mcpServer: ClipboardMCPServer?
+  private var backupProgressGeneration: UInt64 = 0
   private let pasteboard: any ClipboardPasteboard
   private let hotKey: any ClipboardHotKeyRegistering
   private let frontmost: @MainActor () -> String?
@@ -166,10 +198,15 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
       try await Task.sleep(for: .seconds(seconds))
     },
     retentionClock: @escaping @Sendable () -> Date = Date.init,
-    maintenanceInterval: Duration = .seconds(5 * 60)
+    maintenanceInterval: Duration = .seconds(5 * 60),
+    mcpDirectoryURL: URL = ClipboardMCPServer.defaultDirectoryURL(),
+    automationPreferences: ClipboardAutomationPreferences? = nil
   ) {
     repository = ClipboardHistoryRepository(directory: directory, now: retentionClock)
     preferences = ClipboardPreferences(defaults: defaults)
+    self.automationPreferences =
+      automationPreferences ?? ClipboardAutomationPreferences(defaults: defaults)
+    self.mcpDirectoryURL = mcpDirectoryURL
     self.pasteboard = pasteboard
     self.pasteDelivery = pasteDelivery
     self.hotKey = hotKey
@@ -183,6 +220,10 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
     let restored = preferences.load()
     settings = restored.settings
     preferencesNeedReset = restored.needsReset
+    mcpPolicyBox = ClipboardMCPPolicyBox(Self.makeMCPAccessPolicy(for: restored.settings))
+    let restoredAutomation = self.automationPreferences.load()
+    automationCatalog = restoredAutomation.catalog
+    automationNeedsReset = restoredAutomation.needsReset
     if restored.needsReset { captureStatus = .settingsUnavailable }
   }
 
@@ -194,6 +235,7 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
     updateHotKey(settings.shortcut)
     guard settings.storageMode != .session || settings.retention != .week else {
       reconcileCapture()
+      reconcileMCPServer()
       return
     }
 
@@ -206,6 +248,7 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
           self.startupTask = nil
           self.isHistoryBusy = false
           self.reconcileCapture()
+          self.reconcileMCPServer()
         }
       }
       do {
@@ -224,6 +267,10 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
   func shutdown() {
     guard running else { return }
     running = false
+    reconcileMCPServer()
+    if mcpServerError != nil { mcpServerError = nil }
+    backupProgressGeneration &+= 1
+    if backupProgress != nil { backupProgress = nil }
     clearPasteQueue(recordUndo: false)
     dismissUndoBanner()
     stopRecognition()
@@ -332,12 +379,14 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
     }
     settings = restored
     preferencesNeedReset = false
+    mcpPolicyBox.update(Self.makeMCPAccessPolicy(for: restored))
     cancelAutoClearTimer()
     autoClearLastSelfClearCount = nil
     reconcileLockScreenAutoClearObserver()
     setOperation(ClipboardOperationStatus("已重置剪贴板设置，采集保持关闭。"))
     if running { updateHotKey(settings.shortcut) }
     reconcileCapture()
+    reconcileMCPServer()
   }
 
   func updateExclusions(_ bundleIDs: Set<String>) {
@@ -346,6 +395,164 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
     guard next != settings, updateSettings(next) else { return }
     invalidateSampler()
     reconcileCapture()
+    reconcileMCPServer()
+  }
+
+  var currentMCPSocketPath: String {
+    mcpSocketPath
+      ?? mcpDirectoryURL.appendingPathComponent(ClipboardMCPServer.defaultSocketName).path
+  }
+
+  func updateMCPEnabled(_ enabled: Bool) {
+    guard !preferencesNeedReset, enabled != settings.mcpEnabled else { return }
+    var next = settings
+    next.mcpEnabled = enabled
+    guard updateSettings(next) else { return }
+    if !enabled && mcpServerError != nil { mcpServerError = nil }
+    reconcileMCPServer()
+  }
+
+  func updateMCPSourceAppBlocklist(_ ids: Set<String>) {
+    guard !preferencesNeedReset else { return }
+    var next = settings
+    next.mcpSourceAppBlocklist = ClipboardSettings.normalizedExclusions(ids)
+    guard next != settings, updateSettings(next) else { return }
+    mcpPolicyBox.update(Self.makeMCPAccessPolicy(for: settings))
+    reconcileMCPServer()
+  }
+
+  func updateAutomationEnabled(_ enabled: Bool) {
+    guard !automationNeedsReset else {
+      setOperation(ClipboardOperationStatus("自动整理规则配置损坏，请先重置。", isError: true))
+      return
+    }
+    guard enabled != automationCatalog.autoRulesEnabled else { return }
+    var next = automationCatalog
+    next.autoRulesEnabled = enabled
+    guard saveAutomationCatalog(next) else { return }
+    setOperation(ClipboardOperationStatus(enabled ? "已开启自动整理规则。" : "已关闭自动整理规则。"))
+  }
+
+  @discardableResult
+  func upsertAutomationRule(_ rule: ClipboardCaptureRule) -> Bool {
+    guard !automationNeedsReset else {
+      setOperation(ClipboardOperationStatus("自动整理规则配置损坏，请先重置。", isError: true))
+      return false
+    }
+    var next = automationCatalog
+    if let index = next.rules.firstIndex(where: { $0.id == rule.id }) {
+      next.rules[index] = rule
+    } else {
+      guard next.rules.count < ClipboardAutomationCatalog.maxRules else {
+        setOperation(
+          ClipboardOperationStatus(
+            "自动整理规则最多支持 \(ClipboardAutomationCatalog.maxRules) 条。", isError: true))
+        return false
+      }
+      next.rules.append(rule)
+    }
+    next.rules.sort { lhs, rhs in
+      if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
+      return lhs.id.uuidString < rhs.id.uuidString
+    }
+    guard saveAutomationCatalog(next) else { return false }
+    setOperation(ClipboardOperationStatus("已保存自动整理规则。"))
+    return true
+  }
+
+  func deleteAutomationRule(id: UUID) {
+    guard !automationNeedsReset else {
+      setOperation(ClipboardOperationStatus("自动整理规则配置损坏，请先重置。", isError: true))
+      return
+    }
+    guard let index = automationCatalog.rules.firstIndex(where: { $0.id == id }) else { return }
+    var next = automationCatalog
+    next.rules.remove(at: index)
+    guard saveAutomationCatalog(next) else { return }
+    setOperation(ClipboardOperationStatus("已删除自动整理规则。"))
+  }
+
+  func resetAutomationPreferences() {
+    guard let restored = automationPreferences.reset() else {
+      setOperation(ClipboardOperationStatus("无法重置自动整理规则。", isError: true))
+      return
+    }
+    automationCatalog = restored
+    automationNeedsReset = false
+    setOperation(ClipboardOperationStatus("已重置自动整理规则，自动规则保持关闭。"))
+  }
+
+  private func saveAutomationCatalog(_ next: ClipboardAutomationCatalog) -> Bool {
+    guard ClipboardCaptureRuleEngine.validate(next) else {
+      setOperation(ClipboardOperationStatus("自动整理规则无效或超出限制，未保存。", isError: true))
+      return false
+    }
+    guard automationPreferences.save(next) else {
+      setOperation(ClipboardOperationStatus("无法保存自动整理规则。", isError: true))
+      return false
+    }
+    automationCatalog = next
+    return true
+  }
+
+  private func reconcileMCPServer() {
+    mcpPolicyBox.update(Self.makeMCPAccessPolicy(for: settings))
+    guard running, settings.mcpEnabled, !storageFault, !preferencesNeedReset else {
+      if let server = mcpServer {
+        server.stop()
+        mcpServer = nil
+      }
+      if mcpServerRunning { mcpServerRunning = false }
+      if mcpSocketPath != nil { mcpSocketPath = nil }
+      if !settings.mcpEnabled && mcpServerError != nil {
+        mcpServerError = nil
+      }
+      return
+    }
+
+    guard mcpServer == nil else { return }
+    do {
+      let policyBox = mcpPolicyBox
+      let engine = ClipboardMCPEngine(
+        repository: repository,
+        accessPolicyProvider: { policyBox.current() }
+      )
+      let server = try ClipboardMCPServer(directoryURL: mcpDirectoryURL, engine: engine)
+      try server.start()
+      mcpServer = server
+      if !mcpServerRunning { mcpServerRunning = true }
+      if mcpSocketPath != server.socketPath { mcpSocketPath = server.socketPath }
+      if mcpServerError != nil { mcpServerError = nil }
+    } catch {
+      mcpServer = nil
+      if mcpServerRunning { mcpServerRunning = false }
+      if mcpSocketPath != nil { mcpSocketPath = nil }
+      mcpServerError = Self.mcpErrorMessage(for: error)
+    }
+  }
+
+  private static func makeMCPAccessPolicy(
+    for settings: ClipboardSettings
+  ) -> ClipboardMCPAccessPolicy {
+    ClipboardMCPAccessPolicy(
+      userExcludedBundleIDs: settings.userExcludedBundleIDs,
+      mcpSourceAppBlocklist: settings.mcpSourceAppBlocklist
+    )
+  }
+
+  private static func mcpErrorMessage(for error: any Error) -> String {
+    switch error as? ClipboardMCPServerError {
+    case .invalidSocketPath:
+      return "MCP 接口路径无效，未能启动。"
+    case .unsafeStorage:
+      return "MCP 接口目录权限不安全，未能启动。"
+    case .unauthorizedPeer:
+      return "MCP 接口拒绝了未授权连接。"
+    case .alreadyRunning:
+      return "MCP 接口已在运行。"
+    case .transportFailed, nil:
+      return "无法启动本地 MCP 接口，请稍后重试。"
+    }
   }
 
   func setHotKey(_ shortcut: ClipboardHotKey?) {
@@ -604,7 +811,10 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
       if !self.storagePreferencesPending {
         self.setOperation(ClipboardOperationStatus(mode == .disk ? "已开启本机保留。" : "已清除磁盘历史。"))
       }
-      if self.storageFault { self.storageFault = false }
+      if self.storageFault {
+        self.storageFault = false
+        self.reconcileMCPServer()
+      }
     }
     // A failed open still selects disk so the user can retry or explicitly reset it.
     if mode == .disk, storageFault, settings.storageMode != .disk {
@@ -909,7 +1119,10 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
     await mutateHistory(success: "已重置本机历史。") {
       try await self.repository.resetDisk()
       self.dismissUndoBanner()
-      if self.storageFault { self.storageFault = false }
+      if self.storageFault {
+        self.storageFault = false
+        self.reconcileMCPServer()
+      }
     }
   }
 
@@ -993,7 +1206,10 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
     case .invalidImage: message = "这张图片超过大小限制或格式不支持，未收录。"
     case .unsafeStorage, .unsupportedSchema, .storageUnavailable, nil:
       message = "无法访问本机历史。请先重试本机存储。重置会删除已保存的历史。"
-      if !storageFault { storageFault = true }
+      if !storageFault {
+        storageFault = true
+        reconcileMCPServer()
+      }
       reconcileRetentionMaintenance()
       invalidateSampler()
       reconcileCapture()
@@ -1028,6 +1244,7 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
     }
     if storagePreferencesPending { storagePreferencesPending = false }
     settings = next
+    mcpPolicyBox.update(Self.makeMCPAccessPolicy(for: next))
     return true
   }
 
@@ -1225,6 +1442,22 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
       let attributedSource =
         !wasUnstable && !changedApp && source == afterMetadata && source == afterBody
         ? source : nil
+      let ruleOutcome: ClipboardCaptureRuleOutcome
+      if automationCatalog.autoRulesEnabled && !automationNeedsReset {
+        let category = ClipboardEntry(id: UUID(), kind: .text, text: text, copiedAt: Date()).category
+        ruleOutcome = ClipboardCaptureRuleEngine.evaluate(
+          catalog: automationCatalog,
+          kind: .text,
+          text: text,
+          category: category,
+          sourceBundleID: attributedSource
+        )
+        if ruleOutcome.skipCapture {
+          return
+        }
+      } else {
+        ruleOutcome = ClipboardCaptureRuleOutcome()
+      }
 
       isSampling = true
       defer { isSampling = false }
@@ -1232,6 +1465,12 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
         try await repository.record(text: text, sourceBundleID: attributedSource)
         guard running, generation == sampleGeneration, !Task.isCancelled else { return }
         try await refreshEntries(forSample: sampleGeneration)
+        if ruleOutcome.group != nil || !ruleOutcome.tags.isEmpty || ruleOutcome.setFavorite,
+          let recorded = entries.first(where: { $0.kind == .text && $0.text == text })
+        {
+          await applyCaptureRuleMetadata(
+            ruleOutcome, to: recorded, sampleGeneration: sampleGeneration)
+        }
       } catch {
         guard running, generation == sampleGeneration, !(error is CancellationError) else { return }
         handleHistoryError(error)
@@ -1275,6 +1514,21 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
       let attributedSource =
         !wasUnstable && !changedApp && source == afterMetadata && source == afterBody
         ? source : nil
+      let ruleOutcome: ClipboardCaptureRuleOutcome
+      if automationCatalog.autoRulesEnabled && !automationNeedsReset {
+        ruleOutcome = ClipboardCaptureRuleEngine.evaluate(
+          catalog: automationCatalog,
+          kind: .image,
+          text: "",
+          category: .image,
+          sourceBundleID: attributedSource
+        )
+        if ruleOutcome.skipCapture {
+          return
+        }
+      } else {
+        ruleOutcome = ClipboardCaptureRuleOutcome()
+      }
 
       isSampling = true
       defer { isSampling = false }
@@ -1282,11 +1536,64 @@ enum ClipboardPasteQueueItem: Identifiable, Equatable, Sendable {
         let capturedID = try await repository.record(image: image, sourceBundleID: attributedSource)
         guard running, generation == sampleGeneration, !Task.isCancelled else { return }
         try await refreshEntries(forSample: sampleGeneration)
+        if ruleOutcome.group != nil || !ruleOutcome.tags.isEmpty || ruleOutcome.setFavorite,
+          let recorded = entries.first(where: { $0.id == capturedID })
+        {
+          await applyCaptureRuleMetadata(
+            ruleOutcome, to: recorded, sampleGeneration: sampleGeneration)
+        }
         if automaticOCR, generation == sampleGeneration { enqueueRecognition(capturedID) }
       } catch {
         guard running, generation == sampleGeneration, !(error is CancellationError) else { return }
         handleHistoryError(error)
       }
+    }
+  }
+
+  /// Applies rule-derived metadata onto an already recorded entry's annotation without
+  /// mutating original text/image content, auto-pinning, or writing back to the pasteboard.
+  private func applyCaptureRuleMetadata(
+    _ outcome: ClipboardCaptureRuleOutcome,
+    to entry: ClipboardEntry,
+    sampleGeneration: UInt64
+  ) async {
+    var merged = entry.annotation
+    if let rawGroup = outcome.group {
+      let group = rawGroup.trimmingCharacters(in: .whitespacesAndNewlines)
+      if merged.group.isEmpty, !group.isEmpty,
+        group.count <= ClipboardCaptureRuleEngine.maxGroupLength
+      {
+        merged.group = group
+      }
+    }
+    if !outcome.tags.isEmpty {
+      var seen = Set(merged.tags)
+      for rawTag in outcome.tags {
+        guard merged.tags.count < 16 else { break }
+        let tag = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tag.isEmpty, tag.count <= ClipboardCaptureRuleEngine.maxTagLength,
+          seen.insert(tag).inserted
+        else { continue }
+        merged.tags.append(tag)
+      }
+    }
+    if outcome.setFavorite {
+      merged.isFavorite = true
+    }
+    guard merged != entry.annotation else { return }
+    do {
+      try await repository.updateAnnotation(merged, for: entry)
+      guard running, generation == sampleGeneration, !Task.isCancelled else { return }
+      try await refreshEntries(forSample: sampleGeneration)
+    } catch ClipboardHistoryError.stalePreview {
+      return
+    } catch is CancellationError {
+      return
+    } catch ClipboardHistoryError.invalidText {
+      setOperation(ClipboardOperationStatus("自动整理标注未应用，条目已正常记录。", isError: true))
+    } catch {
+      guard running, generation == sampleGeneration, !(error is CancellationError) else { return }
+      handleHistoryError(error)
     }
   }
 
@@ -1641,7 +1948,23 @@ extension ClipboardController {
   func exportBackup(to url: URL, password: String) async throws {
     let saved = try await backupSnapshot()
     guard !saved.isEmpty else { throw ClipboardBackupActionError.empty }
-    try await ClipboardBackup.export(saved, to: url, password: password, repository: repository)
+    backupProgressGeneration &+= 1
+    let generation = backupProgressGeneration
+    backupProgress = ClipboardBackupProgress(
+      completed: 0, total: saved.count + 2, phase: "derivingKey")
+    defer {
+      if backupProgressGeneration == generation {
+        backupProgressGeneration &+= 1
+        backupProgress = nil
+      }
+    }
+    try await ClipboardBackup.export(saved, to: url, password: password, repository: repository) {
+      [weak self] progress in
+      Task { @MainActor [weak self] in
+        guard let self, self.backupProgressGeneration == generation else { return }
+        self.backupProgress = progress
+      }
+    }
   }
 
   func previewBackup(
@@ -1649,8 +1972,23 @@ extension ClipboardController {
   ) async throws
     -> ClipboardBackupPreview
   {
+    backupProgressGeneration &+= 1
+    let generation = backupProgressGeneration
+    backupProgress = ClipboardBackupProgress(completed: 0, total: 1, phase: "derivingKey")
+    defer {
+      if backupProgressGeneration == generation {
+        backupProgressGeneration &+= 1
+        backupProgress = nil
+      }
+    }
     let incoming = try await ClipboardBackup.read(
-      from: url, password: password, allowLegacyText: allowLegacyText)
+      from: url, password: password, allowLegacyText: allowLegacyText
+    ) { [weak self] progress in
+      Task { @MainActor [weak self] in
+        guard let self, self.backupProgressGeneration == generation else { return }
+        self.backupProgress = progress
+      }
+    }
     guard !incoming.isEmpty else { throw ClipboardBackupActionError.empty }
     let saved = try await backupSnapshot()
     let hashes = Set(saved.map(\.contentHashHex))

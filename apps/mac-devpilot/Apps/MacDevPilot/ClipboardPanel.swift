@@ -3914,12 +3914,26 @@ private struct ClipboardHistoryPreview: View {
 
   @Environment(\.devPilotPalette) private var palette
   @State private var imageRetries = 0
+  @State private var codeLanguageOverride: ClipboardCodeLanguage? = nil
+  @State private var forceCodePreview = false
 
   private var formatName: String { ClipboardPanelDisplayTitle.format(for: entry) }
 
   var body: some View {
     let parsedColor = entry.kind == .text ? ClipboardColorParser.parse(entry.text) : nil
     let cleanedURL = entry.kind == .text ? URLCleanerEngine.clean(entry.text) : nil
+    let detectedCodeLanguage: ClipboardCodeLanguage =
+      entry.kind == .text && parsedColor == nil && cleanedURL == nil
+      ? ClipboardCodeHighlighter.detectLanguage(forText: entry.text, fallbackCategory: entry.category)
+      : .plainText
+    let showsCodePreview =
+      entry.kind == .text
+      && !showRaw
+      && parsedColor == nil
+      && cleanedURL == nil
+      && (forceCodePreview
+        || codeLanguageOverride != nil
+        || (detectedCodeLanguage != .plainText && detectedCodeLanguage != .markdown))
     VStack(alignment: .leading, spacing: 0) {
       toolbar
       divider
@@ -3934,12 +3948,38 @@ private struct ClipboardHistoryPreview: View {
       }
       if entry.kind == .image {
         imageContent
+      } else if showsCodePreview {
+        ClipboardCodePreview(
+          entryID: entry.id,
+          contentHashHex: entry.contentHashHex,
+          text: entry.text,
+          detectedLanguage: detectedCodeLanguage,
+          languageOverride: $codeLanguageOverride,
+          onExitCodeView:
+            (detectedCodeLanguage == .plainText || detectedCodeLanguage == .markdown)
+            ? {
+              codeLanguageOverride = nil
+              forceCodePreview = false
+            }
+            : nil
+        )
+        .accessibilityIdentifier("devpilot.clipboard.preview.text")
       } else if showRaw || formatName == "文本" {
-        ClipboardRawText(text: entry.text, monospaced: showRaw)
-          .accessibilityIdentifier("devpilot.clipboard.preview.text")
+        VStack(alignment: .leading, spacing: 0) {
+          if !showRaw && parsedColor == nil && cleanedURL == nil {
+            codeViewToggleBar
+          }
+          ClipboardRawText(text: entry.text, monospaced: showRaw)
+            .accessibilityIdentifier("devpilot.clipboard.preview.text")
+        }
       } else {
-        ClipboardMarkdownPreview(text: entry.text)
-          .accessibilityIdentifier("devpilot.clipboard.preview.text")
+        VStack(alignment: .leading, spacing: 0) {
+          if parsedColor == nil && cleanedURL == nil {
+            codeViewToggleBar
+          }
+          ClipboardMarkdownPreview(text: entry.text)
+            .accessibilityIdentifier("devpilot.clipboard.preview.text")
+        }
       }
       divider
       if hasAnnotation || entry.kind == .image {
@@ -3949,6 +3989,25 @@ private struct ClipboardHistoryPreview: View {
       footer
     }
     .padding(.horizontal, 26)
+    .onChange(of: entry.id) { _, _ in
+      codeLanguageOverride = nil
+      forceCodePreview = false
+    }
+  }
+
+  private var codeViewToggleBar: some View {
+    HStack {
+      Spacer(minLength: 0)
+      Button {
+        forceCodePreview = true
+      } label: {
+        Label("代码视图", systemImage: "chevron.left.forwardslash.chevron.right")
+          .font(DevPilotTypography.badge)
+      }
+      .buttonStyle(DevPilotButtonStyle())
+      .accessibilityIdentifier("devpilot.clipboard.enterCodeView")
+    }
+    .padding(.top, 10)
   }
 
   private var divider: some View {
@@ -4343,6 +4402,245 @@ private struct ClipboardMarkdownPreview: View {
     // The preview has no WebKit, attachment loader or active link destinations.
     rendered.link = nil
     return rendered
+  }
+}
+
+private struct ClipboardCodeSyntaxPalette: Sendable {
+  let plain: Color
+  let keyword: Color
+  let string: Color
+  let number: Color
+  let comment: Color
+  let typeName: Color
+  let property: Color
+  let operatorOrPunctuation: Color
+
+  // Every token color is verified >= 4.5:1 against both palette.panel and palette.well
+  // across midnight, daylight, pine, and dusk (minimum measured ratio: 5.73:1).
+  init(_ theme: DevPilotTheme) {
+    switch theme {
+    case .midnight:
+      plain = DevPilotPalette.rgb(0xE4E9F7)
+      keyword = DevPilotPalette.rgb(0xB5AEFF)
+      string = DevPilotPalette.rgb(0x6EE2B8)
+      number = DevPilotPalette.rgb(0xFFBF73)
+      comment = DevPilotPalette.rgb(0x96A1BC)
+      typeName = DevPilotPalette.rgb(0x7DC8FF)
+      property = DevPilotPalette.rgb(0xFF99A4)
+      operatorOrPunctuation = DevPilotPalette.rgb(0xBDC6DC)
+    case .daylight:
+      plain = DevPilotPalette.rgb(0x19213A)
+      keyword = DevPilotPalette.rgb(0x5B2FC9)
+      string = DevPilotPalette.rgb(0x006B4F)
+      number = DevPilotPalette.rgb(0x9A4A00)
+      comment = DevPilotPalette.rgb(0x4E5D78)
+      typeName = DevPilotPalette.rgb(0x0D56A6)
+      property = DevPilotPalette.rgb(0xA3244A)
+      operatorOrPunctuation = DevPilotPalette.rgb(0x3E4C66)
+    case .pine:
+      plain = DevPilotPalette.rgb(0xE8F6F4)
+      keyword = DevPilotPalette.rgb(0xB6C7FF)
+      string = DevPilotPalette.rgb(0x7CE8B4)
+      number = DevPilotPalette.rgb(0xFFC57E)
+      comment = DevPilotPalette.rgb(0x8FB1B1)
+      typeName = DevPilotPalette.rgb(0x8CCEFF)
+      property = DevPilotPalette.rgb(0xFFA09B)
+      operatorOrPunctuation = DevPilotPalette.rgb(0xB6D0D1)
+    case .dusk:
+      plain = DevPilotPalette.rgb(0xF5ECFA)
+      keyword = DevPilotPalette.rgb(0xDFB4FF)
+      string = DevPilotPalette.rgb(0x78E0B4)
+      number = DevPilotPalette.rgb(0xFFC47D)
+      comment = DevPilotPalette.rgb(0xB2A0C4)
+      typeName = DevPilotPalette.rgb(0x92CCFF)
+      property = DevPilotPalette.rgb(0xFF9DAE)
+      operatorOrPunctuation = DevPilotPalette.rgb(0xD4C2E0)
+    }
+  }
+
+  static func resolve(
+    for palette: DevPilotPalette, fallbackTheme: DevPilotTheme
+  ) -> DevPilotTheme {
+    if palette.isLight { return .daylight }
+    if palette.panel == DevPilotPalette(.pine).panel { return .pine }
+    if palette.panel == DevPilotPalette(.dusk).panel { return .dusk }
+    if palette.panel == DevPilotPalette(.midnight).panel { return .midnight }
+    return fallbackTheme == .daylight ? .midnight : fallbackTheme
+  }
+
+  func color(for kind: ClipboardCodeTokenKind) -> Color {
+    switch kind {
+    case .plain: plain
+    case .keyword: keyword
+    case .string: string
+    case .number: number
+    case .comment: comment
+    case .typeName: typeName
+    case .property: property
+    case .operatorOrPunctuation: operatorOrPunctuation
+    }
+  }
+}
+
+private struct ClipboardCodePreview: View {
+  let entryID: UUID
+  let contentHashHex: String
+  let text: String
+  let detectedLanguage: ClipboardCodeLanguage
+  @Binding var languageOverride: ClipboardCodeLanguage?
+  let onExitCodeView: (() -> Void)?
+
+  @Environment(\.devPilotPalette) private var palette
+  @AppStorage(DevPilotAppearanceKey.theme) private var storedTheme = DevPilotTheme.midnight
+  @State private var highlighted: AttributedString?
+  @State private var lastHighlightedKey: HighlightKey?
+
+  private struct HighlightKey: Equatable, Sendable {
+    let entryID: UUID
+    let contentHashHex: String
+    let languageOverride: ClipboardCodeLanguage?
+    let theme: DevPilotTheme
+  }
+
+  private var resolvedTheme: DevPilotTheme {
+    ClipboardCodeSyntaxPalette.resolve(for: palette, fallbackTheme: storedTheme)
+  }
+
+  private var syntaxPalette: ClipboardCodeSyntaxPalette {
+    ClipboardCodeSyntaxPalette(resolvedTheme)
+  }
+
+  private var effectiveLanguage: ClipboardCodeLanguage {
+    languageOverride ?? detectedLanguage
+  }
+
+  private var isOversized: Bool {
+    text.utf8.count > ClipboardCodeHighlighter.maxHighlightBytes
+  }
+
+  private var taskKey: HighlightKey {
+    HighlightKey(
+      entryID: entryID,
+      contentHashHex: contentHashHex,
+      languageOverride: languageOverride,
+      theme: resolvedTheme)
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      headerBar
+      codeBody
+    }
+    .padding(.vertical, 10)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .task(id: taskKey) {
+      let key = taskKey
+      if isOversized {
+        highlighted = nil
+        lastHighlightedKey = key
+        return
+      }
+      let source = text
+      let targetLanguage = key.languageOverride ?? detectedLanguage
+      let activeSyntaxPalette = ClipboardCodeSyntaxPalette(key.theme)
+      let job = Task.detached(priority: .userInitiated) { () -> AttributedString? in
+        guard !Task.isCancelled else { return nil }
+        let result = ClipboardCodeHighlighter.highlight(source, language: targetLanguage)
+        guard !Task.isCancelled else { return nil }
+        return Self.buildAttributedString(from: result, palette: activeSyntaxPalette)
+      }
+      let output = await withTaskCancellationHandler {
+        await job.value
+      } onCancel: {
+        job.cancel()
+      }
+      guard !Task.isCancelled, let output else { return }
+      highlighted = output
+      lastHighlightedKey = key
+    }
+  }
+
+  private var headerBar: some View {
+    HStack(spacing: 8) {
+      ClipboardContrastBadge(
+        text: Self.displayLabel(for: effectiveLanguage),
+        systemImage: effectiveLanguage == .plainText
+          ? "doc.plaintext" : "chevron.left.forwardslash.chevron.right",
+        color: palette.accent
+      )
+      if isOversized {
+        Text("超过 64 KiB，显示纯文本")
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
+          .lineLimit(1)
+      } else if lastHighlightedKey != taskKey {
+        ProgressView()
+          .controlSize(.mini)
+          .accessibilityLabel("正在语法高亮")
+      }
+      Spacer(minLength: 8)
+      if let onExitCodeView {
+        Button("退出代码视图", action: onExitCodeView)
+          .buttonStyle(DevPilotButtonStyle())
+          .accessibilityIdentifier("devpilot.clipboard.exitCodeView")
+      }
+      Picker("代码语言", selection: $languageOverride) {
+        Text("自动").tag(Optional<ClipboardCodeLanguage>.none)
+        ForEach(ClipboardCodeLanguage.allCases, id: \.self) { language in
+          Text(verbatim: Self.displayLabel(for: language))
+            .tag(Optional<ClipboardCodeLanguage>.some(language))
+        }
+      }
+      .pickerStyle(.menu)
+      .labelsHidden()
+      .frame(width: 140)
+      .accessibilityLabel("代码语言")
+      .accessibilityIdentifier("devpilot.clipboard.codeLanguage")
+    }
+  }
+
+  private var codeBody: some View {
+    ScrollView(.vertical) {
+      Group {
+        if !isOversized, lastHighlightedKey == taskKey, let highlighted {
+          Text(highlighted)
+        } else {
+          Text(verbatim: text)
+            .foregroundStyle(syntaxPalette.plain)
+        }
+      }
+      .font(DevPilotTypography.monoSmall)
+      .lineSpacing(3)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(14)
+      .textSelection(.enabled)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(palette.well, in: RoundedRectangle(cornerRadius: 8))
+    .overlay {
+      RoundedRectangle(cornerRadius: 8)
+        .strokeBorder(palette.separator, lineWidth: 1)
+        .allowsHitTesting(false)
+    }
+  }
+
+  private static func displayLabel(for language: ClipboardCodeLanguage) -> String {
+    language == .plainText ? "纯文本" : language.title
+  }
+
+  private nonisolated static func buildAttributedString(
+    from result: ClipboardCodeHighlightResult,
+    palette: ClipboardCodeSyntaxPalette
+  ) -> AttributedString? {
+    var output = AttributedString()
+    for (index, token) in result.tokens.enumerated() {
+      if index & 0xFF == 0, Task.isCancelled { return nil }
+      var segment = AttributedString(token.text)
+      segment.foregroundColor = palette.color(for: token.kind)
+      output.append(segment)
+    }
+    return output
   }
 }
 

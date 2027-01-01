@@ -64,6 +64,8 @@ struct ClipboardSettings: Codable, Equatable {
   var panelPositionMode: ClipboardPanelPositionMode = .screenCenter
   var panelWidth: Double? = nil
   var panelHeight: Double? = nil
+  var mcpEnabled: Bool = false
+  var mcpSourceAppBlocklist: Set<String> = []
 
   var hasValidPanelDimensions: Bool {
     let validWidth = panelWidth.map { $0.isFinite && Self.panelWidthRange.contains($0) } ?? true
@@ -82,7 +84,9 @@ struct ClipboardSettings: Codable, Equatable {
     autoClearOnSleepOrLock: Bool = false,
     panelPositionMode: ClipboardPanelPositionMode = .screenCenter,
     panelWidth: Double? = nil,
-    panelHeight: Double? = nil
+    panelHeight: Double? = nil,
+    mcpEnabled: Bool = false,
+    mcpSourceAppBlocklist: Set<String> = []
   ) {
     self.captureEnabled = captureEnabled
     self.captureImages = captureImages
@@ -95,6 +99,8 @@ struct ClipboardSettings: Codable, Equatable {
     self.panelPositionMode = panelPositionMode
     self.panelWidth = panelWidth
     self.panelHeight = panelHeight
+    self.mcpEnabled = mcpEnabled
+    self.mcpSourceAppBlocklist = mcpSourceAppBlocklist
   }
 
   init(from decoder: any Decoder) throws {
@@ -117,12 +123,21 @@ struct ClipboardSettings: Codable, Equatable {
     panelPositionMode = try value(.panelPositionMode, default: panelPositionMode)
     panelWidth = try container.decodeIfPresent(Double.self, forKey: .panelWidth)
     panelHeight = try container.decodeIfPresent(Double.self, forKey: .panelHeight)
+    mcpEnabled = try value(.mcpEnabled, default: mcpEnabled)
+    mcpSourceAppBlocklist = try value(.mcpSourceAppBlocklist, default: mcpSourceAppBlocklist)
     // Older v1 encoders omit a removed shortcut, so absence must keep it disabled.
     shortcut = try container.decodeIfPresent(ClipboardHotKey.self, forKey: .shortcut)
   }
 
   static var recovery: ClipboardSettings {
-    ClipboardSettings(captureEnabled: false, storageMode: .session, retention: .week, shortcut: nil)
+    ClipboardSettings(
+      captureEnabled: false,
+      storageMode: .session,
+      retention: .week,
+      shortcut: nil,
+      mcpEnabled: false,
+      mcpSourceAppBlocklist: []
+    )
   }
 
   static func normalizedExclusions(_ values: Set<String>) -> Set<String> {
@@ -164,6 +179,9 @@ struct ClipboardSettings: Codable, Equatable {
       settings.userExcludedBundleIDs
         == ClipboardSettings.normalizedExclusions(
           settings.userExcludedBundleIDs),
+      settings.mcpSourceAppBlocklist
+        == ClipboardSettings.normalizedExclusions(
+          settings.mcpSourceAppBlocklist),
       settings.storageMode == .disk || settings.retention != .forever,
       settings.shortcut?.isValid != false
     else { return recovery }
@@ -186,5 +204,46 @@ struct ClipboardSettings: Codable, Equatable {
     var settings = ClipboardSettings.recovery
     settings.shortcut = .defaultClipboard
     return save(settings) ? settings : nil
+  }
+}
+
+@MainActor struct ClipboardAutomationPreferences {
+  private struct Payload: Codable {
+    let version: Int
+    let catalog: ClipboardAutomationCatalog
+  }
+
+  static let key = "devpilot.clipboard.automation.v1"
+  private let defaults: UserDefaults
+
+  init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+  func load() -> (catalog: ClipboardAutomationCatalog, needsReset: Bool) {
+    guard defaults.object(forKey: Self.key) != nil else { return (ClipboardAutomationCatalog(), false) }
+    guard let bytes = defaults.data(forKey: Self.key),
+      bytes.count <= 64 * 1024,
+      let payload = try? JSONDecoder().decode(Payload.self, from: bytes),
+      payload.version == ClipboardAutomationCatalog.currentVersion,
+      ClipboardCaptureRuleEngine.validate(payload.catalog)
+    else { return (ClipboardAutomationCatalog(), true) }
+    return (payload.catalog, false)
+  }
+
+  func save(_ catalog: ClipboardAutomationCatalog) -> Bool {
+    guard ClipboardCaptureRuleEngine.validate(catalog),
+      let bytes = try? JSONEncoder().encode(
+        Payload(version: ClipboardAutomationCatalog.currentVersion, catalog: catalog)
+      ),
+      bytes.count <= 64 * 1024
+    else {
+      return false
+    }
+    defaults.set(bytes, forKey: Self.key)
+    return defaults.data(forKey: Self.key) == bytes
+  }
+
+  func reset() -> ClipboardAutomationCatalog? {
+    let catalog = ClipboardAutomationCatalog()
+    return save(catalog) ? catalog : nil
   }
 }
