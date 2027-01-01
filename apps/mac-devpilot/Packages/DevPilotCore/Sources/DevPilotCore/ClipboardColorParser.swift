@@ -16,7 +16,41 @@ public enum ClipboardColorFormat: String, CaseIterable, Sendable {
   }
 }
 
+public struct ClipboardColorContrastRating: Equatable, Sendable {
+  public let ratio: Double
+  public let passesAALarge: Bool
+  public let passesAANormal: Bool
+  public let passesAAALarge: Bool
+  public let passesAAANormal: Bool
+  public let badgeText: String
+
+  public init(ratio: Double) {
+    let normalized = ratio.isFinite ? max(ratio, 1.0) : 1.0
+    self.ratio = normalized
+    self.passesAALarge = normalized >= 3.0
+    self.passesAANormal = normalized >= 4.5
+    self.passesAAALarge = normalized >= 4.5
+    self.passesAAANormal = normalized >= 7.0
+    if self.passesAAANormal {
+      self.badgeText = "AAA"
+    } else if self.passesAANormal {
+      self.badgeText = "AA"
+    } else if self.passesAALarge {
+      self.badgeText = "AA Large"
+    } else {
+      self.badgeText = "Fail"
+    }
+  }
+}
+
 public struct ClipboardParsedColor: Equatable, Sendable {
+  public static let white = ClipboardParsedColor(
+    red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0, hasExplicitAlpha: false
+  )
+  public static let black = ClipboardParsedColor(
+    red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0, hasExplicitAlpha: false
+  )
+
   public let red: Double
   public let green: Double
   public let blue: Double
@@ -35,6 +69,47 @@ public struct ClipboardParsedColor: Equatable, Sendable {
     self.blue = Self.clampUnit(blue)
     self.alpha = Self.clampUnit(alpha)
     self.hasExplicitAlpha = hasExplicitAlpha
+  }
+
+  /// WCAG 2.1 relative luminance computed from linearized sRGB channels.
+  public var relativeLuminance: Double {
+    let r = Self.linearizeSRGB(red)
+    let g = Self.linearizeSRGB(green)
+    let b = Self.linearizeSRGB(blue)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+
+  /// WCAG 2.1 contrast ratio in `[1.0, 21.0]`.
+  public func contrastRatio(against other: ClipboardParsedColor) -> Double {
+    let l1 = relativeLuminance
+    let l2 = other.relativeLuminance
+    let lighter = max(l1, l2)
+    let darker = min(l1, l2)
+    return (lighter + 0.05) / (darker + 0.05)
+  }
+
+  public func wcagRating(against other: ClipboardParsedColor) -> ClipboardColorContrastRating {
+    ClipboardColorContrastRating(ratio: contrastRatio(against: other))
+  }
+
+  public var contrastOnWhite: ClipboardColorContrastRating {
+    wcagRating(against: .white)
+  }
+
+  public var contrastOnBlack: ClipboardColorContrastRating {
+    wcagRating(against: .black)
+  }
+
+  public var recommendedTextHex: String {
+    contrastOnBlack.ratio >= contrastOnWhite.ratio ? "#000000" : "#FFFFFF"
+  }
+
+  private static func linearizeSRGB(_ channel: Double) -> Double {
+    let clamped = clampUnit(channel)
+    if clamped <= 0.04045 {
+      return clamped / 12.92
+    }
+    return pow((clamped + 0.055) / 1.055, 2.4)
   }
 
   public func formatted(_ format: ClipboardColorFormat) -> String {

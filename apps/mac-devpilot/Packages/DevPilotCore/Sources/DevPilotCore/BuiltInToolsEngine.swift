@@ -133,6 +133,78 @@ public enum BuiltInToolsEngine {
     if let rest = stripPrefix(text, prefixes: ["jwt "]) {
       return .candidates(jwtCandidates(rest, now: now))
     }
+    if text == "cron" || text == "/cron" || text.lowercased().hasPrefix("cron ")
+      || text.lowercased().hasPrefix("/cron ")
+    {
+      let arg =
+        text.firstIndex(of: " ").map { String(text[text.index(after: $0)...]) } ?? ""
+      return .candidates(DevMicroToolsEngine.cronCandidates(arg, now: now))
+    }
+    if text == "chmod" || text == "/chmod" || text.lowercased().hasPrefix("chmod ")
+      || text.lowercased().hasPrefix("/chmod ")
+    {
+      let arg =
+        text.firstIndex(of: " ").map { String(text[text.index(after: $0)...]) } ?? ""
+      return .candidates(DevMicroToolsEngine.chmodCandidates(arg))
+    }
+    if text == "unit" || text == "/unit" || text.lowercased().hasPrefix("unit ")
+      || text.lowercased().hasPrefix("/unit ")
+    {
+      let arg =
+        text.firstIndex(of: " ").map { String(text[text.index(after: $0)...]) } ?? ""
+      return .candidates(DevMicroToolsEngine.unitCandidates(arg))
+    }
+    if text == "tz" || text == "/tz" || text.lowercased().hasPrefix("tz ")
+      || text.lowercased().hasPrefix("/tz ")
+    {
+      let arg =
+        text.firstIndex(of: " ").map { String(text[text.index(after: $0)...]) } ?? ""
+      return .candidates(DevMicroToolsEngine.timezoneCandidates(arg, now: now))
+    }
+    if text.lowercased() == "regex" || text.lowercased() == "/regex"
+      || text.lowercased().hasPrefix("regex ") || text.lowercased().hasPrefix("/regex ")
+    {
+      return .candidates([
+        CommandCandidateItem(
+          id: "tool.hint.regex-tester",
+          title: "在内置工具箱中打开正则测试器",
+          subtitle: "为避免原生回溯风险，请在本地工具箱中使用 regex-tester · ↩ 填入命令",
+          badge: "工具箱",
+          icon: "text.magnifyingglass",
+          insertCommandText: "/tool regex-tester"
+        ),
+        CommandCandidateItem(
+          id: "tool.hint.regex-memo",
+          title: "打开正则速查表（regex-memo）",
+          subtitle: "常见正则语法与模式参考 · ↩ 填入命令",
+          badge: "工具箱",
+          icon: "book",
+          insertCommandText: "/tool regex-memo"
+        ),
+      ])
+    }
+    if text.lowercased() == "diff" || text.lowercased() == "/diff"
+      || text.lowercased().hasPrefix("diff ") || text.lowercased().hasPrefix("/diff ")
+    {
+      return .candidates([
+        CommandCandidateItem(
+          id: "tool.hint.json-diff",
+          title: "在内置工具箱中打开 JSON 对比",
+          subtitle: "结构化比较两份 JSON 差异 · ↩ 填入 /tool json-diff",
+          badge: "工具箱",
+          icon: "curlybraces",
+          insertCommandText: "/tool json-diff"
+        ),
+        CommandCandidateItem(
+          id: "tool.hint.text-diff",
+          title: "在内置工具箱中打开文本对比",
+          subtitle: "逐行高亮文本差异 · ↩ 填入 /tool text-diff",
+          badge: "工具箱",
+          icon: "doc.text",
+          insertCommandText: "/tool text-diff"
+        ),
+      ])
+    }
     if let rest = stripPrefix(text, prefixes: ["= ", "calc "]) {
       return .candidates(calculatorCandidates(rest))
     }
