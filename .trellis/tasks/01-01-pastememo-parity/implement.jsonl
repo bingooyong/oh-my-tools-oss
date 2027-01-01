@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/mac-devpilot/native/index.md", "reason": "Native MacDevPilot spec index"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard.md", "reason": "Clipboard capture, privacy, panel & retention contracts"}
+{"file": ".trellis/spec/mac-devpilot/native/clipboard-library.md", "reason": "Clipboard organization, explicit paste & transform contracts"}
+{"file": ".trellis/spec/mac-devpilot/native/ui-design-system.md", "reason": "Native UI design tokens, typography, contrast & audit rules"}
+{"file": ".trellis/spec/mac-devpilot/native/contracts.md", "reason": "Build, concurrency & runtime verification contracts"}
+{"file": ".trellis/spec/mac-devpilot/native/keep-awake-and-quick-tools.md", "reason": "URLCleanerEngine & Quick Tools contracts"}
+{"file": ".trellis/tasks/01-01-pastememo-parity/research/00-gap-synthesis.md", "reason": "Phase 1 research gap synthesis and R2 decisions"}

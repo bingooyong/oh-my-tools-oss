@@ -1,0 +1,30 @@
+{
+  "id": "pastememo-parity",
+  "name": "pastememo-parity",
+  "title": "PasteMemo Clipboard Parity & Optimization",
+  "description": "Research PasteMemo-app clipboard capabilities vs MacDevPilot, cross-critique tradeoffs via swarm, plan via Trellis, and implement selected clean-room parity improvements.",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "lvyong",
+  "assignee": "lvyong",
+  "createdAt": "2027-01-01",
+  "completedAt": null,
+  "branch": "main",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "01-01-pastememo-core-hardening",
+    "01-01-pastememo-ux-previews",
+    "01-01-pastememo-palette-queue"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
