@@ -39,6 +39,7 @@ final class PetCompanionBridge {
   private var subscriptions: Set<AnyCancellable> = []
   private var workspaceObservers: [NSObjectProtocol] = []
   private let commandBusySubject = CurrentValueSubject<Bool, Never>(false)
+  private let companionBusySubject = CurrentValueSubject<Bool, Never>(false)
   private var isRunning = false
 
   init(
@@ -82,6 +83,10 @@ final class PetCompanionBridge {
     commandBusySubject.send(active)
   }
 
+  func reportCompanionActivity(active: Bool) {
+    companionBusySubject.send(active)
+  }
+
   /// Synchronous teardown. Termination must not wait for another run-loop turn, so every
   /// subscription, every workspace observer and the pet panel are released immediately.
   func shutdown() {
@@ -103,7 +108,9 @@ final class PetCompanionBridge {
         catalog.$observations,
         catalog.$pendingStop,
         catalog.$busyServiceIDs,
-        commandBusySubject
+        Publishers.CombineLatest(commandBusySubject, companionBusySubject)
+          .map { $0.0 || $0.1 }
+          .removeDuplicates()
       )
       .map { observations, pendingStop, busyIDs, commandBusy in
         Self.serviceHealthSignal(
@@ -177,7 +184,8 @@ final class PetCompanionBridge {
       default: return false
       }
     }.count
-    let starting = observations.values.filter { $0.status == .starting }.count + (commandBusy ? 1 : 0)
+    let starting =
+      observations.values.filter { $0.status == .starting }.count + (commandBusy ? 1 : 0)
     return .serviceHealth(
       unhealthyCount: unhealthy,
       startingCount: starting,
@@ -241,9 +249,10 @@ final class PetCompanionBridge {
     }
     let names = Set(knownExternalAgentDisplayNames.map { $0.lowercased() })
     return NSWorkspace.shared.runningApplications.first { application in
-      guard let name = application.localizedName?
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-        .lowercased()
+      guard
+        let name = application.localizedName?
+          .trimmingCharacters(in: .whitespacesAndNewlines)
+          .lowercased()
       else { return false }
       return names.contains(name)
     }
@@ -255,9 +264,10 @@ final class PetCompanionBridge {
   private func activateExternalAgent(bundleID: String?) {
     let application: NSRunningApplication?
     if let bundleID, !bundleID.isEmpty {
-      application = NSRunningApplication.runningApplications(
-        withBundleIdentifier: bundleID
-      ).first
+      application =
+        NSRunningApplication.runningApplications(
+          withBundleIdentifier: bundleID
+        ).first
     } else {
       application = Self.currentExternalAgent()
     }

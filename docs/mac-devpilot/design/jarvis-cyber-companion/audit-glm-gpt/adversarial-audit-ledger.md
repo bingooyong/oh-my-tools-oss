@@ -33,7 +33,7 @@
 
 - **分类统计（`BF-001`–`052`）**：`architecture: 18`、`consistency: 12`、`concurrency: 7`、`privacy: 6`、`sqlite: 6`、`ui: 2`、`license: 1`
 - **分类统计（`BF-R2-001`–`010`）**：`sqlite: 3`、`consistency: 3`、`architecture: 2`、`concurrency: 1`、`ui: 1`
-- **蓝方 `52` 条 JSON 映射勘误**：`04-round2-rebuttal.md` 实际映射到 `16` 个不同 `BL` 编号、含 `7` 条独立复现标记（蓝方正文曾误写为 17 / 8）。
+- **蓝方 `52` 条 JSON 映射勘误**：`04-round2-rebuttal.md` 实际映射到 `17` 个不同 `BL` 编号、含 `7` 条独立复现标记（原台账为 16 / 7，蓝方正文为 17 / 8，见 §9 重算）。
 - **独立裁判直接源码复核锚点（均经 `read_file` 核实）**：
   - `GatewayTLSTransport.swift:108–139`：独立硬编码 `GET -> models / POST -> chat/completions` 且 `POST` 强制 `headers.count == 3`（含 `Accept`）
   - `LoopbackLocalGatewayTransport.swift:122–140`：独立硬编码 `resource` 及 `request.body.count <= GatewayLimits.maxRequestBytes`（16 KiB）
@@ -99,7 +99,9 @@
 
 ---
 
-## 6. 隔离的待用户拍板项（`needs-decision`）
+## 6. 审计时隔离的五项决策（`needs-decision`）
+
+以下为历史建议，最终裁决见 §9。
 
 | 编号 | 决策事项 | 推荐默认值 `[待业务拍板]` |
 | --- | --- | --- |
@@ -127,7 +129,7 @@
 
 ---
 
-## 8. 修订后文档校验（Post-Patch Verification）
+## 8. Stage 3 修订后文档校验（历史快照）
 
 - 全部 9 份 `rounds/*` 冻结文件 SHA-256 复测 **100% 未变更**。
 - `06-critic-review.md` 保持未变更：`b8dfeb0a15bf2a727ce9c4cd776910e4aca5a02991c5c80b5bfebfea3dc794d0`。
@@ -142,3 +144,28 @@
 | `04-connectors-egress-spec.md` | `d197dd134eb591403c2896b3dc1edf7ebb61b28fa15fb087cb42d19b4583e952` |
 | `05-ui-and-task-architecture.md` | `cf0547e47acf3c4d925a3714170580a622c256411a1d6265ad6cf3bc40581a0c` |
 | `PRD.md` (`v1.1 Audited`) | `8306001f0335f62955e3706abbfc58f6b21d4062306a2b0ea7f350a9fc3f04d7` |
+
+---
+
+## 9. 2027-01-01 定稿与工程阶段交接
+
+用户授权按 JEV 裁决并继续实施 MVP-01 至 MVP-08。原 Pattern 11 审计及 06 审阅结论保持原口径。下列两项为本次 Pattern 03 独立设计复核回执，运行编号为 `run_05bfbdbd27ac`，基线为 `e01145b2568a6431f547f7f19b9d7f3f87eab2d7`。两项均由 Codex `gpt-6.1-sol`、`xhigh` 执行。工程阶段按 Pattern 04 修正并复验。
+
+| 复核 | Task / Dispatch | 采纳结果 |
+| --- | --- | --- |
+| UI 与自动化 | `task_a377753bd24c` / `ctx_d5958a214389` | 复用 PetPhase，Carbon 全局急停，双 Esc 限伴侣自有窗口，R3 仅人工接管 |
+| 记忆与隐私 | `task_7da165031428` / `ctx_5703622a96e2` | FTS5 先行，持久保留会话污点，邮箱接入推迟，Gmail 暂缓 |
+
+五项结论与取舍见 [PRD §9](../PRD.md)。裁决不会改变历史缺陷数量。按 §2 的 10/5/1 权重，红方校准后 299 + 42 = 341，蓝方独有 64，全部 77 项合计 405。蓝方 20 条非空映射中，BL-029 出现 3 次、BL-004 出现 2 次，其余 15 个编号各 1 次，共 17 个不同编号。独立复现标记出现 7 条。
+
+在本目录执行 `python3 verify-audit.py` 可复核 §7 的九份冻结文件、下表七份当前文档及逐条校准、去重和权重。06 仍与 §8 字节一致。原审计源码行号仅对应实施前基线。工程测试与设计审计分开记录。
+
+| 定稿文件 | SHA-256 |
+| --- | --- |
+| `01-jev-decision-engine.md` | `6d850a36e81243505ed0418b48989045a772e8318fcd7dd2fc2cc2ae49e6e2aa` |
+| `02-configurable-avatar-and-voice-spec.md` | `a42534779488863f0c45a91c4f3554f63ddfa50766d67d1f7d1114585ae71e1b` |
+| `03-memory-persona-spec.md` | `add7fb83a8fca54b1f7b6a5fb0bb7fab8a65a5ad22e0627cbeb69a0ff86cbc12` |
+| `04-connectors-egress-spec.md` | `f32166ca70b67d09d4fdbb0da12ca006d17113f1cf87528783e6d99cdd7c099b` |
+| `05-ui-and-task-architecture.md` | `acb4f101bd94dd155bc4182ff7a208240fd0b455c5ab845826f5d257549653cd` |
+| `06-critic-review.md` | `b8dfeb0a15bf2a727ce9c4cd776910e4aca5a02991c5c80b5bfebfea3dc794d0` |
+| `PRD.md` | `96d3265828c4ceb1fa8c0aaa5eb7e7598027c8805fc2726663508bcc8570a222` |

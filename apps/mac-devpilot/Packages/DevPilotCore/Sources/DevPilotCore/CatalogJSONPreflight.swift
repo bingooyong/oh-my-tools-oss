@@ -4,14 +4,15 @@ import Foundation
 /// The normal JSON decoder still validates scalar syntax and exact field types afterward.
 struct CatalogJSONPreflight {
   private let bytes: [UInt8]
+  private let allowFractionalNumbers: Bool
   private var index = 0
 
-  static func validate(_ data: Data, maximumBytes: Int) throws {
+  static func validate(_ data: Data, maximumBytes: Int, allowFractionalNumbers: Bool = false) throws {
     guard !data.isEmpty, data.count <= maximumBytes, String(data: data, encoding: .utf8) != nil
     else {
       throw ServiceCatalogPreferencesError.invalidStoredValue
     }
-    var parser = CatalogJSONPreflight(bytes: Array(data))
+    var parser = CatalogJSONPreflight(bytes: Array(data), allowFractionalNumbers: allowFractionalNumbers)
     try parser.value(depth: 0)
     parser.whitespace()
     guard parser.index == parser.bytes.count else {
@@ -60,7 +61,7 @@ struct CatalogJSONPreflight {
         index += 1
       }
       guard index > start else { throw ServiceCatalogPreferencesError.invalidStoredValue }
-      if bytes[start] == 45 || (48...57).contains(bytes[start]),
+      if !allowFractionalNumbers, bytes[start] == 45 || (48...57).contains(bytes[start]),
         bytes[start..<index].contains(where: { $0 == 46 || $0 == 69 || $0 == 101 })
       {
         throw ServiceCatalogPreferencesError.invalidStoredValue

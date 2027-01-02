@@ -2,6 +2,28 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Keep persisted identifiers and search aliases independent of the display language.
+enum DevPilotLanguage: Sendable {
+  case chinese, english
+
+  static let current = resolve(Locale.preferredLanguages)
+
+  static func resolve(_ languages: [String]) -> Self {
+    for language in languages {
+      switch Locale.Language(identifier: language).languageCode?.identifier {
+      case "zh": return .chinese
+      case "en": return .english
+      default: continue
+      }
+    }
+    return .chinese
+  }
+
+  static func text(_ chinese: String, _ english: String) -> String {
+    current == .english ? english : chinese
+  }
+}
+
 enum DevPilotTheme: String, CaseIterable, Identifiable {
   case midnight, daylight, pine, dusk
 
@@ -135,7 +157,7 @@ struct DevPilotPalette: Sendable {
     case .daylight:
       values = [
         0xF7F9FD, 0xEDF1FA, 0xF1F4FA, 0xFFFFFF, 0xFFFFFF, 0xF2F5FA, 0x19213A, 0x43516C,
-        0x53627D, 0x315BDA, 0x2455CF, 0x007759, 0xA55A06, 0xC33C4F, 0xC4D4FF, 0xAAC6F2, 0xEBF2FF,
+        0x53627D, 0x315BDA, 0x2455CF, 0x007759, 0x944B04, 0xAC2D42, 0xC4D4FF, 0xAAC6F2, 0xEBF2FF,
       ]
     case .pine:
       values = [

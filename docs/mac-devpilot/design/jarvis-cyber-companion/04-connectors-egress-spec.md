@@ -182,7 +182,7 @@ public protocol DataConnector: Actor {
 | 连接器 | 接入机制与硬边界 | 存储路径与权限 | 默认 `ActionOrigin` / Privacy Tier / `trustLevel` | TCC 需求 | 核心错误码与 Fail-Closed 处理 |
 | --- | --- | --- | --- | --- | --- |
 | **Obsidian** | **原生只读直读 Vault**：复用 `FileSearchMonitor` + `openat/O_NOFOLLOW` + `fstat`；跳过 `.obsidian/plugins`、`.obsidian/workspace*`、`.git`、`.trash` 及敏感硬排除清单（`.env*`/`*.pem`/`*.key` 等）；索引复用 **Apple `NaturalLanguage.NLTokenizer(unit: .word)` 预分词 + SQLite FTS5 `unicode61`**（短词辅以 `LIKE`）；**可选写入**仅限 `CompanionInbox/` 新增文件（禁覆盖/删除），强制 `ConfirmationArbiterStore` 按钮确认；可选触发 Obsidian CLI v1.12+ 仅做打开定位 | `~/Library/Application Support/MacDevPilot/companion/connectors/obsidian/`（`0o700` dir / `0o600` db）；root 快照沿用 `{id, normalizedPath, identitySnapshot}` 校验 `device`/`inode`/`owner` | `.obsidianNote` / **L0 Local-Only** / `userAuthoredLocal`（若含 `privacy: l0`、`#secret` 或命中 SecretScanner 则硬锁 L0 且 MCP 不可见） | 仅系统目录选择器（**无 FDA**） | `unsafePathOrSymlink`、`hardLinkRejected`、`identityMismatch` → `permissionDenied`；越界写请求 → `writeRestrictedToInbox`；写前无审批 → `confirmationRequired`；未知 schema → `corruptStorePaused`（保留原库） |
-| **Email** | **独立只读同步**：优先 JMAP（RFC 8620/8621）与 Outlook OAuth 2.0 PKCE（`Mail.Read`），次选 IMAP+TLS 993；**Gmail `gmail.readonly`（`BL-027` `[待业务拍板]`）**：上线前必须先完成纯本机数据流核定（公开分发须评估 **Google Restricted Scope** 审核/安全评估要求），完成前默认不开放公开 Gmail 按钮；HTML 转纯文本并剥离隐藏 CSS（`display:none`、同色字）防 Prompt Injection；**附件默认不下载/不解析**（仅存元数据，用户单次确认且限 PDF/TXT/MD `<= 10 MiB` `[待业务拍板]`）；**禁注册发信/删除工具**；Apple Mail `Envelope Index` 仅作实验可选手动导入，绝不默认申请 FDA | `.../companion/connectors/email/`（`0o700`/`0o600`）；凭据在 ad-hoc 构建下仅驻内存（对齐 `SessionGatewayCredentials`），正式签名并通过 `EXP-01` 后存 Keychain（`WhenUnlockedThisDeviceOnly`） | `.emailMessage` / **L0 Local-Only** / **`untrustedExternal`**（银行/法务/验证码/含密邮件硬锁 L0 且 MCP 隐藏；禁夜间自动晋升 `USER.md`/`MEMORY.md`） | 独立同步：**0-TCC**；实验性 Apple Mail SQLite：**FDA**（不默认） | `credentialMissingOrRevoked`（不泄漏 token）；`rateLimited`；`payloadTooLarge`；`secretDetected`（隐藏正文并计数）；MCP `fetch` 统一折叠 `itemNotFound` |
+| **Email** | **V2 独立只读同步，MVP/V1 禁用**：优先 JMAP（RFC 8620/8621）与 Outlook OAuth 2.0 PKCE（`Mail.Read`），次选 IMAP+TLS 993；**Gmail `gmail.readonly`（`BL-027`，宿主拒绝未核准的服务配置）**：上线前必须先完成纯本机数据流核定（公开分发须评估 **Google Restricted Scope** 审核/安全评估要求），完成前默认不开放公开 Gmail 按钮；HTML 转纯文本并剥离隐藏 CSS（`display:none`、同色字）防 Prompt Injection；**附件默认不下载/不解析**（仅存元数据，用户单次确认且限 PDF/TXT/MD `<= 10 MiB` `[待业务拍板]`）；**禁注册发信/删除工具**；Apple Mail `Envelope Index` 仅作实验可选手动导入，绝不默认申请 FDA | `.../companion/connectors/email/`（`0o700`/`0o600`）；凭据在 ad-hoc 构建下仅驻内存（对齐 `SessionGatewayCredentials`），正式签名并通过 `EXP-01` 后存 Keychain（`WhenUnlockedThisDeviceOnly`） | `.emailMessage` / **L0 Local-Only** / **`untrustedExternal`**（银行/法务/验证码/含密邮件硬锁 L0 且 MCP 隐藏；禁夜间自动晋升 `USER.md`/`MEMORY.md`） | 独立同步：**0-TCC**；实验性 Apple Mail SQLite：**FDA**（不默认） | `credentialMissingOrRevoked`（不泄漏 token）；`rateLimited`；`payloadTooLarge`；`secretDetected`（隐藏正文并计数）；MCP `fetch` 统一折叠 `itemNotFound` |
 | **WeChat（Tier A）** | **仅内置 Tier A 用户主动导出/备份导入**（TXT/JSONL/HTML/CSV/MD，单文件上限 `50 MiB` `[推导估算]`，`O_NOFOLLOW` + 非 symlink 校验）；**严禁 Tier C（Hook/注入/重签名）**；**严禁内嵌 `BlueMatthew/WechatExporter`（GPL-2.0）源码**；导入时可选匿名化联系人昵称与微信号；不默认内置 SQLCipher 解密入口（D3 默认 A） | `.../companion/connectors/wechat/`（`0o700`/`0o600`）；仅保存用户确认导入的只读解析索引，不留原始备份副本（除非用户显式选择） | `.wechatExport` / **L0 Local-Only** / **`untrustedExternal`**（禁夜间自动晋升；永不默升 L1/L2） | **0-TCC**（仅系统文件选择器） | `payloadTooLarge`；`unsafePathOrSymlink`；`unsupportedSchemaVersion`；含密消息入 MCP 前硬过滤并折叠 `itemNotFound` |
 | **WeCom（企业微信）** | **严禁逆向 `WXWork` 本地 WCDB/SQLCipher 数据库**；仅两条合法通道：① 个人人工复制/转发片段（走现有 Clipboard handoff，默认不落持久化库）；② 企业管理员/法务书面批准的官方群机器人 Webhook / 自建应用（经 `privateGateway` 接入，默认关闭） | 个人片段仅会话内存；若企业启用官方网关，配置仅存 endpoint + `endpointRevision`（凭据走 Keychain/内存） | `.wecomManualSnippet` / **L0 Local-Only**（**硬禁升至 `publicCloud` L2**）/ **`untrustedExternal`**（禁夜间自动晋升） | **0-TCC** | 试图配置 `publicCloud` 出站 → `networkBlockedByPolicy`；未授权企业凭据 → `credentialMissingOrRevoked`；命中密钥 → `secretDetected` |
 | **Web Search** | 独立出站工具，默认支持 **Exa Starter** / **Brave Search API**（D4 `[待业务拍板]`）或开发者可选 **Colima 本地 SearXNG**（AGPL-3.0 独立容器，仅作本地聚合，**上游查询词仍属出站**）；入口前缀 `/web ` **默认 feature flag OFF**；查询词限 `<= 512` 字符 `[推导估算]`，拒绝含 `/Users/`、`~/`、`.env` 等本地路径或 `ClipboardSecretScanner` 命中；**不自动混入本地 `find` 查询**；**`BF-005` 适配门槛**：须先完成 §4.4 独立操作/头/响应契约实现，未适配前 UI 保持不可用/关闭 | 无持久化查询历史（可选仅会话内存 LRU `<= 20` 条，退出清空） | 查询词须为 `.userLiteral` 且 `!taintedByL0`；返回值标为 **`.webSearchResult`**，MVP/V1 **仅限本机综合（`.onDevice`）**（`BF-006` / `BL-009`：因现行 `origins != [.userLiteral]` 禁上云，UI 明示“本机综合”） / **`untrustedExternal`** | **0-TCC** | `taintedByL0 == true` → **`networkBlockedByTaint`**（发送前拒绝，**`0 bytes`**）；含路径/密钥 → `secretDetected` / `invalidQuery`；`queryTooLong`；`rateLimited`；`upstreamUnavailable` |
@@ -235,15 +235,18 @@ Jev 为闭源云端权重模型（无法本机部署），因此必须满足以�
 
 ### 3.3 会话级 `taintedByL0` 污点状态机
 
+**BL-007**。用私有原子文件保存 schemaVersion、sessionID、revision、tainted。交付 L0 前先持久化污染，失败即拒绝外发。恢复缺失或损坏不能默认干净，保留原字节并要求显式新建。闲置、切换人设、重启均不重置。新建时取消旧请求，剥离旧工作记忆并换 ID。每次发送临界点校验 ID、代次与污点。MVP/V1 无单次外发例外。V2 仅干净会话可申请单次确认，完成、取消或过期仅消耗 nonce，不修改会话。
+
 ```mermaid
 stateDiagram-v2
-  [*] --> Clean : "新建会话 / 清空 Working Memory"
-  Clean --> TaintedL0 : "读取任意 L0 数据/记忆 (FileSearch/Obsidian/Email/WeChat/WeCom/Clipboard/L0 Memory)"
+  Clean --> TaintedL0 : "读取任意 L0 来源前"
+  [*] --> Clean : "首次显式新建或校验为干净的快照"
+  [*] --> TaintedL0 : "恢复污染或无法验证"
   TaintedL0 --> TaintedL0 : "后续任何回合 (防跨回合经 Working Memory 外带)"
   TaintedL0 --> Clean : "用户显式操作: 新建干净会话 或 清空 Working Memory + 确认剥离 L0"
-  Clean --> OneShotOverride : "用户通过 ConfirmationArbiterStore 单次预览并点击放行 (仅限该 nonce)"
-  TaintedL0 --> OneShotOverride : "用户通过 ConfirmationArbiterStore 预览 exact payload 并鼠标点击确认"
-  OneShotOverride --> TaintedL0 : "该单次请求完成/取消 (原会话污点不清除)"
+  Clean --> Clean : "V2 单次确认不改变污点，发送前重验代次"
+  TaintedL0 --> TaintedL0 : "重启、超时或收到旧 nonce"
+  TaintedL0 --> TaintedL0 : "禁止任何云端例外"
 ```
 
 ```swift
@@ -255,7 +258,7 @@ public struct SessionTaintReason: Codable, Hashable, Sendable {
 }
 
 public actor SessionTaintState {
-  public private(set) var isTaintedByL0: Bool = false
+  public private(set) var isTaintedByL0: Bool = true  // 恢复前拒发，下例仅展示内存转移
   public private(set) var reasons: [SessionTaintReason] = []
 
   /// 单调感染：只能从未污染变为污染，普通回合结束不会清除
@@ -339,7 +342,7 @@ public actor SessionTaintState {
 
 #### B. **V2 条件开放增量**（须先通过独立安全评审与用户 D2 拍板）
 
-1. **`GatewayContracts.swift:407–409` 例外白名单**：仅允许以下显式条件通过非 `.onDevice` 校验，绝不允许其他任意集合绕过：
+1. **`GatewayContracts.swift:407–409` 例外白名单**：先拒绝污点和过期代次，再仅允许以下显式条件通过非 `.onDevice` 校验，绝不允许其他任意集合绕过：
    - `origins == [.userLiteral]`（现有行为），或
    - `origins == [.redactedSummary]` 且 `envelope.redactionProofDigest != nil` 且与本地签发的 `RedactionProof(sourceDigest:, redactedBodyDigest:)` 及有效 `ConfirmationArbiterStore` 审批 nonce 双匹配（单次消费后立即失效，`BF-007`），或
    - `origins == [.personaContract]`（仅限审核标记公开的语气段落）且 `!sessionTaintedByL0`。

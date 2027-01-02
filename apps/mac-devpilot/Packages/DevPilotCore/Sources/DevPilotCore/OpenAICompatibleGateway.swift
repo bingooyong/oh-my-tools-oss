@@ -212,6 +212,27 @@ public actor OpenAICompatibleGateway {
     return reply.deltas
   }
 
+  /// Only the checked loopback path may consume a prompt with private local context.
+  /// Preserve the byte budget and exact JSON measured by the packer through gate consumption.
+  public func companionReply(
+    profile: GatewayProfile, evidence: GatewayEndpointEvidence, persona: String, user: String,
+    memories: [String], history: [String], agents: String = "", userProfile: String = "",
+    memoryIndex: String = "", moodSnapshot: String = "",
+    onDelta: (@Sendable (String) async -> Void)? = nil
+  ) async throws -> String {
+    guard profile.trustClass == .onDevice, transport is LoopbackLocalGatewayTransport,
+      LoopbackLocalGatewayTransport.isValidLoopbackEvidence(evidence)
+    else { throw GatewayChatError.endpointNotVerified }
+    let body = try CompanionPromptPacker.pack(
+      persona: persona, user: user, memories: memories, history: history, model: profile.modelID,
+      agents: agents, userProfile: userProfile, memoryIndex: memoryIndex, moodSnapshot: moodSnapshot
+    )
+    let reply = try await request(
+      profile: profile, messages: [], origin: .companionMemoryL0, evidence: evidence,
+      stream: true, packedCompanionBody: body, onDelta: onDelta)
+    return LocalInferenceGuard.sanitizeOutput(reply.deltas.joined())
+  }
+
   public func models(
     profile: GatewayProfile, origin: ActionOrigin = .userLiteral,
     endpointEvidence: GatewayEndpointEvidence? = nil
@@ -235,6 +256,44 @@ public actor OpenAICompatibleGateway {
     return models
   }
 
+  /// Public-context consent is represented by the dedicated profile mode. Local L0 data
+  /// must continue through companionReply; this API accepts only filtered summaries.
+  public func companionCloudReply(
+    profile: GatewayProfile, evidence: GatewayEndpointEvidence, question: String,
+    persona: String, memories: [String], history: [String],
+    step: CompanionDialogueStep = .plain,
+    onDelta: (@Sendable (String) async -> Void)? = nil
+  ) async throws -> String {
+    guard profile.endpointMode == .companionCloud, profile.trustClass == .publicCloud,
+      profile.baseURL == CompanionCloudContext.baseURL
+    else { throw GatewayChatError.endpointNotVerified }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(profile.timeoutSeconds))
+    let stream = profile.streamMode == .enabled
+    let body = try CompanionCloudContext.pack(
+      question: question, persona: persona,
+      memories: memories, history: history, model: profile.modelID, stream: stream, step: step)
+    let reply = try await request(
+      profile: profile, messages: [], origin: .companionCloudContext,
+      evidence: evidence, stream: stream, packedCloudBody: body, onDelta: onDelta)
+    let content =
+      stream
+      ? reply.deltas.joined()
+      : try Self.decode(OpenAIChatResponse.self, from: reply.data).content
+    let safeContent =
+      ClipboardSecretScanner.shared.firstMatch(in: content) == nil
+      ? CompanionCloudContext.bounded(content, bytes: 8_192) : "<REDACTED>"
+    if !stream, let onDelta {
+      try await Self.withDeadline(deadline) { await onDelta(safeContent) }
+    }
+    try Task.checkCancellation()
+    return safeContent
+  }
+
+  /// Conservative, bounded privacy screening for questions and cloud context summaries.
+  public nonisolated static func companionCloudSafe(_ text: String) -> Bool {
+    CompanionCloudContext.safe(text)
+  }
+
   private struct Reply: Sendable {
     var data = Data()
     var deltas: [String] = []
@@ -242,9 +301,15 @@ public actor OpenAICompatibleGateway {
 
   private func request(
     profile: GatewayProfile, messages: [OpenAIChatMessage]?, origin: ActionOrigin,
-    evidence: GatewayEndpointEvidence?, stream: Bool,
+    evidence: GatewayEndpointEvidence?, stream: Bool, packedCompanionBody: Data? = nil,
+    packedCloudBody: Data? = nil,
     onDelta: (@Sendable (String) async -> Void)? = nil
   ) async throws -> Reply {
+    guard
+      profile.endpointMode == .openAICompatible && packedCloudBody == nil
+        || profile.endpointMode == .companionCloud && packedCloudBody != nil
+          && packedCompanionBody == nil && origin == .companionCloudContext
+    else { throw GatewayChatError.invalidRequest }
     let deadline = ContinuousClock.now.advanced(by: .seconds(profile.timeoutSeconds))
     var origins: Set<ActionOrigin> = [origin]
     for message in messages ?? [] { origins.formUnion(message.origins) }
@@ -264,7 +329,12 @@ public actor OpenAICompatibleGateway {
     let path = messages == nil ? "models" : "chat/completions"
     let url = evidence.baseURL.appendingPathComponent(path)
     var body = Data()
-    if let messages {
+    if let packedCloudBody {
+      body = packedCloudBody
+    } else if let packedCompanionBody {
+      body = packedCompanionBody
+      origins.insert(.userLiteral)
+    } else if let messages {
       let request = try OpenAIChatRequest(
         model: profile.modelID, messages: messages, stream: stream)
       body = try JSONEncoder().encode(request)
@@ -293,7 +363,9 @@ public actor OpenAICompatibleGateway {
       if messages != nil { headers["Content-Type"] = "application/json" }
       let approved = try await gate.consume(
         lease, profile: profile, url: url, method: method, body: body, origins: origins)
-      let request = GatewayHTTPRequest(method: method, url: url, headers: headers, body: approved)
+      let request = GatewayHTTPRequest(
+        method: method, url: url, headers: headers, body: approved,
+        endpointMode: profile.endpointMode)
       let result = try await exchange(
         request, evidence: evidence, deadline: deadline, stream: stream, onDelta: onDelta)
       await gate.release(lease)
@@ -346,7 +418,8 @@ public actor OpenAICompatibleGateway {
       }
       do {
         let reply = try await Self.read(
-          response.body, deadline: deadline, stream: stream, onDelta: onDelta)
+          response.body, deadline: deadline, stream: stream, onDelta: onDelta,
+          companionCloud: request.endpointMode == .companionCloud)
         await response.body.cancel()
         return reply
       } catch {
@@ -358,7 +431,7 @@ public actor OpenAICompatibleGateway {
 
   private static func read(
     _ reader: any GatewayResponseBody, deadline: ContinuousClock.Instant,
-    stream: Bool, onDelta: (@Sendable (String) async -> Void)?
+    stream: Bool, onDelta: (@Sendable (String) async -> Void)?, companionCloud: Bool = false
   ) async throws -> Reply {
     struct Chunk: Decodable {
       struct Usage: Decodable {}
@@ -368,6 +441,7 @@ public actor OpenAICompatibleGateway {
     var result = Reply()
     var decoder = SSEDecoder()
     var sanitizer = GatewayOutputFilter()
+    var textBytes = 0
     while true {
       let chunk = try await withDeadline(deadline) { try await reader.nextChunk() }
       if !stream {
@@ -384,11 +458,22 @@ public actor OpenAICompatibleGateway {
         try Task.checkCancellation()
         let payload = try decode(Chunk.self, from: Data(event.data.utf8))
         if payload.choices.isEmpty, payload.usage != nil { continue }
+        if companionCloud, let choice = payload.choices.first, choice.delta == nil,
+          choice.finishReason == "stop"
+        {
+          continue
+        }
         guard let delta = payload.choices.first?.delta else {
           throw GatewayChatError.protocolFailure
         }
         if let text = delta.content {
           let value = sanitizer.append(text)
+          if companionCloud {
+            guard value.utf8.count <= 8_192 - textBytes else {
+              throw GatewayChatError.responseTooLarge
+            }
+            textBytes += value.utf8.count
+          }
           result.deltas.append(value)
           if let onDelta { try await withDeadline(deadline) { await onDelta(value) } }
         }

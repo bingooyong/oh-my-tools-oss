@@ -977,6 +977,9 @@ private final class ClipboardPrivateDirectory {
   }
 
   deinit {
+    // close alone leaves flock held while a concurrent child still has a pre-exec
+    // reference to this open file description. End ownership before releasing the fd.
+    _ = flock(lock, LOCK_UN)
     _ = close(lock)
     _ = close(descriptor)
   }

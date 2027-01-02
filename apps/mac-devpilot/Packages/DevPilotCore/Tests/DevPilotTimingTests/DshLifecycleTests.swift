@@ -302,7 +302,7 @@ private actor UnguardedLifecycle: DshLifecycleManaging {
   }
 }
 
-@Suite("Fixed dsh lifecycle")
+@Suite("Fixed dsh lifecycle", .serialized)
 struct DshLifecycleTests {
   @Test func portsDefaultImplementationRefusesWithoutCallingOrdinaryStop() async throws {
     let lifecycle = UnguardedLifecycle()

@@ -4,6 +4,7 @@ import Testing
 
 @testable import DevPilotCore
 
+@Suite(.serialized)
 struct WorkflowScriptTests {
   @Test(arguments: [WorkflowScript.Language.bash, .zsh])
   func shellPassesExactlyOneLiteralArgument(language: WorkflowScript.Language) async throws {

@@ -16,6 +16,15 @@ public final class KeychainGatewayCredentialStore: GatewayCredentialStoring {
     self.accessGroup = accessGroup
   }
 
+  /// Read metadata only. The secret is requested later, when the user actually sends.
+  public func contains(_ key: GatewayCredentialKey) -> Bool {
+    guard var query = try? query(for: key) else { return false }
+    query[kSecMatchLimit] = kSecMatchLimitOne
+    query[kSecReturnAttributes] = true
+    var item: CFTypeRef?
+    return SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess
+  }
+
   public func credential(for key: GatewayCredentialKey) async throws -> String {
     var query = try query(for: key)
     query[kSecReturnData] = true
@@ -31,7 +40,8 @@ public final class KeychainGatewayCredentialStore: GatewayCredentialStoring {
 
   public func set(_ value: String, for key: GatewayCredentialKey) throws {
     guard !value.isEmpty, value.utf8.count <= 16 * 1_024,
-      value.utf8.allSatisfy({ (33...126).contains($0) }) else {
+      value.utf8.allSatisfy({ (33...126).contains($0) })
+    else {
       throw GatewayCredentialError.invalidReference
     }
     let query = try query(for: key)

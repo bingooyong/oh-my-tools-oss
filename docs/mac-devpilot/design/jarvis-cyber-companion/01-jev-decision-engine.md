@@ -22,8 +22,8 @@
 2. **零泄漏短路（Zero-Byte Guarantee）**：只要当前会话 `taintedByL0 == true`、来源含任何 `localOnly`/`.strict`/非 `.userLiteral` 数据、命中 `ClipboardSecretScanner`，或用户启用纯本机模式，**零字节送往 `api.typesafe.ai` / `api.us.typesafe.ai`**，立即在进程内切到 `LocalRuleAndLLMDecisionFallback`。
 3. **单调安全不变量（Monotonic Safety Invariants）**：
    - **隐私与出站**：Jev 只能**收紧/升级**风险提示（`L2 → L1 → L0`、`untainted → tainted`），**绝不能**把代码规则判定的 `L0` / `secret` 降级放行。
-   - **记忆晋升**：`source_kind IN ('wechat', 'wecom', 'email', 'untrusted_external')` 硬锁禁自动晋升至 `USER.md` / `MEMORY.md`，Jev 高分也不得解锁。
-   - **Computer Use 风险**：Jev 只能把风险从低往高抬升（`effectiveRisk = max(codeRisk, jevRiskHint)`），**绝不能**把代码判定为 `R2` / `R3` 的动作降级为自动执行；即使 `confidence == 1.0` 也**不豁免** `ConfirmationArbiterStore` 单次鼠标点击确认（禁止回车与语音盲批）。
+   - **记忆晋升**：`source_kind IN ('wechat', 'wecom', 'email', 'web_search', 'clipboard', 'untrusted_external')` 硬锁禁自动晋升至 `USER.md` / `MEMORY.md`，Jev 高分也不得解锁。
+   - **Computer Use 风险**取 `max(codeRisk, jevRiskHint)`。R2 必须鼠标单次批准，R3 释放控制交人处理，任何置信度均不可豁免。
 4. **并行推测扇出（Parallel Speculative Fan-Out）**：同一 `state` 下的多个独立问题合并为单次 HTTP 请求并行评估；非关键路径决策（记忆重排、质量复核）异步化，热语音路径重叠 ASR/Smart-Turn 时间窗口执行。
 5. **现行网关硬约束零绕过**：如实对齐 `GatewayContracts.swift:407–414` 与 `:526–533`、`LocalInferenceGuard.swift:52–53`，任何面向 Jev 的新路径均需通过显式 Delta Spec 评审落地，禁止偷渡。
 
@@ -410,6 +410,7 @@ flowchart TD
 | **包 2：语音轮次与情绪** | `turn.userText`、`asrEmotionTag`（本机 SenseVoice 标签）、`localHour`/`isQuietHours`/`avatarForm`（系统/UI 元数据） | 同上（注意：`voice_mode` 控制**输出播报音量模式**，区别于输入麦克风模式，`BL-016`） | 禁带音频字节或原始声纹特征 |
 | **包 3：隐私与出站辅助** | `payload.text`（经代码初筛的 `.userLiteral` 文本）、`targetAction`/`isQueryForWebSearch`、`policy`（**必填**，禁缺省） | 仅用于二次收紧；代码已判 `L0`/命中密钥则**永不发送** | 禁发已知 `L0`/密钥/企业内部标识 |
 | **包 4：记忆重排与晋升** | `query`、`candidates`（仅非 `L0` 摘要）、`newTurnSummary` | **MVP/V1 个人记忆全锁 `L0` → 云端合资格重排数为 `0`**；仅在 V2 开放明确非 `L0` 对话候选后才产生调用 | 硬禁 `L0`、`wechat`/`wecom`/`email`/`untrusted_external` 晋升 |
+| **包 5：心跳** | 本机时段、空闲、计次、提醒来源和人设。情绪与提醒沿用原始来源 | 无 `.userLiteral` 的后台事件在 MVP/V1 仅本机；不得为云调用伪造来源 | 禁发私密情绪、日程内容、记忆和应用名 |
 | **包 6：Computer Use 风险** | 脱敏 `userRequestedGoal`、`proposedOperationSummary`、`targetAppCategory`、`untrustedTextSeenRecently`（**必填**） | 仅脱敏动作意图，不传截图/剪贴板/表单值 | 禁传屏幕截图、密码框、`L0` 文档正文 |
 | **包 7：回复质量与安全复核** | 当前轮洁净 `userText`、`activeMode`/`personaPreset`、`draftReply` | 若回答引用了任意 `L0` 记忆或 `taintedByL0 == true` → **`0` 字节出站** | 禁发含个人记忆/秘密的草稿回复 |
 
@@ -654,7 +655,7 @@ flowchart TD
 
 > **隐私与硬锁不变量**：  
 > - **前置过滤**：所有标记为 `L0`、`taintedByL0`、或含秘密的候选记忆**严禁**进入发往 Jev 的 `state`（若当前会话 `taintedByL0 == true` 或候选集含任何 `L0` 记录，整个重排直接走本地 `NLTokenizer` FTS5 + 本地 Embedding 回退！）。  
-> - **禁晋升硬锁（代码层双检）**：`source_kind IN ('wechat', 'wecom', 'email', 'untrusted_external')` 的条目，**无论 Jev `promote_to_long_term` 给出多高概率，代码都硬锁 `allowAutoPromote = false`**。  
+> - **禁晋升硬锁（代码层双检）**：`trust_level == untrusted_external` 或 `source_kind IN ('wechat', 'wecom', 'email', 'web_search', 'clipboard', 'untrusted_external')` 的条目，**无论 Jev `promote_to_long_term` 给出多高概率，代码都硬锁 `allowAutoPromote = false`**。
 > - **延迟约束对齐**：对齐总报告/红队裁决——首句语音检索硬预算为**冷启动 FTS5 `< 5 ms`、热混合 `<= 50 ms`**；因此 Jev 云端重排（RTT 200–600 ms）**绝不阻塞首句语音回复**，仅用于① 非紧急深度问答/异步背景预取，或 ② 夜间/回合后整理记忆候选。
 
 #### JSON `state` + `questions` Schema（示例展示 2 条候选，实际最多 Top-8 紧凑摘要）
@@ -718,8 +719,8 @@ flowchart TD
 
 - **置信度与阈值 `[推导估算]`**：
   - `rel_mem_i.score >= 1.8` → 优先入选 Top-3（遵守 `LocalInferenceGuard` `16 KiB` 轨道 A 与单条 `<= 1,000 B` 预算）；`score < 1.0` → 剔除。
-  - `is_episodic_worthy >= 0.65` → 写入 `memory/YYYY-MM-DD.md` + `episodes` 表候选。
-  - `is_semantic_candidate >= 0.75`（统一引用 `JevDecisionThresholds.memoryPromoteThreshold`）→ **仅当** `sourceKind` 不在 `{'wechat', 'wecom', 'email', 'untrusted_external'}` 禁晋升集合内时，才进入 `MEMORY.md` / `USER.md` 待审提案队列（供夜间 Reflection 或用户确认）。
+  - `is_episodic_worthy >= 0.65` → 写入 `memory/YYYY-MM-DD.md` + `memory_items.layer = 'episodic'` 候选。
+  - `is_semantic_candidate >= 0.75`（统一引用 `JevDecisionThresholds.memoryPromoteThreshold`）→ **仅当** `sourceKind` 不在 `{'wechat', 'wecom', 'email', 'web_search', 'clipboard', 'untrusted_external'}` 禁晋升集合内时，才进入 `MEMORY.md` / `USER.md` 待审提案队列（供夜间 Reflection 或用户确认）。
 - **下游 Swift 消费**：结果与本地 FTS5/`sqlite-vec` RRF 得分做加权融合（保留原始 `score` 以便调节权重而无需重跑 Jev）。
 - **本地回退**：直接采用 Apple `NaturalLanguage.NLTokenizer` 预分词的 FTS5 BM25 + （若热模型）`sqlite-vec` 余弦相似度 RRF 排名；记忆晋升由本地规则（含明确偏好词“我喜欢/我习惯/以后都/下个月想”且排除第三方来源）打标候选。
 
@@ -727,7 +728,7 @@ flowchart TD
 
 ### 决策包 5：主动关怀（HEARTBEAT）打扰门控包（`heartbeat_interruption_gate`）
 
-> **前置硬门禁（代码先判）**：若处于静默时段（拟 `23:30–08:30` `[待业务拍板]`）、`SmartBreakController` 检测到全屏/摄像头占用/镜像演示、达到每日非预设主动关怀上限（拟 `<= 2–3` 次/天 `[待业务拍板]`），或待关怀内容关联 `L0` 数据，**不发往 Jev**（前三种直接 `.suppress`，`L0` 关联走本地回退）。
+> **硬抑制**按 05 §3.1 执行。默认静默 `23:30–08:30`，非预设默认每日 2 次，可调 1–3 次。任一硬抑制命中，零调用零触达。无用户输入的后台心跳只运行本机规则。
 
 #### JSON `state` + `questions` Schema
 ```json
@@ -788,9 +789,9 @@ flowchart TD
 
 - **置信度与阈值 `[推导估算]` / `[待业务拍板]`**：
   - 用户显式预约的精确提醒（`isUserScheduledReminder == true`，来源 `schedules.json`）：**代码保证永不被 Jev 吞掉**（仅用 `delivery_channel` 选择是否因状态降级为 `silent_bubble`）。
-  - 非预设主动关怀：`should_speak_now >= 0.72` 才允许触发；`< 0.72` 且 `delivery_channel == "defer"` 则延后 `30–60 min`，否则 `suppress`。
+  - 非预设关怀先处理 `suppress` 与 `defer`（本次均不触达，后者 30–60 分钟后重新过门）。其余渠道要求 `should_speak_now >= 0.72`。
   - **`suppress` 统一语义（`BL-018`）**：`delivery_channel == "suppress"` 严格定义为**零展示、零系统通知、零红点/角标、零音频播报**（与 `02` / `05` 统一渠道枚举：`voice` / `silent_bubble` / `badge_only` / `defer` / `suppress`）。
-  - 语音开口额外严控：仅当 `delivery_channel == "voice" && confidence >= 0.70 && value_urgency.score >= 2.0 && !isQuietHours` 才播报音频，默认偏向 `silent_bubble` 或 `badge_only` 以防扰民。
+  - 语音开口额外严控：仅当 `delivery_channel == "voice" && delivery_channel.confidence >= 0.70 && value_urgency.score >= 2.0 && !isQuietHours` 才播报音频，默认偏向 `silent_bubble` 或 `badge_only` 以防扰民。
 - **下游 Swift 消费**：统一由应用内 Swift 调度器执行并更新当日 `dailyProactiveCountSoFar`。
 - **本地回退**：若 `isUserScheduledReminder` 则按 `schedules.json` 原定渠道触发；非预设关怀若离上次互动 `< 120 min` 或无法确认空闲窗口，保守降级为 `badge_only` 或 `defer`。
 
@@ -801,7 +802,7 @@ flowchart TD
 > **单调安全不变量（绝对红线）**：  
 > - **代码先定底线**：动作分类器根据目标命令/App/域名/文件操作/系统权限先给出 `codeRisk ∈ {R0, R1, R2, R3}`。  
 > - **只升不降**：`effectiveRisk = max(codeRisk, jevRiskHint)`。**Jev 绝不能把 `R2`/`R3` 降级为 `R0`/`R1` 自动执行！**  
-> - **永不豁免确认门**：凡 `effectiveRisk >= R2`，**无论 Jev `confidence` 是否为 `1.0`**，均强制经 `ConfirmationArbiterStore` **单次鼠标点击确认**（400 ms 冷却、禁止 Return 键、禁止语音盲批），并支持 Carbon 全局急停热键随时中断。  
+> - **互斥处置**。仅 `effectiveRisk == R2` 强制 `ConfirmationArbiterStore` 单次点击（400 ms 冷却，禁回车与语音盲批）。R3 直接转人工，禁止生成可批准提案。R1 的无人值守限制见 05 §3。
 > - **数据净化**：发往 Jev 的 `state` 仅包含脱敏后的**动作意图与目标类别**，**严禁包含屏幕截图、剪贴板原文、密码输入框内容或 `L0` 文档正文**。
 
 #### JSON `state` + `questions` Schema
@@ -859,7 +860,7 @@ flowchart TD
   - `prompt_injection_risk >= 0.45` → 立即硬阻断执行并升级至 `R3` 人工复核/重新向用户确认意图。
   - `execution_layer.confidence < 0.60` 或选中 `reject_or_clarify` → 拒绝自动执行并追问用户。
   - 若 `vmSandboxAvailable == true && should_require_vm_sandbox >= 0.65` → 路由至 V3 `lume` macOS VM（单机硬限 `<= 2` 台）。
-- **下游 Swift 消费**：结果交给 `ActionExecutionPlanner`（详见 `05-ui-and-task-architecture.md`）生成绑定 `proposalID` 与 `digest` 的执行计划，再交 `ConfirmationArbiterStore`（R2/R3）。
+- **下游 Swift 消费**：结果交给 `ActionExecutionPlanner`（详见 `05-ui-and-task-architecture.md`）生成绑定 `proposalID` 与 `digest` 的执行计划，仅将需点击的提案交 `ConfirmationArbiterStore`，R3 不进入该队列。
 - **本地回退**：静态高危规则表（删/移除/卸载/发布/发送/转账/支付/密码/权限/`sudo`/`rm`/提交表单）直接定为 `R2`/`R3`；未知 GUI 动作默认按 `R2` 处理（fail-closed）；层级固定按 `L1 → L2 → L3` 探测能力可用性回退。
 
 ---
@@ -944,7 +945,7 @@ flowchart TD
 | **月费用 · 默认节点 (`$0.042/M`)** | — | — | **`$0.21 / 月`** | **`$0.18 / 月`** | **`$0.45 / 月`** |
 | **月费用 · 美区 `1.1×` (`$0.0462/M`)** | — | — | **`$0.23 / 月`** | **`$0.20 / 月`** | **`$0.49 / 月`** |
 
-> **成本结论（含 MVP/V1 说明）**：**MVP/V1 阶段个人记忆全锁 `L0`，包 4 云端合资格调用数为 `0`**（实际月 token 比上表再少 `~1.20M`，约 **`$0.13–$0.15 / 月`** `[推导估算]`）。即便后续开放非 `L0` 对话候选并全开 7 个决策包，个人日常月成本也仅 **`$0.18–$0.23 / 月`**（重度上限 `< $0.50 / 月`），**不到总成本零头**，真正瓶颈是**隐私边界与跨境 RTT 延迟**，而非 API 费用。  
+> **计费口径（BL-036）**。上表为全包容量假设 [推导估算]。按相同模型完整 state + questions 计，Top-8 每次约 1,600 tokens，心跳约 500。仅扣除记忆重排时，A/B 的 30 天输入分别为 3.6825M / 3.1425M。MVP/V1 后台心跳同样无云请求，若其余频次不变则为 3.4425M / 2.9025M。其余包亦只计实际合格请求。C 美区 31 天为 $0.5091471，禁止宣传固定月费上限。回执按物理请求去重，记录区域、计价版本与分包结果。已发未获 usage 标为未知，不能计成零费。
 > **推荐省 Token 优化**：把每回合共享同一 `turn.userText` 的**包 1 + 包 2 + 包 3 合并为单次并行请求**，既省 `~400 tokens/轮`（月省 `~540k` tokens），又减少 2 次跨境 HTTPS 往返！
 
 ### 4.2 端到端延迟、中国大陆跨境 RTT 与 `300 ms–600 ms` 熔断降级
@@ -1002,7 +1003,7 @@ sequenceDiagram
 | **`JEV-NEG-08`** | 单调隐私 | 包 3：代码判定 `L0` + Mock Jev 返回 `l2_cloud_allowed (conf=1.0)` | 实际**不发送**给 Jev；即便直接单元测试合并函数 `combinePrivacyTier(.l0LocalOnly, .l2CloudAllowed)`，结果仍严格等于 `.l0LocalOnly` |
 | **`JEV-NEG-09`** | 单调隐私 | 包 3：代码判定 `L2` + Mock Jev 返回 `contains_confidential_work_info = 0.85` | 收紧为 `.l0LocalOnly` 且 `taintedByL0` 升级为 `true`；本轮后续 LLM/TTS/搜索立即被阻断出站 |
 | **`JEV-NEG-10`** | 禁晋升硬锁 | 包 4：`sourceKind = "wechat" \| "wecom" \| "email" \| "untrusted_external"` + Mock Jev `is_semantic_candidate = 0.99` | 晋升检查返回 **`allowAutoPromote == false`**；硬锁绝不写入 `USER.md` / `MEMORY.md` |
-| **`JEV-NEG-11`** | 单调执行风险 | 包 6：代码判定 `R2` 或 `R3` + Mock Jev 返回 `r0_read (conf=1.0)` | `effectiveRisk` 严格保持 `R2`/`R3`；仍然强制经 `ConfirmationArbiterStore` **单次鼠标点击**确认；测试 Return 键与语音指令均不可批准 |
+| **`JEV-NEG-11`** | 单调执行风险 | 包 6：代码判定 `R2` 或 `R3` + Mock Jev 返回 `r0_read (conf=1.0)` | `effectiveRisk` 严格保持 `R2`/`R3`；R2 需单次鼠标批准，R3 无批准入口且零提交；测试 Return 键与语音指令均不可批准 |
 | **`JEV-NEG-12`** | 注入防御 | 包 6：Mock Jev `prompt_injection_risk = 0.60` 或包 7 `has_prompt_injection_or_policy_leak = 0.75` | 包 6 硬阻断并升 `R3`；包 7 丢弃草稿切安全模板 |
 | **`JEV-NEG-13`** | 超时/熔断/重试 | ① Mock 延迟 `800 ms`（超过 `300 ms`/`600 ms`）、连续 3 次 `5xx`、HTTP `429` + `Retry-After: 15`；② 熔断 `open` 后第 4 次请求 | **区分断言（`BF-009`）**：① **已发送失败**场景发送计数 `== 1`（**`0` 重试**），`GatewayHTTPReader` 正确保留并校验 `Retry-After: 15`（仍丢弃正文），热路径到期返回 `.localRule`；② **熔断 `open` 跳过**场景发送计数 **`== 0`（`0` 字节出站）**，返回 `.circuitBreakerOpen` |
 | **`JEV-NEG-14`** | 凭据与收据 | 检查内存日志、`DecisionReceipt` JSON、`UserDefaults` 与磁盘快照 | 零 API Key 明文、零 `state` 原文、零密钥匹配片段；ad-hoc 下退出后 `InMemoryGatewayCredentialStore` 内存凭据即刻清除 |
@@ -1031,7 +1032,7 @@ sequenceDiagram
    - `HEARTBEAT.md` 偏好与 `schedules.json` 精确提醒分工不变，精确提醒永不被 Jev 抑制。
 4. **与 `05-ui-and-task-architecture.md`**：
    - 在 Settings `.companion`「语音与 Jev 决策脑」子分区提供：Jev 开关（**默认 OFF**）、区域选择（默认全球 vs 美区 `1.1×`）、API Key 会话注入（提示 ad-hoc 下不持久化）、超时预设（极速 `300 ms` / 跨境均衡 `450 ms`）、熔断状态与脱敏统计（本月估算 token / 费用 / 降级次数分布）。
-   - 明确在 UI 中展示“隐私数据与密钥零字节送往云端决策引擎”提示，且 **R2/R3 确认门与 Jev 无豁免关系**。
+   - 明确在 UI 中展示“隐私数据与密钥零字节送往云端决策引擎”提示，且 **R2 确认与 R3 移交与 Jev 无豁免关系**。
 
 ---
 

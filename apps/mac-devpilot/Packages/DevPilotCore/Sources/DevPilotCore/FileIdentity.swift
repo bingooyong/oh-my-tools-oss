@@ -264,8 +264,11 @@ final class FileSearchDescriptor: Sendable {
     }
     let child = FileSearchDescriptor(fd: descriptor, status: opened, parent: self, name: component)
     try Self.checkType(opened)
-    guard child.snapshot == FileIdentitySnapshot(before),
-      opened.st_mode & S_IFMT == before.st_mode & S_IFMT
+    // Another writer may change a directory's size and mtime between lookup
+    // and openat without replacing it. Files still require an exact snapshot.
+    let prior = FileIdentitySnapshot(before)
+    guard opened.st_mode & S_IFMT == before.st_mode & S_IFMT,
+      directory ? child.snapshot.sameDirectory(as: prior) : child.snapshot == prior
     else { throw FileIdentityError.targetIdentityChanged }
     if directory {
       var filesystem = statfs()
@@ -306,9 +309,12 @@ final class FileSearchDescriptor: Sendable {
     guard fstat(fd, &held) == 0 else { throw FileIdentityError.unavailable }
     try Self.checkType(held)
     let actual = FileIdentitySnapshot(held)
-    guard actual == FileIdentitySnapshot(bound),
-      kind == .directory && !requireExactSnapshot
-        ? actual.sameDirectory(as: snapshot) : actual == snapshot
+    let binding = FileIdentitySnapshot(bound)
+    let traversingDirectory = kind == .directory && !requireExactSnapshot
+    guard held.st_mode & S_IFMT == bound.st_mode & S_IFMT,
+      traversingDirectory
+        ? actual.sameDirectory(as: binding) && actual.sameDirectory(as: snapshot)
+        : actual == binding && actual == snapshot
     else { throw FileIdentityError.targetIdentityChanged }
     try rejectFinderAliasOrBundle()
   }

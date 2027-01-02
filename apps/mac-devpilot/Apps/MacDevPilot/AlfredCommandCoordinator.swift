@@ -121,6 +121,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   let fileSearchStore: FileSearchPreferencesStore
   let gatewayStore: GatewayPreferencesStore
   private let credentials = SessionGatewayCredentials()
+  var gatewayCredentialPending: CurrentValueSubject<Bool, Never> { credentials.readPending }
   let hotKeyStore: QuickCommandHotKeyPreferencesStore
   private let hotKeyController: (any SmartBreakHotKeyControlling)?
   let fileSearchHotKeyStore: QuickCommandHotKeyPreferencesStore
@@ -142,7 +143,8 @@ final class AlfredCommandCoordinator: ObservableObject {
   var onShowWorkflow: (@MainActor (String) -> Bool)?
   var postWorkflowNotification: (@MainActor () async throws -> Bool)?
   var onHotKeyRecordingChange: (@MainActor (String, Bool) -> Void)?
-  var windowLayoutStatusProvider: (@MainActor () -> (enabled: Bool, requiresRecovery: Bool, trusted: Bool))?
+  var windowLayoutStatusProvider:
+    (@MainActor () -> (enabled: Bool, requiresRecovery: Bool, trusted: Bool))?
   var windowLayoutTargetProvider: (@MainActor () -> (any Sendable)?)?
   var onExecuteWindowLayout: (@MainActor (WindowLayoutTargetSpec, (any Sendable)?) -> String?)?
   var onOpenWindowLayoutSettings: (@MainActor () -> Void)?
@@ -153,7 +155,8 @@ final class AlfredCommandCoordinator: ObservableObject {
   var snippetCatalogProvider: (@MainActor () -> (catalog: TextSnippetCatalog, needsReset: Bool))?
   var onOpenSnippetSettings: (@MainActor () -> Void)?
   var latestClipboardTextProvider: (@MainActor () -> String?)?
-  var hostsSummaryProvider: (@MainActor () -> (activeCount: Int, hasPendingDraft: Bool, activeTitles: [String]))?
+  var hostsSummaryProvider:
+    (@MainActor () -> (activeCount: Int, hasPendingDraft: Bool, activeTitles: [String]))?
   var hostsEnabledEntriesProvider: (@MainActor (String) -> [(profileTitle: String, line: String)])?
   var onOpenHostsManager: (@MainActor () -> Void)?
   private var pendingWindowLayoutSpecs: [String: WindowLayoutTargetSpec] = [:]
@@ -207,6 +210,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   var currentFileSelection: (@MainActor () -> FileSearchResultDTO?)?
   var petCatalogProvider:
     (@MainActor () -> [(id: String, name: String, author: String, isActive: Bool)])?
+  var onCompanionCommand: (@MainActor (String) async -> String)?
   var onSelectPetPack: (@MainActor (String) -> Void)?
   var onOpenPetMarket: (@MainActor () -> Void)?
 
@@ -267,6 +271,7 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   func start() {
     guard !isTerminated else { return }
+    refreshCredentialIndicators()
     // A custom file shortcut can predate the new workbench default.
     registerFileSearchFirst = hotKeySettings.shortcut == .defaultQuickCommand
     syncPanelHotKeys()
@@ -811,6 +816,16 @@ final class AlfredCommandCoordinator: ObservableObject {
         selectedIndex = 0
         return
       }
+      if onCompanionCommand != nil, let verb = Self.companionVerb(trimmed) {
+        candidates = [
+          CommandCandidateItem(
+            id: "companion." + verb, title: verb == "/ask" ? "询问伴侣" : "管理本机提醒",
+            subtitle: verb == "/ask" ? "按回车提交问题" : "/cron 分 时 日 月 周 提醒内容 · 留空查看提醒",
+            badge: "伴侣", icon: "waveform.and.mic")
+        ]
+        selectedIndex = 0
+        return
+      }
       if trimmed == "/pet" || trimmed.lowercased().hasPrefix("/pet ") {
         let query =
           trimmed.count > 4 ? String(trimmed.dropFirst(4)).trimmingCharacters(in: .whitespaces) : ""
@@ -920,7 +935,8 @@ final class AlfredCommandCoordinator: ObservableObject {
             title: "尚未配置 AI 网关或本机大模型",
             subtitle: "按 ↩ 前往「设置」配置远端网关或本机 llama-server / Ollama",
             badge: "需配置", icon: "network.badge.shield.half.filled",
-            secondaryAction: .openSettings(localLLM.preferences.preferLocalBot ? "localLLM" : "gateway"))
+            secondaryAction: .openSettings(
+              localLLM.preferences.preferLocalBot ? "localLLM" : "gateway"))
         ]
       } else {
         candidates = [
@@ -998,6 +1014,15 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   /// Returns an optional command string to insert into the editor when selecting a catalog shortcut.
   @discardableResult
+  private static func companionVerb(_ input: String) -> String? {
+    ["/ask", "/cron"].first { input == $0 || input.hasPrefix($0 + " ") }
+  }
+
+  func clearCompanionReply() {
+    if streamTitle == "伴侣" { clearStreamDrawer() }
+    candidates.removeAll { $0.id.hasPrefix("companion.") }
+  }
+
   func executePrimary(at index: Int? = nil, mode: QuickCommandMode, rawText: String) -> String? {
     let idx = index ?? selectedIndex
 
@@ -1048,6 +1073,23 @@ final class AlfredCommandCoordinator: ObservableObject {
         return nil
       }
       return insert
+    }
+    if item.id.hasPrefix("companion.") {
+      let input = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard mode == .clipboardSearch, let verb = Self.companionVerb(input),
+        item.id == "companion." + verb, let onCompanionCommand, !isStreaming, workflowTask == nil
+      else { return nil }
+      clearStreamDrawer()
+      streamTitle = "伴侣"
+      let requestID = beginStream()
+      streamTask = Task { [weak self] in
+        guard let self, activeStreamID == requestID, !Task.isCancelled else { return }
+        defer { finishStream(requestID) }
+        let answer = await onCompanionCommand(input)
+        guard !Task.isCancelled, activeStreamID == requestID else { return }
+        streamOutput = GatewayTextSanitizer.sanitize(answer)
+      }
+      return nil
     }
     if item.id == "pet.market.open" {
       onOpenPetMarket?()
@@ -1304,7 +1346,8 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 
   private func updateWindowLayoutCandidates(rawInput: String) {
-    let status = windowLayoutStatusProvider?() ?? (enabled: false, requiresRecovery: false, trusted: false)
+    let status =
+      windowLayoutStatusProvider?() ?? (enabled: false, requiresRecovery: false, trusted: false)
     if !status.enabled || status.requiresRecovery || !status.trusted {
       let title: String
       let subtitle: String
@@ -1337,7 +1380,8 @@ final class AlfredCommandCoordinator: ObservableObject {
         CommandCandidateItem(
           id: "win.invalid",
           title: "未匹配到窗口布局命令",
-          subtitle: "示例：/win left 1/2、/win right 2/3、/win top-left、/win max、/win center 80%、/win next、/win undo",
+          subtitle:
+            "示例：/win left 1/2、/win right 2/3、/win top-left、/win max、/win center 80%、/win next、/win undo",
           badge: "提示",
           icon: "macwindow.on.rectangle"
         )
@@ -1396,7 +1440,8 @@ final class AlfredCommandCoordinator: ObservableObject {
     for candidate in KeepAwakeCommandParser.candidates(for: rawInput) {
       guard !items.contains(where: { $0.id == candidate.id }) else { continue }
       if let parsed = KeepAwakeCommandParser.parse(
-        candidate.insertCommandText ?? candidate.id.replacingOccurrences(of: "awake.", with: "/awake ")
+        candidate.insertCommandText
+          ?? candidate.id.replacingOccurrences(of: "awake.", with: "/awake ")
       ) {
         commandMap[candidate.id] = parsed
       } else {
@@ -1463,7 +1508,8 @@ final class AlfredCommandCoordinator: ObservableObject {
       CommandCandidateItem(
         id: "urlclean.copy",
         title: result.cleaned,
-        subtitle: "已移除 \(result.removedParameters.count) 个参数：\(result.removedParameters.joined(separator: ", ")) · 按 ↩ 安全复制",
+        subtitle:
+          "已移除 \(result.removedParameters.count) 个参数：\(result.removedParameters.joined(separator: ", ")) · 按 ↩ 安全复制",
         badge: "净化",
         icon: "link.badge.plus",
         copyValue: result.cleaned,
@@ -1485,7 +1531,32 @@ final class AlfredCommandCoordinator: ObservableObject {
     let lower = trimmed.lowercased()
     return lower == "/net" || lower.hasPrefix("/net ")
       || lower == "/proxy" || lower.hasPrefix("/proxy ")
-      || lower == "/hosts" || lower.hasPrefix("/hosts ")
+      || isHostsCommand(lower)
+  }
+
+  private static let hostsCommandPrefixes = [
+    "主机映射", "域名映射", "映射", "hosts manager", "host mappings", "host mapping",
+    "/hosts", "hosts", "/switchhosts", "switchhosts",
+  ]
+
+  private static func isHostsCommand(_ input: String) -> Bool {
+    let lower = input.lowercased()
+    return hostsCommandPrefixes.contains {
+      lower == $0 || lower.hasPrefix($0 + " ")
+    }
+  }
+
+  private var hostsManagerCandidate: CommandCandidateItem? {
+    guard onOpenHostsManager != nil else { return nil }
+    return CommandCandidateItem(
+      id: "hosts.openManager",
+      title: DevPilotLanguage.text("打开主机映射…", "Open Hosts Manager…"),
+      subtitle: DevPilotLanguage.text(
+        "按 ↩ 前往「设置 → 主机映射」新建或编辑配置，预览差异后应用",
+        "Press ↩ to create or edit profiles in Settings → Hosts Manager, then review and apply"),
+      badge: DevPilotLanguage.text("管理", "Manage"),
+      icon: "signpost.right.and.left"
+    )
   }
 
   private static func isSnippetCommand(_ trimmed: String) -> Bool {
@@ -1509,7 +1580,8 @@ final class AlfredCommandCoordinator: ObservableObject {
     for prefix in prefixes.sorted(by: { $0.count > $1.count }) {
       if lower == prefix { return "" }
       if lower.hasPrefix(prefix + " ") {
-        return String(trimmed.dropFirst(prefix.count + 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(trimmed.dropFirst(prefix.count + 1)).trimmingCharacters(
+          in: .whitespacesAndNewlines)
       }
     }
     return ""
@@ -1667,18 +1739,26 @@ final class AlfredCommandCoordinator: ObservableObject {
   private func updateNetworkCandidates(rawInput: String) {
     let lower = rawInput.lowercased()
     let hostsQuery =
-      lower.hasPrefix("/hosts")
-      ? Self.extractCommandArgument(rawInput, prefixes: ["/hosts"])
+      Self.isHostsCommand(lower)
+      ? Self.extractCommandArgument(rawInput, prefixes: Self.hostsCommandPrefixes)
       : ""
     candidates = [
       CommandCandidateItem(
         id: "net.loading",
-        title: "正在采集本机网络、代理与 hosts 状态…",
-        subtitle: "仅调用只读系统 API，自动脱敏代理凭据",
-        badge: "采集中",
+        title: Self.isHostsCommand(lower)
+          ? DevPilotLanguage.text("正在读取主机映射与网络状态…", "Reading hosts and network status…")
+          : "正在采集本机网络、代理与 hosts 状态…",
+        subtitle: Self.isHostsCommand(lower)
+          ? DevPilotLanguage.text(
+            "仅调用只读系统 API，自动脱敏代理凭据", "Read-only system APIs; proxy credentials are redacted")
+          : "仅调用只读系统 API，自动脱敏代理凭据",
+        badge: Self.isHostsCommand(lower) ? DevPilotLanguage.text("读取中", "Reading") : "采集中",
         icon: "network"
       )
     ]
+    if Self.isHostsCommand(lower), let openManager = hostsManagerCandidate {
+      candidates.insert(openManager, at: 0)
+    }
     selectedIndex = 0
     let gen = packBGeneration
     packBTask = Task { [weak self] in
@@ -1693,17 +1773,24 @@ final class AlfredCommandCoordinator: ObservableObject {
   private func applyNetworkSnapshot(
     _ snapshot: NetworkProxySnapshot, command: String, hostsQuery: String = ""
   ) {
-    let ipText = snapshot.primaryIPv4 ?? "无可用 IPv4"
+    let isHosts = Self.isHostsCommand(command)
+    func hostsText(_ chinese: String, _ english: String) -> String {
+      isHosts ? DevPilotLanguage.text(chinese, english) : chinese
+    }
+    let ipText = snapshot.primaryIPv4 ?? hostsText("无可用 IPv4", "No IPv4 available")
     let tunnelNames = Array(Set(snapshot.interfaces.filter(\.isVPNTunnel).map(\.name))).sorted()
     let vpnSubtitle =
       snapshot.hasVPNTunnel
-      ? "VPN 隧道：\(tunnelNames.prefix(4).joined(separator: ", "))"
-      : "未检测到 VPN 隧道"
+      ? hostsText(
+        "VPN 隧道：\(tunnelNames.prefix(4).joined(separator: ", "))",
+        "VPN tunnels: \(tunnelNames.prefix(4).joined(separator: ", "))")
+      : hostsText("未检测到 VPN 隧道", "No VPN tunnel detected")
     let ipItem = CommandCandidateItem(
       id: "net.ip",
-      title: "本机 IPv4：\(ipText)",
-      subtitle: "\(vpnSubtitle)\(snapshot.primaryIPv4 != nil ? " · ↩ 复制 IP" : "")",
-      badge: snapshot.hasVPNTunnel ? "VPN" : "网络",
+      title: hostsText("本机 IPv4：\(ipText)", "Local IPv4: \(ipText)"),
+      subtitle:
+        "\(vpnSubtitle)\(snapshot.primaryIPv4 != nil ? hostsText(" · ↩ 复制 IP", " · ↩ Copy IP") : "")",
+      badge: snapshot.hasVPNTunnel ? "VPN" : hostsText("网络", "Network"),
       icon: "network",
       copyValue: snapshot.primaryIPv4
     )
@@ -1713,26 +1800,38 @@ final class AlfredCommandCoordinator: ObservableObject {
     if let https = snapshot.proxy.httpsProxy { sysParts.append("HTTPS \(https)") }
     if let socks = snapshot.proxy.socksProxy { sysParts.append("SOCKS \(socks)") }
     if let pac = snapshot.proxy.pacURL { sysParts.append("PAC \(pac)") }
-    let sysText = sysParts.isEmpty ? "系统代理：关闭" : "系统代理：" + sysParts.joined(separator: " / ")
+    let sysText =
+      sysParts.isEmpty
+      ? hostsText("系统代理：关闭", "System proxy: Off")
+      : hostsText("系统代理：", "System proxy: ") + sysParts.joined(separator: " / ")
 
     var envParts: [String] = []
     if let http = snapshot.proxy.envHTTPProxy { envParts.append("HTTP \(http)") }
     if let https = snapshot.proxy.envHTTPSProxy { envParts.append("HTTPS \(https)") }
     if let all = snapshot.proxy.envAllProxy { envParts.append("ALL \(all)") }
-    let envText = envParts.isEmpty ? "环境代理：未设置" : "环境代理：" + envParts.joined(separator: " / ")
+    let envText =
+      envParts.isEmpty
+      ? hostsText("环境代理：未设置", "Environment proxy: Not set")
+      : hostsText("环境代理：", "Environment proxy: ") + envParts.joined(separator: " / ")
 
     var proxyNotes: [String] = [envText]
     if snapshot.proxy.hasEnvSystemMismatch {
-      proxyNotes.append("⚠ 与系统代理不一致")
+      proxyNotes.append(hostsText("⚠ 与系统代理不一致", "⚠ Differs from the system proxy"))
     }
     if snapshot.proxy.redactedCredentialsCount > 0 {
-      proxyNotes.append("已脱敏 \(snapshot.proxy.redactedCredentialsCount) 处凭据")
+      proxyNotes.append(
+        hostsText(
+          "已脱敏 \(snapshot.proxy.redactedCredentialsCount) 处凭据",
+          "\(snapshot.proxy.redactedCredentialsCount) credentials redacted"))
     }
     let proxyItem = CommandCandidateItem(
       id: "net.proxy",
       title: sysText,
-      subtitle: "\(proxyNotes.joined(separator: " · ")) · ↩ 复制脱敏摘要",
-      badge: snapshot.proxy.hasEnvSystemMismatch ? "不一致" : "代理",
+      subtitle: hostsText(
+        "\(proxyNotes.joined(separator: " · ")) · ↩ 复制脱敏摘要",
+        "\(proxyNotes.joined(separator: " · ")) · ↩ Copy redacted summary"),
+      badge: snapshot.proxy.hasEnvSystemMismatch
+        ? hostsText("不一致", "Mismatch") : hostsText("代理", "Proxy"),
       icon: snapshot.proxy.hasEnvSystemMismatch
         ? "exclamationmark.triangle.fill" : "arrow.triangle.branch",
       copyValue: snapshot.redactedSummary
@@ -1740,30 +1839,43 @@ final class AlfredCommandCoordinator: ObservableObject {
 
     var hostsNotes: [String] = []
     if !snapshot.hosts.duplicateHostnames.isEmpty {
-      hostsNotes.append("重复域名：\(snapshot.hosts.duplicateHostnames.prefix(5).joined(separator: ", "))")
+      hostsNotes.append(
+        hostsText(
+          "重复域名：\(snapshot.hosts.duplicateHostnames.prefix(5).joined(separator: ", "))",
+          "Duplicate hosts: \(snapshot.hosts.duplicateHostnames.prefix(5).joined(separator: ", "))")
+      )
     }
     if let error = snapshot.hosts.errorDescription {
-      hostsNotes.append(error)
+      hostsNotes.append(
+        isHosts && DevPilotLanguage.current == .english
+          ? "Cannot read /etc/hosts. Check file permissions." : error)
     } else if hostsNotes.isEmpty {
       let preview = snapshot.hosts.entries.prefix(3).map {
         "\($0.ip) \($0.hostnames.joined(separator: " "))"
       }
-      hostsNotes.append(preview.isEmpty ? "无自定义解析记录" : preview.joined(separator: " · "))
+      hostsNotes.append(
+        preview.isEmpty
+          ? hostsText("无自定义解析记录", "No custom records") : preview.joined(separator: " · "))
     }
     let hostsItem = CommandCandidateItem(
       id: "net.hosts",
-      title: "/etc/hosts 自定义记录：\(snapshot.hosts.customEntryCount) 条\(snapshot.hosts.wasTruncated ? "（已截断）" : "")",
+      title: hostsText(
+        "/etc/hosts 自定义记录：\(snapshot.hosts.customEntryCount) 条\(snapshot.hosts.wasTruncated ? "（已截断）" : "")",
+        "/etc/hosts: \(snapshot.hosts.customEntryCount) custom records\(snapshot.hosts.wasTruncated ? " (truncated)" : "")"
+      ),
       subtitle: hostsNotes.joined(separator: " · "),
-      badge: snapshot.hosts.duplicateHostnames.isEmpty ? "hosts" : "重复",
+      badge: snapshot.hosts.duplicateHostnames.isEmpty ? "hosts" : hostsText("重复", "Duplicates"),
       icon: snapshot.hosts.duplicateHostnames.isEmpty
         ? "doc.plaintext" : "exclamationmark.triangle"
     )
 
     let summaryItem = CommandCandidateItem(
       id: "net.summary",
-      title: "复制脱敏网络诊断摘要",
-      subtitle: "包含 IPv4、VPN 隧道、脱敏代理与 hosts 统计（不含任何凭据） · ↩ 复制",
-      badge: "摘要",
+      title: hostsText("复制脱敏网络诊断摘要", "Copy Redacted Network Summary"),
+      subtitle: hostsText(
+        "包含 IPv4、VPN 隧道、脱敏代理与 hosts 统计（不含任何凭据） · ↩ 复制",
+        "IPv4, VPN tunnels, redacted proxies, and hosts counts · ↩ Copy"),
+      badge: hostsText("摘要", "Summary"),
       icon: "doc.on.doc",
       copyValue: snapshot.redactedSummary
     )
@@ -1771,41 +1883,33 @@ final class AlfredCommandCoordinator: ObservableObject {
     var items: [CommandCandidateItem]
     if command.hasPrefix("/proxy") {
       items = [proxyItem, ipItem, hostsItem]
-    } else if command.hasPrefix("/hosts") {
-      items = [hostsItem]
+    } else if Self.isHostsCommand(command) {
+      items = [hostsManagerCandidate].compactMap { $0 } + [hostsItem]
       if let summary = hostsSummaryProvider?() {
-        let previewTitles = summary.activeTitles.prefix(3).joined(separator: "、")
-        let moreSuffix = summary.activeTitles.count > 3 ? " 等" : ""
+        let previewTitles = summary.activeTitles.prefix(3).joined(separator: hostsText("、", ", "))
+        let moreSuffix = summary.activeTitles.count > 3 ? hostsText(" 等", " and more") : ""
         let summaryTitle =
           summary.activeCount > 0
-          ? "Hosts 方案：\(summary.activeCount) 个已启用"
-          : "Hosts 方案：当前无启用方案"
+          ? hostsText(
+            "主机映射：\(summary.activeCount) 个已启用",
+            "Hosts Manager: \(summary.activeCount) profiles enabled")
+          : hostsText("主机映射：当前无启用方案", "Hosts Manager: No enabled profiles")
         var subtitleParts: [String] = []
         if !previewTitles.isEmpty {
           subtitleParts.append("\(previewTitles)\(moreSuffix)")
         }
         if summary.hasPendingDraft {
-          subtitleParts.append("有未应用草稿")
+          subtitleParts.append(hostsText("有未应用草稿", "Unapplied draft"))
         }
-        subtitleParts.append("仅只读展示")
+        subtitleParts.append(hostsText("仅只读展示", "Read only"))
         items.append(
           CommandCandidateItem(
             id: "net.hosts.switchSummary",
             title: summaryTitle,
             subtitle: subtitleParts.joined(separator: " · "),
-            badge: summary.hasPendingDraft ? "待应用" : "方案",
+            badge: summary.hasPendingDraft
+              ? hostsText("待应用", "Pending") : hostsText("方案", "Profiles"),
             icon: "signpost.right.and.left"
-          )
-        )
-      }
-      if onOpenHostsManager != nil {
-        items.append(
-          CommandCandidateItem(
-            id: "hosts.openManager",
-            title: "打开 Hosts 管理…",
-            subtitle: "按 ↩ 前往「设置 → Hosts 管理」编辑方案、预览差异并应用",
-            badge: "管理",
-            icon: "gearshape"
           )
         )
       }
@@ -1815,22 +1919,29 @@ final class AlfredCommandCoordinator: ObservableObject {
             CommandCandidateItem(
               id: "net.hosts.profileEntry.\(index)",
               title: entry.line,
-              subtitle: "方案：\(entry.profileTitle) · ↩ 复制记录",
-              badge: "方案记录",
+              subtitle: hostsText(
+                "方案：\(entry.profileTitle) · ↩ 复制记录",
+                "Profile: \(entry.profileTitle) · ↩ Copy record"),
+              badge: hostsText("方案记录", "Profile Record"),
               icon: "doc.text",
               copyValue: entry.line
             )
           )
         }
       }
-      for (index, entry) in snapshot.hosts.entries.prefix(10).enumerated() {
+      let matchingEntries = snapshot.hosts.entries.filter { entry in
+        hostsQuery.isEmpty
+          || "\(entry.ip) \(entry.hostnames.joined(separator: " "))"
+            .localizedCaseInsensitiveContains(hostsQuery)
+      }
+      for (index, entry) in matchingEntries.prefix(10).enumerated() {
         let line = "\(entry.ip) \(entry.hostnames.joined(separator: " "))"
         items.append(
           CommandCandidateItem(
             id: "net.hosts.entry.\(index)",
             title: entry.hostnames.joined(separator: " "),
-            subtitle: "\(entry.ip) · ↩ 复制记录",
-            badge: "记录",
+            subtitle: hostsText("\(entry.ip) · ↩ 复制记录", "\(entry.ip) · ↩ Copy record"),
+            badge: hostsText("记录", "Record"),
             icon: "network.badge.shield.half.filled",
             copyValue: line
           )
@@ -1845,9 +1956,11 @@ final class AlfredCommandCoordinator: ObservableObject {
       items.append(
         CommandCandidateItem(
           id: "net.finding.\(index)",
-          title: finding.title,
-          subtitle: finding.detail,
-          badge: finding.severity == .warning ? "警告" : "信息",
+          title: isHosts ? localizedHostsFinding(finding, snapshot: snapshot).title : finding.title,
+          subtitle: isHosts
+            ? localizedHostsFinding(finding, snapshot: snapshot).detail : finding.detail,
+          badge: finding.severity == .warning
+            ? hostsText("警告", "Warning") : hostsText("信息", "Info"),
           icon: finding.severity == .warning ? "exclamationmark.triangle" : "info.circle"
         )
       )
@@ -1855,6 +1968,39 @@ final class AlfredCommandCoordinator: ObservableObject {
     items.append(summaryItem)
     candidates = items
     selectedIndex = 0
+  }
+
+  private func localizedHostsFinding(
+    _ finding: NetworkDiagnosticFinding, snapshot: NetworkProxySnapshot
+  ) -> (title: String, detail: String) {
+    guard DevPilotLanguage.current == .english else { return (finding.title, finding.detail) }
+    switch finding.title {
+    case "代理配置不一致":
+      return ("Proxy Settings Differ", "System and terminal environment proxy settings differ.")
+    case "代理凭据已脱敏":
+      return (
+        "Proxy Credentials Redacted",
+        "Credentials were redacted in \(snapshot.proxy.redactedCredentialsCount) proxy fields."
+      )
+    case "检测到 VPN 隧道":
+      let names = Array(Set(snapshot.interfaces.filter(\.isVPNTunnel).map(\.name))).sorted()
+      return (
+        "VPN Tunnel Detected", "Active interfaces: \(names.prefix(4).joined(separator: ", "))."
+      )
+    case "hosts 存在重复域名":
+      return (
+        "Duplicate Hosts",
+        "\(snapshot.hosts.duplicateHostnames.count) repeated hosts: \(snapshot.hosts.duplicateHostnames.prefix(5).joined(separator: ", "))."
+      )
+    case "hosts 内容已截断":
+      return (
+        "Hosts Preview Truncated", "Only the first 256 KiB and up to 200 custom records are shown."
+      )
+    case "hosts 读取受限":
+      return ("Cannot Read Hosts", "Check file permissions and reload /etc/hosts.")
+    default:
+      return (finding.title, finding.detail)
+    }
   }
 
   private func updateSnippetCandidates(rawInput: String) {
@@ -3338,7 +3484,7 @@ final class AlfredCommandCoordinator: ObservableObject {
   func clearSession() {
     closePanel()
     cancelWorkflow()
-    clearGatewayCredentials()
+    clearGatewayCredentials(deleteSaved: false)
     for entry in workflowEntries.values
     where !isRemembered(entry) && approvedDocumentEntries.contains(entry.behaviorSignature) {
       revokeDocumentEntry(entry)
@@ -3353,8 +3499,7 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   // MARK: - OpenAI-Compatible Gateway & @bot
 
-  /// The local ad-hoc build keeps keys only for this unlocked session. Profile metadata
-  /// is saved first, so an invalid draft never replaces the working credential.
+  /// Persist only the explicitly selected gateway API key. Youdao remains session-only.
   @discardableResult
   func saveGatewayConfiguration(
     updated: StoredGatewaySettings, newAPIKey: String?,
@@ -3392,8 +3537,23 @@ final class AlfredCommandCoordinator: ObservableObject {
       }
       let changed = next != old || pending != credentials.values
       if changed { next.endpointRevision = old.endpointRevision &+ 1 }
+      if changedEndpoint && newAPIKey == nil { next.rememberAPIKey = nil }
+      if next.rememberAPIKey == true, let newProfile {
+        let key = GatewayCredentialKey(profile: newProfile)
+        // Validate the entire draft before replacing an existing Keychain entry.
+        guard !gatewayStore.requiresRecovery else { throw GatewayCredentialError.invalidReference }
+        try GatewayPreferencesStore.validate(next)
+        if let value = pending[key] {
+          credentials.invalidateRead()
+          try credentials.keychain.set(value, for: key)
+          pending[key] = nil
+        } else if !credentials.keychain.contains(key) {
+          throw GatewayCredentialError.missing
+        }
+      }
       try gatewayStore.save(next)
       if changed {
+        credentials.invalidateRead()
         cancelModelList()
         clearBotConversation()
         if changedEndpoint || newAPIKey != nil { discoveredModels = [] }
@@ -3401,8 +3561,13 @@ final class AlfredCommandCoordinator: ObservableObject {
       credentials.values = pending
       gatewaySettings = next
       refreshCredentialIndicators()
-      gatewayStatusMessage = "已保存配置。密钥仅在本次解锁会话中有效。"
+      gatewayStatusMessage =
+        next.rememberAPIKey == true
+        ? "连接已保存。API Key 保存在本机钥匙串，重新安装后仍可使用。"
+        : "已保存配置。新输入的密钥仅在本次解锁会话中有效。"
       return true
+    } catch is GatewayCredentialError {
+      gatewayStatusMessage = "未保存。请检查 API Key 和本机钥匙串访问权限。"
     } catch GatewayURLPolicyError.privateGatewayRequiresAuthorization {
       gatewayStatusMessage = "请填写私有网关的主机地址和允许连接的 IP。"
     } catch {
@@ -3412,23 +3577,41 @@ final class AlfredCommandCoordinator: ObservableObject {
   }
 
   func refreshCredentialIndicators() {
-    hasStoredGatewayKey =
-      (try? gatewaySettings.makeProfile()).map {
-        credentials.values[GatewayCredentialKey(profile: $0)] != nil
+    let key = (try? gatewaySettings.makeProfile()).map { GatewayCredentialKey(profile: $0) }
+    credentials.savedKey = gatewaySettings.rememberAPIKey == true ? key : nil
+    let ready =
+      key.map {
+        credentials.values[$0] != nil
+          || (credentials.savedKey == $0 && credentials.keychain.contains($0))
       } ?? false
+    if ready != hasStoredGatewayKey { hasStoredGatewayKey = ready }
     hasStoredYoudaoKeys =
       credentials.values[gatewaySettings.youdaoAppKeyCredentialKey] != nil
       && credentials.values[gatewaySettings.youdaoAppSecretCredentialKey] != nil
   }
 
-  func clearGatewayCredentials() {
+  func clearGatewayCredentials(deleteSaved: Bool = true) {
+    credentials.invalidateRead()
+    if deleteSaved, let key = credentials.savedKey {
+      do {
+        try credentials.keychain.removeValue(for: key)
+        var next = gatewaySettings
+        next.rememberAPIKey = nil
+        try gatewayStore.save(next)
+        gatewaySettings = next
+      } catch {
+        gatewayStatusMessage = "未能完成删除，请检查钥匙串及配置权限。"
+        refreshCredentialIndicators()
+        return
+      }
+    }
     cancelModelList()
     clearBotConversation()
     credentials.values.removeAll()
     gatewayCredentialsCleared.send()
     discoveredModels = []
     refreshCredentialIndicators()
-    gatewayStatusMessage = "已清除会话密钥。"
+    gatewayStatusMessage = deleteSaved ? "已清除当前网关密钥及有道会话凭据。" : nil
   }
 
   private func cancelModelList() {
@@ -3439,7 +3622,7 @@ final class AlfredCommandCoordinator: ObservableObject {
 
   func testGatewayAndRefreshModels() {
     guard gatewaySettings.isConfigured, hasStoredGatewayKey else {
-      gatewayStatusMessage = "请先填写网关地址、信任分类、模型 ID 和会话密钥。"
+      gatewayStatusMessage = "请先填写网关地址、信任分类、模型 ID 和密钥。"
       return
     }
     cancelModelList()
@@ -3675,7 +3858,7 @@ final class AlfredCommandCoordinator: ObservableObject {
     streamOutput += delta
   }
 
-  private func makeGateway(for profile: GatewayProfile) async throws -> (
+  func makeGateway(for profile: GatewayProfile) async throws -> (
     OpenAICompatibleGateway, GatewayEndpointEvidence
   ) {
     if let gatewayConnection {
@@ -3685,7 +3868,15 @@ final class AlfredCommandCoordinator: ObservableObject {
     guard let url = URL(string: profile.baseURL), let host = url.host?.lowercased() else {
       throw GatewayURLPolicyError.invalidURL
     }
-    let addresses = await Task.detached { Self.resolveHostAddresses(host) }.value
+    var addresses = await Task.detached { Self.resolveHostAddresses(host) }.value
+    if profile.trustClass == .publicCloud, profile.baseURL == "https://sub.fireai.cc.cd/v1",
+      !addresses.isEmpty,
+      addresses.allSatisfy({ $0.hasPrefix("198.18.") || $0.hasPrefix("198.19.") })
+    {
+      // A local virtual DNS response cannot serve as public peer evidence.
+      // Resolve only the configured public service. The original host remains the TLS identity.
+      addresses = try await FireAIPublicDNS.resolve()
+    }
     try Task.checkCancellation()
     guard let selected = addresses.first else { throw GatewayURLPolicyError.endpointNotBound }
     // The transport binds the selected numeric endpoint, then checks the TLS peer before writing.
@@ -3734,10 +3925,124 @@ final class AlfredCommandCoordinator: ObservableObject {
 @MainActor
 private final class SessionGatewayCredentials: GatewayCredentialStoring {
   var values: [GatewayCredentialKey: String] = [:]
+  let keychain = KeychainGatewayCredentialStore()
+  var savedKey: GatewayCredentialKey? {
+    didSet { if savedKey != oldValue { invalidateRead() } }
+  }
+  // An authorized read is valid only for this unlocked session and this endpoint.
+  // Never merge it into the editable configuration or serialize a second copy.
+  private var authorized: String?
+  private var generation = UUID()
+  private let reader: any GatewayCredentialStoring
+
+  init(reader: (any GatewayCredentialStoring)? = nil) {
+    self.reader = reader ?? keychain
+  }
+
+  let readPending = CurrentValueSubject<Bool, Never>(false)
+  private var read: Task<Void, Never>?
+  private var waiters: [UUID: CheckedContinuation<String, Error>] = [:]
+
+  func invalidateRead() {
+    generation = UUID()
+    authorized = nil
+    read?.cancel()
+    complete(.failure(GatewayCredentialError.missing))
+  }
+
+  private func complete(_ result: Result<String, Error>) {
+    read = nil
+    let current = waiters
+    waiters.removeAll()
+    if readPending.value { readPending.send(false) }
+    for waiter in current.values { waiter.resume(with: result) }
+  }
+
+  // SecItemCopyMatching may wait in a system dialog long after a chat deadline.
+  // Share one OS read per unlocked session. Detach a cancelled turn immediately,
+  // even when the OS has not dismissed its prompt. No turn is replayed.
+  private func startRead(_ key: GatewayCredentialKey, epoch: UUID) {
+    guard read == nil else { return }
+    read = Task { [weak self, reader] in
+      let result: Result<String, Error>
+      do {
+        try Task.checkCancellation()
+        result = .success(try await reader.credential(for: key))
+      } catch {
+        result = .failure(error)
+      }
+      guard let self, generation == epoch, savedKey == key, !Task.isCancelled else { return }
+      if case .success(let value) = result { authorized = value }
+      complete(result)
+    }
+    readPending.send(true)
+  }
 
   func credential(for key: GatewayCredentialKey) async throws -> String {
     try Task.checkCancellation()
-    guard let value = values[key] else { throw GatewayCredentialError.missing }
+    if let value = values[key] { return value }
+    guard savedKey == key else { throw GatewayCredentialError.missing }
+    if let authorized { return authorized }
+    let epoch = generation
+    let id = UUID()
+    let value = try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<String, Error>) in
+        waiters[id] = waiter
+        startRead(key, epoch: epoch)
+      }
+    } onCancel: {
+      Task { @MainActor [weak self] in
+        self?.waiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
+      }
+    }
+    try Task.checkCancellation()
+    guard generation == epoch, savedKey == key else { throw GatewayCredentialError.missing }
     return value
+  }
+}
+
+/// No cookies, proxy credentials, gateway keys, question text or dynamic hostnames.
+private final class FireAIPublicDNS: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+
+  static func resolve() async throws -> [String] {
+    struct Response: Decodable {
+      struct Record: Decodable {
+        let name: String
+        let type: Int
+        let data: String
+      }
+      let status: Int
+      let answer: [Record]
+      enum CodingKeys: String, CodingKey {
+        case status = "Status"
+        case answer = "Answer"
+      }
+    }
+    let config = URLSessionConfiguration.ephemeral
+    config.httpCookieStorage = nil
+    config.urlCredentialStorage = nil
+    config.urlCache = nil
+    config.timeoutIntervalForResource = 4
+    let session = URLSession(configuration: config, delegate: FireAIPublicDNS(), delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    let url = URL(string: "https://cloudflare-dns.com/dns-query?name=sub.fireai.cc.cd&type=A")!
+    var request = URLRequest(url: url)
+    request.setValue("application/dns-json", forHTTPHeaderField: "Accept")
+    let (data, response) = try await session.data(for: request)
+    guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 16_384 else {
+      throw GatewayURLPolicyError.endpointNotBound
+    }
+    let result = try JSONDecoder().decode(Response.self, from: data)
+    guard result.status == 0 else { throw GatewayURLPolicyError.endpointNotBound }
+    return result.answer.filter {
+      $0.type == 1 && ["sub.fireai.cc.cd", "sub.fireai.cc.cd."].contains($0.name.lowercased())
+    }.map(\.data)
   }
 }

@@ -575,6 +575,8 @@ struct GatewaySettingsView: View {
   @State private var streamEnabled: Bool = true
   @State private var approvedIPs = ""
   @State private var apiKeyInput: String = ""
+  @State private var rememberKey = false
+  @State private var confirmKeyRemoval = false
   @State private var youdaoEnabled: Bool = false
   @State private var youdaoAppKeyInput: String = ""
   @State private var youdaoAppSecretInput: String = ""
@@ -598,7 +600,7 @@ struct GatewaySettingsView: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
         DevPilotSettingsTitle(
-          title: "AI 网关", subtitle: "管理 @bot 与 AI 翻译使用的连接。",
+          title: "AI 网关", subtitle: "管理伴侣、@bot 与 AI 翻译使用的连接。",
           symbol: "sparkles",
           color: Color(red: 0.52, green: 0.36, blue: 0.94))
         Spacer()
@@ -646,12 +648,18 @@ struct GatewaySettingsView: View {
       modelID = s.modelID
       trustClass = s.trustClass
       streamEnabled = s.streamEnabled
+      rememberKey = s.rememberAPIKey ?? false
       youdaoEnabled = s.youdaoEnabled
       coordinator.refreshCredentialIndicators()
     }
     .onChange(of: baseURL) { _, value in
-      guard value != coordinator.gatewaySettings.baseURL else { return }
+      if value == coordinator.gatewaySettings.baseURL {
+        rememberKey = coordinator.gatewaySettings.rememberAPIKey == true
+        apiKeyInput = ""
+        return
+      }
       apiKeyInput = ""
+      rememberKey = false
       approvedIPs = ""
     }
     .onReceive(coordinator.gatewayCredentialsCleared) { clearCredentialDrafts() }
@@ -779,12 +787,21 @@ struct GatewaySettingsView: View {
         }
       }
       DevPilotSettingsDivider()
-      gatewayField("API Key", symbol: "key", detail: "密钥在本次解锁会话结束时清除。") {
+      gatewayField("API Key", symbol: "key", detail: "密钥与地址绑定。FireAI 遇到虚拟地址时仅向 Cloudflare 查询服务域名。")
+      {
         SecureField(
-          hasMatchingGatewayKey ? "本次会话已设置，留空保留" : "输入本次会话使用的密钥",
+          hasMatchingGatewayKey ? "已设置，留空保留" : "输入 API Key",
           text: $apiKeyInput
         )
         .accessibilityIdentifier("devpilot.gateway.apiKey")
+      }
+      DevPilotSettingsDivider()
+      HStack {
+        gatewayLabel("保存在本机钥匙串", symbol: "lock")
+        Spacer()
+        Toggle("保存在本机钥匙串", isOn: $rememberKey).labelsHidden().toggleStyle(.switch)
+          .disabled(hasMatchingGatewayKey && coordinator.gatewaySettings.rememberAPIKey == true)
+          .help("重新安装后仍保留。要移除，请点击删除网关密钥。")
       }
       DevPilotSettingsDivider()
       HStack {
@@ -808,7 +825,7 @@ struct GatewaySettingsView: View {
       DevPilotSettingsDivider()
       gatewayField("AppKey", symbol: "key") {
         SecureField(
-          coordinator.hasStoredYoudaoKeys ? "本次会话已设置，留空保留" : "有道应用 ID",
+          coordinator.hasStoredYoudaoKeys ? "已设置，留空保留" : "有道应用 ID",
           text: $youdaoAppKeyInput
         )
         .accessibilityIdentifier("devpilot.gateway.youdaoAppKey")
@@ -816,7 +833,7 @@ struct GatewaySettingsView: View {
       DevPilotSettingsDivider()
       gatewayField("AppSecret", symbol: "lock") {
         SecureField(
-          coordinator.hasStoredYoudaoKeys ? "本次会话已设置，留空保留" : "有道应用密钥",
+          coordinator.hasStoredYoudaoKeys ? "已设置，留空保留" : "有道应用密钥",
           text: $youdaoAppSecretInput
         )
         .accessibilityIdentifier("devpilot.gateway.youdaoAppSecret")
@@ -839,7 +856,7 @@ struct GatewaySettingsView: View {
             symbol: trustClass == .unclassified ? "exclamationmark.circle" : "checkmark.circle",
             color: trustClass == .unclassified ? palette.warning : palette.success)
           checkRow(
-            "会话密钥", result: gatewayKeyStatus,
+            "网关密钥", result: gatewayKeyStatus,
             symbol: hasMatchingGatewayKey ? "checkmark.circle" : "circle.dashed",
             color: hasMatchingGatewayKey ? palette.success : palette.muted)
           checkRow(
@@ -876,15 +893,21 @@ struct GatewaySettingsView: View {
         DevPilotSettingsDivider()
         Button(role: .destructive) {
           conversationFeedback = nil
-          coordinator.clearGatewayCredentials()
+          confirmKeyRemoval = true
         } label: {
           sessionAction(
-            "清除会话密钥", symbol: "key",
+            "删除网关密钥", symbol: "key",
             status: coordinator.hasStoredGatewayKey || coordinator.hasStoredYoudaoKeys
-              ? nil : "无会话密钥")
+              ? nil : "无密钥")
         }
         .buttonStyle(.plain)
-        .help("网关 API Key 和有道凭据各自管理。此操作同时清除两类会话凭据。")
+        .help("删除当前网关的钥匙串密钥并清除有道会话凭据。")
+        .alert("删除当前网关密钥？", isPresented: $confirmKeyRemoval) {
+          Button("取消", role: .cancel) {}
+          Button("删除", role: .destructive) { coordinator.clearGatewayCredentials() }
+        } message: {
+          Text("同时清除有道会话凭据。网关地址与模型配置保留。")
+        }
         if let conversationFeedback {
           Text(conversationFeedback).font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(palette.sub)
@@ -1012,6 +1035,8 @@ struct GatewaySettingsView: View {
     next.modelID = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
     next.trustClass = trustClass
     next.streamEnabled = streamEnabled
+    next.rememberAPIKey =
+      rememberKey && (!apiKeyInput.isEmpty || hasMatchingGatewayKey) ? true : nil
     next.youdaoEnabled = youdaoEnabled
     next.authorizedHosts = URL(string: next.baseURL)?.host.map { [$0.lowercased()] } ?? []
     next.authorizedAddresses =

@@ -145,11 +145,7 @@ struct BundledToolboxServerTests {
     #expect(original.body == bundle.index)
 
     let disconnected = Task.detached {
-      do {
-        return try active.readAll().isEmpty
-      } catch ToolboxClient.SocketError.failure(ECONNRESET) {
-        return true
-      }
+      try active.readAll(allowEmptyReset: true).isEmpty
     }
     let stoppingAt = ContinuousClock.now
     server.stop()
@@ -208,7 +204,7 @@ struct BundledToolboxServerTests {
     let received = try await Task.detached {
       let client = try ToolboxClient(port: port)
       try client.write(Data("GET / HTTP/1.1\r\n".utf8))
-      return try client.readAll()
+      return try client.readAll(allowEmptyReset: true)
     }.value
     #expect(received.isEmpty)
     #expect(start.duration(to: .now) < .seconds(7))
@@ -316,12 +312,15 @@ private final class ToolboxClient: Sendable {
     }
   }
 
-  func readAll() throws -> Data {
+  func readAll(allowEmptyReset: Bool = false) throws -> Data {
     var result = Data()
     var buffer = [UInt8](repeating: 0, count: 8_192)
     while true {
       let count = recv(descriptor, &buffer, buffer.count, 0)
       if count == 0 { return result }
+      // A cancelled, incomplete request can close with a FIN or an RST.
+      // Never discard partial data or tolerate resets on ordinary requests.
+      if count < 0, errno == ECONNRESET, allowEmptyReset, result.isEmpty { return result }
       guard count > 0 else { throw SocketError.failure(errno) }
       result.append(contentsOf: buffer.prefix(count))
     }

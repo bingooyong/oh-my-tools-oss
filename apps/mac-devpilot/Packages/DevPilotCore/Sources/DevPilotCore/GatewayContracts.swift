@@ -46,6 +46,33 @@ public enum GatewayURLPolicyError: Error, Equatable, Sendable {
   case endpointRevisionChanged
 }
 
+public enum EgressEndpointMode: String, Codable, Sendable {
+  case openAICompatible, jevSystemOne, companionCloud
+
+  func path(method: String, empty: Bool, baseURL: String) -> String? {
+    switch (self, method, empty) {
+    case (.openAICompatible, "GET", true): return "/models"
+    case (.openAICompatible, "POST", false): return "/chat/completions"
+    case (.companionCloud, "POST", false) where baseURL == CompanionCloudContext.baseURL:
+      return "/chat/completions"
+    case (.jevSystemOne, "POST", false) where JevRegion(rawValue: baseURL) != nil:
+      return "/systemone"
+    default: return nil
+    }
+  }
+}
+
+public enum JevRegion: String, CaseIterable, Codable, Sendable {
+  case globalDefault = "https://api.typesafe.ai/v1"
+  case usOnly = "https://api.us.typesafe.ai/v1"
+
+  public func profile(id: UUID, revision: UInt64 = 0) throws -> GatewayProfile {
+    try GatewayProfile(id: id, name: "Jev", baseURL: rawValue, modelID: "jev-1.14.0",
+      credentialReference: "companion.jev", trustClass: .publicCloud, endpointRevision: revision,
+      endpointMode: .jevSystemOne)
+  }
+}
+
 public struct GatewayProfile: Codable, Equatable, Hashable, Sendable {
   public let id: UUID
   public let name: String
@@ -58,6 +85,7 @@ public struct GatewayProfile: Codable, Equatable, Hashable, Sendable {
   public let endpointRevision: UInt64
   public let authorizedHosts: Set<String>
   public let authorizedAddresses: Set<String>
+  public let endpointMode: EgressEndpointMode
 
   public init(
     id: UUID = UUID(), name: String, baseURL: String, modelID: String,
@@ -65,7 +93,7 @@ public struct GatewayProfile: Codable, Equatable, Hashable, Sendable {
     streamMode: GatewayStreamMode = .disabled,
     timeoutSeconds: Double = GatewayLimits.sessionTimeout,
     endpointRevision: UInt64 = 0, authorizedHosts: Set<String> = [],
-    authorizedAddresses: Set<String> = []
+    authorizedAddresses: Set<String> = [], endpointMode: EgressEndpointMode = .openAICompatible
   ) throws {
     guard !name.isEmpty, name.utf8.count <= 256, !name.contains("\0") else {
       throw GatewayURLPolicyError.invalidURL
@@ -87,6 +115,17 @@ public struct GatewayProfile: Codable, Equatable, Hashable, Sendable {
     guard ClipboardSecretScanner.shared.firstMatch(in: normalized.absoluteString) == nil,
       ClipboardSecretScanner.shared.firstMatch(in: credentialReference) == nil
     else { throw GatewayURLPolicyError.invalidURL }
+    if endpointMode == .jevSystemOne {
+      guard trustClass == .publicCloud, JevRegion(rawValue: baseURL) != nil,
+        streamMode == .disabled, modelID == "jev-1.14.0", credentialReference == "companion.jev"
+      else { throw GatewayURLPolicyError.invalidURL }
+    }
+    if endpointMode == .companionCloud {
+      guard trustClass == .publicCloud, baseURL == CompanionCloudContext.baseURL else {
+        throw GatewayURLPolicyError.invalidURL
+      }
+    }
+    self.endpointMode = endpointMode
     self.id = id
     self.name = name
     self.baseURL = normalized.absoluteString
@@ -102,7 +141,7 @@ public struct GatewayProfile: Codable, Equatable, Hashable, Sendable {
 
   private enum CodingKeys: String, CodingKey, CaseIterable {
     case id, name, baseURL, modelID, credentialReference, trustClass, streamMode, timeoutSeconds,
-      endpointRevision, authorizedHosts, authorizedAddresses
+      endpointRevision, authorizedHosts, authorizedAddresses, endpointMode
   }
 
   public init(from decoder: Decoder) throws {
@@ -125,12 +164,16 @@ public struct GatewayProfile: Codable, Equatable, Hashable, Sendable {
       authorizedHosts: container.decodeIfPresent(
         Set<String>.self, forKey: StrictCodingKey("authorizedHosts")) ?? [],
       authorizedAddresses: container.decodeIfPresent(
-        Set<String>.self, forKey: StrictCodingKey("authorizedAddresses")) ?? []
+        Set<String>.self, forKey: StrictCodingKey("authorizedAddresses")) ?? [],
+      endpointMode: container.decodeIfPresent(EgressEndpointMode.self, forKey: StrictCodingKey("endpointMode")) ?? .openAICompatible
     )
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: StrictCodingKey.self)
+    if endpointMode != .openAICompatible {
+      try container.encode(endpointMode, forKey: StrictCodingKey("endpointMode"))
+    }
     try container.encode(id, forKey: StrictCodingKey("id"))
     try container.encode(name, forKey: StrictCodingKey("name"))
     try container.encode(baseURL, forKey: StrictCodingKey("baseURL"))
@@ -397,17 +440,28 @@ public enum GatewayURLPolicy {
 }
 
 public enum GatewayConnectionPolicy {
-  public static func validate(
-    profile: GatewayProfile, evidence: GatewayEndpointEvidence, origins: Set<ActionOrigin>
-  ) throws {
+  /// The companion exception is bound to its dedicated mode, exact endpoint and sole origin.
+  /// It grants no authority to local context, mixed provenance or other gateway calls.
+  static func validateOrigins(profile: GatewayProfile, origins: Set<ActionOrigin>) throws {
     guard !origins.isEmpty else { throw EgressGateError.emptyOrigin }
     guard !origins.contains(where: \.localOnly) else {
       throw EgressGateError.fileSearchOriginBlocked
     }
-    if profile.trustClass != .onDevice && origins != [.userLiteral] {
+    if profile.endpointMode == .companionCloud || origins.contains(.companionCloudContext) {
+      guard profile.endpointMode == .companionCloud, profile.trustClass == .publicCloud,
+        profile.baseURL == CompanionCloudContext.baseURL, origins == [.companionCloudContext]
+      else { throw EgressGateError.strictDataRequiresOnDevice }
+    } else if profile.trustClass != .onDevice && origins != [.userLiteral] {
       throw EgressGateError.strictDataRequiresOnDevice
     }
-    if origins.contains(where: { $0.sensitiveClass == .strict }) {
+  }
+
+  public static func validate(
+    profile: GatewayProfile, evidence: GatewayEndpointEvidence, origins: Set<ActionOrigin>
+  ) throws {
+    try validateOrigins(profile: profile, origins: origins)
+    if origins != [.companionCloudContext],
+      origins.contains(where: { $0.sensitiveClass == .strict }) {
       guard profile.trustClass == .onDevice, evidence.verifiedLocalModelID == profile.modelID,
         evidence.forwardingDisabled, !profile.modelID.lowercased().contains(":cloud")
       else { throw EgressGateError.strictDataRequiresOnDevice }
@@ -515,26 +569,22 @@ public actor EgressGate {
     profile: GatewayProfile, url: URL, method: String, body: Data, origins: Set<ActionOrigin>
   ) throws -> EgressLease {
     guard flight == nil else { throw EgressGateError.busy }
-    guard !origins.isEmpty else { throw EgressGateError.emptyOrigin }
-    guard !origins.contains(where: \.localOnly) else {
-      throw EgressGateError.fileSearchOriginBlocked
-    }
-    if profile.trustClass != .onDevice && origins != [.userLiteral] {
-      throw EgressGateError.strictDataRequiresOnDevice
-    }
+    try GatewayConnectionPolicy.validateOrigins(profile: profile, origins: origins)
     guard body.count <= GatewayLimits.maxRequestBytes else { throw EgressGateError.requestTooLarge }
-    let path: String
-    switch method {
-    case "GET" where body.isEmpty: path = "/models"
-    case "POST" where !body.isEmpty: path = "/chat/completions"
-    default: throw EgressGateError.invalidMethod
-    }
+    guard let path = profile.endpointMode.path(
+      method: method, empty: body.isEmpty, baseURL: profile.baseURL)
+    else { throw EgressGateError.invalidMethod }
     guard url.absoluteString == profile.baseURL + path else {
       throw EgressGateError.endpointChanged
     }
     guard let text = String(data: body, encoding: .utf8),
       ClipboardSecretScanner.shared.firstMatch(in: text) == nil
     else { throw EgressGateError.sensitivePayload }
+    if profile.endpointMode == .companionCloud {
+      guard CompanionCloudContext.validBody(body, model: profile.modelID) else {
+        throw EgressGateError.sensitivePayload
+      }
+    }
     let approval = GatewayRequestApproval(
       profile: profile, method: method, url: url, body: body, origins: origins)
     let lease = EgressLease(approval: approval)

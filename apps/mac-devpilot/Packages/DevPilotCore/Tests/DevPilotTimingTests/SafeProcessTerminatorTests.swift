@@ -348,12 +348,15 @@ private struct SafetyFixture: Sendable {
       inventory: world, associations: world, audit: world,
       policy: { await world.policy() }, configuration: { await world.config() },
       inspector: native, signal: { native.send($0, $1) }, clock: native,
-      gracePeriod: grace, pollInterval: .milliseconds(10),
+      // Use the real 100 ms cadence. With a 150 ms grace this leaves a complete
+      // second scan before the final bounded sleep. A 10 ms cadence could start
+      // a partial scan on the deadline and correctly return "unverified".
+      gracePeriod: grace,
       currentProcessID: safetyAppPID, currentUserID: safetyUID)
   }
 }
 
-@Suite("Safe process termination", .timeLimit(.minutes(1)))
+@Suite("Safe process termination", .timeLimit(.minutes(1)), .serialized)
 struct SafeProcessTerminatorTests {
   @Test func disabledPolicyRefusesBeforeQuery() async {
     let fixture = SafetyFixture(enabled: false)

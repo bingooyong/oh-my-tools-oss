@@ -17,7 +17,10 @@ private let supervisedNodeFixture = #"""
       fs.writeFileSync('listener-ready.json', JSON.stringify({pid: process.pid}));
     });
     process.on('SIGINT', () => server.close(() => process.exit(0)));
-    setTimeout(() => server.close(() => process.exit(0)), 6000);
+    setInterval(() => {
+      if (!fs.existsSync(__dirname) || fs.existsSync('release-service')) process.exit(0);
+    }, 50);
+    setTimeout(() => process.exit(1), 30000);
   } else {
     const args = process.argv.slice(2);
     fs.writeFileSync('launch-receipt.json', JSON.stringify({
@@ -31,7 +34,7 @@ private let supervisedNodeFixture = #"""
     const child = spawn(process.execPath, [__filename, '--child'], { stdio: 'inherit' });
     process.on('SIGINT', () => {});
     child.on('exit', () => process.exit(0));
-    setTimeout(() => process.exit(0), 8000);
+    setTimeout(() => process.exit(1), 32000);
   }
   """#
 
@@ -91,6 +94,27 @@ func isolatedTmuxCommand(_ tool: URL, socket: String, _ arguments: [String]) -> 
     workingDirectoryURL: URL(fileURLWithPath: "/"), timeout: .seconds(3), outputLimit: 65_536)
 }
 
+// tmux reports new-session before the pane finishes exec. Sampling during
+// env -> node can legitimately fail the native inspector's double read.
+// Wait only for the fixture's exec receipt. Readiness, PID and listener
+// checks still run against the real process through the production controller.
+private struct FixtureLaunchExecutor: ProcessExecuting {
+  let base: ProcessExecutor
+  let receipt: URL
+
+  func execute(_ command: CommandSpec) async throws -> ProcessOutput {
+    let output = try await base.execute(command)
+    if command.arguments.contains("new-session"), output.termination == .exited(0) {
+      let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+      while !FileManager.default.fileExists(atPath: receipt.path) {
+        guard ContinuousClock.now < deadline else { throw DshLifecycleError.timedOut }
+        try await Task.sleep(for: .milliseconds(10))
+      }
+    }
+    return output
+  }
+}
+
 @Suite("Isolated real dsh lifecycle", .serialized)
 struct DshLifecycleIntegrationTests {
   @Test func fixedLaunchClearsStaleServerEnvironmentAndConfirmedStopPreservesSibling() async throws
@@ -133,14 +157,26 @@ struct DshLifecycleIntegrationTests {
       policy: try CommandPolicy(allowedExecutableURLs: [tools.tmux, tools.lsof]),
       baseEnvironment: environment)
     let socketName = "lifecycle"
+    // A fixed five-second sleep can expire during the two four-second lifecycle operations.
+    // Keep the sibling alive through the identity check, even on a busy build host.
+    let siblingScript = root.appendingPathComponent("sibling.js")
+    let releaseSibling = root.appendingPathComponent("release-sibling")
+    let siblingSource = """
+      const fs = require('node:fs');
+      setInterval(() => {
+        if (!fs.existsSync(__dirname) || fs.existsSync(__dirname + '/release-sibling')) process.exit(0);
+      }, 50);
+      setTimeout(() => process.exit(1), 30000);
+      """
+    try Data(siblingSource.utf8).write(to: siblingScript)
     let sibling = try await executor.execute(
       isolatedTmuxCommand(
         tools.tmux, socket: socketName,
         [
           "new-session", "-d", "-s", "sibling", "-P", "-F", "#{session_id}|#{pane_id}|#{pane_pid}",
-          "--", "/bin/sleep", "5",
+          "--", tools.node.path, siblingScript.path,
         ]))
-    #expect(sibling.termination == .exited(0))
+    try #require(sibling.termination == .exited(0))
     let siblingIdentity = sibling.stdout
     var options = DshLifecycleOptions()
     options.socketName = socketName
@@ -153,7 +189,9 @@ struct DshLifecycleIntegrationTests {
     options.stopTimeout = .seconds(4)
     options.pollInterval = .milliseconds(30)
     let controller = DshLifecycleController(
-      executor: executor, locator: try ToolLocator(searchDirectories: searchPaths),
+      executor: FixtureLaunchExecutor(
+        base: executor, receipt: directory.appendingPathComponent("launch-receipt.json")),
+      locator: try ToolLocator(searchDirectories: searchPaths),
       environment: environment,
       inspector: NativeProcessInspector(), options: options)
     let configuration = try DshLaunchConfiguration(workingDirectory: directory.path)
@@ -194,6 +232,8 @@ struct DshLifecycleIntegrationTests {
       #expect(preserved.termination == .exited(0))
       #expect(preserved.stdout == siblingIdentity)
     }
+    try Data().write(to: directory.appendingPathComponent("release-service"))
+    try Data().write(to: releaseSibling)
     // Every fixture has a finite lifetime. No cleanup command can target a user server/process.
     let deadline = ContinuousClock.now.advanced(by: .seconds(9))
     var vanished = false

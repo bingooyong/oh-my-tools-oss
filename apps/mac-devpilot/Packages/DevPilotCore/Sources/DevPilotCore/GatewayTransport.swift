@@ -1,12 +1,41 @@
 import Foundation
 
+struct CompanionSendPermission: Sendable, Equatable {
+  let session: CompanionSession
+  let snapshot: CompanionSession.Snapshot
+  var deadline: ContinuousClock.Instant?
+  var onEnqueue: (@Sendable () -> Void)?
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.session === rhs.session && lhs.snapshot == rhs.snapshot
+  }
+}
+
 public struct GatewayHTTPRequest: Equatable, Sendable {
   public let method: String
   public let url: URL
   public let headers: [String: String]
   public let body: Data
+  public let endpointMode: EgressEndpointMode
+  var permission: CompanionSendPermission?
 
-  public init(method: String, url: URL, headers: [String: String] = [:], body: Data = Data()) {
+  func enqueueIfAuthorized(_ enqueue: @Sendable () -> Void) throws {
+    if let permission {
+      try permission.session.authorize(permission.snapshot, deadline: permission.deadline) {
+        permission.onEnqueue?()
+        enqueue()
+      }
+    } else if endpointMode == .jevSystemOne {
+      throw EgressGateError.staleApproval
+    } else {
+      enqueue()
+    }
+  }
+
+  public init(method: String, url: URL, headers: [String: String] = [:], body: Data = Data(),
+    endpointMode: EgressEndpointMode = .openAICompatible
+  ) {
+    self.endpointMode = endpointMode
     self.method = method
     self.url = url
     self.headers = headers
@@ -151,13 +180,8 @@ public struct PeerBoundGatewayTransport: GatewayTransport {
   }
 
   public func send(_ request: GatewayHTTPRequest) async throws -> GatewayHTTPResponse {
-    let path: String
-    switch request.method {
-    case "GET": path = "/models"
-    case "POST": path = "/chat/completions"
-    default: throw GatewayTransportError.endpointNotBound
-    }
-    guard accepts(evidence), evidence.baseURL.scheme == "https",
+    guard let path = request.endpointMode.path(method: request.method, empty: request.body.isEmpty,
+      baseURL: evidence.baseURL.absoluteString), accepts(evidence), evidence.baseURL.scheme == "https",
       request.url.absoluteString == evidence.baseURL.absoluteString + path
     else { throw GatewayTransportError.endpointNotBound }
     return try await sender.send(request, expected: evidence)

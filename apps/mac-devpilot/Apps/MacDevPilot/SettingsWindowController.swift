@@ -82,6 +82,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   private let clipboard: ClipboardController?
   private let confirmationStore: ConfirmationArbiterStore?
   private let portsDraft: PortsSettingsDraft
+  private let companionSettingsBuilder: (() -> AnyView)?
   private let petSettingsBuilder: (() -> AnyView)?
   private let fileSearchSettingsBuilder: (() -> AnyView)?
   private let workflowSettingsBuilder: (() -> AnyView)?
@@ -109,6 +110,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     portsPreferences: PortsPreferencesStore = PortsPreferencesStore(),
     catalog: ServiceCatalogModel? = nil, smartBreak: SmartBreakController? = nil,
     clipboard: ClipboardController? = nil, confirmationStore: ConfirmationArbiterStore? = nil,
+    companionSettingsBuilder: (() -> AnyView)? = nil,
     petSettingsBuilder: (() -> AnyView)? = nil,
     fileSearchSettingsBuilder: (() -> AnyView)? = nil,
     workflowSettingsBuilder: (() -> AnyView)? = nil,
@@ -128,6 +130,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     self.smartBreak = smartBreak
     self.clipboard = clipboard
     self.confirmationStore = confirmationStore
+    self.companionSettingsBuilder = companionSettingsBuilder
     self.petSettingsBuilder = petSettingsBuilder
     self.fileSearchSettingsBuilder = fileSearchSettingsBuilder
     self.workflowSettingsBuilder = workflowSettingsBuilder
@@ -153,6 +156,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
   func showClipboard() {
     navigation.pane = .clipboard
+    showSettings()
+  }
+
+  func showCompanion() {
+    navigation.pane = .companion
     showSettings()
   }
 
@@ -272,7 +280,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
         backing: .buffered,
         defer: false)
-      settingsWindow.title = "DevPilot 设置"
+      settingsWindow.title = DevPilotLanguage.text("DevPilot 设置", "DevPilot Settings")
       settingsWindow.titleVisibility = .hidden
       settingsWindow.titlebarAppearsTransparent = true
       settingsWindow.identifier = NSUserInterfaceItemIdentifier("devpilot.settingsWindow")
@@ -285,7 +293,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
           preferences: preferences, login: login, portsPreferences: portsPreferences,
           catalog: catalog, servicesEditor: servicesEditor, smartBreak: smartBreak,
           navigation: navigation, clipboard: clipboard, confirmationStore: confirmationStore,
-          portsDraft: portsDraft, petSettingsBuilder: petSettingsBuilder,
+          portsDraft: portsDraft, companionSettingsBuilder: companionSettingsBuilder, petSettingsBuilder: petSettingsBuilder,
           fileSearchSettingsBuilder: fileSearchSettingsBuilder,
           workflowSettingsBuilder: workflowSettingsBuilder,
           gatewaySettingsBuilder: gatewaySettingsBuilder,
@@ -346,9 +354,10 @@ enum SettingsPane: String, CaseIterable, Identifiable {
   case services = "服务"
   case toolbox = "内置工具箱"
   case ports = "端口"
-  case hosts = "Hosts 管理"
+  case hosts = "主机映射"
   case smartBreak = "智能休息"
   case clipboard = "剪贴板"
+  case companion = "伴侣"
   case pet = "桌宠"
   case keepAwake = "防休眠"
   case windowLayout = "窗口布局"
@@ -360,6 +369,29 @@ enum SettingsPane: String, CaseIterable, Identifiable {
   case shortcuts = "快捷键"
   var id: Self { self }
 
+  var title: String {
+    guard DevPilotLanguage.current == .english else { return rawValue }
+    switch self {
+    case .general: return "General"
+    case .services: return "Services"
+    case .toolbox: return "Toolbox"
+    case .ports: return "Ports"
+    case .hosts: return "Hosts Manager"
+    case .smartBreak: return "Smart Breaks"
+    case .clipboard: return "Clipboard"
+    case .companion: return "Companion"
+    case .pet: return "Desktop Pet"
+    case .keepAwake: return "Keep Awake"
+    case .windowLayout: return "Window Layout"
+    case .fileSearch: return "Files"
+    case .workflow: return "Workflows"
+    case .gateway: return "AI Gateway"
+    case .localLLM: return "Local Models"
+    case .appearance: return "Appearance"
+    case .shortcuts: return "Shortcuts"
+    }
+  }
+
   var symbol: String {
     switch self {
     case .general: "gearshape"
@@ -369,6 +401,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case .hosts: "signpost.right.and.left"
     case .smartBreak: "leaf"
     case .clipboard: "list.clipboard"
+    case .companion: "waveform.and.mic"
     case .pet: "pawprint"
     case .keepAwake: "cup.and.saucer"
     case .windowLayout: "macwindow.on.rectangle"
@@ -433,6 +466,7 @@ struct SettingsView: View {
   let smartBreak: SmartBreakController?
   let clipboard: ClipboardController?
   let confirmationStore: ConfirmationArbiterStore?
+  let companionSettingsBuilder: (() -> AnyView)?
   let petSettingsBuilder: (() -> AnyView)?
   let fileSearchSettingsBuilder: (() -> AnyView)?
   let workflowSettingsBuilder: (() -> AnyView)?
@@ -455,6 +489,7 @@ struct SettingsView: View {
     servicesEditor: ServicesSettingsEditor? = nil, smartBreak: SmartBreakController? = nil,
     navigation: SettingsNavigation? = nil, clipboard: ClipboardController? = nil,
     confirmationStore: ConfirmationArbiterStore? = nil, portsDraft: PortsSettingsDraft? = nil,
+    companionSettingsBuilder: (() -> AnyView)? = nil,
     petSettingsBuilder: (() -> AnyView)? = nil,
     fileSearchSettingsBuilder: (() -> AnyView)? = nil,
     workflowSettingsBuilder: (() -> AnyView)? = nil,
@@ -474,6 +509,7 @@ struct SettingsView: View {
     self.smartBreak = smartBreak
     self.clipboard = clipboard
     self.confirmationStore = confirmationStore
+    self.companionSettingsBuilder = companionSettingsBuilder
     self.petSettingsBuilder = petSettingsBuilder
     self.fileSearchSettingsBuilder = fileSearchSettingsBuilder
     self.workflowSettingsBuilder = workflowSettingsBuilder
@@ -496,7 +532,7 @@ struct SettingsView: View {
     SettingsContent(
       login: login, portsPreferences: portsPreferences, catalog: catalog,
       servicesEditor: servicesEditor, smartBreak: smartBreak, clipboard: clipboard,
-      confirmationStore: confirmationStore, petSettingsBuilder: petSettingsBuilder,
+      confirmationStore: confirmationStore, companionSettingsBuilder: companionSettingsBuilder, petSettingsBuilder: petSettingsBuilder,
       fileSearchSettingsBuilder: fileSearchSettingsBuilder,
       workflowSettingsBuilder: workflowSettingsBuilder,
       gatewaySettingsBuilder: gatewaySettingsBuilder,
@@ -539,6 +575,7 @@ private struct SettingsContent: View {
   let smartBreak: SmartBreakController?
   let clipboard: ClipboardController?
   let confirmationStore: ConfirmationArbiterStore?
+  let companionSettingsBuilder: (() -> AnyView)?
   let petSettingsBuilder: (() -> AnyView)?
   let fileSearchSettingsBuilder: (() -> AnyView)?
   let workflowSettingsBuilder: (() -> AnyView)?
@@ -558,7 +595,7 @@ private struct SettingsContent: View {
   private var navGroups: [[SettingsPane]] {
     [
       [.services, .toolbox, .ports, .hosts, .workflow, .gateway, .localLLM],
-      [.clipboard, .fileSearch, .smartBreak, .keepAwake, .windowLayout, .pet],
+      [.clipboard, .fileSearch, .smartBreak, .keepAwake, .windowLayout, .pet, .companion],
       [.appearance, .shortcuts, .general],
     ]
   }
@@ -567,6 +604,7 @@ private struct SettingsContent: View {
     switch pane {
     case .toolbox: toolbox != nil
     case .hosts: hostsSettingsBuilder != nil
+    case .companion: companionSettingsBuilder != nil
     case .pet: petSettingsBuilder != nil
     case .keepAwake: keepAwakeSettingsBuilder != nil
     case .windowLayout: windowLayoutSettingsBuilder != nil
@@ -661,7 +699,8 @@ private struct SettingsContent: View {
           ForEach(navGroups.indices, id: \.self) { index in
             VStack(alignment: .leading, spacing: 3) {
               if !compact && index < 2 {
-                Text(index == 0 ? "开发环境" : "个人工具")
+                Text(index == 0 ? DevPilotLanguage.text("开发环境", "Development")
+                  : DevPilotLanguage.text("个人工具", "Personal Tools"))
                   .font(.system(size: 12, weight: .medium)).foregroundStyle(palette.muted)
                   .padding(.horizontal, 11)
                   .frame(height: 17)
@@ -720,38 +759,53 @@ private struct SettingsContent: View {
       if pane == .ports { navigation.showsPortsPreferences = false }
       navigation.pane = pane
     } label: {
-      HStack(spacing: 12) {
-        Image(systemName: pane.symbol).font(.system(size: 15, weight: .medium)).frame(width: 18)
-        if !compact {
-          Text(pane.rawValue).font(.system(size: 14, weight: selected ? .semibold : .regular))
+      if compact && pane == .hosts {
+        VStack(spacing: 4) {
+          Image(systemName: pane.symbol)
+            .font(.system(size: 15, weight: .medium))
+            .accessibilityHidden(true)
+          Text(DevPilotLanguage.text("映射", "Hosts")).font(DevPilotTypography.badge)
         }
-      }
-      .padding(.horizontal, compact ? 0 : 12)
-      .frame(maxWidth: .infinity, minHeight: 38, alignment: compact ? .center : .leading)
-      .foregroundStyle(selected ? palette.accent : palette.sub)
-      .background {
-        if selected {
-          RoundedRectangle(cornerRadius: 9)
-            .fill(palette.selection)
-            .strokeBorder(palette.primary.opacity(0.55), lineWidth: 1)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .foregroundStyle(selected ? palette.accent : palette.sub)
+        .background(selected ? palette.selection : .clear, in: RoundedRectangle(cornerRadius: 9))
+        .contentShape(Rectangle())
+      } else {
+        HStack(spacing: 12) {
+          Image(systemName: pane.symbol).font(.system(size: 15, weight: .medium)).frame(width: 18)
+          if !compact {
+            Text(pane.title).font(DevPilotTypography.rowTitle)
+              .fontWeight(selected ? .semibold : .regular)
+          }
         }
+        .padding(.horizontal, compact ? 0 : 12)
+        .frame(maxWidth: .infinity, minHeight: 38, alignment: compact ? .center : .leading)
+        .foregroundStyle(selected ? palette.accent : palette.sub)
+        .background {
+          if selected {
+            RoundedRectangle(cornerRadius: 9)
+              .fill(palette.selection)
+              .strokeBorder(palette.primary.opacity(0.55), lineWidth: 1)
+          }
+        }
+        .contentShape(Rectangle())
       }
-      .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel(pane.rawValue)
+    .accessibilityLabel(pane.title)
     .accessibilityAddTraits(selected ? .isSelected : [])
     .accessibilityIdentifier("devpilot.settings.pane.\(pane)")
-    .help(pane.rawValue)
+    .help(pane.title)
   }
 
   private var toolbar: some View {
     HStack(spacing: 8) {
-      Label(navigation.pane.rawValue, systemImage: navigation.pane.symbol)
+      Label(navigation.pane.title, systemImage: navigation.pane.symbol)
         .font(.system(size: 13, weight: .medium)).foregroundStyle(palette.sub)
       Spacer()
       if navigation.pane == .ports, portsModel != nil {
-        Button(navigation.showsPortsPreferences ? "返回监听列表" : "端口设置") {
+        Button(navigation.showsPortsPreferences ? DevPilotLanguage.text("返回监听列表", "Back to List")
+          : DevPilotLanguage.text("端口设置", "Port Settings")) {
           navigation.dismissServiceOccupants()
           navigation.showsPortsPreferences.toggle()
         }
@@ -800,7 +854,7 @@ private struct SettingsContent: View {
       if let hostsSettingsBuilder {
         hostsSettingsBuilder()
       } else {
-        ContentUnavailableView("Hosts 管理暂不可用", systemImage: "signpost.right.and.left")
+        ContentUnavailableView(DevPilotLanguage.text("主机映射暂不可用", "Hosts Manager Unavailable"), systemImage: "signpost.right.and.left")
       }
     case .workflow:
       if let workflowSettingsBuilder {
@@ -852,6 +906,8 @@ private struct SettingsContent: View {
       } else {
         ContentUnavailableView("剪贴板设置暂不可用", systemImage: "list.clipboard")
       }
+    case .companion:
+      companionSettingsBuilder?()
     case .pet:
       if let petSettingsBuilder {
         petSettingsBuilder()
@@ -1087,9 +1143,10 @@ private struct SettingsContent: View {
     case .services: "服务配置需保存；显示偏好即时保存。自启在下次打开 App 时生效。"
     case .toolbox: "ToolDock 网页资源随应用安装。"
     case .ports: "端口设置保存后立即影响下一次扫描和操作入口。"
-    case .hosts: "变更先写入草稿，经差异确认与系统管理员授权后原子写入 /etc/hosts。"
+    case .hosts: DevPilotLanguage.text("变更先写入草稿，经差异确认与系统管理员授权后原子写入 /etc/hosts。", "Changes stay in drafts until you review the diff and authorize updating /etc/hosts.")
     case .smartBreak: "设置即时保存，仅保存在本机。退出 DevPilot 后停止提醒。"
     case .clipboard: "剪贴板历史保存在当前 Mac。"
+    case .companion: "默认关闭，启用后可在本机对话和设置提醒。"
     case .pet: "桌宠偏好保存在本机；关闭后不留窗口、不留定时器。"
     case .keepAwake: "使用公开 IOKit 电源断言（+0 TCC、零轮询、不含合盖防休眠）；退出后同步释放。"
     case .windowLayout: "默认关闭；关闭时零快捷键注册、零辅助功能调用、零后台轮询。"

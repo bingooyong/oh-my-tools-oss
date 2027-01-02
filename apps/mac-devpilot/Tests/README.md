@@ -6,11 +6,24 @@
 
 ```sh
 apps/mac-devpilot/scripts/verify.sh unit
+apps/mac-devpilot/scripts/verify.sh unit-parallel
 apps/mac-devpilot/scripts/verify.sh build
 apps/mac-devpilot/scripts/verify.sh bundle
 ```
 
 - `unit` 以 warnings-as-errors 串行运行 [DevPilotCore 测试](../Packages/DevPilotCore/Tests/)。按与 CI 相同的方式准备 tmux 和 Node.js。
+- `unit-parallel` 使用完整并发检查和四个 worker 执行全包。普通用例位于 `DevPilotCoreTests`，短截止时间和子进程用例位于 `DevPilotTimingTests`，性能用例位于 `DevPilotPerformanceTests`。由 Swift Build 分开启动，降低同步 I/O 争用。共享进程资源的套件内部串行。设置 `DEVPILOT_ALFRED_FIXTURE_DIR` 指向合成夹具目录及 `DEVPILOT_FILE_SEARCH_BENCHMARK=1` 可覆盖四项可选用例。
+- `python3 apps/mac-devpilot/scripts/verify-companion-runtime.py` 在隔离目录测试唤起与急停冲突、录制取消、会议保护、改名确认和重启后问名。音频回调与按键使用替身。另用 `python3 apps/mac-devpilot/scripts/verify-companion-ui.py` 检查四主题、唤起组合键、冲突说明与标签留白点击。
+- 实机启用伴侣后按 Control + Option + 空格，应出现“伴侣 · 本机对话”，麦克风保持关闭。在测试人设下输入“以后你叫小智”，关闭面板、重启后问“你是谁”，预期听到或看到“我是小智。”。“我叫小智”和“你叫啥来着”不得改名。改名无需本机问答模型，会写入当前人设。另在有模型时问“为什么天空是蓝色的”，分开记录转写、文字首段、完整回答和首次发声时间。
+- `python3 apps/mac-devpilot/scripts/verify-companion-voice.py` 从后台队列调用生产语音授权回调，检查主线程切换、过期授权丢弃和拒绝后的停止状态。它还验证音频分段、打断、格式转换、合成队列与停止后的回调。加 `--synthesize` 使用本机已安装的普通话音色合成到内存，不录音或播放。首次授权、麦克风、回声消除和扬声器仍需实机验证。
+- 可选的 `bash apps/mac-devpilot/scripts/install-companion-kokoro.sh` 使用 uv、Python 3.13、sherpa-onnx 和校验过的 Kokoro v1.1 中文模型，在当前用户的应用支持目录下安装语音包。传入本地模型压缩包路径可以跳过模型下载。仅在安装时联网，已存在的安装目录不会被覆盖。该语音包独立于应用和 DMG。
+- 已有原始三音色包时，可用 `bash apps/mac-devpilot/scripts/upgrade-companion-kokoro.sh` 离线升级。脚本校验原适配器并备份，六个音色都生成有效 PCM 后才替换。新包按 `prosody-v2` 标记提供知夏、若澜、舒宁和原有三种音色。运行 `python3 apps/mac-devpilot/scripts/test-companion-kokoro.py` 检查数字、停顿和分句。
+- 在 Apple Silicon 上，`bash apps/mac-devpilot/scripts/install-companion-whisper.sh` 绑定已有的 Python 3、mlx_whisper、SciPy 和本机 MLX Whisper large-v3-turbo 快照。可将含 config.json 和 weights.safetensors 的本地目录作为参数传入。安装器只建立本机引用，移动 Python 或模型会使该包不可用。若本机已有 MLX Whisper Tiny 快照，安装器还会建立可选的 `wake-model` 引用，待机进程返回 `W` 表示支持切换。交接到通话后，宿主在首个问题前通过同一管道写入八字节全零控制帧，切换到 large-v3-turbo。旧包或缺少 Tiny 时返回 `R`，不得向它写入切换帧。用 `python3 apps/mac-devpilot/scripts/verify-companion-voice.py --whisper` 检查 `lightweight standby`、叫名交接及连续四轮识别。安装后普通话优先使用 Whisper，其他语言走 Apple 本机识别。两条路径都要求显式启动并检查麦克风和语音识别权限。
+- `python3 apps/mac-devpilot/scripts/verify-companion-voice.py --synthesize --whisper` 要求上述两个语音包。它使用合成问候和报时请求驱动采集回调、断句、离线识别和取消，避免采集真人音频。实机验收时从「设置 → 伴侣 → 语音与决策」选择普通话，开启全双工，分别问“你好”和“现在几点了”，在播报中打断，再结束通话并检查麦克风指示。开放问答另需本机大模型。
+- 在安装了 MLX Audio 和对应 Python 依赖的 Apple Silicon 上，用 `bash apps/mac-devpilot/scripts/install-companion-qwen.sh <本地模型目录>` 安装独立的 mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit。脚本只从本地复制权重、词表及配置，绑定当前 Python，完成短句合成后才启用。普通话自动模式依次优先 Qwen3 Vivian、Kokoro 知夏及系统音色。手选音色保留。Qwen3 可选 Vivian、Serena，按风格传入不同的中文表演指令。全双工在麦克风和语音识别授权且引擎成功启动后预热。首次加载可能需要几十秒。合成进程在空闲 60 秒后退出，打断未完成的生成或关闭会话也会终止进程。
+- `python3 -B apps/mac-devpilot/scripts/test-companion-qwen.py` 检查说话人和风格独立选择、输入约束与分句。安装模型后再运行影片验证，检查实际的流式合成、口型时间线与音轨。
+- `python3 apps/mac-devpilot/Tests/NativeHostsHarness/verify-hosts-ui.py` 检查主机映射（Hosts Manager）入口、四主题和合成配置的编辑流程。系统 Hosts 页只读，测试不得写入真实系统配置。
+- `python3 apps/mac-devpilot/scripts/verify-companion-maid.py` 优先验证已安装的 Qwen3 或 Kokoro 自动音色，缺少独立语音包时使用 Apple 音色。另检查左右转头及复位。该命令使用本机普通话音色和 SceneKit 离线生成 30 fps 的 `Xingli.mov`、逐帧口型数据和对照图。核对音轨样本、音画时间戳、停顿合唇及固定姿态下口颌外的像素变化。需要可用的图形会话并关闭“减弱动态”。可通过 `--portrait` 指定从安装包导出的星璃 PNG，通过 `--output-dir` 指定新的证据目录。
 - `build` 分别构建 arm64、x86_64 的 Debug 和 Release。随后 `bundle` 校验当前架构的 Debug 应用包与 Runner。两项包检查 `bundle` 和 `smoke` 均避免启动 DevPilot。交付用通用包的签名和哈希另按[发布流程](../docs/RELEASE.md)核验。
 - `scaffold` 顺序执行 `unit`、`build` 和 `smoke`。`all`、`contract`、`integration`、`ui` 仍保留为 BLOCKED。生产 XCUITest 入口 `native-ui` 仍会在启动 App 前由 [XCUITest 保护](UITests/)阻断。使用下面可独立运行的原生夹具验证实际交互。
 
@@ -40,6 +53,7 @@ python3 apps/mac-devpilot/scripts/verify-alfred-assistant.py
 | 工作台、授权目录、Alfred 导入与工作流窗口 | [verify-alfred-assistant.py](../scripts/verify-alfred-assistant.py) |
 | 监听列表、确认和终止保护 | [verify-ports-ui.py](../scripts/verify-ports-ui.py) · [verify-ports-lsof.py](../scripts/verify-ports-lsof.py) |
 | 托管进程、独立 tmux 与 Runner | [verify-managed-runtime.py](../scripts/verify-managed-runtime.py) |
+| 伴侣、星璃写真和 3D、语音与分区点击 | [verify-companion-runtime.py](../scripts/verify-companion-runtime.py) · [verify-companion-ui.py](../scripts/verify-companion-ui.py) · [verify-companion-voice.py](../scripts/verify-companion-voice.py) |
 | 智能休息、桌宠与宠物包 | [verify-smart-break.py](../scripts/verify-smart-break.py) · [verify-pet-companion.py](../scripts/verify-pet-companion.py) · [verify-pet-market.py](../scripts/verify-pet-market.py) |
 
 工作流导入的前台用例通过 `--alfred-packages` 接收 Base64、UUID、Password Generator 三个原始包，按此顺序传入路径。`--workflow-window-only` 可单独检查窗口、全屏及草稿交接。涉及登录项、服务启停和剪贴板数据的自动化使用隔离夹具。测试时使用合成文本、图片和凭据，并按原生工程指引保留隔离边界。 [原生 AGENTS.md](../AGENTS.md)

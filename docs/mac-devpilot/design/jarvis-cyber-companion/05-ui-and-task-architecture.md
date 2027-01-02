@@ -18,7 +18,7 @@
 
 - **宿主契约**：`.companion` 作为**通用子页面**挂载在 `SettingsWindowController` 现有 `ScrollView` 内，**不加入 `paneOwnsChrome`**。
   - 子视图根节点仅使用 `.frame(maxWidth: .infinity, alignment: .leading)`，**严禁重复写 `.frame(maxWidth: 996)` 或硬编码 `42pt`/`24pt` 外边距**。
-  - 最小支持内容宽度：`720pt`（`SettingsWindowController.swift:301` `contentMinSize = NSSize(width: 720, height: 520)`），**重点验收真实最小窗口 `720px`（内容区约 `600pt` `[推导估算]`）、`760px` 与 `1160px` 断点两侧零截断**（`BL-020`）。
+  - 最小支持内容宽度：`720pt`（`SettingsWindowController.swift:301` `contentMinSize = NSSize(width: 720, height: 520)`），**重点验收真实最小窗口 `720pt`（内容区约 `600pt` `[推导估算]`）、`760pt` 与 `1160pt` 断点两侧零截断**（`BL-020`）。
 - **Sidebar 注册与唯一 SF Symbol**：
   - `SettingsPane.companion`，中文标签：**`伴侣`**。
   - 推荐 SF Symbol：**`waveform.and.mic`**（已核查 `ui-design-system.md` §3 列出的 15 个已占用图标零冲突；编译前须复核与 `SettingsPane.hosts` 实际图标不重名）。
@@ -28,7 +28,7 @@
   - 副标题：`管理形象外观、记忆人格、语音决策与安全边界。`
   - 右上角：主总开关（`Toggle("启用赛博伴侣", ...).toggleStyle(.switch).labelsHidden().tint(palette.primary)`）+ 状态徽章 `DevPilotStatusBadge`（关闭时显示 `已关闭` + `moon.zzz` + `palette.muted`；开启时显示 `运行中` / `已静音` / `需权限` / `已急停`）。
 - **4 子分区导航控件（关键设计系统约束）**：
-  - **`ui-design-system.md` §4 硬性规定：`.pickerStyle(.segmented)` 仅限 ≤3 个短选项**。因此 **4 个子分区禁止使用 `.segmented`**，改用自定义轻量胶囊选项卡栏（`CompanionTabBar`，对齐 `PetSettingsView` 的 3-tab 风格，采用 `palette.well` 底槽 + `palette.raised` 选中态 + `palette.accent` 描边 + 图标+文字，保证 `760px` 下单行完整显示不换行）：
+  - **`ui-design-system.md` §4 硬性规定：`.pickerStyle(.segmented)` 仅限 ≤3 个短选项**。因此 **4 个子分区禁止使用 `.segmented`**，改用自定义轻量胶囊选项卡栏（`CompanionTabBar`，对齐 `PetSettingsView` 的 3-tab 风格，采用 `palette.well` 底槽 + `palette.raised` 选中态 + `palette.accent` 描边 + 图标+文字，保证 `760pt` 下单行完整显示不换行）：
     1. **形象工坊**（`sparkles.rectangle.stack`）
     2. **灵魂与记忆**（`book.closed`）
     3. **语音与决策**（`waveform`）
@@ -93,9 +93,9 @@
    - `允许随时说话打断`（`Toggle` `.switch`，默认开）、`克制倾听回应（嗯/我在听）`（`Toggle` `.switch`，默认开）。
    - `回声消除模式`：`.pickerStyle(.menu)`，`width: 210pt`（`系统语音处理（推荐）` / `软件回声消除（外放用）`）。
 2. **智能决策层（`DevPilotSettingsSection(title: "快速决策引擎")`）**：
-   - `启用云端快速决策（Jev）`（`Toggle` `.switch`，默认关，Opt-in；**首次开启弹窗告知外发字段范围与目标端点** `api.typesafe.ai` / `api.us.typesafe.ai`、`BL-012`；开关下方常驻说明：`仅在非私密会话中发送脱敏/纯用户输入的必要结构化字段，用于意图路由、打扰判断与候选排序。一旦会话触及本机私密记忆、剪贴板、文件或聊天记录，会自动停止联网并切换回本机规则。`）。
+   - `启用云端快速决策（Jev）`（`Toggle` `.switch`，默认关，Opt-in；**首次开启弹窗告知外发字段范围与目标端点** `api.typesafe.ai` / `api.us.typesafe.ai`、`BL-012`；开关下方常驻说明：`开启并设置密钥后，符合条件的下一次提问可能将输入原文和必要选项发送到所选区域。后台心跳和记忆排序在本机处理。一旦会话触及本机私密记忆、剪贴板、文件或聊天记录，会自动停止联网并切换回本机规则。`）。
    - 状态徽章：`仅本机回退中`（`lock.shield`） / `云端可用`（`cloud`） / `超时降级`（`exclamationmark.triangle`）。
-   - 凭据行：`API 密钥`（SecureField + `保存` / `清除`；明确标注：`当前测试签名版本仅在本次会话内存中保管，退出后清除` — 对齐 `SessionGatewayCredentials` 事实）。
+   - 凭据行：`API 密钥`（SecureField + `本次会话使用` / `清除`；明确标注：`当前测试签名版本仅在本次会话内存中保管，退出后清除` — 独立 `InMemoryGatewayCredentialStore`，换区需重新输入）。
    - `服务区域`：`.pickerStyle(.segmented)`（`≤ 3` 项）：`全球自动` / `美国节点 (1.1×)`（对应 `https://api.typesafe.ai/v1/systemone` 与 `https://api.us.typesafe.ai/v1/systemone`）。
    - `决策超时上限`：`.pickerStyle(.menu)`，`width: 210pt`（`300 毫秒` / `450 毫秒` [默认] / `600 毫秒` `[推导估算]`）。
    - `月度预算提醒`：`.pickerStyle(.menu)`，`width: 210pt`（`$1` / `$3` [默认] / `$5` / `$15` / `自定义` `[待业务拍板]`）。
@@ -109,14 +109,14 @@
    - `DevPilotSettingsCardBox` 行列表（全部默认关闭，独立开关 + 隐私徽章 + `配置` 按钮）：
      - `本地授权目录` — 徽章 `仅本机`（复用文件搜索授权，无完全磁盘访问）
      - `Obsidian 笔记库` — 徽章 `仅本机`（默认只读，可选仅写入 `CompanionInbox/`）
-     - `电子邮箱` — 徽章 `仅本机`（独立只读同步，不默认读取 Apple Mail 私有库）
+     - `电子邮箱` — 徽章 `仅本机`（V2 前不可选，Gmail 未核准时隐藏，独立只读同步，不默认读取 Apple Mail 私有库）
      - `微信聊天导入` — 徽章 `仅导入文件`（主动导出导入，无注入/无重签名）
      - `企业微信片段` — 徽章 `仅本机`（仅手动复制或管理员授权接口）
      - `联网搜索` — 徽章 `可出站（仅本机综合）`（`.pickerStyle(.menu)`：`Exa` / `Brave` / `本地 SearXNG` / `关闭`；未适配契约的 `Tavily` 暂标“规划中 · 不可选”，且搜索结果当前仅在本机综合，`BF-005`/`BF-006`/`BL-033`）
 2. **定时任务与主动关怀（`DevPilotSettingsSection(title: "定时任务与主动关怀")`）**：
    - `启用主动关怀`（`Toggle` `.switch`，默认关）。
-   - `静默时段`（起始/结束时间选择器，默认 `23:30–08:30` `[待业务拍板]`）。
-   - `每日非预设关怀上限`：`.pickerStyle(.menu)`，`width: 210pt`（`1 次` / `2 次` [默认] / `3 次` `[待业务拍板]`）。
+   - `静默时段`（起始/结束时间选择器，默认 `23:30–08:30`）。
+   - `每日非预设关怀上限`：`.pickerStyle(.menu)`，`width: 210pt`（`1 次` / `2 次` [默认] / `3 次`）。
    - `场景自动静音说明行`：列出已联动信号（全屏应用、摄像头占用、外接镜像投屏、低电量、睡眠/长空闲），并诚实加注：`系统原生专注模式、全局屏幕共享与精确锁屏暂无法通过公开接口可靠感知，演示或开会时可使用菜单栏“会议模式”。`
    - 任务清单卡：展示 `schedules.json` 中的一次性提醒 / 周期任务 / 条件触发任务（含启用 switch、上次执行徽章、来源标签与 `删除` 按钮），右上角 `新增任务` 打开精简表单弹窗。
 3. **系统权限按需申请（`DevPilotSettingsSection(title: "系统权限")`）**：
@@ -127,7 +127,7 @@
      - `自动化（按应用）`（仅 Mail/Reminders/Notes 等连接器单独申请）
      - `完全磁盘访问（可选引导）`（仅打开系统设置页，不声明已授权，默认无需开启）
 4. **安全红线与全局急停（`DevPilotSettingsSection(title: "安全与急停")`）**：
-   - `全局急停快捷键`：内联快捷键录制按钮（复用 `HotKeyRecordingLeaseCoordinator`，默认建议 `⌃⌥⌘.` `[待业务拍板]`，录制时挂起全局快捷键并支持 `Esc` 取消）。
+   - `全局急停快捷键`：内联快捷键录制按钮（复用 `HotKeyRecordingLeaseCoordinator`，默认 `⌃⌥⌘.`，仅在所有任务停止后允许录制，录制时暂停调度并挂起热键，恢复注册失败保持锁存并支持 `Esc` 取消）。
    - `立即急停所有任务` 按钮（高对比 `palette.danger` 描边/文本，带图标 `octagon.fill`）+ 当前急停锁存状态提示（`已锁存暂停` 时提供 `确认恢复` 按钮）。
    - `高危动作强制点击确认`：锁定只读状态徽章 `强制开启`（副标题：`发消息、发邮件、删文件、安装软件、执行脚本、改系统设置一律需鼠标点击确认，不支持回车或口头放行；转账与安全凭据变更禁止自动提交。`）。
    - `高危视觉任务优先在沙盒虚拟机运行`（`Toggle` `.switch`，默认开，标注 `V3 能力 · 单机最多 2 台 macOS 虚拟机`）。
@@ -216,11 +216,11 @@ flowchart TD
 | `verify-settings-window.py` | `SettingsWindowController.init` 新增 `companionSettingsBuilder: (() -> AnyView)? = nil`（默认 `nil` 时 `hasPane(.companion) == false`，侧栏与布局零变化） |
 | `verify-clipboard-sampler.py` / `verify-clipboard-preview.py` / `verify-smart-break.py` / `verify-ports-ui.py` | 不修改这些 harness 编译列表中的任何 Swift 文件的 import 集合，仅通过既有 publisher/可选回调在 `MacDevPilotApp.swift` 集中接线 |
 | `verify-alfred-assistant.py` / `verify-window-layout.py` / `verify-local-llm.py` | QuickCommand 4 新前缀默认 feature flag OFF；`LocalInferenceGuard` 既有 `.clipboardFiltered`/`.fileSearch` 16 KiB 逻辑不放宽；`GlobalHotKeyRegistry` 新增 `.companionKillSwitch` owner 遵循同一 `HotKeyRecordingLeaseCoordinator` 仲裁 |
-| 新增独立验证脚本（建议） | `verify-companion-ui.py`（隔离 `UserDefaults` + 4 主题 + `760px` 渲染 + `accessibilityIdentifier` + 隐藏窗口 `0 FPS`）与 `verify-companion-security.py`（双通道 UDS 负向矩阵、`taintedByL0` 零字节拦截、Jev 不可降级 R2/R3、Kill Switch 截断） |
+| 新增独立验证脚本（建议） | `verify-companion-ui.py`（隔离 `UserDefaults` + 4 主题 + `760pt` 渲染 + `accessibilityIdentifier` + 隐藏窗口 `0 FPS`）与 `verify-companion-security.py`（双通道 UDS 负向矩阵、`taintedByL0` 零字节拦截、Jev 不可降级 R2/R3、Kill Switch 截断） |
 
 ---
 
-## 3. 定时任务（`schedules.json`）+ L1–L3 Computer Use 对接 Jev System-1 与 R2/R3 强制确认门
+## 3. 定时任务（`schedules.json`）+ L1–L3 Computer Use 对接 Jev System-1 与 R2 确认与 R3 移交
 
 ### 3.1 `schedules.json` 精确规约（单一真相源）
 
@@ -269,10 +269,10 @@ flowchart TD
 ```
 
 > **主动关怀（`HEARTBEAT`）与 Jev 打扰门控协作**：
-> 1. 每 `60–300s` `[待业务拍板]` 单一低频 `Task` 先运行**纯本地确定性抑制检查**（复用 `SmartBreak` `currentSystemPresentationOptions`、`AVCaptureDevice` discovery 状态、`CGGetOnlineDisplayList` 镜像、Pack A IOKit 低电量、睡眠/空闲、`quietHours`、每日上限）。任一硬抑制命中即直接跳过，**零 LLM/零 Jev 调用**。
-> 2. 通过硬抑制且 `privacyTier != .l0LocalOnly`、会话未 `taintedByL0`、用户开启 Jev 时，才调用 Jev `HEARTBEAT` 决策包（`Noul` 是否现在开口 + `Choice`：语音 / 静默气泡 / 仅角标 / 推迟）。
+> 1. MVP 只在主动关怀已开启且存在启用的预设提醒时，由一个 `Task` 对齐下一分钟边界。精确预约按各自的静默时段、会议、全屏、睡眠和电量规则执行，不消耗非预设关怀额度。以下非预设心跳策略留待后续版本，开口门槛为 `0.72`。每 `60–300s` 单一低频 `Task` 先运行**纯本地确定性抑制检查**（复用 `SmartBreak` `currentSystemPresentationOptions`、`AVCaptureDevice` discovery 状态、`CGGetOnlineDisplayList` 镜像、Pack A IOKit 低电量、睡眠/空闲、`quietHours`、每日上限）。距上次互动不足 20 分钟也抑制，默认每日 2 次。任一硬抑制命中即直接跳过，**零 LLM/零 Jev 调用**。
+> 2. 后台心跳无 `.userLiteral`，MVP/V1 仅本机。调用方按 01 包 5 执行。`suppress` 和 `defer` 当次零触达。精确预约独立配送。未启用或急停时不调度。
 > 3. **隐私硬底线**：凡涉及 `L0` 记忆或个人聊天/邮件摘要的主动关怀，`allowJevGate` 强制为 `false`，直接走本地规则 + 本机通知渠道。
-> 4. **定时任务权限底线**：无人值守 Cron 到达时**最多执行已预审批的 `R0` 只读工作流**；任何 `R2`/`R3` 动作只能入队为 `waitingConfirmation` 待人工点击批准，绝不静默执行。
+> 4. **无人值守**仅执行已预批且摘要一致的 R0。R1 不继承交互会话授权，排队等待一次点击，R2 逐项确认，R3 只移交。MVP 不接入变更执行器，未支持操作直接拒绝。超时、关窗、重启及急停作废待批项。
 
 ---
 
@@ -289,7 +289,7 @@ let jevAssessment: JevActionJudgment? = await decisionEngine.evaluateIfAllowed(a
 // 3. 单调合并：Jev 只能升级/收紧风险，永远不能把 R2/R3 降级！
 let effectiveRisk = max(ruleAssessment.risk, jevAssessment?.suggestedRisk ?? .r0ReadOnly)
 // 4. 任何 R2 强制单次鼠标确认（returnKeyNotAllowed）；任何 R3 禁止自动提交
-let requiresClickApproval = (effectiveRisk == .r2Irreversible)
+let requiresClickApproval = effectiveRisk == .r2Irreversible || (isUnattended && effectiveRisk == .r1Reversible)
 let forbidsAutoCommit = (effectiveRisk == .r3RedLine)
 ```
 
@@ -298,7 +298,8 @@ let forbidsAutoCommit = (effectiveRisk == .r3RedLine)
   - `session.taintedByL0 == true` 或当前动作参数含 `L0` 来源；
   - `ClipboardSecretScanner.shared.firstMatch(in:)` 命中；
   - 用户关闭 Jev 或处于离线/无 Key 状态；
-  - Jev 返回 HTTP `429` / `5xx` 或超出 `300–600 ms` 超时熔断 `[推导估算]`。
+  - 熔断器已在发送前开启。
+- **已发送失败**。HTTP 429、5xx 或发送后超时记录一次尝试、零重试，立即本地回退。
 
 ```mermaid
 stateDiagram-v2
@@ -308,7 +309,8 @@ stateDiagram-v2
     Classifying --> RuleAndJev: 确定性规则分级 (ruleRisk) + 可选 Jev System-1 (仅允许升级)
     RuleAndJev --> ManualTakeover: effectiveRisk == R3 (付款/转账/改 TCC/Keychain)
     RuleAndJev --> WaitingConfirmation: effectiveRisk == R2 (发消息/删文件/装软件/高危 Shell/改设置)
-    RuleAndJev --> Routing: effectiveRisk in [R0, R1]
+    RuleAndJev --> WaitingConfirmation: R1 unattended or no session grant
+    RuleAndJev --> Routing: authorized R0 or interactive R1 with grant
     WaitingConfirmation --> Routing: ConfirmationArbiterStore 鼠标点击批准 (禁 Return / 禁语音盲批)
     WaitingConfirmation --> Cancelled: 超时 (60s) / 拒绝 / 关闭面板
     Routing --> ExecutingL1: L1 MCP / CLI / WorkflowRuntime / Playwright
@@ -336,8 +338,8 @@ stateDiagram-v2
 | 风险 / 层级 | 触发与迁移条件 | 审批要求 | 超时 / 取消 / 资源回收 |
 | --- | --- | --- | --- |
 | **R0 只读** | 查本地已授权目录、公开搜索（未 `taintedByL0`）、只读状态 | 自动执行（若对应能力与 TCC 已启用） | 默认 `15s`（对齐 `WorkflowRuntime`） |
-| **R1 可逆本地变更** | 移动白名单文件、写入 `CompanionInbox/`、创建待办 | 首次模板确认后可会话放行；跨边界自动升 R2 | 单步 `15s`，保存可逆记录 |
-| **R2 不可逆/外部副作用** | 发消息/邮件、删文件、装软件、跑新脚本、改系统设置 | **强制 `ConfirmationArbiterStore` 单次鼠标点击批准**（`400ms` 冷却、`returnKeyNotAllowed`、精确 diff 预览、超时 `60s` `[待业务拍板]`）；**Jev 不可降级或豁免** | 审批前零执行；拒绝或超时即释放槽位 |
+| **R1 可逆本地变更** | 移动白名单文件、写入 `CompanionInbox/`、创建待办 | 仅交互式可在首次模板确认后会话放行，无人值守逐次排队；跨边界自动升 R2 | 单步 `15s`，保存可逆记录 |
+| **R2 不可逆/外部副作用** | 发消息/邮件、删文件、装软件、跑新脚本、改系统设置 | **强制 `ConfirmationArbiterStore` 单次鼠标点击批准**（`400ms` 冷却、`returnKeyNotAllowed`、精确 diff 预览、超时 `60s`）；**Jev 不可降级或豁免** | 审批前零执行；拒绝或超时即释放槽位 |
 | **R3 绝对红线** | 转账/付款/下单、输入卡号/密钥、改 TCC DB、关 SIP | **禁止自动提交**：最多停在待处理页交由人工接管 | 立即释放键盘鼠标控制权 |
 | **L1 → L2 → L3 降级** | 仅在上层确认无接口或失败且用户开启下层 TCC/沙盒时允许 | **每次跨层降级前重新执行 `max(ruleRisk, jevRisk)` 校验**；L3 高危探索默认进 `lume` VM（单机 `≤ 2` 台） | L2 复用 `WindowLayoutAXExecutor`（总预算 `1.2s`、单元素 `0.35s`、owner-token EUI lease）；L3 限制单任务最大步数 |
 
@@ -345,10 +347,11 @@ stateDiagram-v2
 
 ### 3.4 全局急停（Kill Switch）与同步关机契约
 
-1. **零 TCC 全局急停热键**：复用 `GlobalHotKeyRegistry`（Carbon `RegisterEventHotKey`，无需 `CGEventTap`），新增 `.companionKillSwitch` owner，建议默认 **`⌃⌥⌘.`** `[待业务拍板]`，录制受 `HotKeyRecordingLeaseCoordinator` 仲裁。
-2. **多入口急停**：Menu Bar `立即急停` 按钮、Settings 安全分区 `立即急停所有任务` 按钮、QuickCommand 中断按钮、L3 可选屏幕急停角、以及物理双击 `Esc`（1.5s 内，复用 `SmartBreak` 手感）。
+1. **零 TCC 全局急停热键**：复用 `GlobalHotKeyRegistry`（Carbon `RegisterEventHotKey`，无需 `CGEventTap`），新增 `.companionKillSwitch` owner，默认 **`⌃⌥⌘.`**，录制受 `HotKeyRecordingLeaseCoordinator` 仲裁。
+2. **多入口急停**：Menu Bar `立即急停` 按钮、Settings 安全分区 `立即急停所有任务` 按钮、QuickCommand 中断按钮、L3 可选屏幕急停角、以及仅在伴侣自有窗口有焦点时接受两次非重复 `Esc`（1.5s 内，失焦清零，录制期只取消录制，不监听其他应用）。
 3. **两段急停时钟（`BF-026`，避免同步等待进程/AX 突破 `< 300ms`）**：
    - **第一段（`MainActor` 同步原子截断，目标 `< 300 ms` `[推导估算]`，绝不等待子进程退出或 AX 超时）**：
+     - 每个 await 返回、执行及发布结果前重验捕获的代次。恢复也不得复活旧请求，回收未完成前禁止恢复。
      1. 递增 `automationGeneration` 并置位 `isEmergencyStopLatched = true`（锁存后 Cron/Heartbeat 无法自动复活，必须用户显式点击“确认恢复”）；
      2. 立即清空 `ConfirmationArbiterStore` 中属于 companion 的待确认提案；
      3. 停止采集（麦克风 / `ScreenCaptureKit` / `CGEvent` 派发）并立即停止 TTS 播放缓冲（`30ms` fade-out + flush）。
@@ -364,7 +367,7 @@ stateDiagram-v2
 
 | 类别 | 关键测试 / 验收断言 |
 | --- | --- |
-| **UI 与设计系统** | `SettingsPane.companion` 在真实最小窗口 **`720px`（内容区约 `600pt` `[推导估算]`）**、`760px` 及 `1160px` 断点两侧关键标签/按钮零截断；未排期提供方不呈现可用态；4 套主题（`midnight`/`daylight`/`pine`/`dusk`）正文 sRGB 对比度 `≥ 4.5:1`、图标/边框 `≥ 3.0:1`；4 分区采用自定义 Tab Bar（无 4 项 `.segmented`）；布尔项全为 `.switch`（仅批量遗忘用 checkbox）；UI 文案零内部 Swift 类型名泄漏；全部 `accessibilityIdentifier` 可定位 |
+| **UI 与设计系统** | `SettingsPane.companion` 在真实最小窗口 **`720pt`（内容区约 `600pt` `[推导估算]`）**、`760pt` 及 `1160pt` 断点两侧关键标签/按钮零截断；未排期提供方不呈现可用态；4 套主题（`midnight`/`daylight`/`pine`/`dusk`）正文 sRGB 对比度 `≥ 4.5:1`、图标/边框 `≥ 3.0:1`；4 分区采用自定义 Tab Bar（无 4 项 `.segmented`）；布尔项全为 `.switch`（仅批量遗忘用 checkbox）；UI 文案零内部 Swift 类型名泄漏；全部 `accessibilityIdentifier` 可定位 |
 | **能耗与生命周期** | 伴侣默认关闭时 **0 panels / 0 tasks / 0 sockets / 0 TCC**；隐藏 Retained Settings 后所有缩略图与预览 **0 定时器 / 0 FPS**；桌面化身空闲稳态（光团 `10s` / 像素桌宠 `15s`）后 settles 到静态 `0 FPS`；实测空闲 CPU 维持接近 `HANDOFF.md` **`~0.1%`** 基线 `[推导估算]` |
 | **零耦合与回归** | `verify-pet-companion.py` 静态 0-TCC 扫描 100% 干净（零 `Pet*.swift` 新增 TCC 文件）；`DevPilotCore` 全量单测 Swift 6 `-strict-concurrency=complete -warnings-as-errors` 通过；既有 `verify-settings-window.py`、`verify-smart-break.py`、`verify-clipboard-sampler.py`、`verify-ports-ui.py`、`verify-alfred-assistant.py`、`verify-window-layout.py`、`verify-local-llm.py` 零改动通过 |
 | **Jev 单调安全负向测试** | 模拟 `ruleRisk = R2` + `jevRisk = R0 (confidence = 0.999)` → 断言 `effectiveRisk == R2` 且必须经 `ConfirmationArbiterStore` 鼠标点击；模拟 `ruleRisk = R3` → 断言禁止自动提交；模拟 `taintedByL0 == true` 或密钥命中 → 断言 **0 字节发往 `api.typesafe.ai`** 且 `engineUsed == .localRule` |

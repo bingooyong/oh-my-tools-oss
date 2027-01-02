@@ -5,7 +5,7 @@ import Testing
 
 @testable import DevPilotCore
 
-@Suite struct ClipboardScaleTests {
+@Suite(.serialized) struct ClipboardScaleTests {
   private let miB = 1024 * 1024
   private let date = Date(timeIntervalSinceReferenceDate: 750_000_000)
 

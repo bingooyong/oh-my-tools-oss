@@ -4,7 +4,7 @@ import Testing
 
 @testable import DevPilotCore
 
-@Suite("File search core")
+@Suite("File search core", .serialized)
 struct FileSearchTests {
   private func fixture() throws -> URL {
     // Foundation can shorten /private/var to /var, which is a symlink on macOS.
@@ -210,6 +210,32 @@ struct FileSearchTests {
     #expect(throws: FileIdentityError.pathEscapesRoot) {
       _ = try FileSearchPath.normalizeRelativePath("../outside")
     }
+  }
+
+  @Test func concurrentSiblingWritesDoNotRevokeTheAuthorizedRoot() async throws {
+    let parent = try fixture()
+    defer { try? FileManager.default.removeItem(at: parent) }
+    let directory = parent.appendingPathComponent("Search", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    let root = try FileSearchRoot.authorize(directory: directory)
+    let sibling = parent.appendingPathComponent("sibling.txt")
+    try await withThrowingTaskGroup(of: Void.self) { group in
+      group.addTask {
+        for _ in 0..<500 {
+          try Task.checkCancellation()
+          try Data("fixture".utf8).write(to: sibling)
+          try FileManager.default.removeItem(at: sibling)
+        }
+      }
+      for _ in 0..<500 {
+        let held = try root.open()
+        try held.checkBinding()
+      }
+      try await group.waitForAll()
+    }
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+    defer { _ = chmod(directory.path, 0o700) }
+    #expect(throws: FileIdentityError.rootIdentityChanged) { _ = try root.open() }
   }
 
   @Test func siblingChangesKeepLeafValidButReplacingItsParentRevokesIt() async throws {

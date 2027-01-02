@@ -35,6 +35,24 @@ All Settings cards MUST use `DevPilotSettingsCardBox` (backed by `DevPilotSettin
 | `controlTrailingGap` | `16pt` | Minimum gap between row text and trailing control (`Spacer(minLength: 16)`) |
 | `pickerWidth` | `210pt` | Default width for `.menu` pickers (acceptable range `180–220pt`) |
 
+### Whole-control hit testing
+
+Every tab, segment, sidebar item and selectable card must accept the first click throughout its visible bounds, including the icon, space between elements, and both padded ends. Give the **label inside the Button** its final frame and padding, then apply `.contentShape(Rectangle())`. Keep decorative overlays out of hit testing with `.allowsHitTesting(false)`. Use a native Button so keyboard, selection and accessibility actions remain available. Never expand one control into its neighbours or override a disabled state.
+
+A verifier must start on another tab, send mouse down/up near **each** end and in vertical padding as well as over the label, and assert a destination-specific change. Check all four themes, compact and wide layouts, and disabled controls. A center-only press, a source check, or an accessibility action alone cannot demonstrate this. For draggable floating controls, verify first click without focus, a small pointer jitter, intentional drag without activation, and explicit click-through.
+
+### Voice companion panel
+
+- Keep the desktop avatar and the voice panel separate. A single avatar opens the panel without starting capture. An explicit microphone control starts capture. Reserve a drag area outside buttons, captions, text selection and editing. The full capsule or central control must be clickable.
+- Place a new floating conversation near a screen edge. Treat the full non-button header (including name, glyph and whitespace) as a drag handle. Show a grab cursor, ignore sub-3pt jitter, remember the final position and constrain the panel to a visible display after a monitor disconnect. Keep inputs and buttons independent.
+- Provide separate minimize (minus or ⌘M) and close (⌘W) actions. Minimize hides the panel and keeps the call and history. The avatar and panel shortcut restore that same session. Closing ends the call and clears transcript, pending tool consent, weather city and cloud context. Test both actions, dragged position after reopening, negative monitor origins and removal, and shortcuts while inactive.
+- Distinguish opening the panel (⌃⌥Space), starting a call (⌃⌥⇧Space or microphone), and speaking a wake phrase. Manual calls give one short cue on the first input frame. Only a wake phrase gets one local spoken acknowledgment. Honor mute for both paths. Do not add these cues to history. Repeated shortcuts must not hang up.
+- Model preload and microphone standby have separate switches. Preloading alone never starts capture. Standby requires opt-in and a persistent microphone indicator. Explain that closing the panel restores opted-in standby. Clear input on each transition and reject stale callbacks after lock, sleep, meeting, stop or changing the phrase. Test that standby never forwards room speech to chat or the gateway.
+- Keep unmute, preview, permission recovery, and cancellation of pending text replies reachable. Exercise control edges as well as labels in both caption and transcript modes. Verify locked and unlocked session transitions with injected state.
+- Treat the idle orbit as decoration. Drive the listening meter from captured input levels, and the speaking meter from the playback clock. Show distinct labels for startup, first input, thinking, answering, voice preparation and playback. Do not equate an authorization request or a prepared player with an audio frame. Respect Reduce Motion and label every state without relying on color.
+- Keep captions, keyboard entry and this window's transcript independently accessible. Hiding captions preserves the session. A transcript must keep each turn's original speaker, indicate truncation and explain what closing the window clears. Show the source of each completed answer. Scope keyboard shortcuts to the active panel.
+- Verify idle, listening, preparing, speaking, typing and transcript with isolated inputs under all four appearance selections. The light selection uses the midnight panel for contrast. Separately verify activation, caption toggling, history, closing and reopening in the installed app. Synthetic frames cannot establish microphone permissions, real acoustic echo cancellation or end-to-end voice latency.
+
 ## 2. Typography Scale (`DevPilotTypography`)
 
 Use `DevPilotTypography` tokens instead of ad-hoc font literals.
@@ -66,9 +84,11 @@ Use `DevPilotTypography` tokens instead of ad-hoc font literals.
 | `.services` | 服务 | `server.rack` |
 | `.toolbox` | 内置工具箱 | `wrench.and.screwdriver` |
 | `.ports` | 端口 | `network` |
+| `.hosts` | 主机映射 / Hosts Manager | `signpost.right.and.left` |
 | `.smartBreak` | 智能休息 | `leaf` |
 | `.clipboard` | 剪贴板 | `list.clipboard` |
 | `.pet` | 桌宠 | `pawprint` |
+| `.companion` | 伴侣 | `waveform.and.mic` |
 | `.keepAwake` | 防休眠 | `cup.and.saucer` |
 | `.windowLayout` | 窗口布局 | `macwindow.on.rectangle` |
 | `.fileSearch` | 文件 | `doc.text.magnifyingglass` |
@@ -79,6 +99,10 @@ Use `DevPilotTypography` tokens instead of ad-hoc font literals.
 | `.shortcuts` | 快捷键 | `keyboard` |
 
 Examples: `LocalLLMSettingsView` uses `cpu`; `GatewaySettingsView` (`Apps/MacDevPilot/AlfredSettingsViews.swift`) uses `sparkles`. Do not reuse another pane's symbol when adding or refactoring a pane.
+
+### Localized navigation and feature names
+
+Use the first supported language in the macOS preference list (Chinese or English, with Chinese as fallback). Resolve localized navigation labels with `SettingsPane.title`, including help and accessibility labels. Use descriptive feature names consistently across the sidebar, menu, editor, confirmations and search results. Keep legacy search aliases and technical identifiers independent of localized display text. The 69pt compact sidebar uses 映射 or Hosts for this entry, with the full accessible name. Verify both languages with synthetic drafts and check the confirmation sheet without authorizing a real system file change.
 
 ### Row leading icons (`DevPilotSettingsRow`)
 

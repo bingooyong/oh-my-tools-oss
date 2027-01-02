@@ -3,7 +3,7 @@ import Testing
 
 @testable import DevPilotCore
 
-@Suite("Diagnostic redactor performance")
+@Suite("Diagnostic redactor performance", .serialized)
 struct DiagnosticRedactorPerformanceTests {
   @Test func adversarialInputsStayWithinBudget() {
     let redactor = DiagnosticRedactor()

@@ -3,7 +3,7 @@ import Testing
 
 @testable import DevPilotCore
 
-@Suite("Clipboard secret scanner")
+@Suite("Clipboard secret scanner", .serialized)
 struct ClipboardSecretScannerTests {
   private let scanner = ClipboardSecretScanner()
 

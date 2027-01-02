@@ -9,7 +9,7 @@ import zlib
 
 @testable import DevPilotCore
 
-@Suite("Clipboard encrypted backups")
+@Suite("Clipboard encrypted backups", .serialized)
 struct ClipboardBackupTests {
   private static let password = "fixture password"
 

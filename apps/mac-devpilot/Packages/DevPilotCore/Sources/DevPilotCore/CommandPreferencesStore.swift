@@ -261,6 +261,7 @@ public struct StoredGatewaySettings: Codable, Equatable, Sendable {
   public var endpointRevision: UInt64
   public var authorizedHosts: [String]
   public var authorizedAddresses: [String]
+  public var rememberAPIKey: Bool?
   public var youdaoEnabled: Bool
   public var youdaoCredentialID: UUID
 
@@ -292,7 +293,8 @@ public struct StoredGatewaySettings: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case profileID, name, baseURL, modelID, trustClass, streamEnabled,
-      endpointRevision, authorizedHosts, authorizedAddresses, youdaoEnabled, youdaoCredentialID
+      endpointRevision, authorizedHosts, authorizedAddresses, rememberAPIKey, youdaoEnabled,
+      youdaoCredentialID
   }
 
   public init(from decoder: Decoder) throws {
@@ -310,6 +312,7 @@ public struct StoredGatewaySettings: Codable, Equatable, Sendable {
     } else {
       authorizedAddresses = []
     }
+    rememberAPIKey = try c.decodeIfPresent(Bool.self, forKey: .rememberAPIKey)
     youdaoEnabled = try c.decode(Bool.self, forKey: .youdaoEnabled)
     youdaoCredentialID = try c.decode(UUID.self, forKey: .youdaoCredentialID)
   }
@@ -402,7 +405,7 @@ public final class GatewayPreferencesStore: ObservableObject {
     }
   }
 
-  private static func validate(_ settings: StoredGatewaySettings) throws {
+  public static func validate(_ settings: StoredGatewaySettings) throws {
     if !settings.baseURL.isEmpty || !settings.modelID.isEmpty
       || settings.trustClass != .unclassified
     {

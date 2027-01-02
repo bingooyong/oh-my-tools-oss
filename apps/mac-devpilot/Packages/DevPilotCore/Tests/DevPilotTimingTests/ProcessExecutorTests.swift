@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Testing
+import XCTest
 
 @testable import DevPilotCore
 
@@ -18,24 +19,24 @@ func processFixtureExecutableURL() throws -> URL {
   return fixture
 }
 
+private func temporaryDirectory() throws -> URL {
+  let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+    UUID().uuidString, isDirectory: true)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+  return directory
+}
+
+private func executor(for fixture: URL) throws -> ProcessExecutor {
+  let policy = try CommandPolicy(allowedExecutableURLs: [fixture])
+  return ProcessExecutor(
+    policy: policy,
+    baseEnvironment: ["PATH": "/usr/bin:/bin", "LANG": "C"],
+    terminationGrace: .milliseconds(50),
+    drainGrace: .milliseconds(50))
+}
+
 @Suite("Process executor", .serialized, .timeLimit(.minutes(1)))
 struct ProcessExecutorTests {
-  private func temporaryDirectory() throws -> URL {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
-      UUID().uuidString, isDirectory: true)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-    return directory
-  }
-
-  private func executor(for fixture: URL) throws -> ProcessExecutor {
-    let policy = try CommandPolicy(allowedExecutableURLs: [fixture])
-    return ProcessExecutor(
-      policy: policy,
-      baseEnvironment: ["PATH": "/usr/bin:/bin", "LANG": "C"],
-      terminationGrace: .milliseconds(50),
-      drainGrace: .milliseconds(50))
-  }
-
   @Test func preservesLiteralArgumentsAndControlledEnvironment() async throws {
     let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
@@ -200,8 +201,13 @@ struct ProcessExecutorTests {
     }
     #expect(FileManager.default.fileExists(atPath: marker.path))
   }
+}
 
-  @Test func repeatedCommandsCloseTheirPipeDescriptors() async throws {
+// /dev/fd covers the entire process. SwiftPM runs XCTest separately from the
+// Swift Testing suites whose concurrent subprocesses also open pipes.
+final class ProcessExecutorDescriptorTests: XCTestCase {
+  func testRepeatedCommandsCloseTheirPipeDescriptors() async throws {
+    executionTimeAllowance = 60
     let fixture = try processFixtureExecutableURL()
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -216,11 +222,11 @@ struct ProcessExecutorTests {
     for _ in 0..<4 {
       for _ in 0..<12 {
         let output = try await executor.execute(command)
-        #expect(output.termination == .exited(0))
-        #expect(!output.cleanupPending)
-        #expect(!output.outputIncomplete)
+        XCTAssertEqual(output.termination, .exited(0))
+        XCTAssertFalse(output.cleanupPending)
+        XCTAssertFalse(output.outputIncomplete)
         let typesAfter = try descriptorTypes()
-        #expect(typesAfter.values.filter { $0 == "pipe" }.count <= pipesBefore)
+        XCTAssertLessThanOrEqual(typesAfter.values.filter { $0 == "pipe" }.count, pipesBefore)
       }
     }
   }

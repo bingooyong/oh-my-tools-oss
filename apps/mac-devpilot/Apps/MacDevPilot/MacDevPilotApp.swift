@@ -34,6 +34,12 @@ struct MacDevPilotApp: App {
               stage: delegate.coordinator.pet.stage,
               onOpenPetSettings: { delegate.coordinator.settings.showPet() }))
         },
+        companionQuickBar: {
+          AnyView(
+            CompanionMenuBar(model: delegate.coordinator.companion.model) {
+              delegate.coordinator.settings.showCompanion()
+            })
+        },
         windowLayoutQuickBar: {
           AnyView(
             WindowLayoutMenuQuickBarView(
@@ -163,6 +169,7 @@ final class MaintenanceApplicationCoordinator {
   let quickCommandPanel: QuickCommandPanelController
   let commandCoordinator: AlfredCommandCoordinator
   let confirmationArbiter: ConfirmationArbiterStore
+  let companion: CompanionCoordinator
   let hotKeyRegistry: GlobalHotKeyRegistry
   let windowLayout: WindowLayoutCoordinator
   let keepAwake: KeepAwakeController
@@ -234,6 +241,10 @@ final class MaintenanceApplicationCoordinator {
       fileSearchHotKeyController: hotKeyRegistry.makeFileSearchAdapter(),
       workflowHotKeyFactory: { hotKeyRegistry.makeWorkflowAdapter($0) })
     self.commandCoordinator = commandCoordinator
+    let companion = CompanionCoordinator(
+      root: supportDirectory.appendingPathComponent("companion", isDirectory: true),
+      commands: commandCoordinator, registry: hotKeyRegistry, smartBreak: smartBreak)
+    self.companion = companion
     let quickCommandPanel = QuickCommandPanelController(clipboard: clipboard)
     self.quickCommandPanel = quickCommandPanel
     let recordingLease = hotKeyRegistry.makeRecordingLeaseCoordinator()
@@ -251,6 +262,7 @@ final class MaintenanceApplicationCoordinator {
     self.settings = SettingsWindowController(
       preferences: preferences, login: login, portsPreferences: portsPreferences, catalog: catalog,
       smartBreak: smartBreak, clipboard: clipboard, confirmationStore: confirmationArbiter,
+      companionSettingsBuilder: { AnyView(CompanionSettingsView(model: companion.model)) },
       petSettingsBuilder: {
         guard let stage = petStageBox.stage, let market = petStageBox.market else {
           return AnyView(EmptyView())
@@ -357,7 +369,11 @@ final class MaintenanceApplicationCoordinator {
     quickCommandPanel.onCopySelected = { [weak commandCoordinator] idx in
       commandCoordinator?.copySelected(at: idx)
     }
-    quickCommandPanel.onCancelStream = { [weak commandCoordinator] in
+    quickCommandPanel.onCancelStream = { [weak commandCoordinator, weak companion] in
+      if commandCoordinator?.streamTitle == "伴侣" {
+        companion?.emergencyStop()
+        return
+      }
       commandCoordinator?.cancelActiveStream()
     }
     quickCommandPanel.canCaptureBeforePresent = { [weak windowLayout] in
@@ -376,6 +392,7 @@ final class MaintenanceApplicationCoordinator {
       windowLayout?.canRestoreAfterRecording ?? false
     }
     hotKeyRegistry.onRecordingStateDidChange = { [weak self, weak windowLayout] suspended in
+      self?.companion.recordingChanged(suspended)
       windowLayout?.handleRecordingStateDidChange(suspended: suspended)
       if !suspended, let self {
         // R2-M4: Refresh cached UI registration status/errors after recording lease restoration.
@@ -397,7 +414,9 @@ final class MaintenanceApplicationCoordinator {
       }
     }
     commandCoordinator.windowLayoutStatusProvider = { [weak windowLayout] in
-      windowLayout?.quickCommandStatus() ?? (enabled: false, requiresRecovery: false, trusted: false)
+      windowLayout?.quickCommandStatus() ?? (
+        enabled: false, requiresRecovery: false, trusted: false
+      )
     }
     commandCoordinator.windowLayoutTargetProvider = { [weak quickCommandPanel] in
       quickCommandPanel?.capturedWindowTarget
@@ -515,6 +534,37 @@ final class MaintenanceApplicationCoordinator {
       stage.setPreferences(next)
       self?.quickCommandPanel.dismissReturningFocus()
     }
+    companion.ownsWindow = { [weak self] window in
+      guard let self else { return false }
+      return (settings.navigation.pane == .companion && window === settings.window)
+        || (commandCoordinator.streamTitle == "伴侣" && window === quickCommandPanel.window)
+    }
+    companion.model.onOpenPetSettings = { [weak self] in self?.settings.showPet() }
+    companion.onPetActivity = { [weak self] in self?.pet.reportCompanionActivity(active: $0) }
+    companion.onPresentationOwnershipChanged = { [weak self] enabled, form in
+      guard let self else { return }
+      self.pet.stage.setCompanionPresentation(
+        enabled: enabled, form: form,
+        suppressed: self.companion.avatar?.isPresentationSuppressed ?? false)
+    }
+    companion.petMenuProvider = { [weak self] in self?.pet.stage.makeContextMenu() ?? NSMenu() }
+    pet.stage.onOpenCompanion = { [weak self] in
+      guard let self else { return }
+      if self.companion.model.isEnabled {
+        self.companion.showConversation()
+      } else {
+        self.settings.showCompanion()
+      }
+    }
+    companion.model.onPetSelected = { [weak self] id in
+      guard let self, self.companion.model.canEdit else { return }
+      let stage = self.pet.stage
+      guard stage.availablePacks.contains(where: { $0.id == id }) else { return }
+      var next = stage.preferences
+      next.selectedPackID = id
+      stage.setPreferences(next)
+      self.companion.model.selectedPetID = id
+    }
     commandCoordinator.onOpenPetMarket = { [weak self] in
       guard let self else { return }
       self.pet.market.openMarketTab()
@@ -576,6 +626,14 @@ final class MaintenanceApplicationCoordinator {
   }
 
   private func observeClipboardPresentationPriority() {
+    DistributedNotificationCenter.default().publisher(
+      for: Notification.Name("com.apple.screenIsLocked")
+    )
+    .receive(on: DispatchQueue.main)
+    .sink { [weak self] _ in
+      self?.quickCommandPanel.close()
+      self?.commandCoordinator.clearSession()
+    }.store(in: &clipboardPresentationObservers)
     let workspaceCenter = NSWorkspace.shared.notificationCenter
     for name in [
       NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
@@ -635,13 +693,18 @@ final class MaintenanceApplicationCoordinator {
     smartBreak.start()
     startPanelControllers(clipboard: clipboard, commands: commandCoordinator)
     pet.start()
+    companion.start()
     windowLayout.start()
-    startupTask = Task { await catalog.startup() }
+    startupTask = Task {
+      await hostsManager.refresh()
+      await catalog.startup()
+    }
     watcherTask = Task { await catalog.watchConfiguration() }
   }
 
   func shutdown() {
     // Termination must close windows synchronously, without another run-loop turn.
+    companion.shutdown()
     pet.shutdown()
     toolbox.stop()
     commandCoordinator.shutdown()

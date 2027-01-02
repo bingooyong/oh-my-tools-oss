@@ -36,7 +36,7 @@ public struct LoopbackLocalGatewayTransport: GatewayTransport {
 
   public func send(_ request: GatewayHTTPRequest) async throws -> GatewayHTTPResponse {
     try Task.checkCancellation()
-    guard accepts(evidence) else {
+    guard request.endpointMode == .openAICompatible, accepts(evidence) else {
       throw GatewayTransportError.endpointNotBound
     }
     let target = try LoopbackLocalTarget(request: request, evidence: evidence)

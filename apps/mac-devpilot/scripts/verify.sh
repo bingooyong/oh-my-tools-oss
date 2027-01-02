@@ -48,6 +48,10 @@ smoke() {
 
 case "$suite" in
   unit) unit ;;
+  unit-parallel)
+    record unit-parallel swift test --package-path "$APP_ROOT/Packages/DevPilotCore" \
+      -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors --parallel --num-workers 4
+    ;;
   build) build ;;
   bundle) smoke bundle --bundle-only ;;
   smoke) smoke ;;
@@ -58,7 +62,7 @@ case "$suite" in
     exit 2
     ;;
   --help)
-    printf '%s\n' 'Usage: verify.sh [scaffold|unit|build|bundle|smoke|native-ui]' \
+    printf '%s\n' 'Usage: verify.sh [scaffold|unit|unit-parallel|build|bundle|smoke|native-ui]' \
       'all/contract/integration/ui remain BLOCKED until their DP tasks are implemented.'
     ;;
   *) printf 'Unknown suite: %s\n' "$suite" >&2; exit 64 ;;

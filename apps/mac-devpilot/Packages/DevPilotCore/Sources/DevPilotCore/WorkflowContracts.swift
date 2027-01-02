@@ -145,12 +145,16 @@ public enum ActionOrigin: String, Codable, Hashable, Sendable {
   case clipboardFiltered
   case modelProposal
   case fileSearch
+  case obsidianNote, emailMessage, wechatExport, wecomManualSnippet, companionMemoryL0, webSearchResult
+  /// Explicitly selected, filtered companion cloud context; never a local L0 source.
+  case companionCloudContext
 
   public var sensitiveClass: SensitiveClass {
     switch self {
-    case .clipboardFiltered, .fileSearch, .modelProposal:
+    case .clipboardFiltered, .fileSearch, .modelProposal, .obsidianNote, .emailMessage,
+      .wechatExport, .wecomManualSnippet, .companionMemoryL0, .companionCloudContext:
       .strict
-    case .userLiteral, .localReadOnlyTool:
+    case .userLiteral, .localReadOnlyTool, .webSearchResult:
       .standard
     }
   }

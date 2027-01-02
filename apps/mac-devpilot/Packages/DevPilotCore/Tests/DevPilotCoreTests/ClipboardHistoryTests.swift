@@ -6,7 +6,7 @@ import os
 
 @testable import DevPilotCore
 
-@Suite("Clipboard history and privacy")
+@Suite("Clipboard history and privacy", .serialized)
 struct ClipboardHistoryTests {
   private func fixture() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -19,6 +19,33 @@ struct ClipboardHistoryTests {
 
   private func database(in directory: URL) -> URL {
     directory.appendingPathComponent(ClipboardDiskStorage.databaseName)
+  }
+
+  @Test func directoryLockEndsWithStoreEvenWhenDescriptorWasDuplicated() throws {
+    let directory = try fixture()
+    defer { try? FileManager.default.removeItem(at: root(of: directory)) }
+    let duplicate: Int32
+    do {
+      let store = try ClipboardDiskStorage(directory: directory)
+      duplicate = try withExtendedLifetime(store) {
+        var lock = stat()
+        try #require(lstat(directory.appendingPathComponent(".lock").path, &lock) == 0)
+        // Model the transient extra reference created by a concurrent spawn, without
+        // launching a child or depending on scheduler timing. Only match this fixture.
+        let fd = try #require((0..<getdtablesize()).first { candidate in
+          var info = stat()
+          return fstat(candidate, &info) == 0 && info.st_dev == lock.st_dev && info.st_ino == lock.st_ino
+        })
+        let copy = fcntl(fd, F_DUPFD_CLOEXEC, 0)
+        try #require(copy >= 0)
+        #expect(throws: ClipboardHistoryError.unsafeStorage) {
+          _ = try ClipboardDiskStorage(directory: directory)
+        }
+        return copy
+      }
+    }
+    defer { close(duplicate) }
+    _ = try ClipboardDiskStorage(directory: directory)
   }
 
   private func resetStage(in directory: URL, marker: String? = nil) throws -> URL {

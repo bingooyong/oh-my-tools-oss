@@ -16,6 +16,11 @@ let package = Package(
   targets: [
     .target(name: "DevPilotCore", dependencies: [.product(name: "Yams", package: "Yams")]),
     .executableTarget(name: "ProcessFixture", path: "Tests/ProcessFixture"),
-    .testTarget(name: "DevPilotCoreTests", dependencies: ["DevPilotCore", "ProcessFixture"]),
+    .testTarget(name: "DevPilotCoreTests", dependencies: ["DevPilotCore"]),
+    // Bulk storage fixtures can starve the cooperative executor. Give deadline
+    // and subprocess tests a separate runner while keeping suites parallel.
+    .testTarget(name: "DevPilotTimingTests", dependencies: ["DevPilotCore", "ProcessFixture"]),
+    // Measure the 100 ms text budgets without concurrent process startup.
+    .testTarget(name: "DevPilotPerformanceTests", dependencies: ["DevPilotCore"]),
   ]
 )

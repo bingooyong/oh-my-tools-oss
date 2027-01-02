@@ -45,6 +45,15 @@ actor GatewayHTTPReader: GatewayResponseBody {
           })
         else { throw GatewayChatError.protocolFailure }
         let name = header[..<colon].lowercased()
+        if name == "retry-after", status == 429 {
+          let raw = header[header.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+          guard fields[name] == nil else { throw GatewayChatError.protocolFailure }
+          // Accept only bounded delta-seconds. Never expose an arbitrary server field.
+          if raw.utf8.allSatisfy({ (48...57).contains($0) }), let seconds = Int(raw),
+            (0...86_400).contains(seconds)
+          { fields[name] = String(seconds) }
+          continue
+        }
         guard
           ["content-length", "transfer-encoding", "content-encoding", "content-type", "trailer"]
             .contains(name)
@@ -52,10 +61,10 @@ actor GatewayHTTPReader: GatewayResponseBody {
         guard fields[name] == nil else { throw GatewayChatError.protocolFailure }
         fields[name] = header[header.index(after: colon)...].trimmingCharacters(in: .whitespaces)
       }
-      // Error responses are classified by status alone. No body or Location is consumed.
+      // Only 429 may retain a validated delay. Never forward a body or Location.
       if !(200...299).contains(status) {
         await cancel()
-        return GatewayHTTPResponse(statusCode: status)
+        return GatewayHTTPResponse(statusCode: status, headers: fields.filter { $0.key == "retry-after" })
       }
       guard fields["trailer"] == nil,
         (fields["content-encoding"] ?? "identity").lowercased() == "identity"

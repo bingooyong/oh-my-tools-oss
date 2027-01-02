@@ -4,7 +4,7 @@ import DevPilotPetCore
 import SwiftUI
 
 /// Main-actor coordinator owning the standalone desktop pet lifecycle:
-/// - Zero windows, zero animation tasks, zero file watchers when `preferences.enabled == false`.
+/// - Zero windows/tasks/watchers when disabled with no explicit transient host presentation.
 /// - Single bounded low-frequency frame-stepping `Task` ONLY while visible and `targetFPS > 0`.
 /// - Purely navigation-driven interaction through `navigationDelegate`.
 @MainActor
@@ -22,6 +22,26 @@ public final class PetStageCoordinator: ObservableObject {
   public private(set) var isRadarWatcherRunning: Bool = false
   public private(set) var panelFrame: NSRect?
   public var panelController: PetPanelController? { panel }
+  public var onOpenCompanion: (() -> Void)? {
+    didSet { panel?.stageView.onOpenCompanion = onOpenCompanion }
+  }
+
+  /// Host display ownership is transient. It must never rewrite the independent pet switch.
+  public private(set) var companionOwnsPresentation = false
+  public private(set) var companionUsesPet = false
+  private var companionSuppressed = false
+  private var sharedMenuView: PetStageView?
+
+  private var runtimePreferences: PetPreferences {
+    var next = preferences
+    next.enabled = preferences.enabled || companionUsesPet
+    return next
+  }
+
+  private var presentationIsHidden: Bool {
+    state.shouldHidePanel
+      || (companionOwnsPresentation && (!companionUsesPet || companionSuppressed))
+  }
 
   private let store: PetPreferencesStore
   private var repository: PetPackRepository
@@ -47,7 +67,7 @@ public final class PetStageCoordinator: ObservableObject {
 
   /// True while the pet is tucked on the screen edge in Mini peek mode (showing the waving `edgePeek` sprite).
   public var isCollapsedMiniEdgePeek: Bool {
-    preferences.enabled
+    runtimePreferences.enabled
       && preferences.miniEdgePeek
       && !state.isHovered
       && state.phase != .needsApproval
@@ -83,9 +103,44 @@ public final class PetStageCoordinator: ObservableObject {
 
   public func start() {
     guard !terminated else { return }
-    if preferences.enabled {
+    if runtimePreferences.enabled {
       startIfNeeded()
     }
+  }
+
+  /// Reuses this exact stage for pixelPet and yields the desktop to every other host form.
+  /// Signals and the opted-in radar remain active while an enabled independent pet is hidden.
+  public func setCompanionPresentation(enabled: Bool, form: String, suppressed: Bool = false) {
+    guard !terminated else { return }
+    let usesPet = enabled && form == "pixelPet"
+    guard
+      companionOwnsPresentation != enabled || companionUsesPet != usesPet
+        || companionSuppressed != suppressed
+    else { return }
+    companionOwnsPresentation = enabled
+    companionUsesPet = usesPet
+    companionSuppressed = suppressed
+    let now = clock()
+    state = PetReducer.reduce(
+      state: state, signal: .tick(now: now), at: now, preferences: runtimePreferences)
+    syncRuntime()
+  }
+
+  public func makeContextMenu() -> NSMenu {
+    let view: PetStageView
+    if let sharedMenuView {
+      view = sharedMenuView
+    } else {
+      view = PetStageView(frame: .zero)
+      view.actions = makePanelActions()
+      sharedMenuView = view
+    }
+    view.isMutedForMenu = preferences.muted
+    view.isMiniEdgePeekForMenu = preferences.miniEdgePeek
+    view.autoHideAtEdgeForDrag = preferences.autoHideAtEdge
+    // The host already exposes its companion entry outside this submenu.
+    view.onOpenCompanion = nil
+    return view.makeContextMenu()
   }
 
   public func send(_ signal: PetSignal, at timestamp: Date? = nil) {
@@ -94,7 +149,8 @@ public final class PetStageCoordinator: ObservableObject {
     if case .userInteraction = signal {
       idleAnimateUntil = now.addingTimeInterval(Self.idleAnimationBurstSeconds)
     }
-    state = PetReducer.reduce(state: state, signal: signal, at: now, preferences: preferences)
+    state = PetReducer.reduce(
+      state: state, signal: signal, at: now, preferences: runtimePreferences)
     syncRuntime()
   }
 
@@ -111,7 +167,8 @@ public final class PetStageCoordinator: ObservableObject {
     }
     activePack = repository.resolve(selectedPackID: preferences.selectedPackID)
     let now = clock()
-    state = PetReducer.reduce(state: state, signal: .tick(now: now), at: now, preferences: preferences)
+    state = PetReducer.reduce(
+      state: state, signal: .tick(now: now), at: now, preferences: runtimePreferences)
     syncRuntime()
   }
 
@@ -122,6 +179,7 @@ public final class PetStageCoordinator: ObservableObject {
     activePack = repository.resolve(selectedPackID: preferences.selectedPackID)
     state = PetState(phase: .disabled, now: clock(), isMuted: false)
     teardownRuntime()
+    send(.tick(now: clock()))
   }
 
   public func reloadPacks() {
@@ -247,67 +305,74 @@ public final class PetStageCoordinator: ObservableObject {
 
   public func shutdown() {
     terminated = true
+    companionOwnsPresentation = false
+    companionUsesPet = false
+    sharedMenuView = nil
     teardownRuntime()
   }
 
   private func startIfNeeded() {
-    guard !terminated, preferences.enabled else { return }
+    guard !terminated, runtimePreferences.enabled else { return }
     if panel == nil {
       let created = PetPanelController()
-      created.stageView.actions = PetPanelActions(
-        onTap: { [weak self] in self?.handleTap() },
-        onHoverChanged: { [weak self] hovering in
-          self?.send(.userInteraction(kind: .hovered(hovering)))
-        },
-        onDragFinished: { [weak self] corner, origin, autoMiniEdgePeek in
-          guard let self else { return }
-          var updated = self.preferences
-          updated.anchorCorner = corner
-          updated.customOrigin = origin
-          if let autoMiniEdgePeek {
-            updated.miniEdgePeek = autoMiniEdgePeek
-          }
-          self.setPreferences(updated)
-        },
-        onToggleMute: { [weak self] in
-          guard let self else { return }
-          var updated = self.preferences
-          updated.muted.toggle()
-          self.setPreferences(updated)
-        },
-        onToggleMiniEdgePeek: { [weak self] in
-          guard let self else { return }
-          var updated = self.preferences
-          updated.miniEdgePeek.toggle()
-          self.setPreferences(updated)
-        },
-        onToggleAutoHideAtEdge: { [weak self] in
-          guard let self else { return }
-          var updated = self.preferences
-          updated.autoHideAtEdge.toggle()
-          self.setPreferences(updated)
-        },
-        onPresentationHide: { [weak self] in
-          guard let self else { return }
-          let until = self.clock().addingTimeInterval(30 * 60)
-          self.send(.userInteraction(kind: .presentationHide(until: until)))
-        },
-        onOpenSettings: { [weak self] in
-          self?.navigationDelegate?.petDidRequestOpenSettings()
-        },
-        onDisablePet: { [weak self] in
-          guard let self else { return }
-          var updated = self.preferences
-          updated.enabled = false
-          self.setPreferences(updated)
-        }
-      )
+      created.stageView.actions = makePanelActions()
       panel = created
       isPanelCreated = true
       loadedPackID = nil
     }
     syncRadarWatcher()
     syncRuntime()
+  }
+
+  private func makePanelActions() -> PetPanelActions {
+    PetPanelActions(
+      onTap: { [weak self] in self?.handleTap() },
+      onHoverChanged: { [weak self] hovering in
+        self?.send(.userInteraction(kind: .hovered(hovering)))
+      },
+      onDragFinished: { [weak self] corner, origin, autoMiniEdgePeek in
+        guard let self else { return }
+        var updated = self.preferences
+        updated.anchorCorner = corner
+        updated.customOrigin = origin
+        if let autoMiniEdgePeek {
+          updated.miniEdgePeek = autoMiniEdgePeek
+        }
+        self.setPreferences(updated)
+      },
+      onToggleMute: { [weak self] in
+        guard let self else { return }
+        var updated = self.preferences
+        updated.muted.toggle()
+        self.setPreferences(updated)
+      },
+      onToggleMiniEdgePeek: { [weak self] in
+        guard let self else { return }
+        var updated = self.preferences
+        updated.miniEdgePeek.toggle()
+        self.setPreferences(updated)
+      },
+      onToggleAutoHideAtEdge: { [weak self] in
+        guard let self else { return }
+        var updated = self.preferences
+        updated.autoHideAtEdge.toggle()
+        self.setPreferences(updated)
+      },
+      onPresentationHide: { [weak self] in
+        guard let self else { return }
+        let until = self.clock().addingTimeInterval(30 * 60)
+        self.send(.userInteraction(kind: .presentationHide(until: until)))
+      },
+      onOpenSettings: { [weak self] in
+        self?.navigationDelegate?.petDidRequestOpenSettings()
+      },
+      onDisablePet: { [weak self] in
+        guard let self else { return }
+        var updated = self.preferences
+        updated.enabled = false
+        self.setPreferences(updated)
+      }
+    )
   }
 
   private func teardownRuntime() {
@@ -323,7 +388,7 @@ public final class PetStageCoordinator: ObservableObject {
   }
 
   private func syncRadarWatcher() {
-    if preferences.enabled && preferences.radarBridgeEnabled {
+    if runtimePreferences.enabled && preferences.radarBridgeEnabled {
       if watcher == nil {
         let newWatcher = PetRadarFileWatcher(directory: radarDirectory) { [weak self] snapshot in
           Task { @MainActor [weak self] in
@@ -342,7 +407,7 @@ public final class PetStageCoordinator: ObservableObject {
   }
 
   private func syncRuntime() {
-    guard preferences.enabled else {
+    guard runtimePreferences.enabled else {
       teardownRuntime()
       return
     }
@@ -352,8 +417,23 @@ public final class PetStageCoordinator: ObservableObject {
     }
     syncRadarWatcher()
     guard let panel else { return }
+    panel.stageView.onOpenCompanion = onOpenCompanion
 
-    if let pack = activePack, loadedPackID != pack.id || !panel.stageView.spriteLayer.hasLoadedImage {
+    // Do this before apply: apply can present a bubble as well as update the sprite.
+    guard !presentationIsHidden else {
+      stopAnimation()
+      wasCollapsedMiniEdgePeek = false
+      edgePeekWaveUntil = nil
+      panel.hideBubble()
+      panel.orderOut(nil)
+      panel.stageView.spriteLayer.releaseImage()
+      loadedPackID = nil
+      panelFrame = panel.frame
+      return
+    }
+
+    if let pack = activePack, loadedPackID != pack.id || !panel.stageView.spriteLayer.hasLoadedImage
+    {
       panel.stageView.spriteLayer.configureRendering(forCellSize: pack.manifest.sourceSize)
       if panel.stageView.spriteLayer.loadSpritesheet(from: pack.spritesheetURL) {
         loadedPackID = pack.id
@@ -376,38 +456,29 @@ public final class PetStageCoordinator: ObservableObject {
       }
     }
 
-    panel.apply(preferences: preferences, pack: activePack, state: state)
+    panel.apply(preferences: runtimePreferences, pack: activePack, state: state)
 
-    if state.shouldHidePanel {
-      stopAnimation()
-      wasCollapsedMiniEdgePeek = false
-      edgePeekWaveUntil = nil
-      panel.hideBubble()
-      panel.orderOut(nil)
-      panel.stageView.spriteLayer.releaseImage()
-      loadedPackID = nil
-    } else {
-      let collapsedPeek = isCollapsedMiniEdgePeek
-      if collapsedPeek != wasCollapsedMiniEdgePeek {
-        wasCollapsedMiniEdgePeek = collapsedPeek
-        animationStepIndex = 0
-        if collapsedPeek {
-          edgePeekWaveUntil = now.addingTimeInterval(Self.edgePeekWaveBurstSeconds)
-        } else {
-          edgePeekWaveUntil = nil
-          idleAnimateUntil = now.addingTimeInterval(Self.idleAnimationBurstSeconds)
-        }
-      }
-      panel.stageView.spriteLayer.setHorizontalFlip(collapsedPeek && !preferences.anchorCorner.isRightEdge)
-      applyFrame(step: animationStepIndex)
-      panel.orderFrontRegardless()
-      let fps = effectiveAnimationFPS()
-      let frameCount = activeAnimationState()?.frames.count ?? 0
-      if fps > 0, frameCount > 1 {
-        startAnimation()
+    let collapsedPeek = isCollapsedMiniEdgePeek
+    if collapsedPeek != wasCollapsedMiniEdgePeek {
+      wasCollapsedMiniEdgePeek = collapsedPeek
+      animationStepIndex = 0
+      if collapsedPeek {
+        edgePeekWaveUntil = now.addingTimeInterval(Self.edgePeekWaveBurstSeconds)
       } else {
-        stopAnimation()
+        edgePeekWaveUntil = nil
+        idleAnimateUntil = now.addingTimeInterval(Self.idleAnimationBurstSeconds)
       }
+    }
+    panel.stageView.spriteLayer.setHorizontalFlip(
+      collapsedPeek && !preferences.anchorCorner.isRightEdge)
+    applyFrame(step: animationStepIndex)
+    panel.orderFrontRegardless()
+    let fps = effectiveAnimationFPS()
+    let frameCount = activeAnimationState()?.frames.count ?? 0
+    if fps > 0, frameCount > 1 {
+      startAnimation()
+    } else {
+      stopAnimation()
     }
     panelFrame = panel.frame
   }
@@ -418,7 +489,9 @@ public final class PetStageCoordinator: ObservableObject {
   }
 
   private func effectiveAnimationFPS() -> Int {
-    guard preferences.enabled, !preferences.reducedMotion, !state.shouldHidePanel else { return 0 }
+    guard runtimePreferences.enabled, !preferences.reducedMotion, !presentationIsHidden else {
+      return 0
+    }
     if state.phase == .disabled || state.phase == .sleeping || state.phase == .resting { return 0 }
     let now = clock()
     if isCollapsedMiniEdgePeek {
@@ -462,7 +535,7 @@ public final class PetStageCoordinator: ObservableObject {
       while !Task.isCancelled {
         guard let self, self.animationGeneration == token else { break }
         let fps = self.effectiveAnimationFPS()
-        let hidden = self.state.shouldHidePanel || !self.preferences.enabled
+        let hidden = self.presentationIsHidden || !self.runtimePreferences.enabled
         if hidden || fps <= 0 {
           if !hidden {
             self.animationStepIndex = 0
@@ -522,7 +595,8 @@ public final class PetStageCoordinator: ObservableObject {
       case .unsafePath: return "拒绝导入：路径越界"
       case .sizeLimit: return "拒绝导入：文件数量或体积超过安全上限"
       case .malformedPNG: return "拒绝导入：PNG 格式、尺寸或网格不合法"
-      case .invalidFile(let name): return "拒绝导入：包含不允许的文件（\(PetBubbleCatalog.sanitizeDisplayLabel(name, maxLength: 24))）"
+      case .invalidFile(let name):
+        return "拒绝导入：包含不允许的文件（\(PetBubbleCatalog.sanitizeDisplayLabel(name, maxLength: 24))）"
       case .invalidManifest: return "拒绝导入：pet.json 协议字段不合法"
       case .invalidFrameIndex: return "拒绝导入：帧索引超出精灵表网格范围"
       }

@@ -175,6 +175,9 @@ final class GlobalHotKeyRegistry {
     case clipboard
     case smartBreak
     case quickCommand
+    case companionKillSwitch
+    case companionWake
+    case companionVoice
     case fileSearch
     case workflow(UUID)
     case windowPicker
@@ -282,6 +285,18 @@ final class GlobalHotKeyRegistry {
 
   func makeSmartBreakAdapter() -> any SmartBreakHotKeyControlling { smartBreakAdapter }
 
+  func makeCompanionAdapter() -> any SmartBreakHotKeyControlling {
+    GlobalCommandHotKeyAdapter(registry: self, owner: .companionKillSwitch)
+  }
+
+  func makeCompanionWakeAdapter() -> any SmartBreakHotKeyControlling {
+    GlobalCommandHotKeyAdapter(registry: self, owner: .companionWake)
+  }
+
+  func makeCompanionVoiceAdapter() -> any SmartBreakHotKeyControlling {
+    GlobalCommandHotKeyAdapter(registry: self, owner: .companionVoice)
+  }
+
   func makeQuickCommandAdapter() -> any SmartBreakHotKeyControlling { quickCommandAdapter }
 
   func makeFileSearchAdapter() -> any SmartBreakHotKeyControlling { fileSearchAdapter }
@@ -376,11 +391,22 @@ final class GlobalHotKeyRegistry {
         switch owner {
         case .workflow: "工作流"
         case .fileSearch: "文件搜索"
+        case .companionKillSwitch: "伴侣急停"
+        case .companionWake: "伴侣唤起"
+        case .companionVoice: "伴侣语音"
         default: "工作台"
         }
       return (false, "\(feature)快捷键无效。")
     }
     let candidate = Shortcut(shortcut)
+    // The optional wake binding must never block the safety binding, including during recording.
+    if owner == .companionKillSwitch {
+      for binding in [Owner.companionWake, .companionVoice]
+      where reservedShortcuts[binding] == candidate {
+        unregister(owner: binding)
+        restorationErrors[binding] = "组合键已让位给急停快捷键，请更换组合键。"
+      }
+    }
     guard canUse(candidate, for: owner) else {
       return (false, "全局快捷键 \(shortcut.displayTitle) 已被 DevPilot 的其他功能使用。")
     }
@@ -452,7 +478,8 @@ final class GlobalHotKeyRegistry {
       if let existingLabel = seenChords[chord] {
         return currentGroupResult(
           succeeded: false,
-          error: "预设存在重复快捷键 \(entry.shortcut.displayTitle)（\(existingLabel) 与 \(action.displayNameZH)）。")
+          error:
+            "预设存在重复快捷键 \(entry.shortcut.displayTitle)（\(existingLabel) 与 \(action.displayNameZH)）。")
       }
       if let conflict = nonWindowLayoutConflict(chord) {
         return currentGroupResult(
@@ -566,10 +593,14 @@ final class GlobalHotKeyRegistry {
   }
 
   private func nonWindowLayoutConflict(_ candidate: Shortcut) -> String? {
-    for (owner, shortcut) in reservedShortcuts where !owner.isWindowLayout && shortcut == candidate {
+    for (owner, shortcut) in reservedShortcuts where !owner.isWindowLayout && shortcut == candidate
+    {
       switch owner {
       case .clipboard: return "剪贴板历史"
       case .smartBreak: return "智能休息"
+      case .companionKillSwitch: return "伴侣急停"
+      case .companionWake: return "伴侣唤起"
+      case .companionVoice: return "伴侣语音"
       case .quickCommand: return "快捷命令"
       case .fileSearch: return "文件搜索"
       case .workflow: return "工作流"
@@ -594,6 +625,7 @@ final class GlobalHotKeyRegistry {
 
   private func ownerSortKey(_ owner: Owner) -> String {
     switch owner {
+    case .companionKillSwitch: "-1:companionStop"
     case .windowPicker: "0:picker"
     case .windowLayout(let action): "1:\(action.rawValue)"
     default: "2"
@@ -713,7 +745,8 @@ final class GlobalHotKeyRegistry {
     guard !pending.isEmpty else { return }
 
     let restoreWindowLayout = shouldRestoreWindowLayoutAfterRecording?() ?? true
-    for (owner, suspended) in pending {
+    for owner in pending.keys.sorted(by: { ownerSortKey($0) < ownerSortKey($1) }) {
+      guard let suspended = pending[owner] else { continue }
       if owner.isWindowLayout && !restoreWindowLayout {
         reservedShortcuts.removeValue(forKey: owner)
         continue

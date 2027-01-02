@@ -40,15 +40,21 @@ public struct GatewayTLSSender: GatewayPeerBoundSending {
         else { throw GatewayTransportError.endpointNotBound }
         try await withCheckedThrowingContinuation {
           (continuation: CheckedContinuation<Void, Error>) in
-          connection.send(
-            content: target.wireBytes,
-            completion: .contentProcessed { error in
-              if error != nil {
-                continuation.resume(throwing: GatewayTransportError.transport)
-              } else {
-                continuation.resume()
-              }
-            })
+          do {
+            try request.enqueueIfAuthorized {
+              connection.send(
+                content: target.wireBytes,
+                completion: .contentProcessed { error in
+                  if error != nil {
+                    continuation.resume(throwing: GatewayTransportError.transport)
+                  } else {
+                    continuation.resume()
+                  }
+                })
+            }
+          } catch {
+            continuation.resume(throwing: error)
+          }
         }
         return try await GatewayHTTPReader(source: GatewayTLSBytes(connection)).response()
       } catch {
@@ -105,13 +111,11 @@ struct GatewayTLSTarget {
     } else {
       throw GatewayTransportError.endpointNotBound
     }
-    let resource: String
-    switch request.method {
-    case "GET" where request.body.isEmpty: resource = "models"
-    case "POST" where !request.body.isEmpty: resource = "chat/completions"
-    default: throw GatewayChatError.invalidRequest
-    }
-    guard request.url.absoluteString == url.appendingPathComponent(resource).absoluteString,
+    guard
+      let resource = request.endpointMode.path(
+        method: request.method, empty: request.body.isEmpty, baseURL: url.absoluteString)
+    else { throw GatewayChatError.invalidRequest }
+    guard request.url.absoluteString == url.absoluteString + resource,
       let path = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?
         .percentEncodedPath,
       path.hasPrefix("/"), path.utf8.allSatisfy({ (33...126).contains($0) })
@@ -124,6 +128,7 @@ struct GatewayTLSTarget {
       auth.utf8.dropFirst(7).allSatisfy({ (33...126).contains($0) }),
       let accept = request.headers["Accept"],
       ["application/json", "text/event-stream"].contains(accept),
+      request.endpointMode != .jevSystemOne || accept == "application/json",
       request.headers.count == (request.method == "POST" ? 3 : 2),
       request.method == "GET" || request.headers["Content-Type"] == "application/json"
     else { throw GatewayChatError.invalidRequest }

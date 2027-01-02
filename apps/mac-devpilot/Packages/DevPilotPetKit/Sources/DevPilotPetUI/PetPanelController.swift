@@ -61,6 +61,8 @@ public final class PetStageView: NSView {
   public var isCollapsedMiniOnLeftEdge = false
   public var miniHoverExitDelayNanoseconds: UInt64 = 180_000_000
   public var onDragStateChanged: ((Bool) -> Void)?
+  /// Optional host navigation, leaving standalone PetKit independent of companion features.
+  public var onOpenCompanion: (() -> Void)?
 
   public override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -114,7 +116,8 @@ public final class PetStageView: NSView {
     CATransaction.setDisableActions(true)
     let inset: CGFloat = 4
     spriteLayer.frame = bounds.insetBy(dx: inset, dy: inset)
-    let badgeWidth: CGFloat = max(18, CGFloat((badgeTextLayer.string as? String)?.count ?? 1) * 7 + 10)
+    let badgeWidth: CGFloat = max(
+      18, CGFloat((badgeTextLayer.string as? String)?.count ?? 1) * 7 + 10)
     // Place the numeric count badge at top-left (never overlapping top-right pixel props and
     // visible on the peeking sliver on the right edge), switching to top-right only while
     // collapsed on the left screen edge so the badge stays on-screen there too.
@@ -294,7 +297,26 @@ public final class PetStageView: NSView {
   }
 
   public override func rightMouseDown(with event: NSEvent) {
+    let menu = makeContextMenu()
+    isContextMenuOpen = true
+    cancelPendingHoverExit()
+    NSMenu.popUpContextMenu(menu, with: event, for: self)
+    isContextMenuOpen = false
+    if isMiniEdgePeekForMenu, let window,
+      !window.frame.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
+    {
+      scheduleMiniHoverExitCheck()
+    }
+  }
+
+  /// Build the same menu for the desktop sprite or a host's shared avatar submenu.
+  public func makeContextMenu() -> NSMenu {
     let menu = NSMenu(title: "DevPilot 桌宠")
+    let statusItem = NSMenuItem(
+      title: "查看桌宠状态…", action: #selector(handleOpenStatus), keyEquivalent: "")
+    statusItem.target = self
+    menu.addItem(statusItem)
+    menu.addItem(.separator())
     let muteItem = NSMenuItem(
       title: isMutedForMenu ? "取消静音" : "静音（仅保留角标）",
       action: #selector(handleToggleMute),
@@ -338,6 +360,13 @@ public final class PetStageView: NSView {
     settingsItem.target = self
     menu.addItem(settingsItem)
 
+    if onOpenCompanion != nil {
+      let companionItem = NSMenuItem(
+        title: "打开伴侣…", action: #selector(handleOpenCompanion), keyEquivalent: "")
+      companionItem.target = self
+      menu.addItem(companionItem)
+    }
+
     let disableItem = NSMenuItem(
       title: "关闭桌宠",
       action: #selector(handleDisablePet),
@@ -346,17 +375,11 @@ public final class PetStageView: NSView {
     disableItem.target = self
     menu.addItem(disableItem)
 
-    isContextMenuOpen = true
-    cancelPendingHoverExit()
-    NSMenu.popUpContextMenu(menu, with: event, for: self)
-    isContextMenuOpen = false
-    if isMiniEdgePeekForMenu, let window,
-      !window.frame.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
-    {
-      scheduleMiniHoverExitCheck()
-    }
+    return menu
   }
 
+  @objc private func handleOpenStatus() { actions.onTap() }
+  @objc private func handleOpenCompanion() { onOpenCompanion?() }
   @objc private func handleToggleMute() { actions.onToggleMute() }
   @objc private func handleToggleMini() { actions.onToggleMiniEdgePeek() }
   @objc private func handleToggleAutoHideAtEdge() { actions.onToggleAutoHideAtEdge() }
@@ -465,7 +488,8 @@ public final class PetPanelController: NSPanel {
     let expandedOrigin = originForState(
       preferences: preferences, isHovered: true, forceExpanded: false, panelSize: size, in: visible)
     let collapsedOrigin = originForState(
-      preferences: preferences, isHovered: false, forceExpanded: false, panelSize: size, in: visible)
+      preferences: preferences, isHovered: false, forceExpanded: false, panelSize: size, in: visible
+    )
     let badgeWidth: CGFloat = 18
     let badgeX: CGFloat =
       (preferences.miniEdgePeek && !preferences.anchorCorner.isRightEdge)
@@ -590,7 +614,8 @@ public final class PetPanelController: NSPanel {
       bubbleHostingView = host
     }
     let fitting = host.fittingSize
-    let panelSize = NSSize(width: max(160, min(240, fitting.width)), height: max(48, fitting.height))
+    let panelSize = NSSize(
+      width: max(160, min(240, fitting.width)), height: max(48, fitting.height))
 
     let bp: NSPanel
     if let existing = bubblePanel {
@@ -615,7 +640,8 @@ public final class PetPanelController: NSPanel {
       bubblePanel = bp
     }
 
-    let screenFrame = (screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    let screenFrame =
+      (screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
     var originX = frame.midX - panelSize.width / 2
     originX = min(max(screenFrame.minX + 8, originX), screenFrame.maxX - panelSize.width - 8)
     var originY = frame.maxY + 6

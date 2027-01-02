@@ -214,6 +214,8 @@ struct PortsTerminationIntegrationTests {
   @Test func ignoredTERMLeavesOwnedTargetRunningWithoutEscalation() async throws {
     let evidence = try await run(scenario: "ignores-term")
     #expect(evidence.didAct && evidence.reason == "stillRunning")
+    #expect(evidence.scanScopes.contains("port:\(evidence.target.port)"))
+    #expect(evidence.scanScopes.contains("port:\(evidence.target.secondPort)"))
     #expect(evidence.targetRunningAfterAction && evidence.siblingIdentityUnchanged)
     #expect(evidence.calls.count == 1 && evidence.calls.first?.number == SIGTERM)
     #expect(evidence.calls.first?.sent == true)
@@ -259,7 +261,11 @@ struct PortsTerminationIntegrationTests {
         inventory: scans, associations: OwnedUnassociatedResolver(pid: target.record.pid),
         audit: audit, policy: { policy }, inspector: OwnedTerminationInspector(),
         signal: { signal.send($0, $1) },
-        gracePeriod: ignoresTerm ? .seconds(2) : .seconds(5), pollInterval: .seconds(1))
+        gracePeriod: ignoresTerm ? .seconds(2) : .seconds(5), pollInterval: .seconds(1),
+        // The ignored-TERM fixture needs one complete, real scan of both endpoints
+        // followed by expiry. A partial second scan at the deadline is unverified.
+        // SafeProcessTerminatorTests separately exercises repeated grace polling.
+        sleep: { interval in try await Task.sleep(for: ignoresTerm ? .seconds(2) : interval) })
       let confirmation = try await terminator.prepare(pid: target.record.pid)
       #expect(Set(confirmation.ports) == [target.record.port, target.record.secondPort])
       let result = await terminator.confirm(confirmation)

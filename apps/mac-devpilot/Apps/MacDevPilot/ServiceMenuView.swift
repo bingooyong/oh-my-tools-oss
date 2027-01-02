@@ -22,6 +22,7 @@ struct ServiceMenuView: View {
   private let usesLegacyConfirmation: Bool
   /// Optional compact desktop-pet bar rendered right above the footer.
   /// `nil` keeps the menu exactly as it was before the pet integration.
+  let companionQuickBar: (() -> AnyView)?
   let petQuickBar: (() -> AnyView)?
   /// Optional compact window-layout action bar rendered above the pet bar / footer.
   let windowLayoutQuickBar: (() -> AnyView)?
@@ -50,6 +51,7 @@ struct ServiceMenuView: View {
     browser: ServiceBrowserController? = nil, onOpenClipboard: (@MainActor () -> Void)? = nil,
     onOpenQuickCommand: (@MainActor () -> Void)? = nil,
     confirmationStore: ConfirmationArbiterStore? = nil, petQuickBar: (() -> AnyView)? = nil,
+    companionQuickBar: (() -> AnyView)? = nil,
     windowLayoutQuickBar: (() -> AnyView)? = nil,
     keepAwakeQuickCard: (() -> AnyView)? = nil,
     onOpenPortsPreferences: (@MainActor () -> Void)? = nil, initialTab: MenuTab = .services,
@@ -75,6 +77,7 @@ struct ServiceMenuView: View {
     usesLegacyConfirmation = resolvedStore == nil
     self.onOpenClipboard = onOpenClipboard
     self.onOpenQuickCommand = onOpenQuickCommand
+    self.companionQuickBar = companionQuickBar
     self.petQuickBar = petQuickBar
     self.windowLayoutQuickBar = windowLayoutQuickBar
     self.keepAwakeQuickCard = keepAwakeQuickCard
@@ -95,6 +98,7 @@ struct ServiceMenuView: View {
       keepAwakeQuickCardRow
       windowLayoutQuickBarRow
       petQuickBarRow
+      companionQuickBar?()
       footer
     }
     .foregroundStyle(palette.text)
@@ -728,6 +732,12 @@ struct ServiceMenuView: View {
           .padding(.horizontal, 18)
           .padding(.bottom, 10)
       }
+
+      if hostsQuickSummary != nil || onOpenHosts != nil {
+        hostsQuickSummaryRow
+          .padding(.horizontal, 18)
+          .padding(.bottom, 8)
+      }
     }
   }
 
@@ -811,10 +821,6 @@ struct ServiceMenuView: View {
         }
       }
 
-      if hostsQuickSummary != nil || onOpenHosts != nil {
-        DevPilotSettingsDivider()
-        hostsQuickSummaryRow
-      }
     }
     .padding(12)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -831,11 +837,18 @@ struct ServiceMenuView: View {
   private func hostsSummaryLabel(_ hosts: HostsFileSnapshot) -> some View {
     let text: String
     if hosts.errorDescription != nil {
-      text = "/etc/hosts 读取受限"
+      text = DevPilotLanguage.text("/etc/hosts 读取受限", "/etc/hosts could not be read")
     } else {
-      let truncated = hosts.wasTruncated ? "（已截断）" : ""
-      let dup = hosts.duplicateHostnames.isEmpty ? "" : " · 重复 \(hosts.duplicateHostnames.count)"
-      text = "/etc/hosts 自定义 \(hosts.customEntryCount) 条\(truncated)\(dup)"
+      let truncated = hosts.wasTruncated ? DevPilotLanguage.text("（已截断）", " (truncated)") : ""
+      let dup =
+        hosts.duplicateHostnames.isEmpty
+        ? ""
+        : DevPilotLanguage.text(
+          " · 重复 \(hosts.duplicateHostnames.count)",
+          " · \(hosts.duplicateHostnames.count) duplicates")
+      text = DevPilotLanguage.text(
+        "/etc/hosts 自定义 \(hosts.customEntryCount) 条\(truncated)\(dup)",
+        "/etc/hosts: \(hosts.customEntryCount) custom records\(truncated)\(dup)")
     }
     return Text(verbatim: text)
       .font(DevPilotTypography.monoSmall)
@@ -848,11 +861,14 @@ struct ServiceMenuView: View {
     let activeCount = summary?.activeCount ?? 0
     let hasPendingDraft = summary?.hasPendingDraft ?? false
     let activeTitles = summary?.activeTitles ?? []
-    let titlesPreview = activeTitles.prefix(2).joined(separator: "、")
-    let countText = activeCount > 0 ? "方案 \(activeCount) 个启用" : "无启用方案"
+    let titlesPreview = activeTitles.prefix(2).joined(separator: DevPilotLanguage.text("、", ", "))
+    let countText =
+      activeCount > 0
+      ? DevPilotLanguage.text("方案 \(activeCount) 个启用", "\(activeCount) profiles enabled")
+      : DevPilotLanguage.text("无启用方案", "No enabled profiles")
     let detailText: String = {
       guard activeCount > 0, !titlesPreview.isEmpty else { return countText }
-      let suffix = activeTitles.count > 2 ? " 等" : ""
+      let suffix = activeTitles.count > 2 ? DevPilotLanguage.text(" 等", " and more") : ""
       return "\(countText) · \(titlesPreview)\(suffix)"
     }()
 
@@ -861,7 +877,7 @@ struct ServiceMenuView: View {
         hostsQuickSummaryLabel(detailText: detailText, hasPendingDraft: hasPendingDraft)
         Spacer(minLength: 8)
         if let onOpenHosts {
-          Button("管理 Hosts…", action: onOpenHosts)
+          Button(DevPilotLanguage.text("主机映射…", "Hosts Manager…"), action: onOpenHosts)
             .buttonStyle(DevPilotButtonStyle(prominent: false))
             .accessibilityIdentifier("devpilot.menu.openHosts")
         }
@@ -871,7 +887,7 @@ struct ServiceMenuView: View {
         if let onOpenHosts {
           HStack(spacing: 8) {
             Spacer(minLength: 0)
-            Button("管理 Hosts…", action: onOpenHosts)
+            Button(DevPilotLanguage.text("主机映射…", "Hosts Manager…"), action: onOpenHosts)
               .buttonStyle(DevPilotButtonStyle(prominent: false))
               .accessibilityIdentifier("devpilot.menu.openHosts")
           }
@@ -895,7 +911,7 @@ struct ServiceMenuView: View {
         .truncationMode(.tail)
       if hasPendingDraft {
         networkSnapshotBadge(
-          text: "待应用",
+          text: DevPilotLanguage.text("待应用", "Pending"),
           systemImage: "pencil.circle",
           color: palette.warning
         )

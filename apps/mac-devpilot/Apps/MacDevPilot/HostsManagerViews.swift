@@ -169,8 +169,8 @@ struct HostsManagerView: View {
     var id: Self { self }
     var title: String {
       switch self {
-      case .edit: "编辑"
-      case .preview: "高亮预览"
+      case .edit: DevPilotLanguage.text("编辑", "Edit")
+      case .preview: DevPilotLanguage.text("高亮预览", "Preview")
       }
     }
   }
@@ -223,18 +223,21 @@ struct HostsManagerView: View {
     }
     .onChange(of: controller.selectedNodeID) { _, _ in
       selectedLineRange = 1...1
+      editorMode = .edit
     }
     .sheet(item: $activeModal) { modal in
       modalView(for: modal)
     }
-    .sheet(item: Binding(
-      get: { controller.pendingConfirmation },
-      set: { newValue in
-        if newValue == nil {
-          controller.cancelPendingConfirmation()
+    .sheet(
+      item: Binding(
+        get: { controller.pendingConfirmation },
+        set: { newValue in
+          if newValue == nil {
+            controller.cancelPendingConfirmation()
+          }
         }
-      }
-    )) { pending in
+      )
+    ) { pending in
       HostsDiffConfirmationSheet(
         pending: pending,
         syntaxPalette: syntaxPalette,
@@ -247,34 +250,49 @@ struct HostsManagerView: View {
       .interactiveDismissDisabled(controller.isBusy)
     }
     .alert(
-      "确认删除“\(pendingDeleteNode?.title ?? "")”？",
+      DevPilotLanguage.text(
+        "确认删除“\(pendingDeleteNode?.title ?? "")”？", "Delete “\(pendingDeleteNode?.title ?? "")”?"),
       isPresented: Binding(
         get: { pendingDeleteNode != nil },
         set: { if !$0 { pendingDeleteNode = nil } }
       ),
       presenting: pendingDeleteNode
     ) { node in
-      Button("取消", role: .cancel) {
+      Button(DevPilotLanguage.text("取消", "Cancel"), role: .cancel) {
         pendingDeleteNode = nil
       }
-      Button("删除", role: .destructive) {
+      Button(DevPilotLanguage.text("删除", "Delete"), role: .destructive) {
         controller.deleteProfile(id: node.id)
         pendingDeleteNode = nil
       }
     } message: { node in
       if node.kind == .folder {
-        Text("删除文件夹后，其中的本地配置将保留并移动到顶层。此修改需点击“预览差异并应用”后写入系统。")
+        Text(
+          DevPilotLanguage.text(
+            "删除文件夹后，其中的本地配置将保留并移动到顶层。此修改需点击“预览差异并应用”后写入系统。",
+            "Profiles in this folder will move to the top level. Review and apply the draft to update the system file."
+          ))
       } else {
-        Text("此修改仅更新当前草稿，需点击“预览差异并应用”后才会写入系统 /etc/hosts。")
+        Text(
+          DevPilotLanguage.text(
+            "此修改仅更新当前草稿，需点击“预览差异并应用”后才会写入系统 /etc/hosts。",
+            "This only changes the draft. Review and apply it to update /etc/hosts."))
       }
     }
-    .alert("确认重置 Hosts 工作区？", isPresented: $showsResetConfirm) {
-      Button("取消", role: .cancel) {}
-      Button("重置工作区", role: .destructive) {
+    .alert(
+      DevPilotLanguage.text("确认重置 Hosts 工作区？", "Reset the hosts workspace?"),
+      isPresented: $showsResetConfirm
+    ) {
+      Button(DevPilotLanguage.text("取消", "Cancel"), role: .cancel) {}
+      Button(DevPilotLanguage.text("重置工作区", "Reset Workspace"), role: .destructive) {
         Task { await controller.resetStore() }
       }
     } message: {
-      Text("重置会用空白配置替换损坏的数据文件，不会修改当前的系统 /etc/hosts 或已有的只读原始备份。")
+      Text(
+        DevPilotLanguage.text(
+          "重置会用空白配置替换损坏的数据文件，不会修改当前的系统 /etc/hosts 或已有的只读原始备份。",
+          "Reset replaces damaged workspace data with an empty workspace. The current /etc/hosts and original backup stay unchanged."
+        ))
     }
   }
 
@@ -287,15 +305,20 @@ struct HostsManagerView: View {
     ) {
       HStack(spacing: DevPilotMetrics.rowHorizontalSpacing) {
         DevPilotStatusBadge(
-          text: "配置异常",
+          text: DevPilotLanguage.text("配置异常", "Workspace Issue"),
           systemImage: "exclamationmark.triangle.fill",
           color: syntaxPalette.marker
         )
-        Text("本地 Hosts 配置数据已损坏或版本不受支持。原文件已保留未被覆盖，确认后可重置为空白工作区。")
-          .font(DevPilotTypography.rowSubtitle)
-          .foregroundStyle(palette.sub)
+        Text(
+          DevPilotLanguage.text(
+            "本地 Hosts 配置数据已损坏或版本不受支持。原文件已保留未被覆盖，确认后可重置为空白工作区。",
+            "The hosts workspace is damaged or uses an unsupported version. The original data is preserved until you confirm a reset."
+          )
+        )
+        .font(DevPilotTypography.rowSubtitle)
+        .foregroundStyle(palette.sub)
         Spacer(minLength: DevPilotMetrics.controlTrailingGap)
-        Button("重置工作区") {
+        Button(DevPilotLanguage.text("重置工作区", "Reset Workspace")) {
           showsResetConfirm = true
         }
         .buttonStyle(DevPilotButtonStyle(prominent: false))
@@ -311,23 +334,28 @@ struct HostsManagerView: View {
 
   private var sidebarPane: some View {
     VStack(spacing: 0) {
+      Label(DevPilotLanguage.text("主机映射", "Hosts Manager"), systemImage: "signpost.right.and.left")
+        .font(DevPilotTypography.sectionTitle)
+        .foregroundStyle(palette.text)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.top, 14)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("devpilot.hosts.title")
+
       HStack(spacing: 8) {
-        Text("Hosts 方案")
-          .font(DevPilotTypography.sectionTitle)
-          .accessibilityAddTraits(.isHeader)
-        Spacer(minLength: 4)
         Button {
           presentAddLocal(parentID: nil)
         } label: {
-          Image(systemName: "doc.badge.plus")
-            .font(.system(size: 13, weight: .medium))
-            .frame(width: 26, height: 26)
+          Label(DevPilotLanguage.text("新建配置", "New Profile"), systemImage: "plus")
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(palette.sub)
-        .help("新建本地配置")
-        .accessibilityLabel("新建本地配置")
+        .buttonStyle(DevPilotButtonStyle(prominent: true))
+        .disabled(controller.storeNeedsReset || controller.isBusy)
+        .help(DevPilotLanguage.text("新建本地配置", "New Local Profile"))
+        .accessibilityLabel(DevPilotLanguage.text("新建本地配置", "New Local Profile"))
         .accessibilityIdentifier("devpilot.hosts.addLocal")
+
+        Spacer(minLength: 4)
 
         Button {
           presentAddFolder()
@@ -337,9 +365,10 @@ struct HostsManagerView: View {
             .frame(width: 26, height: 26)
         }
         .buttonStyle(.plain)
+        .disabled(controller.storeNeedsReset || controller.isBusy)
         .foregroundStyle(palette.sub)
-        .help("新建文件夹")
-        .accessibilityLabel("新建文件夹")
+        .help(DevPilotLanguage.text("新建文件夹", "New Folder"))
+        .accessibilityLabel(DevPilotLanguage.text("新建文件夹", "New Folder"))
         .accessibilityIdentifier("devpilot.hosts.addFolder")
       }
       .padding(.horizontal, 14)
@@ -347,37 +376,47 @@ struct HostsManagerView: View {
 
       DevPilotSettingsDivider()
 
-      ScrollView {
-        VStack(alignment: .leading, spacing: 2) {
-          systemRow
-          DevPilotSettingsDivider()
-            .padding(.vertical, 6)
+      ScrollViewReader { proxy in
+        ScrollView {
+          VStack(alignment: .leading, spacing: 2) {
+            systemRow
+            DevPilotSettingsDivider()
+              .padding(.vertical, 6)
 
-          let folders = controller.orderedFolders()
-          let rootProfiles = controller.orderedRootLocalProfiles()
+            let folders = controller.orderedFolders()
+            let rootProfiles = controller.orderedRootLocalProfiles()
 
-          if folders.isEmpty && rootProfiles.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-              Text("尚未添加本地配置")
-                .font(DevPilotTypography.rowSubtitle)
-                .foregroundStyle(palette.muted)
-              Text("点击上方图标新建配置或单选/多选文件夹。")
+            if folders.isEmpty && rootProfiles.isEmpty {
+              VStack(alignment: .leading, spacing: 6) {
+                Text(DevPilotLanguage.text("尚未添加本地配置", "No local profiles yet"))
+                  .font(DevPilotTypography.rowSubtitle)
+                  .foregroundStyle(palette.muted)
+                Text(
+                  DevPilotLanguage.text(
+                    "点击“新建配置”，输入名称后即可编辑。启用配置并预览差异后才会写入系统。",
+                    "Choose New Profile, enter a name, then edit. Enable the profile and review changes before applying."
+                  )
+                )
                 .font(DevPilotTypography.monoSmall)
                 .foregroundStyle(palette.muted)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 12)
-          } else {
-            ForEach(folders) { folder in
-              folderSection(folder)
-            }
-            ForEach(rootProfiles) { profile in
-              localProfileRow(profile, indented: false)
+              }
+              .padding(.horizontal, 10)
+              .padding(.vertical, 12)
+            } else {
+              ForEach(folders) { folder in
+                folderSection(folder)
+              }
+              ForEach(rootProfiles) { profile in
+                localProfileRow(profile, indented: false)
+              }
             }
           }
+          .padding(.horizontal, 8)
+          .padding(.vertical, 10)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 10)
+        .onChange(of: controller.selectedNodeID) { _, selectedID in
+          proxy.scrollTo(selectedID, anchor: .center)
+        }
       }
     }
     .background(palette.sidebar)
@@ -395,7 +434,7 @@ struct HostsManagerView: View {
           .frame(width: 18)
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 2) {
-          Text("系统 Hosts（只读）")
+          Text(DevPilotLanguage.text("系统 Hosts（只读）", "System Hosts (Read Only)"))
             .font(DevPilotTypography.rowTitle)
             .foregroundStyle(palette.text)
             .lineLimit(1)
@@ -429,6 +468,7 @@ struct HostsManagerView: View {
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("devpilot.hosts.systemRow")
+    .id(hostsSystemNodeID)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 
@@ -452,7 +492,10 @@ struct HostsManagerView: View {
             .frame(width: 14, height: 22)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isExpanded ? "收起文件夹" : "展开文件夹")
+        .accessibilityLabel(
+          isExpanded
+            ? DevPilotLanguage.text("收起文件夹", "Collapse Folder")
+            : DevPilotLanguage.text("展开文件夹", "Expand Folder"))
 
         Button {
           controller.selectNode(folder.id.uuidString)
@@ -472,8 +515,12 @@ struct HostsManagerView: View {
               Image(systemName: folder.folderMode == .single ? "circle.circle" : "checklist")
                 .font(.system(size: 10, weight: .medium))
                 .accessibilityHidden(true)
-              Text(folder.folderMode == .single ? "单选" : "多选")
-                .font(DevPilotTypography.badge)
+              Text(
+                folder.folderMode == .single
+                  ? DevPilotLanguage.text("单选", "Exclusive")
+                  : DevPilotLanguage.text("多选", "Multiple")
+              )
+              .font(DevPilotTypography.badge)
             }
             .foregroundStyle(palette.sub)
             .padding(.horizontal, 6)
@@ -496,7 +543,8 @@ struct HostsManagerView: View {
         .controlSize(.mini)
         .labelsHidden()
         .tint(palette.primary)
-        .accessibilityLabel("启用文件夹 \(folder.title)")
+        .accessibilityLabel(
+          DevPilotLanguage.text("启用文件夹 \(folder.title)", "Enable folder \(folder.title)"))
       }
       .padding(.horizontal, 8)
       .padding(.vertical, 6)
@@ -512,19 +560,25 @@ struct HostsManagerView: View {
         }
       }
       .contextMenu {
-        Button("在此文件夹新建配置") {
+        Button(DevPilotLanguage.text("在此文件夹新建配置", "New Profile in Folder")) {
           expandedFolderIDs.insert(folder.id)
           presentAddLocal(parentID: folder.id)
         }
-        Button(folder.folderMode == .single ? "切换为多选共存" : "切换为单选互斥") {
+        Button(
+          folder.folderMode == .single
+            ? DevPilotLanguage.text("切换为多选共存", "Allow Multiple Profiles")
+            : DevPilotLanguage.text("切换为单选互斥", "Allow One Profile")
+        ) {
           controller.setFolderMode(
             id: folder.id,
             mode: folder.folderMode == .single ? .multiple : .single
           )
         }
         Divider()
-        Button("重命名") { presentRename(folder) }
-        Button("删除文件夹", role: .destructive) { pendingDeleteNode = folder }
+        Button(DevPilotLanguage.text("重命名", "Rename")) { presentRename(folder) }
+        Button(DevPilotLanguage.text("删除文件夹", "Delete Folder"), role: .destructive) {
+          pendingDeleteNode = folder
+        }
       }
 
       if isExpanded {
@@ -533,6 +587,7 @@ struct HostsManagerView: View {
         }
       }
     }
+    .id(folder.id.uuidString)
   }
 
   private func localProfileRow(_ profile: HostsProfileNode, indented: Bool) -> some View {
@@ -552,10 +607,12 @@ struct HostsManagerView: View {
           VStack(alignment: .leading, spacing: 1) {
             Text(profile.title)
               .font(DevPilotTypography.body)
-              .foregroundStyle(parentDisabled ? (isSelected ? palette.sub : palette.muted) : palette.text)
+              .foregroundStyle(
+                parentDisabled ? (isSelected ? palette.sub : palette.muted) : palette.text
+              )
               .lineLimit(1)
             if parentDisabled && profile.isEnabled {
-              Text("父文件夹已停用")
+              Text(DevPilotLanguage.text("父文件夹已停用", "Parent folder disabled"))
                 .font(DevPilotTypography.monoSmall)
                 .foregroundStyle(isSelected ? palette.sub : palette.muted)
                 .lineLimit(1)
@@ -578,7 +635,8 @@ struct HostsManagerView: View {
       .controlSize(.mini)
       .labelsHidden()
       .tint(palette.primary)
-      .accessibilityLabel("启用配置 \(profile.title)")
+      .accessibilityLabel(
+        DevPilotLanguage.text("启用配置 \(profile.title)", "Enable profile \(profile.title)"))
     }
     .padding(.leading, indented ? 28 : 12)
     .padding(.trailing, 8)
@@ -595,10 +653,13 @@ struct HostsManagerView: View {
       }
     }
     .contextMenu {
-      Button("重命名") { presentRename(profile) }
-      Button("删除", role: .destructive) { pendingDeleteNode = profile }
+      Button(DevPilotLanguage.text("重命名", "Rename")) { presentRename(profile) }
+      Button(DevPilotLanguage.text("删除", "Delete"), role: .destructive) {
+        pendingDeleteNode = profile
+      }
     }
     .accessibilityIdentifier("devpilot.hosts.profile.\(profile.id.uuidString)")
+    .id(profile.id.uuidString)
   }
 
   // MARK: - Right Workspace
@@ -623,7 +684,9 @@ struct HostsManagerView: View {
         systemHostsBody
       }
 
-      if !controller.diagnostics.isEmpty && (controller.isSystemSelected || controller.selectedProfile?.kind == .local) {
+      if !controller.diagnostics.isEmpty
+        && (controller.isSystemSelected || controller.selectedProfile?.kind == .local)
+      {
         DevPilotSettingsDivider()
         diagnosticBar
       }
@@ -703,33 +766,36 @@ struct HostsManagerView: View {
       Button {
         controller.toggleComment(lineRange: selectedLineRange)
       } label: {
-        Label("切换注释", systemImage: "number")
+        Label(DevPilotLanguage.text("切换注释", "Toggle Comment"), systemImage: "number")
           .lineLimit(1)
       }
       .buttonStyle(DevPilotButtonStyle(prominent: false))
       .fixedSize(horizontal: true, vertical: false)
       .keyboardShortcut("/", modifiers: .command)
-      .help("切换选中行或当前行的 # 注释（⌘/）")
+      .help(
+        DevPilotLanguage.text(
+          "切换选中行或当前行的 # 注释（⌘/）", "Toggle # comments on selected lines or the current line (⌘/)")
+      )
       .accessibilityIdentifier("devpilot.hosts.toggleComment")
     }
   }
 
   private var writeModeControl: some View {
     HStack(spacing: 6) {
-      Text("写入模式")
+      Text(DevPilotLanguage.text("写入模式", "Write mode"))
         .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(palette.sub)
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
       Picker(
-        "写入模式",
+        DevPilotLanguage.text("写入模式", "Write mode"),
         selection: Binding(
           get: { controller.draftDocument.writeMode },
           set: { controller.setWriteMode($0) }
         )
       ) {
-        Text("追加到托管区").tag(HostsWriteMode.append)
-        Text("覆盖整个文件").tag(HostsWriteMode.overwrite)
+        Text(DevPilotLanguage.text("追加到托管区", "Append Managed Block")).tag(HostsWriteMode.append)
+        Text(DevPilotLanguage.text("覆盖整个文件", "Replace Entire File")).tag(HostsWriteMode.overwrite)
       }
       .pickerStyle(.menu)
       .labelsHidden()
@@ -740,13 +806,13 @@ struct HostsManagerView: View {
 
   private var flushDNSControl: some View {
     HStack(spacing: 6) {
-      Text("刷新 DNS")
+      Text(DevPilotLanguage.text("刷新 DNS", "Flush DNS"))
         .font(DevPilotTypography.rowSubtitle)
         .foregroundStyle(palette.sub)
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
       Toggle(
-        "应用后刷新 DNS 缓存",
+        DevPilotLanguage.text("应用后刷新 DNS 缓存", "Flush the DNS cache after applying"),
         isOn: Binding(
           get: { controller.draftDocument.flushDNSOnApply },
           set: { controller.setFlushDNS($0) }
@@ -767,34 +833,62 @@ struct HostsManagerView: View {
     }
     .buttonStyle(DevPilotButtonStyle(prominent: false))
     .disabled(controller.isBusy)
-    .help("重新读取系统 /etc/hosts")
-    .accessibilityLabel("重新读取系统 Hosts")
+    .help(DevPilotLanguage.text("重新读取系统 /etc/hosts", "Reload system /etc/hosts"))
+    .accessibilityLabel(DevPilotLanguage.text("重新读取系统 Hosts", "Reload System Hosts"))
     .accessibilityIdentifier("devpilot.hosts.refresh")
   }
 
   private var systemHostsBody: some View {
     VStack(spacing: 0) {
+      DevPilotSettingsRow(
+        title: DevPilotLanguage.text("从本地配置开始编辑", "Start with a local profile"),
+        subtitle: DevPilotLanguage.text(
+          "系统 Hosts 为只读预览。新建配置后编辑内容、启用，再预览差异并应用。",
+          "System Hosts is read only. Create a profile, edit and enable it, then review and apply the changes."
+        ),
+        symbol: "square.and.pencil"
+      ) {
+        Button(DevPilotLanguage.text("新建配置", "New Profile")) { presentAddLocal(parentID: nil) }
+          .buttonStyle(DevPilotButtonStyle(prominent: false))
+          .disabled(controller.storeNeedsReset || controller.isBusy)
+          .accessibilityIdentifier("devpilot.hosts.newFromSystem")
+      }
+      .padding(.horizontal, DevPilotMetrics.cardHorizontalPadding)
+      .background(palette.panel)
+      DevPilotSettingsDivider()
+
       if let baseline = controller.systemBaseline {
         HStack(spacing: 12) {
-          Text("编码：\(baseline.detectedEncoding)")
-            .font(DevPilotTypography.monoSmall)
-            .foregroundStyle(palette.sub)
-          Text("换行：\(baseline.hadCRLF ? "CRLF" : "LF")")
-            .font(DevPilotTypography.monoSmall)
-            .foregroundStyle(palette.sub)
-          Text("大小：\(Self.formatBytes(baseline.byteCount))")
-            .font(DevPilotTypography.monoSmall)
-            .foregroundStyle(palette.sub)
+          Text(
+            DevPilotLanguage.text(
+              "编码：\(baseline.detectedEncoding)", "Encoding: \(baseline.detectedEncoding)")
+          )
+          .font(DevPilotTypography.monoSmall)
+          .foregroundStyle(palette.sub)
+          Text(
+            DevPilotLanguage.text(
+              "换行：\(baseline.hadCRLF ? "CRLF" : "LF")", "Lines: \(baseline.hadCRLF ? "CRLF" : "LF")"
+            )
+          )
+          .font(DevPilotTypography.monoSmall)
+          .foregroundStyle(palette.sub)
+          Text(
+            DevPilotLanguage.text(
+              "大小：\(Self.formatBytes(baseline.byteCount))",
+              "Size: \(Self.formatBytes(baseline.byteCount))")
+          )
+          .font(DevPilotTypography.monoSmall)
+          .foregroundStyle(palette.sub)
           if baseline.isImmutable {
             DevPilotStatusBadge(
-              text: "不可变锁定",
+              text: DevPilotLanguage.text("不可变锁定", "Immutable"),
               systemImage: "lock.fill",
               color: syntaxPalette.invalid
             )
           }
           if baseline.byteCount > HostsSizeCaps.maxRealtimeHighlightBytes {
             DevPilotStatusBadge(
-              text: "大文件纯文本显示",
+              text: DevPilotLanguage.text("大文件纯文本显示", "Large File: Plain Text"),
               systemImage: "doc.plaintext",
               color: syntaxPalette.marker
             )
@@ -820,11 +914,15 @@ struct HostsManagerView: View {
             .font(.system(size: 28, weight: .light))
             .foregroundStyle(palette.muted)
             .accessibilityHidden(true)
-          Text("无法读取当前系统 /etc/hosts")
+          Text(DevPilotLanguage.text("无法读取当前系统 /etc/hosts", "Cannot read system /etc/hosts"))
             .font(DevPilotTypography.rowTitle)
-          Text(controller.statusMessage ?? "请检查文件权限后点击右上角刷新。")
-            .font(DevPilotTypography.rowSubtitle)
-            .foregroundStyle(palette.sub)
+          Text(
+            controller.statusMessage
+              ?? DevPilotLanguage.text(
+                "请检查文件权限后点击右上角刷新。", "Check file permissions, then reload using the button above.")
+          )
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
@@ -834,8 +932,35 @@ struct HostsManagerView: View {
 
   private func localEditorBody(_ profile: HostsProfileNode) -> some View {
     VStack(spacing: 0) {
+      DevPilotSettingsRow(
+        title: DevPilotLanguage.text("启用此配置", "Enable this profile"),
+        subtitle: controller.isParentFolderDisabled(for: profile)
+          ? DevPilotLanguage.text(
+            "所属文件夹已停用；需先启用文件夹，此配置才会参与应用。",
+            "The parent folder is disabled. Enable it to include this profile.")
+          : DevPilotLanguage.text(
+            "启用后参与差异预览；编辑与切换开关只更新草稿。",
+            "Include in the next preview. Edits and switches only update the draft."),
+        symbol: "doc.text"
+      ) {
+        Toggle(
+          DevPilotLanguage.text("启用此配置", "Enable this profile"),
+          isOn: Binding(
+            get: { profile.isEnabled },
+            set: { _ in controller.toggleProfile(id: profile.id) }
+          )
+        )
+        .toggleStyle(.switch)
+        .labelsHidden()
+        .tint(palette.primary)
+        .accessibilityIdentifier("devpilot.hosts.enableSelected")
+      }
+      .padding(.horizontal, DevPilotMetrics.cardHorizontalPadding)
+      .background(palette.panel)
+      DevPilotSettingsDivider()
+
       HStack(spacing: 12) {
-        Picker("编辑视图", selection: $editorMode) {
+        Picker(DevPilotLanguage.text("编辑视图", "Editor view"), selection: $editorMode) {
           ForEach(LocalEditorMode.allCases) { mode in
             Text(mode.title).tag(mode)
           }
@@ -848,11 +973,12 @@ struct HostsManagerView: View {
         let byteCount = profile.content.utf8.count
         Text("\(Self.formatBytes(byteCount)) / 1 MiB")
           .font(DevPilotTypography.monoSmall)
-          .foregroundStyle(byteCount > HostsSizeCaps.maxEntryBytes * 9 / 10 ? syntaxPalette.marker : palette.muted)
+          .foregroundStyle(
+            byteCount > HostsSizeCaps.maxEntryBytes * 9 / 10 ? syntaxPalette.marker : palette.muted)
 
         if byteCount > HostsSizeCaps.maxRealtimeHighlightBytes {
           DevPilotStatusBadge(
-            text: "超过 128 KiB 已降级为纯文本预览",
+            text: DevPilotLanguage.text("超过 128 KiB 已降级为纯文本预览", "Over 128 KiB: Plain Text Preview"),
             systemImage: "speedometer",
             color: syntaxPalette.marker
           )
@@ -860,10 +986,6 @@ struct HostsManagerView: View {
 
         Spacer()
 
-        Text("第 \(selectedLineRange.lowerBound)–\(selectedLineRange.upperBound) 行")
-          .font(DevPilotTypography.monoSmall)
-          .foregroundStyle(palette.muted)
-          .monospacedDigit()
       }
       .padding(.horizontal, 18)
       .padding(.vertical, 8)
@@ -884,6 +1006,7 @@ struct HostsManagerView: View {
           selectedLineRange: $selectedLineRange,
           palette: palette
         )
+        .id(profile.id)
         .accessibilityIdentifier("devpilot.hosts.editor")
       } else {
         HostsSyntaxScrollView(
@@ -906,12 +1029,14 @@ struct HostsManagerView: View {
         ) {
           VStack(spacing: 0) {
             DevPilotSettingsRow(
-              title: "启用此文件夹",
-              subtitle: "关闭后，文件夹内的所有配置都会暂时停用。",
+              title: DevPilotLanguage.text("启用此文件夹", "Enable this folder"),
+              subtitle: DevPilotLanguage.text(
+                "关闭后，文件夹内的所有配置都会暂时停用。",
+                "Turning this off temporarily disables all profiles in the folder."),
               symbol: "folder"
             ) {
               Toggle(
-                "启用文件夹",
+                DevPilotLanguage.text("启用文件夹", "Enable folder"),
                 isOn: Binding(
                   get: { folder.isEnabled },
                   set: { _ in controller.toggleProfile(id: folder.id) }
@@ -923,19 +1048,21 @@ struct HostsManagerView: View {
             }
             DevPilotSettingsDivider()
             DevPilotSettingsRow(
-              title: "选择模式",
-              subtitle: "单选互斥会确保文件夹内同一时间最多只有一个配置处于启用状态。",
+              title: DevPilotLanguage.text("选择模式", "Selection mode"),
+              subtitle: DevPilotLanguage.text(
+                "单选互斥会确保文件夹内同一时间最多只有一个配置处于启用状态。",
+                "Exclusive mode allows only one enabled profile in this folder at a time."),
               symbol: "square.stack"
             ) {
               Picker(
-                "文件夹选择模式",
+                DevPilotLanguage.text("文件夹选择模式", "Folder selection mode"),
                 selection: Binding(
                   get: { folder.folderMode },
                   set: { controller.setFolderMode(id: folder.id, mode: $0) }
                 )
               ) {
-                Text("多选共存").tag(HostsFolderMode.multiple)
-                Text("单选互斥").tag(HostsFolderMode.single)
+                Text(DevPilotLanguage.text("多选共存", "Multiple")).tag(HostsFolderMode.multiple)
+                Text(DevPilotLanguage.text("单选互斥", "Exclusive")).tag(HostsFolderMode.single)
               }
               .pickerStyle(.segmented)
               .labelsHidden()
@@ -944,22 +1071,27 @@ struct HostsManagerView: View {
           }
         }
 
-        DevPilotSettingsSection(title: "文件夹内配置（\(children.count)）") {
+        DevPilotSettingsSection(
+          title: DevPilotLanguage.text(
+            "文件夹内配置（\(children.count)）", "Profiles in Folder (\(children.count))")
+        ) {
           DevPilotSettingsCardBox(
             horizontalPadding: DevPilotMetrics.cardHorizontalPadding,
             verticalPadding: children.isEmpty ? DevPilotMetrics.cardFreeformPadding : 0
           ) {
             if children.isEmpty {
               HStack {
-                Text("此文件夹下还没有本地配置。")
-                  .font(DevPilotTypography.body)
-                  .foregroundStyle(palette.sub)
+                Text(
+                  DevPilotLanguage.text("此文件夹下还没有本地配置。", "This folder has no local profiles yet.")
+                )
+                .font(DevPilotTypography.body)
+                .foregroundStyle(palette.sub)
                 Spacer()
                 Button {
                   expandedFolderIDs.insert(folder.id)
                   presentAddLocal(parentID: folder.id)
                 } label: {
-                  Label("新建配置", systemImage: "plus")
+                  Label(DevPilotLanguage.text("新建配置", "New Profile"), systemImage: "plus")
                 }
                 .buttonStyle(DevPilotButtonStyle(prominent: false))
               }
@@ -973,7 +1105,7 @@ struct HostsManagerView: View {
                     symbol: "doc.text"
                   ) {
                     HStack(spacing: 10) {
-                      Button("编辑") {
+                      Button(DevPilotLanguage.text("编辑", "Edit")) {
                         controller.selectNode(child.id.uuidString)
                       }
                       .buttonStyle(DevPilotButtonStyle(prominent: false))
@@ -1007,11 +1139,18 @@ struct HostsManagerView: View {
         .font(.system(size: 28, weight: .light))
         .foregroundStyle(palette.muted)
         .accessibilityHidden(true)
-      Text("“\(node.title)”暂不支持在此版本编辑")
-        .font(DevPilotTypography.rowTitle)
-      Text("当前仅开放本地配置、单层文件夹和只读系统 Hosts 视图。")
-        .font(DevPilotTypography.rowSubtitle)
-        .foregroundStyle(palette.sub)
+      Text(
+        DevPilotLanguage.text(
+          "“\(node.title)”暂不支持在此版本编辑", "“\(node.title)” cannot be edited in this version")
+      )
+      .font(DevPilotTypography.rowTitle)
+      Text(
+        DevPilotLanguage.text(
+          "当前仅开放本地配置、单层文件夹和只读系统 Hosts 视图。",
+          "This version supports local profiles, one-level folders, and read-only System Hosts.")
+      )
+      .font(DevPilotTypography.rowSubtitle)
+      .foregroundStyle(palette.sub)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(palette.well)
@@ -1034,7 +1173,7 @@ struct HostsManagerView: View {
             .font(DevPilotTypography.monoSmall)
             .foregroundStyle(syntaxPalette.lineNumber)
             .frame(width: 44, alignment: .leading)
-          Text(item.message)
+          Text(HostsManagerController.diagnosticMessage(item))
             .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(isSyntax ? syntaxPalette.invalid : palette.text)
             .lineLimit(1)
@@ -1042,9 +1181,12 @@ struct HostsManagerView: View {
         }
       }
       if remaining > 0 {
-        Text("另有 \(remaining) 处格式或重复记录提示。")
-          .font(DevPilotTypography.monoSmall)
-          .foregroundStyle(palette.muted)
+        Text(
+          DevPilotLanguage.text(
+            "另有 \(remaining) 处格式或重复记录提示。", "\(remaining) more format or duplicate-record notices.")
+        )
+        .font(DevPilotTypography.monoSmall)
+        .foregroundStyle(palette.muted)
       }
     }
     .padding(.horizontal, 18)
@@ -1057,55 +1199,65 @@ struct HostsManagerView: View {
   // MARK: - Persistent Bottom Status Bar
 
   private var statusBar: some View {
-    HStack(spacing: 12) {
-      if controller.hasPendingDraft {
-        DevPilotStatusBadge(
-          text: "待应用",
-          systemImage: "clock.fill",
-          color: syntaxPalette.marker
-        )
-      } else {
-        DevPilotStatusBadge(
-          text: "已同步",
-          systemImage: "checkmark.circle.fill",
-          color: syntaxPalette.addedText
-        )
-      }
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 12) {
+        if controller.hasPendingDraft {
+          DevPilotStatusBadge(
+            text: DevPilotLanguage.text("待应用", "Pending"),
+            systemImage: "clock.fill",
+            color: syntaxPalette.marker
+          )
+        } else {
+          DevPilotStatusBadge(
+            text: DevPilotLanguage.text("已同步", "In Sync"),
+            systemImage: "checkmark.circle.fill",
+            color: syntaxPalette.addedText
+          )
+        }
 
-      if let message = controller.statusMessage, !message.isEmpty {
-        Text(message)
-          .font(DevPilotTypography.rowSubtitle)
-          .foregroundStyle(controller.statusIsError ? syntaxPalette.invalid : palette.sub)
-          .lineLimit(2)
-      } else {
-        let summary = controller.quickSummary()
-        Text("已启用 \(summary.activeCount) 个本地配置")
+        if let message = controller.statusMessage, !message.isEmpty {
+          Text(message)
+            .font(DevPilotTypography.rowSubtitle)
+            .foregroundStyle(controller.statusIsError ? syntaxPalette.invalid : palette.sub)
+            .lineLimit(2)
+        } else {
+          let summary = controller.quickSummary()
+          Text(
+            DevPilotLanguage.text(
+              "已启用 \(summary.activeCount) 个本地配置", "\(summary.activeCount) local profiles enabled")
+          )
           .font(DevPilotTypography.rowSubtitle)
           .foregroundStyle(palette.sub)
+        }
+
+        Spacer(minLength: 0)
       }
 
-      Spacer(minLength: DevPilotMetrics.controlTrailingGap)
+      HStack(spacing: 12) {
 
-      Button("放弃草稿") {
-        controller.discardDraft()
-      }
-      .buttonStyle(DevPilotButtonStyle(prominent: false))
-      .disabled(!controller.hasPendingDraft || controller.isBusy)
-      .accessibilityIdentifier("devpilot.hosts.discardDraft")
+        Button(DevPilotLanguage.text("放弃草稿", "Discard Draft")) {
+          controller.discardDraft()
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: false))
+        .disabled(!controller.hasPendingDraft || controller.isBusy)
+        .accessibilityIdentifier("devpilot.hosts.discardDraft")
 
-      Button("恢复原始 /etc/hosts") {
-        Task { await controller.prepareRestoreOriginalDiff() }
-      }
-      .buttonStyle(DevPilotButtonStyle(prominent: false))
-      .disabled(!controller.hasOriginalBackup || controller.isBusy)
-      .accessibilityIdentifier("devpilot.hosts.restoreOriginal")
+        Spacer(minLength: 0)
 
-      Button("预览差异并应用") {
-        Task { await controller.prepareApplyDiff() }
+        Button(DevPilotLanguage.text("恢复原始 /etc/hosts", "Restore Original Hosts")) {
+          Task { await controller.prepareRestoreOriginalDiff() }
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: false))
+        .disabled(!controller.hasOriginalBackup || controller.isBusy)
+        .accessibilityIdentifier("devpilot.hosts.restoreOriginal")
+
+        Button(DevPilotLanguage.text("预览差异并应用", "Review & Apply")) {
+          Task { await controller.prepareApplyDiff() }
+        }
+        .buttonStyle(DevPilotButtonStyle(prominent: true))
+        .disabled(controller.isBusy || controller.storeNeedsReset)
+        .accessibilityIdentifier("devpilot.hosts.apply")
       }
-      .buttonStyle(DevPilotButtonStyle(prominent: true))
-      .disabled(controller.isBusy || controller.storeNeedsReset)
-      .accessibilityIdentifier("devpilot.hosts.apply")
     }
     .padding(.horizontal, 18)
     .padding(.vertical, 12)
@@ -1116,44 +1268,56 @@ struct HostsManagerView: View {
 
   private var currentTitle: String {
     if controller.isSystemSelected {
-      return "系统 Hosts"
+      return DevPilotLanguage.text("系统 Hosts", "System Hosts")
     }
-    return controller.selectedProfile?.title ?? "系统 Hosts"
+    return controller.selectedProfile?.title ?? DevPilotLanguage.text("系统 Hosts", "System Hosts")
   }
 
   private var currentSubtitle: String {
     if controller.isSystemSelected {
-      return "当前生效的 /etc/hosts 内容（只读预览，不会直接编辑）。"
+      return DevPilotLanguage.text(
+        "当前生效的 /etc/hosts 内容（只读预览，不会直接编辑）。", "Active /etc/hosts content. Read-only preview.")
     }
     guard let profile = controller.selectedProfile else {
-      return "当前生效的 /etc/hosts 内容。"
+      return DevPilotLanguage.text("当前生效的 /etc/hosts 内容。", "Active /etc/hosts content.")
     }
     switch profile.kind {
     case .local:
-      return "本地配置草稿，支持 ⌘/ 注释切换与格式校验，确认差异后写入系统。"
+      return DevPilotLanguage.text(
+        "本地配置草稿，支持 ⌘/ 注释切换与格式校验，确认差异后写入系统。",
+        "Local draft with ⌘/ comments and validation. Review changes before applying.")
     case .folder:
-      return profile.folderMode == .single ? "单选互斥文件夹" : "多选共存文件夹"
+      return profile.folderMode == .single
+        ? DevPilotLanguage.text("单选互斥文件夹", "Exclusive profile folder")
+        : DevPilotLanguage.text("多选共存文件夹", "Multiple-profile folder")
     case .group, .remote:
-      return "当前版本暂不支持编辑此类节点。"
+      return DevPilotLanguage.text(
+        "当前版本暂不支持编辑此类节点。", "This profile type cannot be edited in this version.")
     }
   }
 
   @ViewBuilder
   private var currentKindBadge: some View {
     if controller.isSystemSelected {
-      DevPilotStatusBadge(text: "只读", systemImage: "lock", color: palette.muted)
+      DevPilotStatusBadge(
+        text: DevPilotLanguage.text("只读", "Read Only"), systemImage: "lock", color: palette.muted)
     } else if let profile = controller.selectedProfile {
       switch profile.kind {
       case .local:
-        DevPilotStatusBadge(text: "本地", systemImage: "doc.text", color: palette.accent)
+        DevPilotStatusBadge(
+          text: DevPilotLanguage.text("本地", "Local"), systemImage: "doc.text", color: palette.accent
+        )
       case .folder:
         DevPilotStatusBadge(
-          text: profile.folderMode == .single ? "单选文件夹" : "多选文件夹",
+          text: profile.folderMode == .single
+            ? DevPilotLanguage.text("单选文件夹", "Exclusive Folder")
+            : DevPilotLanguage.text("多选文件夹", "Multiple Folder"),
           systemImage: "folder",
           color: palette.accent
         )
       case .group, .remote:
-        DevPilotStatusBadge(text: "只读", systemImage: "tray", color: palette.muted)
+        DevPilotStatusBadge(
+          text: DevPilotLanguage.text("只读", "Read Only"), systemImage: "tray", color: palette.muted)
       }
     }
   }
@@ -1167,19 +1331,19 @@ struct HostsManagerView: View {
     return Group {
       if syntaxCount > 0 {
         DevPilotStatusBadge(
-          text: "\(syntaxCount) 处语法错误",
+          text: DevPilotLanguage.text("\(syntaxCount) 处语法错误", "\(syntaxCount) Syntax Errors"),
           systemImage: "xmark.octagon.fill",
           color: syntaxPalette.invalid
         )
       } else if dupCount > 0 {
         DevPilotStatusBadge(
-          text: "\(dupCount) 处重复域名",
+          text: DevPilotLanguage.text("\(dupCount) 处重复域名", "\(dupCount) Duplicate Hosts"),
           systemImage: "exclamationmark.triangle.fill",
           color: syntaxPalette.marker
         )
       } else {
         DevPilotStatusBadge(
-          text: "格式正常",
+          text: DevPilotLanguage.text("格式正常", "Valid"),
           systemImage: "checkmark.seal.fill",
           color: syntaxPalette.addedText
         )
@@ -1211,18 +1375,22 @@ struct HostsManagerView: View {
     VStack(alignment: .leading, spacing: 18) {
       switch modal {
       case .addLocal:
-        Text("新建本地配置")
+        Text(DevPilotLanguage.text("新建本地配置", "New Local Profile"))
           .font(DevPilotTypography.sectionTitle)
           .accessibilityAddTraits(.isHeader)
-        TextField("配置名称，例如：本地开发环境", text: $modalTextInput)
-          .textFieldStyle(.roundedBorder)
+        TextField(
+          DevPilotLanguage.text("配置名称，例如：本地开发环境", "Profile name, e.g. Local Development"),
+          text: $modalTextInput
+        )
+        .textFieldStyle(.roundedBorder)
+        .accessibilityIdentifier("devpilot.hosts.profileName")
         if !controller.orderedFolders().isEmpty {
           HStack(spacing: 10) {
-            Text("所属文件夹")
+            Text(DevPilotLanguage.text("所属文件夹", "Parent folder"))
               .font(DevPilotTypography.rowSubtitle)
               .foregroundStyle(palette.sub)
-            Picker("所属文件夹", selection: $modalParentID) {
-              Text("无（顶层）").tag(UUID?.none)
+            Picker(DevPilotLanguage.text("所属文件夹", "Parent folder"), selection: $modalParentID) {
+              Text(DevPilotLanguage.text("无（顶层）", "None (Top Level)")).tag(UUID?.none)
               ForEach(controller.orderedFolders()) { folder in
                 Text(folder.title).tag(Optional(folder.id))
               }
@@ -1233,45 +1401,49 @@ struct HostsManagerView: View {
           }
         }
       case .addFolder:
-        Text("新建文件夹")
+        Text(DevPilotLanguage.text("新建文件夹", "New Folder"))
           .font(DevPilotTypography.sectionTitle)
           .accessibilityAddTraits(.isHeader)
-        TextField("文件夹名称，例如：环境切换", text: $modalTextInput)
-          .textFieldStyle(.roundedBorder)
+        TextField(
+          DevPilotLanguage.text("文件夹名称，例如：环境切换", "Folder name, e.g. Environments"),
+          text: $modalTextInput
+        )
+        .textFieldStyle(.roundedBorder)
         HStack(spacing: 10) {
-          Text("选择模式")
+          Text(DevPilotLanguage.text("选择模式", "Selection mode"))
             .font(DevPilotTypography.rowSubtitle)
             .foregroundStyle(palette.sub)
-          Picker("选择模式", selection: $modalFolderMode) {
-            Text("多选共存").tag(HostsFolderMode.multiple)
-            Text("单选互斥").tag(HostsFolderMode.single)
+          Picker(DevPilotLanguage.text("选择模式", "Selection mode"), selection: $modalFolderMode) {
+            Text(DevPilotLanguage.text("多选共存", "Multiple")).tag(HostsFolderMode.multiple)
+            Text(DevPilotLanguage.text("单选互斥", "Exclusive")).tag(HostsFolderMode.single)
           }
           .pickerStyle(.segmented)
           .labelsHidden()
           .frame(width: 200)
         }
       case .rename(let node):
-        Text("重命名“\(node.title)”")
+        Text(DevPilotLanguage.text("重命名“\(node.title)”", "Rename “\(node.title)”"))
           .font(DevPilotTypography.sectionTitle)
           .accessibilityAddTraits(.isHeader)
-        TextField("请输入新名称", text: $modalTextInput)
+        TextField(DevPilotLanguage.text("请输入新名称", "Enter a new name"), text: $modalTextInput)
           .textFieldStyle(.roundedBorder)
       }
 
       HStack {
         Spacer()
-        Button("取消") {
+        Button(DevPilotLanguage.text("取消", "Cancel")) {
           activeModal = nil
         }
         .buttonStyle(DevPilotButtonStyle(prominent: false))
         .keyboardShortcut(.cancelAction)
 
-        Button("确定") {
+        Button(DevPilotLanguage.text("确定", "Confirm")) {
           commitModal(modal)
         }
         .buttonStyle(DevPilotButtonStyle(prominent: true))
         .disabled(modalTextInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .keyboardShortcut(.defaultAction)
+        .accessibilityIdentifier("devpilot.hosts.confirmName")
       }
     }
     .padding(22)
@@ -1329,7 +1501,7 @@ private struct HostsSyntaxScrollView: View {
 
   private var attributedText: AttributedString {
     guard !text.isEmpty else {
-      var empty = AttributedString("（空内容）")
+      var empty = AttributedString(DevPilotLanguage.text("（空内容）", "(Empty)"))
       empty.foregroundColor = syntaxPalette.comment
       return empty
     }
@@ -1346,6 +1518,20 @@ private struct HostsSyntaxScrollView: View {
 
 // MARK: - Line-Aware Plain Text Editor (NSTextView)
 
+private final class HostsEditorScrollView: NSScrollView {
+  override func layout() {
+    super.layout()
+    guard let editor = documentView as? NSTextView else { return }
+    let viewport = contentSize
+    editor.minSize = viewport
+    let size = NSSize(
+      width: max(editor.frame.width, viewport.width),
+      height: max(editor.frame.height, viewport.height)
+    )
+    if editor.frame.size != size { editor.setFrameSize(size) }
+  }
+}
+
 private struct HostsLineAwareTextEditor: NSViewRepresentable {
   @Binding var text: String
   @Binding var selectedLineRange: ClosedRange<Int>
@@ -1356,7 +1542,7 @@ private struct HostsLineAwareTextEditor: NSViewRepresentable {
   }
 
   func makeNSView(context: Context) -> NSScrollView {
-    let scrollView = NSScrollView()
+    let scrollView = HostsEditorScrollView()
     scrollView.hasVerticalScroller = true
     scrollView.hasHorizontalScroller = true
     scrollView.borderType = .noBorder
@@ -1364,6 +1550,12 @@ private struct HostsLineAwareTextEditor: NSViewRepresentable {
     scrollView.backgroundColor = NSColor(palette.well)
 
     let textView = NSTextView()
+    textView.setAccessibilityIdentifier("devpilot.hosts.editor.text")
+    textView.setAccessibilityLabel(DevPilotLanguage.text("Hosts 配置内容", "Hosts profile content"))
+    textView.minSize = .zero
+    textView.maxSize = NSSize(
+      width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    textView.isVerticallyResizable = true
     textView.isEditable = true
     textView.isSelectable = true
     textView.isRichText = false
@@ -1379,6 +1571,7 @@ private struct HostsLineAwareTextEditor: NSViewRepresentable {
     textView.textColor = NSColor(palette.text)
     textView.backgroundColor = NSColor(palette.well)
     textView.insertionPointColor = NSColor(palette.accent)
+
     textView.textContainerInset = NSSize(width: 12, height: 12)
     textView.isHorizontallyResizable = true
     textView.textContainer?.widthTracksTextView = false
@@ -1488,38 +1681,51 @@ private struct HostsDiffConfirmationSheet: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 12) {
-        Image(systemName: pending.mode == .apply ? "doc.text.magnifyingglass" : "arrow.uturn.backward.circle")
-          .font(.system(size: 20, weight: .medium))
-          .foregroundStyle(.white)
-          .frame(width: 40, height: 40)
-          .background(palette.primary.gradient, in: RoundedRectangle(cornerRadius: 10))
-          .accessibilityHidden(true)
+        Image(
+          systemName: pending.mode == .apply
+            ? "doc.text.magnifyingglass" : "arrow.uturn.backward.circle"
+        )
+        .font(.system(size: 20, weight: .medium))
+        .foregroundStyle(.white)
+        .frame(width: 40, height: 40)
+        .background(palette.primary.gradient, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityHidden(true)
 
         VStack(alignment: .leading, spacing: 3) {
-          Text(pending.mode == .apply ? "确认应用 /etc/hosts 变更" : "确认恢复原始 /etc/hosts")
-            .font(DevPilotTypography.sectionTitle)
-            .accessibilityAddTraits(.isHeader)
-          Text("请逐行核对以下 Unified Diff 差异，确认后需通过 macOS 管理员授权完成替换。")
-            .font(DevPilotTypography.rowSubtitle)
-            .foregroundStyle(palette.sub)
+          Text(
+            pending.mode == .apply
+              ? DevPilotLanguage.text("确认应用 /etc/hosts 变更", "Confirm /etc/hosts Changes")
+              : DevPilotLanguage.text("确认恢复原始 /etc/hosts", "Confirm Original Hosts Restore")
+          )
+          .font(DevPilotTypography.sectionTitle)
+          .accessibilityAddTraits(.isHeader)
+          Text(
+            DevPilotLanguage.text(
+              "请逐行核对以下 Unified Diff 差异，确认后需通过 macOS 管理员授权完成替换。",
+              "Review the unified diff below. Applying requires macOS administrator authorization.")
+          )
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
         }
         Spacer()
       }
 
       HStack(spacing: 8) {
         DevPilotStatusBadge(
-          text: "+\(pending.diff.addedCount) 新增",
+          text: DevPilotLanguage.text(
+            "+\(pending.diff.addedCount) 新增", "+\(pending.diff.addedCount) Added"),
           systemImage: "plus.circle.fill",
           color: syntaxPalette.addedText
         )
         DevPilotStatusBadge(
-          text: "-\(pending.diff.removedCount) 删除",
+          text: DevPilotLanguage.text(
+            "-\(pending.diff.removedCount) 删除", "-\(pending.diff.removedCount) Removed"),
           systemImage: "minus.circle.fill",
           color: syntaxPalette.removedText
         )
         if pending.diff.wasSummarized {
           DevPilotStatusBadge(
-            text: "已摘要显示",
+            text: DevPilotLanguage.text("已摘要显示", "Summary Shown"),
             systemImage: "ellipsis.circle.fill",
             color: syntaxPalette.marker
           )
@@ -1527,7 +1733,7 @@ private struct HostsDiffConfirmationSheet: View {
         Spacer()
         if pending.flushDNS {
           DevPilotStatusBadge(
-            text: "应用后刷新 DNS",
+            text: DevPilotLanguage.text("应用后刷新 DNS", "Flush DNS After Applying"),
             systemImage: "arrow.clockwise",
             color: palette.accent
           )
@@ -1568,15 +1774,20 @@ private struct HostsDiffConfirmationSheet: View {
           Image(systemName: "lock.shield")
             .foregroundStyle(palette.muted)
             .accessibilityHidden(true)
-          Text("将通过 macOS 管理员授权原子替换 /etc/hosts，并保留原始只读备份（0400）。")
-            .font(DevPilotTypography.rowSubtitle)
-            .foregroundStyle(palette.sub)
+          Text(
+            DevPilotLanguage.text(
+              "将通过 macOS 管理员授权原子替换 /etc/hosts，并保留原始只读备份（0400）。",
+              "Administrator authorization will replace /etc/hosts atomically and preserve the original read-only backup (0400)."
+            )
+          )
+          .font(DevPilotTypography.rowSubtitle)
+          .foregroundStyle(palette.sub)
         }
       }
 
       HStack(spacing: 10) {
         Spacer()
-        Button("取消") {
+        Button(DevPilotLanguage.text("取消", "Cancel")) {
           onCancel()
         }
         .buttonStyle(DevPilotButtonStyle(prominent: false))
@@ -1584,7 +1795,7 @@ private struct HostsDiffConfirmationSheet: View {
         .disabled(isBusy)
 
         // Intentionally NO .defaultAction shortcut: Return key MUST NOT auto-submit elevation.
-        Button("确认并授权应用") {
+        Button(DevPilotLanguage.text("确认并授权应用", "Confirm & Authorize")) {
           onConfirm()
         }
         .buttonStyle(DevPilotButtonStyle(prominent: true))
@@ -1595,6 +1806,7 @@ private struct HostsDiffConfirmationSheet: View {
     .padding(22)
     .frame(width: 720)
     .background(palette.panel)
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("devpilot.hosts.diffConfirmSheet")
   }
 

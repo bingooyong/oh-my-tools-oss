@@ -58,9 +58,9 @@
 
 ### 2.2 `pixelPet`（像素桌宠）零耦合联动规格
 
-- **MVP 边界（`BL-008`）**：**MVP 仅复用 `DevPilotPetKit` 既有 `PetPhase` 映射，零修改 `DevPilotPetKit` 包源码与 `.petpack` 格式**：
-  - `reportCompanionPhase(_ phase: CompanionVisualPhase)` → 仅映射既有 `PetPhase`（`listening` → `.idle`、`thinking` → `.working`、`speaking` → `.working` 活跃帧或 `.celebrating`、`needsApproval` → `.needsApproval`、`secretBlocked` → `.secretBlocked`、`error` → `.errorUnhealthy`、`resting` → `.resting`）；
-  - **四档口型同步（RMS `0.0 / 0.15 / 0.40 / 0.70`）与扩展 `.petpack` 嘴型行列为 V1/V2 可选 `[待业务拍板]` 提案**，不纳入 MVP；未来若获批，限频 `<= 12 Hz` 且仅内存态推送，**严禁触发任何磁盘 I/O 或 `radar.v1.json` 写入**；
+- **MVP/V1 边界（`BL-008`）**：**MVP/V1 仅复用 `DevPilotPetKit` 既有 `PetPhase` 映射，零修改 `DevPilotPetKit` 包源码与 `.petpack` 格式**：
+  - `reportCompanionPhase(_ phase: CompanionVisualPhase)` → 仅映射既有 `PetPhase`（`listening` → `.idle`、`thinking` → `.working`、`speaking` → `.working`、`needsApproval` → `.needsApproval`、`secretBlocked` → `.secretBlocked`、`error` → `.errorUnhealthy`、`resting` → `.resting`）；
+  - 四档 RMS 口型仅作 V2 独立研究。须先验证旧包兼容、版本迁移与 0-TCC。MVP/V1 不新增口型帧、PCM 或 RMS 接口，禁止写入 `radar.v1.json`。
   - **绝不向 `DevPilotPetKit` 传递文本原文、音频 PCM、API Key 或敏感标签**。
 - **动态语音字幕**：由 App 层独立 **`CompanionSubtitleOverlay`**（无边框非激活 `NSPanel`，默认关闭）渲染；展示前强制经过 `GatewayTextSanitizer` 剥离 ANSI CSI/OSC/DCS、BiDi 隔离符与零宽字符。
 
