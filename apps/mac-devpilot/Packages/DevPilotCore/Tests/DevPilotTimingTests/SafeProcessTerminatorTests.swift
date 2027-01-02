@@ -159,6 +159,7 @@ private actor SafetyWorld: PortInventoryProviding, KnownServiceResolving, PortAu
   private var transitionDone = false
   private(set) var events: [PortAuditEvent] = []
   private(set) var calls: [String] = []
+  private(set) var pollDelays: [Duration] = []
 
   init(native: SafetyNative, enabled: Bool = true) {
     self.native = native
@@ -191,6 +192,17 @@ private actor SafetyWorld: PortInventoryProviding, KnownServiceResolving, PortAu
   }
   func protectPort() { settings.protectedPorts = [37_421] }
   func count(_ event: String) -> Int { counts[event, default: 0] }
+
+  func sleepForPoll(_ delay: Duration, grace: Duration) async throws {
+    pollDelays.append(delay)
+    // Allow one normal retry, then simulate a timer resuming after the deadline.
+    // A third sleep would mean the terminator kept polling after expiry.
+    switch pollDelays.count {
+    case 1: try await Task.sleep(for: delay)
+    case 2: try await Task.sleep(for: grace)
+    default: throw CancellationError()
+    }
+  }
 
   func policy() async -> PortsPolicySnapshot {
     await step("policy")
@@ -348,10 +360,8 @@ private struct SafetyFixture: Sendable {
       inventory: world, associations: world, audit: world,
       policy: { await world.policy() }, configuration: { await world.config() },
       inspector: native, signal: { native.send($0, $1) }, clock: native,
-      // Use the real 100 ms cadence. With a 150 ms grace this leaves a complete
-      // second scan before the final bounded sleep. A 10 ms cadence could start
-      // a partial scan on the deadline and correctly return "unverified".
       gracePeriod: grace,
+      sleep: { try await world.sleepForPoll($0, grace: grace) },
       currentProcessID: safetyAppPID, currentUserID: safetyUID)
   }
 }
@@ -607,18 +617,21 @@ struct SafeProcessTerminatorTests {
   }
 
   @Test func gracePollsUntilBoundWithoutEscalation() async throws {
-    let fixture = SafetyFixture(post: .stillRunning, grace: .milliseconds(150))
+    let grace = Duration.seconds(1)
+    let fixture = SafetyFixture(post: .stillRunning, grace: grace)
     let confirmation = try await fixture.terminator.prepare(pid: safetyPID)
     let started = ContinuousClock.now
     let result = await fixture.terminator.confirm(confirmation)
-    #expect(started.duration(to: .now) >= .milliseconds(140))
+    #expect(started.duration(to: .now) >= grace)
     #expect(result.outcome == .timedOut && result.reason == .stillRunning)
-    #expect(await fixture.world.count("scan.port") > 2)
+    #expect(await fixture.world.pollDelays == [.milliseconds(100), .milliseconds(100)])
+    #expect(await fixture.world.count("scan.port") == 4)
     #expect(fixture.native.signals.count == 1)
+    #expect(fixture.native.signals.first?.1 == SIGTERM)
   }
 
   @Test func identityTransitionIsRequeriedBeforeClaimingExit() async throws {
-    let fixture = SafetyFixture(post: .exitsDuringScan, grace: .milliseconds(150))
+    let fixture = SafetyFixture(post: .exitsDuringScan, grace: .seconds(1))
     let confirmation = try await fixture.terminator.prepare(pid: safetyPID)
     let result = await fixture.terminator.confirm(confirmation)
     #expect(result.reason == .targetExited && result.didAct)
